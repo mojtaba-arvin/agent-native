@@ -10,7 +10,7 @@ from evaluator.adapter import (
 )
 from evaluator.repeated_trials import TrialError, aggregate_trials
 from evaluator.telemetry import (
-    TelemetryError, normalize_ollama, normalize_openai_compatible, normalize_usage,
+    TelemetryError, normalize_ollama, normalize_openai_compatible, normalize_usage, preserve_raw_trace,
 )
 
 
@@ -55,6 +55,18 @@ class TelemetryTests(unittest.TestCase):
     def test_non_object_usage_rejected(self):
         with self.assertRaises(TelemetryError):
             normalize_openai_compatible({"usage": []})
+
+    def test_raw_trace_is_preserved_byte_for_byte_and_create_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, destination = root / "raw.jsonl", root / "evidence" / "raw.jsonl"
+            original = b'{"event":"provider\\nraw"}\\n'
+            source.write_bytes(original)
+            evidence = preserve_raw_trace(source, destination)
+            self.assertEqual(destination.read_bytes(), original)
+            self.assertEqual(evidence["bytes"], len(original))
+            with self.assertRaisesRegex(TelemetryError, "destination_exists"):
+                preserve_raw_trace(source, destination)
 
 
 class RepeatedTrialTests(unittest.TestCase):
