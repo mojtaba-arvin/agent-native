@@ -4,14 +4,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from evaluator.adapter import (
-    AdapterError, SandboxLimits, build_evaluator_command,
-    classify_trial_failure, validate_run_lock,
-)
-from evaluator.repeated_trials import TrialError, aggregate_trials
-from evaluator.telemetry import (
-    TelemetryError, normalize_ollama, normalize_openai_compatible, normalize_usage, preserve_raw_trace,
-)
+try:
+    from evaluator.adapter import AdapterError, SandboxLimits, build_evaluator_command, classify_trial_failure, validate_run_lock
+    from evaluator.repeated_trials import TrialError, aggregate_trials
+    from evaluator.telemetry import TelemetryError, normalize_ollama, normalize_openai_compatible, normalize_usage, preserve_raw_trace
+except ModuleNotFoundError:
+    from adapter import AdapterError, SandboxLimits, build_evaluator_command, classify_trial_failure, validate_run_lock
+    from repeated_trials import TrialError, aggregate_trials
+    from telemetry import TelemetryError, normalize_ollama, normalize_openai_compatible, normalize_usage, preserve_raw_trace
+
 
 
 class TelemetryTests(unittest.TestCase):
