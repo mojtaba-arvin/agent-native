@@ -186,6 +186,8 @@ class EvaluatorAdapterTests(unittest.TestCase):
         self.assertEqual(classify_trial_failure(agent_exit=0, evaluator_exit=1), "evaluator_failure")
         self.assertEqual(classify_trial_failure(agent_exit=0, evaluator_exit=0), "completed")
         self.assertEqual(classify_trial_failure(agent_exit=0, evaluator_exit=0, evaluator_timed_out=True), "evaluator_timeout")
+        self.assertEqual(classify_trial_failure(agent_exit=-1, agent_timed_out=True, evaluator_exit=0), "agent_timeout")
+        self.assertEqual(classify_trial_failure(agent_exit=0, evaluator_exit=None), "evaluator_not_started")
 
 
 if __name__ == "__main__":
