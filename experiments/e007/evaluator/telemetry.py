@@ -58,3 +58,29 @@ def normalize_openai_compatible(record: Mapping[str, Any]) -> Usage:
 
 def normalize_ollama(record: Mapping[str, Any]) -> Usage:
     return normalize_usage({"input_tokens": record.get("prompt_eval_count"), "output_tokens": record.get("eval_count"), "cost_usd": record.get("cost_usd"), "tool_calls": record.get("tool_calls"), "retries": record.get("retries"), "interventions": record.get("interventions")})
+
+
+def preserve_raw_trace(source, destination, *, max_bytes: int = 64 * 1024 * 1024) -> dict[str, Any]:
+    """Copy raw trace bytes exactly to a create-once evidence file."""
+    from pathlib import Path
+    source_path, destination_path = Path(source), Path(destination)
+    if source_path.is_symlink() or destination_path.is_symlink():
+        raise TelemetryError("raw_trace_symlink_forbidden")
+    try:
+        raw = source_path.read_bytes()
+    except OSError as error:
+        raise TelemetryError("raw_trace_unavailable") from error
+    if len(raw) > max_bytes:
+        raise TelemetryError("raw_trace_too_large")
+    destination_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with destination_path.open("xb") as stream:
+            stream.write(raw)
+            stream.flush()
+    except FileExistsError as error:
+        raise TelemetryError("raw_trace_destination_exists") from error
+    except OSError as error:
+        raise TelemetryError("raw_trace_preservation_failed") from error
+    if __import__("os").name == "posix":
+        destination_path.chmod(0o600)
+    return {"sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw), "path": str(destination_path)}
