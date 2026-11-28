@@ -85,6 +85,6 @@ def main():
     lock=json.loads(a.lock.read_text(encoding="utf-8")); validate_run_lock(lock)
     command=build_evaluator_command(image=lock["evaluator_image"],workspace=a.workspace,candidate=a.candidate,oracle=a.oracle,output=a.output,command=lock["evaluator_command"],limits=SandboxLimits(**lock["limits"]))
     if not a.execute: print(json.dumps({"status":"prepared_not_executed","argv":command},indent=2)); return
-    result=run_evaluator(command,timeout=900); print(json.dumps(result,indent=2))
+    result=run_evaluator(command,timeout=lock["limits"]["wall_seconds"]); print(json.dumps(result,indent=2))
     if result["status"]!="evaluator_passed": raise SystemExit(1)
 if __name__=="__main__": main()
