@@ -15,15 +15,24 @@ class SandboxLimits:
     wall_seconds: int=900
 
 def validate_run_lock(lock: dict[str,Any]):
-    required={"schema_version","model_id","tool_policy_sha256","context_limit","agent_image","evaluator_image","oracle_version","evaluator_command"}
+    required={"schema_version","provider","model_id","model_revision","tool_policy_sha256","tool_catalog_version","context_limit","agent_image","evaluator_image","corpus_sha256","trace_schema_sha256","oracle_version","oracle_package_sha256","evaluator_command","randomization_seed","repetitions","limits"}
     if not isinstance(lock,dict) or set(lock)!=required: raise AdapterError("run_lock_fields_invalid")
     if lock["schema_version"]!=1: raise AdapterError("unsupported_run_lock")
     for field in ("agent_image","evaluator_image"):
         if not isinstance(lock[field],str) or not DIGEST_IMAGE.fullmatch(lock[field]): raise AdapterError(f"{field}_must_be_digest_pinned")
-    if not isinstance(lock["model_id"],str) or not lock["model_id"].strip(): raise AdapterError("model_id_must_be_exact")
+    for field in ("provider","model_id","model_revision","tool_catalog_version","oracle_version"):
+        if not isinstance(lock[field],str) or not lock[field].strip(): raise AdapterError(f"{field}_must_be_exact")
     if not isinstance(lock["tool_policy_sha256"],str) or not re.fullmatch(r"[a-f0-9]{64}",lock["tool_policy_sha256"]): raise AdapterError("tool_policy_sha256_invalid")
     if type(lock["context_limit"]) is not int or lock["context_limit"]<1: raise AdapterError("context_limit_invalid")
-    if not isinstance(lock["oracle_version"],str) or not lock["oracle_version"].strip(): raise AdapterError("oracle_version_required")
+    for field in ("corpus_sha256","trace_schema_sha256","oracle_package_sha256"):
+        if not isinstance(lock[field],str) or not re.fullmatch(r"[a-f0-9]{64}",lock[field]): raise AdapterError(f"{field}_invalid")
+    if type(lock["randomization_seed"]) is not int or lock["randomization_seed"]<0: raise AdapterError("randomization_seed_invalid")
+    if type(lock["repetitions"]) is not int or lock["repetitions"]<1: raise AdapterError("repetitions_invalid")
+    limits=lock["limits"]
+    if not isinstance(limits,dict) or set(limits)!={"cpus","memory","pids","wall_seconds"}: raise AdapterError("limits_fields_invalid")
+    if isinstance(limits["cpus"],bool) or not isinstance(limits["cpus"],(int,float)) or limits["cpus"]<=0: raise AdapterError("limits_cpus_invalid")
+    if not isinstance(limits["memory"],str) or not re.fullmatch(r"[1-9][0-9]*[mMgG]",limits["memory"]): raise AdapterError("limits_memory_invalid")
+    if type(limits["pids"]) is not int or limits["pids"]<1 or type(limits["wall_seconds"]) is not int or limits["wall_seconds"]<1: raise AdapterError("limits_resource_invalid")
     if not isinstance(lock["evaluator_command"],list) or not lock["evaluator_command"] or any(not isinstance(x,str) or not x for x in lock["evaluator_command"]): raise AdapterError("evaluator_command_must_be_argv")
 
 def build_evaluator_command(*,image:str,candidate:Path,oracle:Path,output:Path,command:list[str],limits:SandboxLimits=SandboxLimits()):
@@ -65,7 +74,7 @@ def run_evaluator(command:list[str],*,timeout:int):
 def main():
     p=argparse.ArgumentParser(description=__doc__); p.add_argument("--lock",type=Path,required=True); p.add_argument("--candidate",type=Path,required=True); p.add_argument("--oracle",type=Path,required=True); p.add_argument("--output",type=Path,required=True); p.add_argument("--execute",action="store_true"); a=p.parse_args()
     lock=json.loads(a.lock.read_text(encoding="utf-8")); validate_run_lock(lock)
-    command=build_evaluator_command(image=lock["evaluator_image"],candidate=a.candidate,oracle=a.oracle,output=a.output,command=lock["evaluator_command"])
+    command=build_evaluator_command(image=lock["evaluator_image"],candidate=a.candidate,oracle=a.oracle,output=a.output,command=lock["evaluator_command"],limits=SandboxLimits(**lock["limits"]))
     if not a.execute: print(json.dumps({"status":"prepared_not_executed","argv":command},indent=2)); return
     result=run_evaluator(command,timeout=900); print(json.dumps(result,indent=2))
     if result["status"]!="evaluator_passed": raise SystemExit(1)
