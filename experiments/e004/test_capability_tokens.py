@@ -78,9 +78,15 @@ class CapabilityTokenAuthorityTests(unittest.TestCase):
             other_authority.authenticate("Bearer " + token)
 
     def test_noncanonical_signature_encoding_is_rejected(self):
-        token = self.issue()
-        with self.assertRaisesRegex(AuthenticationError, "invalid_authorization_scheme"):
-            self.authority.authenticate("Bearer " + token + "=")
+        alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+        header, claims, signature = self.issue().split(".")
+        final_index = alphabet.index(signature[-1])
+        self.assertEqual(final_index % 4, 0)
+        noncanonical_signature = signature[:-1] + alphabet[final_index + 1]
+        with self.assertRaisesRegex(AuthenticationError, "noncanonical_token_encoding"):
+            self.authority.authenticate(
+                "Bearer " + ".".join((header, claims, noncanonical_signature))
+            )
 
     def test_authority_rejects_short_keys_and_invalid_clock_skew(self):
         with self.assertRaisesRegex(ValueError, "capability_signing_key_must_be_at_least_32_bytes"):
