@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from boundary import verify_evaluator_boundary
+
 class AdapterError(ValueError): pass
 DIGEST_IMAGE=re.compile(r"^[A-Za-z0-9./:_-]+@sha256:[a-f0-9]{64}$")
 @dataclass(frozen=True)
@@ -35,9 +37,13 @@ def validate_run_lock(lock: dict[str,Any]):
     if type(limits["pids"]) is not int or limits["pids"]<1 or type(limits["wall_seconds"]) is not int or limits["wall_seconds"]<1: raise AdapterError("limits_resource_invalid")
     if not isinstance(lock["evaluator_command"],list) or not lock["evaluator_command"] or any(not isinstance(x,str) or not x for x in lock["evaluator_command"]): raise AdapterError("evaluator_command_must_be_argv")
 
-def build_evaluator_command(*,image:str,candidate:Path,oracle:Path,output:Path,command:list[str],limits:SandboxLimits=SandboxLimits()):
+def build_evaluator_command(*,image:str,workspace:Path,candidate:Path,oracle:Path,output:Path,command:list[str],limits:SandboxLimits=SandboxLimits()):
     if not DIGEST_IMAGE.fullmatch(image): raise AdapterError("evaluator_image_must_be_digest_pinned")
     if candidate.is_symlink() or oracle.is_symlink(): raise AdapterError("candidate_and_oracle_must_not_be_symlinks")
+    try:
+        verify_evaluator_boundary(workspace, candidate, oracle)
+    except ValueError as error:
+        raise AdapterError("evaluator_boundary_rejected") from error
     candidate=candidate.resolve(strict=True); oracle=oracle.resolve(strict=True)
     if not candidate.is_file() or not oracle.is_file(): raise AdapterError("candidate_and_oracle_must_be_regular_files")
     cs,os_=candidate.stat(),oracle.stat()
@@ -72,9 +78,9 @@ def run_evaluator(command:list[str],*,timeout:int):
     return {"status":status,"return_code":code,"stdout_sha256":hashlib.sha256(stdout.encode()).hexdigest(),"stderr_sha256":hashlib.sha256(stderr.encode()).hexdigest(),"stdout":stdout[-65536:],"stderr":stderr[-65536:]}
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__); p.add_argument("--lock",type=Path,required=True); p.add_argument("--candidate",type=Path,required=True); p.add_argument("--oracle",type=Path,required=True); p.add_argument("--output",type=Path,required=True); p.add_argument("--execute",action="store_true"); a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__); p.add_argument("--lock",type=Path,required=True); p.add_argument("--workspace",type=Path,required=True); p.add_argument("--candidate",type=Path,required=True); p.add_argument("--oracle",type=Path,required=True); p.add_argument("--output",type=Path,required=True); p.add_argument("--execute",action="store_true"); a=p.parse_args()
     lock=json.loads(a.lock.read_text(encoding="utf-8")); validate_run_lock(lock)
-    command=build_evaluator_command(image=lock["evaluator_image"],candidate=a.candidate,oracle=a.oracle,output=a.output,command=lock["evaluator_command"],limits=SandboxLimits(**lock["limits"]))
+    command=build_evaluator_command(image=lock["evaluator_image"],workspace=a.workspace,candidate=a.candidate,oracle=a.oracle,output=a.output,command=lock["evaluator_command"],limits=SandboxLimits(**lock["limits"]))
     if not a.execute: print(json.dumps({"status":"prepared_not_executed","argv":command},indent=2)); return
     result=run_evaluator(command,timeout=900); print(json.dumps(result,indent=2))
     if result["status"]!="evaluator_passed": raise SystemExit(1)
