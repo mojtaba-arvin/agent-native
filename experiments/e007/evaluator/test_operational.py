@@ -163,12 +163,17 @@ class EvaluatorAdapterTests(unittest.TestCase):
     def test_symlink_inputs_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            real = root / "real"
+            workspace = root / "workspace"
+            private = root / "evaluator-private"
+            workspace.mkdir()
+            private.mkdir(mode=0o700)
+            real = workspace / "real"
             real.write_text("{}")
-            link = root / "link"
+            link = workspace / "link"
             link.symlink_to(real)
-            oracle = root / "oracle"
+            oracle = private / "oracle"
             oracle.write_text("{}")
+            oracle.chmod(0o600)
             with self.assertRaisesRegex(AdapterError, "must_not_be_symlinks"):
                 build_evaluator_command(
                     image=self.lock()["evaluator_image"], workspace=workspace, candidate=link,
