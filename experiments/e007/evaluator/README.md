@@ -78,3 +78,5 @@ non-executable draft.
 - run-lock.schema.json requires exact model/revision, provider, tool-policy digest, tool catalog version, context limit, agent/evaluator image digests, corpus/schema hashes, oracle version/hash, randomization seed, repetitions, and resource limits.
 
 These are preparation/evaluation primitives, not authorization to run an agent cohort. Real evaluation remains blocked until protected oracle custody, a separate ephemeral evaluator runner, and all owner setup requirements are verified. No productivity or cost claim is supported by these components.
+
+The public trace schema and metrics aggregator accept partial model-usage events. Token completeness and cost completeness are evaluated independently, so a cost-only record can contribute known cost while token totals remain null; a partial token record is never padded with zero.
