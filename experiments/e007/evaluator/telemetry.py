@@ -49,7 +49,12 @@ def normalize_openai_compatible(record: Mapping[str, Any]) -> Usage:
     usage = record.get("usage")
     if usage is not None and not isinstance(usage, Mapping): raise TelemetryError("invalid_usage_object")
     usage = usage or {}
-    return normalize_usage({"input_tokens": usage.get("prompt_tokens"), "output_tokens": usage.get("completion_tokens"), "cost_usd": record.get("cost_usd"), "tool_calls": record.get("tool_calls"), "retries": record.get("retries"), "interventions": record.get("interventions")})
+    for canonical, provider in (("input_tokens", "prompt_tokens"), ("output_tokens", "completion_tokens")):
+        direct = record.get(canonical)
+        nested = usage.get(provider)
+        if direct is not None and nested is not None and direct != nested:
+            raise TelemetryError(f"contradictory_{canonical}")
+    return normalize_usage({"input_tokens": usage.get("prompt_tokens", record.get("input_tokens")), "output_tokens": usage.get("completion_tokens", record.get("output_tokens")), "cost_usd": record.get("cost_usd"), "tool_calls": record.get("tool_calls"), "retries": record.get("retries"), "interventions": record.get("interventions")})
 
 def normalize_ollama(record: Mapping[str, Any]) -> Usage:
     return normalize_usage({"input_tokens": record.get("prompt_eval_count"), "output_tokens": record.get("eval_count"), "cost_usd": record.get("cost_usd"), "tool_calls": record.get("tool_calls"), "retries": record.get("retries"), "interventions": record.get("interventions")})
