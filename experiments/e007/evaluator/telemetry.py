@@ -41,9 +41,9 @@ def _digest(record: Mapping[str, Any]) -> str:
     except (TypeError, ValueError) as error: raise TelemetryError("provider_record_not_json_safe") from error
     return hashlib.sha256(raw).hexdigest()
 
-def normalize_usage(record: Mapping[str, Any], *, input_tokens="input_tokens", output_tokens="output_tokens", cost="cost_usd", tool_calls="tool_calls", retries="retries", interventions="interventions") -> Usage:
+def normalize_usage(record: Mapping[str, Any], *, input_tokens="input_tokens", output_tokens="output_tokens", cost="cost_usd", tool_calls="tool_calls", retries="retries", interventions="interventions", _raw_record: Mapping[str, Any] | None = None) -> Usage:
     if not isinstance(record, Mapping): raise TelemetryError("provider_record_must_be_object")
-    return Usage(_integer(record.get(input_tokens), "input_tokens"), _integer(record.get(output_tokens), "output_tokens"), _number(record.get(cost), "cost_usd"), _integer(record.get(tool_calls), "tool_calls"), _integer(record.get(retries), "retries"), _integer(record.get(interventions), "interventions"), _digest(record))
+    return Usage(_integer(record.get(input_tokens), "input_tokens"), _integer(record.get(output_tokens), "output_tokens"), _number(record.get(cost), "cost_usd"), _integer(record.get(tool_calls), "tool_calls"), _integer(record.get(retries), "retries"), _integer(record.get(interventions), "interventions"), _digest(_raw_record if _raw_record is not None else record))
 
 def normalize_openai_compatible(record: Mapping[str, Any]) -> Usage:
     usage = record.get("usage")
@@ -54,10 +54,10 @@ def normalize_openai_compatible(record: Mapping[str, Any]) -> Usage:
         nested = usage.get(provider)
         if direct is not None and nested is not None and direct != nested:
             raise TelemetryError(f"contradictory_{canonical}")
-    return normalize_usage({"input_tokens": usage.get("prompt_tokens", record.get("input_tokens")), "output_tokens": usage.get("completion_tokens", record.get("output_tokens")), "cost_usd": record.get("cost_usd"), "tool_calls": record.get("tool_calls"), "retries": record.get("retries"), "interventions": record.get("interventions")})
+    return normalize_usage({"input_tokens": usage.get("prompt_tokens", record.get("input_tokens")), "output_tokens": usage.get("completion_tokens", record.get("output_tokens")), "cost_usd": record.get("cost_usd"), "tool_calls": record.get("tool_calls"), "retries": record.get("retries"), "interventions": record.get("interventions")}, _raw_record=record)
 
 def normalize_ollama(record: Mapping[str, Any]) -> Usage:
-    return normalize_usage({"input_tokens": record.get("prompt_eval_count"), "output_tokens": record.get("eval_count"), "cost_usd": record.get("cost_usd"), "tool_calls": record.get("tool_calls"), "retries": record.get("retries"), "interventions": record.get("interventions")})
+    return normalize_usage({"input_tokens": record.get("prompt_eval_count"), "output_tokens": record.get("eval_count"), "cost_usd": record.get("cost_usd"), "tool_calls": record.get("tool_calls"), "retries": record.get("retries"), "interventions": record.get("interventions")}, _raw_record=record)
 
 
 def preserve_raw_trace(source, destination, *, max_bytes: int = 64 * 1024 * 1024) -> dict[str, Any]:
