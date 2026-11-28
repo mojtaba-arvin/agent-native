@@ -1,0 +1,61 @@
+"""Fail-closed OCI evaluator adapter; no oracle implementation is included."""
+from __future__ import annotations
+import argparse, hashlib, json, re, subprocess
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+class AdapterError(ValueError): pass
+DIGEST_IMAGE=re.compile(r"^[A-Za-z0-9./:_-]+@sha256:[a-f0-9]{64}$")
+@dataclass(frozen=True)
+class SandboxLimits:
+    cpus: float=2.0
+    memory: str="4g"
+    pids: int=128
+    wall_seconds: int=900
+
+def validate_run_lock(lock: dict[str,Any]):
+    required={"schema_version","model_id","tool_policy_sha256","context_limit","agent_image","evaluator_image","oracle_version","evaluator_command"}
+    if not isinstance(lock,dict) or set(lock)!=required: raise AdapterError("run_lock_fields_invalid")
+    if lock["schema_version"]!=1: raise AdapterError("unsupported_run_lock")
+    for field in ("agent_image","evaluator_image"):
+        if not isinstance(lock[field],str) or not DIGEST_IMAGE.fullmatch(lock[field]): raise AdapterError(f"{field}_must_be_digest_pinned")
+    if not isinstance(lock["model_id"],str) or not lock["model_id"].strip(): raise AdapterError("model_id_must_be_exact")
+    if not isinstance(lock["tool_policy_sha256"],str) or not re.fullmatch(r"[a-f0-9]{64}",lock["tool_policy_sha256"]): raise AdapterError("tool_policy_sha256_invalid")
+    if type(lock["context_limit"]) is not int or lock["context_limit"]<1: raise AdapterError("context_limit_invalid")
+    if not isinstance(lock["oracle_version"],str) or not lock["oracle_version"].strip(): raise AdapterError("oracle_version_required")
+    if not isinstance(lock["evaluator_command"],list) or not lock["evaluator_command"] or any(not isinstance(x,str) or not x for x in lock["evaluator_command"]): raise AdapterError("evaluator_command_must_be_argv")
+
+def build_evaluator_command(*,image:str,candidate:Path,oracle:Path,output:Path,command:list[str],limits:SandboxLimits=SandboxLimits()):
+    if not DIGEST_IMAGE.fullmatch(image): raise AdapterError("evaluator_image_must_be_digest_pinned")
+    candidate=candidate.resolve(strict=True); oracle=oracle.resolve(strict=True)
+    if not candidate.is_file() or not oracle.is_file(): raise AdapterError("candidate_and_oracle_must_be_regular_files")
+    cs,os_=candidate.stat(),oracle.stat()
+    if candidate==oracle or (cs.st_dev,cs.st_ino)==(os_.st_dev,os_.st_ino): raise AdapterError("candidate_and_oracle_must_be_distinct")
+    if limits.cpus<=0 or limits.pids<1 or limits.wall_seconds<1: raise AdapterError("sandbox_limits_invalid")
+    output=output.absolute(); output.mkdir(parents=True,exist_ok=True)
+    return ["docker","run","--rm","--pull=never","--network=none","--read-only","--cap-drop=ALL","--security-opt=no-new-privileges:true","--pids-limit",str(limits.pids),"--memory",limits.memory,"--cpus",str(limits.cpus),"--tmpfs","/tmp:rw,noexec,nosuid,nodev,size=64m","--mount",f"type=bind,src={candidate},dst=/input/candidate,readonly","--mount",f"type=bind,src={oracle},dst=/evaluator/oracle,readonly","--mount",f"type=bind,src={output},dst=/output","--workdir","/output",image,*command]
+
+def classify_evaluator_exit(return_code:int|None,*,timed_out:bool=False):
+    if timed_out:return "evaluator_timeout"
+    if return_code is None:return "evaluator_not_started"
+    return "evaluator_passed" if return_code==0 else "evaluator_failed"
+
+def run_evaluator(command:list[str],*,timeout:int):
+    if timeout<1: raise AdapterError("timeout_must_be_positive")
+    try:
+        p=subprocess.run(command,capture_output=True,text=True,timeout=timeout,check=False); status=classify_evaluator_exit(p.returncode); code=p.returncode; stdout=p.stdout; stderr=p.stderr
+    except subprocess.TimeoutExpired as e:
+        status=classify_evaluator_exit(None,timed_out=True); code=None
+        stdout=e.stdout.decode(errors="replace") if isinstance(e.stdout,bytes) else (e.stdout or "")
+        stderr=e.stderr.decode(errors="replace") if isinstance(e.stderr,bytes) else (e.stderr or "")
+    return {"status":status,"return_code":code,"stdout_sha256":hashlib.sha256(stdout.encode()).hexdigest(),"stderr_sha256":hashlib.sha256(stderr.encode()).hexdigest(),"stdout":stdout[-65536:],"stderr":stderr[-65536:]}
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__); p.add_argument("--lock",type=Path,required=True); p.add_argument("--candidate",type=Path,required=True); p.add_argument("--oracle",type=Path,required=True); p.add_argument("--output",type=Path,required=True); p.add_argument("--execute",action="store_true"); a=p.parse_args()
+    lock=json.loads(a.lock.read_text(encoding="utf-8")); validate_run_lock(lock)
+    command=build_evaluator_command(image=lock["evaluator_image"],candidate=a.candidate,oracle=a.oracle,output=a.output,command=lock["evaluator_command"])
+    if not a.execute: print(json.dumps({"status":"prepared_not_executed","argv":command},indent=2)); return
+    result=run_evaluator(command,timeout=900); print(json.dumps(result,indent=2))
+    if result["status"]!="evaluator_passed": raise SystemExit(1)
+if __name__=="__main__": main()
