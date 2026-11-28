@@ -28,6 +28,7 @@ def validate_run_lock(lock: dict[str,Any]):
 
 def build_evaluator_command(*,image:str,candidate:Path,oracle:Path,output:Path,command:list[str],limits:SandboxLimits=SandboxLimits()):
     if not DIGEST_IMAGE.fullmatch(image): raise AdapterError("evaluator_image_must_be_digest_pinned")
+    if candidate.is_symlink() or oracle.is_symlink(): raise AdapterError("candidate_and_oracle_must_not_be_symlinks")
     candidate=candidate.resolve(strict=True); oracle=oracle.resolve(strict=True)
     if not candidate.is_file() or not oracle.is_file(): raise AdapterError("candidate_and_oracle_must_be_regular_files")
     cs,os_=candidate.stat(),oracle.stat()
@@ -35,6 +36,16 @@ def build_evaluator_command(*,image:str,candidate:Path,oracle:Path,output:Path,c
     if limits.cpus<=0 or limits.pids<1 or limits.wall_seconds<1: raise AdapterError("sandbox_limits_invalid")
     output=output.absolute(); output.mkdir(parents=True,exist_ok=True)
     return ["docker","run","--rm","--pull=never","--network=none","--read-only","--cap-drop=ALL","--security-opt=no-new-privileges:true","--pids-limit",str(limits.pids),"--memory",limits.memory,"--cpus",str(limits.cpus),"--tmpfs","/tmp:rw,noexec,nosuid,nodev,size=64m","--mount",f"type=bind,src={candidate},dst=/input/candidate,readonly","--mount",f"type=bind,src={oracle},dst=/evaluator/oracle,readonly","--mount",f"type=bind,src={output},dst=/output","--workdir","/output",image,*command]
+
+def classify_trial_failure(*, agent_exit:int|None=None, agent_timed_out:bool=False, sandbox_ok:bool=True, evaluator_exit:int|None=None, evaluator_timed_out:bool=False):
+    """Keep agent, sandbox, and evaluator failures mutually distinguishable."""
+    if not sandbox_ok: return "sandbox_failure"
+    if evaluator_timed_out: return "evaluator_timeout"
+    if evaluator_exit is None: return "evaluator_not_started"
+    if evaluator_exit != 0: return "evaluator_failure"
+    if agent_timed_out: return "agent_timeout"
+    if agent_exit is None or agent_exit != 0: return "agent_failure"
+    return "completed"
 
 def classify_evaluator_exit(return_code:int|None,*,timed_out:bool=False):
     if timed_out:return "evaluator_timeout"
