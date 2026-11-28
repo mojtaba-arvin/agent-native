@@ -267,3 +267,5 @@ jobs:
           path: image-lock.json
           if-no-files-found: error
           retention-days: 90
+
+# Issue #311 disposable trigger probe: workflow-owned path change.
