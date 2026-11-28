@@ -39,6 +39,9 @@ def aggregate_trials(rows: list[dict[str,Any]], *, seed: int=0, bootstrap_sample
         groups[(row["candidate_id"],row["task_id"])].append(row)
     result=[]
     for (candidate,task),group in sorted(groups.items()):
+        orders=[row["randomized_order"] for row in group]
+        if len(set(orders)) != len(orders):
+            raise TrialError("duplicate_randomized_order_within_group")
         group.sort(key=lambda r:r["randomized_order"])
         accepted=sum(r["accepted"] for r in group); metrics={}
         for metric in ("input_tokens","output_tokens","tool_calls","retries","interventions","wall_seconds","cost_usd"):
