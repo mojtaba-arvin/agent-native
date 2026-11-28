@@ -121,10 +121,6 @@ def summarize(events):
                     or event[key] < 0
                 ):
                     raise ValueError(f"invalid_{key}")
-        if event["event_type"] == "model_usage" and any(
-            key not in event for key in token_fields
-        ):
-            raise ValueError("model_usage_requires_token_counts")
         if "cost_usd" in event:
             if event["event_type"] != "model_usage":
                 raise ValueError("cost_usd_requires_model_usage_event")
