@@ -62,3 +62,11 @@ after the trial has ended.
 prepare_workspace.py only materializes public files. It does not launch a
 process, apply namespaces, restrict system calls, isolate networking, enforce
 resource limits, or prevent filesystem access. It is not a process sandbox.
+
+
+The adapter CLI requires explicit workspace, candidate, oracle, output, and lock
+paths. Its boundary preflight reuses the owner-only oracle custody checks in
+boundary.py before constructing the container command. The output bind mount
+must reside on a runner filesystem with an externally enforced quota; Docker
+CPU/RAM/PID flags do not themselves impose a host disk quota. The outer runner
+must enforce the wall-clock timeout and destroy the container after each trial.
