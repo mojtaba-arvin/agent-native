@@ -6,9 +6,12 @@ import unittest
 from pathlib import Path
 
 try:
-    from evaluator.boundary import EvaluatorBoundaryError, validate_candidate_continuity, verify_evaluator_boundary
+    import evaluator.boundary as boundary_module
 except ModuleNotFoundError:
-    from boundary import EvaluatorBoundaryError, validate_candidate_continuity, verify_evaluator_boundary
+    import boundary as boundary_module
+EvaluatorBoundaryError = boundary_module.EvaluatorBoundaryError
+validate_candidate_continuity = boundary_module.validate_candidate_continuity
+verify_evaluator_boundary = boundary_module.verify_evaluator_boundary
 
 
 class EvaluatorBoundaryTests(unittest.TestCase):
@@ -73,7 +76,7 @@ class EvaluatorBoundaryTests(unittest.TestCase):
         if os.name == "posix":
             from unittest.mock import patch
 
-            with patch("evaluator.boundary.os.geteuid", return_value=self.oracle.stat().st_uid + 1):
+            with patch.object(boundary_module.os, "geteuid", return_value=self.oracle.stat().st_uid + 1):
                 with self.assertRaises(EvaluatorBoundaryError):
                     verify_evaluator_boundary(self.workspace, self.candidate, self.oracle)
 
