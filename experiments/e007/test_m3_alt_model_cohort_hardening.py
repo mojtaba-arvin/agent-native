@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+# Regression coverage for fail-closed bootstrap and immutable offline verification.
+
 import hashlib
 import json
 import tempfile
