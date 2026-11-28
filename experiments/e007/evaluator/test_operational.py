@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -31,6 +33,8 @@ class TelemetryTests(unittest.TestCase):
         self.assertEqual((usage.input_tokens, usage.output_tokens), (12, 7))
         self.assertEqual(usage.as_dict()["total_tokens"], 19)
         self.assertIsNone(usage.cost_usd)
+        raw = {"usage": {"prompt_tokens": 12, "completion_tokens": 7}}
+        self.assertEqual(usage.raw_sha256, hashlib.sha256(json.dumps(raw, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest())
 
     def test_ollama_usage_does_not_invent_cost_or_tool_counts(self):
         usage = normalize_ollama({"prompt_eval_count": 8, "eval_count": 4})
