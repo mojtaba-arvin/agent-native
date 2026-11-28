@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "E-005 raw trial trace record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["run_id", "sequence", "timestamp", "protocol", "disclosure", "request", "response", "duration_ms", "request_sha256", "response_sha256"],
+  "properties": {
+    "run_id": {"type": "string", "minLength": 1},
+    "sequence": {"type": "integer", "minimum": 0},
+    "timestamp": {"type": "string", "format": "date-time"},
+    "protocol": {"enum": ["structured_native", "json_rpc", "mcp_compatible", "cli_workflow"]},
+    "disclosure": {"enum": ["upfront", "progressive"]},
+    "request": {},
+    "response": {},
+    "duration_ms": {"type": "number", "minimum": 0},
+    "request_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "response_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+  }
+}
