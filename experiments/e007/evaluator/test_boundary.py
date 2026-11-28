@@ -5,7 +5,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from evaluator.boundary import EvaluatorBoundaryError, validate_candidate_continuity, verify_evaluator_boundary
+try:
+    from evaluator.boundary import EvaluatorBoundaryError, validate_candidate_continuity, verify_evaluator_boundary
+except ModuleNotFoundError:
+    from boundary import EvaluatorBoundaryError, validate_candidate_continuity, verify_evaluator_boundary
 
 
 class EvaluatorBoundaryTests(unittest.TestCase):
