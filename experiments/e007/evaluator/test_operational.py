@@ -141,12 +141,17 @@ class EvaluatorAdapterTests(unittest.TestCase):
     def test_command_is_networkless_and_readonly(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            candidate = root / "candidate.json"
-            oracle = root / "oracle.json"
+            workspace = root / "workspace"
+            private = root / "evaluator-private"
+            workspace.mkdir()
+            private.mkdir(mode=0o700)
+            candidate = workspace / "candidate.json"
+            oracle = private / "oracle.json"
             candidate.write_text("{}")
             oracle.write_text("{}")
+            oracle.chmod(0o600)
             command = build_evaluator_command(
-                image=self.lock()["evaluator_image"], candidate=candidate,
+                image=self.lock()["evaluator_image"], workspace=workspace, candidate=candidate,
                 oracle=oracle, output=root / "out", command=["python", "evaluate.py"],
                 limits=SandboxLimits(),
             )
@@ -166,7 +171,7 @@ class EvaluatorAdapterTests(unittest.TestCase):
             oracle.write_text("{}")
             with self.assertRaisesRegex(AdapterError, "must_not_be_symlinks"):
                 build_evaluator_command(
-                    image=self.lock()["evaluator_image"], candidate=link,
+                    image=self.lock()["evaluator_image"], workspace=workspace, candidate=link,
                     oracle=oracle, output=root / "out", command=["python", "evaluate.py"],
                 )
 
