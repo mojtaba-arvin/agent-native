@@ -5,7 +5,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from boundary import verify_evaluator_boundary
+try:
+    from .boundary import verify_evaluator_boundary
+except ImportError:  # direct script execution
+    from boundary import verify_evaluator_boundary
 
 class AdapterError(ValueError): pass
 DIGEST_IMAGE=re.compile(r"^[A-Za-z0-9./:_-]+@sha256:[a-f0-9]{64}$")
