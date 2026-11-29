@@ -43,6 +43,11 @@ if ! grep -q 'proposal_mode' "$WORKTREE/experiments/e009/local_agent.py" ||
   exit 78
 fi
 
+# The legacy Second Light entry point delegates here. Re-run the exact
+# gateway and provider-adapter security regressions before the first model call.
+python -m unittest discover -s "$WORKTREE/experiments/e009" -p 'test_agent_gateway.py' -v
+python -m unittest discover -s "$WORKTREE/experiments/e009" -p 'test_local_agent.py' -v
+
 OUTPUT_ROOT="${FACTORIAL_OUTPUT_DIR:-/tmp/agent-native-e007-factorial-${GITHUB_RUN_ID:-local}}"
 case "$OUTPUT_ROOT" in
   "$ROOT"|"$ROOT"/*) echo "Refusing output inside repository: $OUTPUT_ROOT" >&2; exit 78 ;;
