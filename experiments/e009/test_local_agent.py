@@ -359,7 +359,6 @@ class LocalAgentRunnerTests(unittest.TestCase):
                 self.assertEqual(result["tool_calls"], len(calls))
                 self.assertEqual(result["input_tokens"], 40 * len(calls) + 45)
                 self.assertEqual(result["output_tokens"], 4 * len(calls) + 80)
-                self.assertEqual(result["output_tokens"], 4 * len(calls) + 80)
                 self.assertEqual(
                     result["verification"]["added_operation"],
                     "get_item_by_normalized_name",
