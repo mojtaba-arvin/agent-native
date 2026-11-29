@@ -146,8 +146,10 @@ class FactorialDispatchTests(unittest.TestCase):
         model_call = 'python "$WORKTREE/experiments/e007/eval_runner.py"'
         self.assertIn("test_agent_gateway.py", script)
         self.assertIn("test_local_agent.py", script)
+        self.assertIn("test_delta_materializer.py", script)
         self.assertLess(script.index("test_agent_gateway.py"), script.index(model_call))
         self.assertLess(script.index("test_local_agent.py"), script.index(model_call))
+        self.assertLess(script.index("test_delta_materializer.py"), script.index(model_call))
 
     def test_pilot_shell_entrypoint_passes_bash_syntax_check(self):
         script = Path(__file__).parent / "run_factorial_pilot.sh"
