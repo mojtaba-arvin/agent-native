@@ -929,6 +929,7 @@ def run_eval(args: argparse.Namespace) -> dict:
             "--max-output-tokens", str(args.max_output_tokens),
             "--max-tool-calls", str(args.max_tool_calls),
             "--max-wall-seconds", str(args.max_wall_seconds),
+            "--deadline-monotonic", str(attempt_deadline),
             "--num-ctx", str(args.num_ctx),
             "--num-predict", str(args.num_predict),
             "--temperature", str(args.temperature),
@@ -939,6 +940,7 @@ def run_eval(args: argparse.Namespace) -> dict:
         stderr = ""
         return_code = None
         process_started = time.monotonic()
+        attempt_deadline = process_started + args.max_wall_seconds
         try:
             completed = subprocess.run(
                 command,
