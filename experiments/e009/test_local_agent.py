@@ -354,8 +354,11 @@ class LocalAgentRunnerTests(unittest.TestCase):
                 self.assertNotIn("Session surface JSON:\\n", first_prompt)
                 self.assertEqual(result["status"], "candidate_verified_locally")
                 self.assertTrue(result["compaction_enabled"])
+                self.assertIsNone(result["sandbox_dir"])
+                self.assertIsNone(result["apply_result"])
                 self.assertEqual(result["tool_calls"], len(calls))
                 self.assertEqual(result["input_tokens"], 40 * len(calls) + 45)
+                self.assertEqual(result["output_tokens"], 4 * len(calls) + 80)
                 self.assertEqual(result["output_tokens"], 4 * len(calls) + 80)
                 self.assertEqual(
                     result["verification"]["added_operation"],
@@ -991,7 +994,7 @@ class LocalAgentRunnerTests(unittest.TestCase):
         )
         self.assertEqual(compacted[:2], base)
         self.assertEqual(len(compacted), 3)
-        ledger = json.loads(compacted[2]["content"].split("\\n", 1)[1])
+        ledger = json.loads(compacted[2]["content"].split("\n", 1)[1])
         self.assertEqual(ledger["tool_sequence"], ["service.inspect"])
         self.assertEqual(
             ledger["recent_tool_outcomes"],
