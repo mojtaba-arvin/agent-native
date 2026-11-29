@@ -12,7 +12,6 @@ class CIWorkflowContractTests(unittest.TestCase):
     def test_t16_image_is_scoped_but_manual_and_task_branch_paths_remain(self):
         workflow = self.read(".github/workflows/t16-image.yml")
         self.assertIn("pull_request:\n    paths:", workflow)
-        self.assertIn('" .github/workflows/t16-image.yml"', workflow.replace('"', '"', 1)) if False else None
         self.assertIn('".github/workflows/t16-image.yml"', workflow)
         self.assertIn('"experiments/e002/t16/**"', workflow)
         self.assertIn('"experiments/e002/go/**"', workflow)
