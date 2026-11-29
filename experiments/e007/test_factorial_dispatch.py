@@ -137,6 +137,18 @@ class FactorialDispatchTests(unittest.TestCase):
         self.assertIn('MAX_WALL="$(printf \'%s\\n\' "$row" | cut -f15)"', script)
         self.assertIn(r"printf '%s\t%s\t%s\t%s\t%s\n'", script)
 
+    def test_second_light_compatibility_entrypoint_cannot_bypass_factorial_runner(self):
+        legacy = (Path(__file__).parent / "run_second_light.sh").read_text(encoding="utf-8")
+        self.assertIn('exec bash "$(dirname "$0")/run_factorial_pilot.sh" "$@"', legacy)
+
+    def test_factorial_runner_runs_gateway_security_regressions_before_model_calls(self):
+        script = (Path(__file__).parent / "run_factorial_pilot.sh").read_text(encoding="utf-8")
+        model_call = 'python "$WORKTREE/experiments/e007/eval_runner.py"'
+        self.assertIn("test_agent_gateway.py", script)
+        self.assertIn("test_local_agent.py", script)
+        self.assertLess(script.index("test_agent_gateway.py"), script.index(model_call))
+        self.assertLess(script.index("test_local_agent.py"), script.index(model_call))
+
     def test_pilot_shell_entrypoint_passes_bash_syntax_check(self):
         script = Path(__file__).parent / "run_factorial_pilot.sh"
         completed = subprocess.run(
