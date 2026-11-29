@@ -285,10 +285,37 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
                 request_id="recovered-runtime-smoke",
             )
             self.assertEqual(runtime_result.status_code, 200)
-            replay = recovered.apply(
-                proposal, self._authorized_context(proposal, "restart-replay")
+            gateway = AgentNativeGateway("upfront", apply_callback=recovered.apply)
+            inspected = self._call(
+                gateway, "service.inspect", {"service_id": "catalog"}, "recovery-inspect"
             )
-            self.assertTrue(replay["replayed"])
+            for operation in inspected["result"]["operations"]:
+                self._call(
+                    gateway, "service.inspect",
+                    {"service_id": "catalog", "operation": operation["name"]},
+                    f"recovery-inspect-{operation['name']}",
+                )
+            proposal_response = self._call(gateway, "service.propose", {
+                "service_id": "catalog",
+                "base_revision": inspected["result"]["revision"],
+                "ir": proposal["ir"],
+            }, "recovery-propose")
+            change_set_id = proposal_response["result"]["change_set_id"]
+            self._call(
+                gateway, "service.validate", {"change_set_id": change_set_id},
+                "recovery-validate",
+            )
+            self._call(
+                gateway, "service.plan", {"change_set_id": change_set_id},
+                "recovery-plan",
+            )
+            replay = self._call(
+                gateway, "service.apply", {"change_set_id": change_set_id},
+                "recovery-replay",
+            )
+            self.assertTrue(replay["ok"])
+            self.assertTrue(replay["result"]["replayed"])
+            self.assertTrue(replay["result"]["recovered"])
             self.assertEqual(len([
                 event for event in recovered.audit_sink.list_events()
                 if event["operation"] == "service.apply"
