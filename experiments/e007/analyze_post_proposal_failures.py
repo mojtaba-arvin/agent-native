@@ -63,6 +63,65 @@ def _log_observations(archive: zipfile.ZipFile) -> dict:
     }
 
 
+def _proposal_integrity(calls: list[dict]) -> dict:
+    base = next((
+        call for call in calls
+        if call["tool"] == "service.inspect" and call["ok"] is True
+        and isinstance(call["arguments"], dict)
+        and "service_id" in call["arguments"] and "operation" not in call["arguments"]
+    ), None)
+    if base is None:
+        return {"available": False}
+    base_result = base.get("_result") or {}
+    overview = base_result.get("operations") or []
+    operation_names = [item.get("name") for item in overview]
+    inspected = {}
+    for call in calls:
+        args = call.get("arguments") or {}
+        result = call.get("_result") or {}
+        operation = args.get("operation")
+        if call["tool"] == "service.inspect" and call["ok"] is True and operation and isinstance(result.get("operation"), dict):
+            inspected[operation] = result["operation"]
+    proposal_call = next((
+        call for call in reversed(calls)
+        if call["tool"] in {"service.propose", "service.propose_delta"} and call["ok"] is True
+    ), None)
+    if proposal_call is None:
+        return {
+            "available": True, "all_existing_operations_inspected": all(name in inspected for name in operation_names),
+            "inspected_operation_count": len(inspected), "expected_operation_count": len(operation_names),
+            "accepted_proposal_present": False,
+        }
+    proposal = proposal_call.get("arguments") or {}
+    ir = proposal.get("ir") or {}
+    existing = [inspected[name] for name in operation_names if name in inspected]
+    operations = ir.get("operations") or []
+    exact_service = ir.get("service") == base_result.get("service")
+    exact_types = ir.get("types") == base_result.get("types")
+    exact_existing_operations = len(existing) == len(operation_names) and operations[:len(operation_names)] == existing
+    appended_one_operation = len(operations) == len(operation_names) + 1
+    import hashlib
+    canonical = json.dumps(proposal, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    calculated_hash = hashlib.sha256(canonical).hexdigest()
+    gateway_hash = proposal_call.get("change_set_id")
+    return {
+        "available": True,
+        "all_existing_operations_inspected": len(existing) == len(operation_names),
+        "inspected_operation_count": len(existing),
+        "expected_operation_count": len(operation_names),
+        "service_preserved_exactly": exact_service,
+        "types_preserved_exactly": exact_types,
+        "existing_operation_objects_preserved_in_order": exact_existing_operations,
+        "exactly_one_operation_appended": appended_one_operation,
+        "proposal_ir_version": ir.get("ir_version"),
+        "calculated_change_set_id": calculated_hash,
+        "gateway_change_set_id": gateway_hash,
+        "change_set_hash_matches_gateway": calculated_hash == gateway_hash,
+        "exact_preservation_verified": exact_service and exact_types and exact_existing_operations
+            and appended_one_operation and ir.get("ir_version") == 1 and len(existing) == len(operation_names),
+    }
+
+
 def analyze_artifact(path: str | Path) -> dict:
     path = Path(path)
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -87,8 +146,10 @@ def analyze_artifact(path: str | Path) -> dict:
             "ok": response.get("ok"),
             "diagnostics": diagnostics,
             "change_set_id": change_set_id,
+            "_result": response.get("result"),
         })
 
+    proposal_audit = _proposal_integrity(calls)
     accepted = [
         call["change_set_id"] for call in calls
         if call["tool"] in {"service.propose", "service.propose_delta"}
@@ -127,6 +188,7 @@ def analyze_artifact(path: str | Path) -> dict:
         "tool_call_count": len(calls),
         "provider_completed_response_count": len(provider),
         "accepted_proposal_change_set_ids": accepted,
+        "proposal_audit": proposal_audit,
         "validation_calls": validation_count,
         "plan_calls": plan_count,
         "apply_calls": apply_count,
