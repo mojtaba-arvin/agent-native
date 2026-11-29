@@ -89,5 +89,54 @@ class PostProposalAnalysisTests(unittest.TestCase):
         self.assertFalse(report["ollama_log"]["oom_marker_present"])
 
 
+    def test_exact_proposal_preservation_and_gateway_hash_are_recomputed(self):
+        import hashlib
+
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "artifact.zip"
+            service = {"name": "Catalog", "version": "1"}
+            types = [{"name": "Item", "fields": [{"name": "id", "type": "UUID"}]}]
+            existing = {
+                "name": "get_item", "method": "GET", "path": "/items/{id}",
+                "input": [{"name": "id", "source": "path", "type": "UUID"}],
+                "output": "Item", "errors": ["NotFound"],
+                "validation": [], "effects": ["repository.read"], "capability": "items.read",
+            }
+            added = {
+                "name": "get_item_by_name", "method": "GET", "path": "/items/by-name/{name}",
+                "input": [{"name": "name", "source": "path", "type": "String"}],
+                "output": "Item", "errors": ["NotFound"],
+                "validation": ["name.non_empty"], "effects": ["repository.read"], "capability": "items.read",
+            }
+            proposal = {
+                "service_id": "catalog", "base_revision": "b" * 64,
+                "ir": {"ir_version": 1, "service": service, "types": types, "operations": [existing, added]},
+            }
+            digest = hashlib.sha256(
+                json.dumps(proposal, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            ).hexdigest()
+            trace = [
+                {"sequence": 1, "request": {"tool": "service.inspect", "arguments": {"service_id": "catalog"}},
+                 "response": {"ok": True, "diagnostics": [], "result": {
+                     "service": service, "types": types, "operations": [{"name": "get_item"}],
+                 }}},
+                {"sequence": 2, "request": {"tool": "service.inspect", "arguments": {"service_id": "catalog", "operation": "get_item"}},
+                 "response": {"ok": True, "diagnostics": [], "result": {"operation": existing}}},
+                {"sequence": 3, "request": {"tool": "service.propose", "arguments": proposal},
+                 "response": {"ok": True, "diagnostics": [], "result": {"change_set_id": digest}}},
+            ]
+            write_artifact(path, result={
+                "eval_run_id": "preservation-test",
+                "budget": {"actual": {"wall_seconds": 1}, "limits": {"max_total_wall_seconds": 10}},
+                "failure_classes": {}, "source": {"revision": "f" * 40},
+            }, run={"run_id": "run-preservation"}, trace=trace, log="")
+            report = analyze_artifact(path)
+        audit = report["proposal_audit"]
+        self.assertTrue(audit["exact_preservation_verified"])
+        self.assertTrue(audit["change_set_hash_matches_gateway"])
+        self.assertEqual(audit["inspected_operation_count"], 1)
+        self.assertEqual(audit["gateway_change_set_id"], digest)
+
+
 if __name__ == "__main__":
     unittest.main()
