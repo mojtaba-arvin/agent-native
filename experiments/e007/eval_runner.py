@@ -919,6 +919,12 @@ def run_eval(args: argparse.Namespace) -> dict:
         before = set(agent_root.iterdir())
         process_started = time.monotonic()
         attempt_deadline = process_started + args.max_wall_seconds
+        wall_before = _budget_snapshot(run_results, budget)["wall_seconds"]
+        aggregate_remaining = max(0.0, budget["max_total_wall_seconds"] - wall_before)
+        runner_timeout = min(
+            args.max_wall_seconds + RUNNER_CLEANUP_GRACE_SECONDS,
+            aggregate_remaining,
+        )
         command = [
             sys.executable,
             str(E009_ROOT / "local_agent.py"),
@@ -947,7 +953,7 @@ def run_eval(args: argparse.Namespace) -> dict:
                 cwd=ROOT,
                 text=True,
                 capture_output=True,
-                timeout=args.max_wall_seconds + RUNNER_CLEANUP_GRACE_SECONDS,
+                timeout=runner_timeout,
                 check=False,
             )
             stdout = _captured_text(completed.stdout)
