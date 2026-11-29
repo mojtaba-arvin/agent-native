@@ -193,12 +193,43 @@ class SandboxApplyCoordinator:
             raise ValueError("sandbox_apply_contract_not_preserved")
 
         revision = digest(ir)
-        if self.applied_revision == revision and self._applied_result is not None:
-            return {**self._applied_result, "replayed": True}
-
         request_id = context.get("request_id")
         if not isinstance(request_id, str) or not request_id:
             raise ValueError("sandbox_apply_request_id_required")
+
+        has_apply_grant = any(
+            grant.principal_id == self.identity.principal_id
+            and grant.tenant_id == self.identity.tenant_id
+            and grant.capability == APPLY_CAPABILITY
+            for grant in self.identity.grants
+        )
+        if not has_apply_grant:
+            raise ValueError("sandbox_apply_authorization_denied")
+
+        expected_proposal = {
+            "service_id": "catalog",
+            "base_revision": digest(self.initial_ir),
+            "ir": ir,
+        }
+        expected_authorization = {
+            "authority": "agent-native.e005.interface",
+            "decision": "allow",
+            "change_set_id": digest(expected_proposal),
+            "service_id": "catalog",
+            "base_revision": digest(self.initial_ir),
+            "candidate_revision": revision,
+            "validated": True,
+            "planned": True,
+            "will_mutate": True,
+            "will_deploy": False,
+            "human_approval_required": False,
+            "effects": ["repository.read"],
+        }
+        if context.get("sandbox_apply_authorization") != expected_authorization:
+            raise ValueError("sandbox_apply_authorization_required")
+
+        if self.applied_revision == revision and self._applied_result is not None:
+            return {**self._applied_result, "replayed": True}
 
         # Smoke the candidate without writing an audit record. A failed
         # candidate must not look like an applied revision in the durable log.
@@ -228,8 +259,8 @@ class SandboxApplyCoordinator:
             "principal_id": self.identity.principal_id,
             "tenant_id": self.identity.tenant_id,
             "operation": "service.apply",
-            "resource": "catalog",
-            "requested_effects": ["service.apply"],
+            "resource": f"catalog@{revision}",
+            "requested_effects": [APPLY_CAPABILITY],
             "decision": "allow",
             "reason_code": "ISOLATED_SANDBOX_APPLY",
             "request_id": request_id,
