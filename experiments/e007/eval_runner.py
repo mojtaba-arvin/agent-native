@@ -917,6 +917,8 @@ def run_eval(args: argparse.Namespace) -> dict:
             break
 
         before = set(agent_root.iterdir())
+        process_started = time.monotonic()
+        attempt_deadline = process_started + args.max_wall_seconds
         command = [
             sys.executable,
             str(E009_ROOT / "local_agent.py"),
@@ -939,8 +941,6 @@ def run_eval(args: argparse.Namespace) -> dict:
         stdout = ""
         stderr = ""
         return_code = None
-        process_started = time.monotonic()
-        attempt_deadline = process_started + args.max_wall_seconds
         try:
             completed = subprocess.run(
                 command,
