@@ -15,6 +15,7 @@ import os
 import subprocess
 import socket
 import threading
+import select
 import sys
 import time
 import uuid
@@ -128,8 +129,20 @@ def validate_ollama_endpoint(value: str) -> tuple[str, int]:
 def provider_chat(
     endpoint: tuple[str, int],
     payload: dict,
-    timeout: float,
+    timeout: float | None = None,
+    *,
+    deadline: float | None = None,
 ) -> dict:
+    # A shared absolute deadline always wins over a per-socket timeout. Every
+    # provider turn receives the same monotonic deadline; a retry/next turn
+    # cannot mint a fresh request budget.
+    if deadline is not None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise AgentRunError("provider_deadline_exceeded")
+        timeout = remaining if timeout is None else min(timeout, remaining)
+    if timeout is None or not math.isfinite(timeout) or timeout <= 0:
+        raise AgentRunError("provider_deadline_exceeded")
     host, port = endpoint
     connection = HTTPConnection(host, port, timeout=timeout)
     deadline_expired = threading.Event()
@@ -164,11 +177,11 @@ def provider_chat(
             body=canonical_json(payload),
             headers={"Content-Type": "application/json", "Connection": "close"},
         )
-        if deadline_expired.is_set():
+        if deadline_expired.is_set() or (deadline is not None and time.monotonic() >= deadline):
             raise AgentRunError("provider_deadline_exceeded")
         response = connection.getresponse()
         raw = response.read(MAX_PROVIDER_BYTES + 1)
-        if deadline_expired.is_set():
+        if deadline_expired.is_set() or (deadline is not None and time.monotonic() >= deadline):
             raise AgentRunError("provider_deadline_exceeded")
         if len(raw) > MAX_PROVIDER_BYTES:
             raise AgentRunError("provider_response_too_large")
@@ -184,54 +197,124 @@ def provider_chat(
             raise AgentRunError(f"provider_http_{response.status}{suffix}")
         result = strict_json(raw)
     except AgentRunError:
-        if deadline_expired.is_set():
+        if deadline_expired.is_set() or (deadline is not None and time.monotonic() >= deadline):
             raise AgentRunError("provider_deadline_exceeded")
         raise
     except Exception as error:
-        if deadline_expired.is_set():
+        if deadline_expired.is_set() or (deadline is not None and time.monotonic() >= deadline):
             raise AgentRunError("provider_deadline_exceeded") from error
         raise AgentRunError("provider_transport_failure") from error
     finally:
         timer.cancel()
         connection.close()
+    if deadline is not None and time.monotonic() >= deadline:
+        raise AgentRunError("provider_deadline_exceeded")
     if not isinstance(result, dict):
         raise AgentRunError("provider_response_must_be_object")
     return result
 
+def _wait_for_pipe(fd: int, *, readable: bool, deadline: float) -> None:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise AgentRunError("wall_clock_budget_exhausted")
+    try:
+        ready = select.select([fd] if readable else [], [] if readable else [fd], [], remaining)
+    except (OSError, ValueError) as error:
+        raise AgentRunError("gateway_pipe_failure") from error
+    if not (ready[0] if readable else ready[1]):
+        raise AgentRunError("wall_clock_budget_exhausted")
 
-def read_gateway(process: subprocess.Popen) -> dict:
+
+def _kill_gateway(process: subprocess.Popen) -> None:
+    if process.poll() is None:
+        process.kill()
+    try:
+        process.wait(timeout=1)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def read_gateway(process: subprocess.Popen, deadline: float) -> dict:
     if process.stdout is None:
         raise AgentRunError("gateway_stdout_unavailable")
-    raw = process.stdout.readline(MAX_MESSAGE_BYTES + 1)
-    if not raw or len(raw) > MAX_MESSAGE_BYTES or not raw.endswith(b"\n"):
-        raise AgentRunError("gateway_response_missing_or_oversized")
-    value = strict_json(raw)
-    if not isinstance(value, dict):
-        raise AgentRunError("gateway_response_must_be_object")
-    return value
+    fd = process.stdout.fileno()
+    os.set_blocking(fd, False)
+    buffer = getattr(process, "_agent_native_stdout_buffer", bytearray())
+    try:
+        while True:
+            newline = buffer.find(bytes([10]))
+            if newline >= 0:
+                raw = bytes(buffer[:newline + 1])
+                del buffer[:newline + 1]
+                process._agent_native_stdout_buffer = buffer
+                if len(raw) > MAX_MESSAGE_BYTES:
+                    raise AgentRunError("gateway_response_missing_or_oversized")
+                value = strict_json(raw)
+                if not isinstance(value, dict):
+                    raise AgentRunError("gateway_response_must_be_object")
+                if time.monotonic() >= deadline:
+                    raise AgentRunError("wall_clock_budget_exhausted")
+                return value
+            if len(buffer) > MAX_MESSAGE_BYTES:
+                raise AgentRunError("gateway_response_missing_or_oversized")
+            _wait_for_pipe(fd, readable=True, deadline=deadline)
+            try:
+                chunk = os.read(fd, min(65536, MAX_MESSAGE_BYTES + 1 - len(buffer)))
+            except BlockingIOError:
+                continue
+            if not chunk:
+                raise AgentRunError("gateway_response_missing_or_oversized")
+            buffer.extend(chunk)
+    except AgentRunError as error:
+        if str(error) == "wall_clock_budget_exhausted":
+            _kill_gateway(process)
+        raise
 
 
-def gateway_exchange(process: subprocess.Popen, message: dict) -> dict:
+def gateway_exchange(process: subprocess.Popen, message: dict, deadline: float) -> dict:
     if process.stdin is None:
         raise AgentRunError("gateway_stdin_unavailable")
-    raw = canonical_json(message) + b"\n"
+    raw = canonical_json(message) + bytes([10])
     if len(raw) > MAX_MESSAGE_BYTES:
         raise AgentRunError("gateway_request_too_large")
-    process.stdin.write(raw)
-    process.stdin.flush()
-    return read_gateway(process)
+    fd = process.stdin.fileno()
+    os.set_blocking(fd, False)
+    offset = 0
+    try:
+        while offset < len(raw):
+            _wait_for_pipe(fd, readable=False, deadline=deadline)
+            try:
+                written = os.write(fd, raw[offset:])
+            except BlockingIOError:
+                continue
+            if written <= 0:
+                raise AgentRunError("gateway_stdin_unavailable")
+            offset += written
+        return read_gateway(process, deadline)
+    except AgentRunError as error:
+        if str(error) == "wall_clock_budget_exhausted":
+            _kill_gateway(process)
+        raise
 
-
-def close_gateway(process: subprocess.Popen | None) -> str | None:
+def close_gateway(process: subprocess.Popen | None, deadline: float | None = None) -> str | None:
     if process is None:
         return None
     if process.stdin and not process.stdin.closed:
-        process.stdin.close()
+        try:
+            process.stdin.close()
+        except OSError:
+            pass
+    remaining = 10.0 if deadline is None else max(0.0, deadline - time.monotonic())
     try:
-        process.wait(timeout=10)
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired("gateway_shutdown", 0)
+        process.wait(timeout=min(10.0, remaining))
     except subprocess.TimeoutExpired:
         process.kill()
-        process.wait(timeout=5)
+        try:
+            process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            return "gateway_shutdown_timeout"
     stderr = ""
     if process.stderr:
         stderr = process.stderr.read().decode("utf-8", errors="replace")[-2000:]
@@ -1095,7 +1178,7 @@ def run(args: argparse.Namespace) -> dict:
             stderr=subprocess.PIPE,
             env=clean_env,
         )
-        session = read_gateway(process)
+        session = read_gateway(process, deadline)
         if session.get("type") != "session" or session.get("protocol_version") != "0.1":
             raise AgentRunError("gateway_session_invalid")
         surface = session.get("surface")
@@ -1256,7 +1339,7 @@ def run(args: argparse.Namespace) -> dict:
                 "num_ctx": payload["options"]["num_ctx"],
                 "num_predict": payload["options"]["num_predict"],
             }
-            response = provider_chat(endpoint, payload, timeout=max(0.1, remaining))
+            response = provider_chat(endpoint, payload, deadline=deadline)
             message = response.get("message")
             if isinstance(message, dict):
                 calls_for_diagnostics = message.get("tool_calls")
@@ -1347,7 +1430,7 @@ def run(args: argparse.Namespace) -> dict:
                                 prevalidation_repair_attempts.add(repair_key)
                             nested = prevalidated
                         else:
-                            result = gateway_exchange(process, request)
+                            result = gateway_exchange(process, request, deadline)
                             if result.get("type") != "tool_result" or not isinstance(result.get("response"), dict):
                                 raise AgentRunError("gateway_tool_result_invalid")
                             nested = result["response"]
@@ -1512,7 +1595,7 @@ def run(args: argparse.Namespace) -> dict:
         record["status"] = "failed"
         record["failure"] = f"{type(error).__name__}:{str(error)[:400]}"
     finally:
-        gateway_error = close_gateway(process)
+        gateway_error = close_gateway(process, deadline=deadline)
         if gateway_error and record["status"] != "failed":
             record["status"] = "failed"
             record["failure"] = "gateway_shutdown_failed:" + gateway_error
