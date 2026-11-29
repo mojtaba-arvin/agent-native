@@ -699,7 +699,7 @@ class KernelHTTPServerTests(unittest.TestCase):
             self.assertEqual(invalid_trace[0], 400)
             self.assertEqual(invalid_trace[2]["error"]["code"], "INVALID_TRACE_ID")
 
-            duplicate_auth = self.raw_request(
+            duplicate_request = (
                 b"POST /items HTTP/1.1\r\n"
                 + f"Host: 127.0.0.1:{server.server_port}\r\n".encode()
                 + b"Authorization: Bearer factory-token-aaaaaaaaaaaaaaaa\r\n"
@@ -708,8 +708,20 @@ class KernelHTTPServerTests(unittest.TestCase):
                 + b"Idempotency-Key: prevalidation-duplicate-auth\r\n"
                 + b"Content-Length: 2\r\nConnection: close\r\n\r\n{}"
             )
-            self.assertEqual(duplicate_auth[0], 400)
-            self.assertIn("INVALID_HEADERS", duplicate_auth[2].decode("utf-8"))
+            with socket.create_connection(("127.0.0.1", server.server_port), timeout=5) as connection:
+                connection.sendall(duplicate_request)
+                connection.shutdown(socket.SHUT_WR)
+                chunks = []
+                while True:
+                    block = connection.recv(65536)
+                    if not block:
+                        break
+                    chunks.append(block)
+            duplicate_response = b"".join(chunks)
+            duplicate_head, _, duplicate_body = duplicate_response.partition(b"\r\n\r\n")
+            duplicate_status = int(duplicate_head.split(b"\r\n", 1)[0].split()[1])
+            self.assertEqual(duplicate_status, 400)
+            self.assertIn("INVALID_HEADERS", duplicate_body.decode("utf-8"))
 
             missing_auth = self.request(
                 "POST",
