@@ -223,7 +223,11 @@ class SandboxApplyCoordinator:
             "will_mutate": True,
             "will_deploy": False,
             "human_approval_required": False,
-            "effects": ["repository.read"],
+            "effects": sorted({
+                effect
+                for operation in ir["operations"]
+                for effect in operation["effects"]
+            }),
         }
         if context.get("sandbox_apply_authorization") != expected_authorization:
             raise ValueError("sandbox_apply_authorization_required")
