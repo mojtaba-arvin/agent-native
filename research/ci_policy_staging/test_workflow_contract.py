@@ -53,8 +53,9 @@ class CiPolicyStagingContractTests(unittest.TestCase):
         self.assertIn("**false**", audit)
         self.assertIn("not guaranteed as a hard merge prerequisite", audit)
         self.assertIn("Protect Main Branch", audit)
-        self.assertIn("bypass actors: none", audit)
-\n    def test_t16_workflows_are_path_scoped_and_keep_manual_dispatch(self):
+        self.assertIn("Bypass actors: none", audit)
+
+    def test_t16_workflows_are_path_scoped_and_keep_manual_dispatch(self):
         image = read_workflow("t16-image.yml")
         preflight = read_workflow("t16-preflight.yml")
         for workflow in (image, preflight):
