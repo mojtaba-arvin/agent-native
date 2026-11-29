@@ -19,8 +19,8 @@ class InspectionProgressionRegressionTests(unittest.TestCase):
         self.assertEqual(result["type"], "tool_result")
         return result["response"]
 
-    def inspect_service(self):
-        response = self.call("service-overview", {"service_id": "catalog"})
+    def inspect_service(self, request_id="service-overview"):
+        response = self.call(request_id, {"service_id": "catalog"})
         self.assertTrue(response["ok"])
         return response
 
@@ -87,7 +87,8 @@ class InspectionProgressionRegressionTests(unittest.TestCase):
         )
 
     def test_new_base_revision_resets_no_progress_repair_state(self):
-        self.inspect_service()
+        initial = self.inspect_service()
+        old_revision = initial["result"]["revision"]
         first_retry = self.call("initial-no-progress", {"service_id": "catalog"})
         self.assertEqual(first_retry["diagnostics"][0]["code"], "INSPECTION_OPERATION_REQUIRED")
         exhausted = self.call("initial-no-progress-repeat", {"service_id": "catalog"})
@@ -99,9 +100,12 @@ class InspectionProgressionRegressionTests(unittest.TestCase):
         # A changed trusted base is a new inspection state, not another retry
         # against the previous revision's exhausted remaining-operation set.
         self.gateway.interface.services["catalog"]["service"]["version"] = "2"
-        refreshed = self.inspect_service()
-        self.assertNotEqual(refreshed["result"]["revision"], self.gateway._inspected_revision)
-        self.assertEqual(self.gateway._service_inspection_repeat_attempts, set())
+        refreshed = self.inspect_service("new-base-revision")
+        self.assertNotEqual(refreshed["result"]["revision"], old_revision)
+        self.assertEqual(
+            self.gateway._service_inspection_repeat_attempts,
+            set(),
+        )
 
         retry = self.call("new-revision-no-progress", {"service_id": "catalog"})
         self.assertEqual(retry["diagnostics"][0]["code"], "INSPECTION_OPERATION_REQUIRED")
