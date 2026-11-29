@@ -40,6 +40,7 @@ from local_agent import (
     prevalidation_repair_key,
     _resolve_task_path,
     _compact_conversation,
+    _maybe_compact_conversation,
     _build_compaction_ledger,
     _compact_tool_outcome,
     _build_provider_tool_definitions,
@@ -345,12 +346,14 @@ class LocalAgentRunnerTests(unittest.TestCase):
                     top_p=1.0,
                     seed=7,
                     think=False,
+                    enable_compaction=True,
                 )
                 result = run(args)
                 first_prompt = Handler.request_payloads[0]["messages"][2]["content"]
                 self.assertTrue(first_prompt.startswith("Session surface JSON:\n"))
                 self.assertNotIn("Session surface JSON:\\n", first_prompt)
                 self.assertEqual(result["status"], "candidate_verified_locally")
+                self.assertTrue(result["compaction_enabled"])
                 self.assertEqual(result["tool_calls"], len(calls))
                 self.assertEqual(result["input_tokens"], 40 * len(calls) + 45)
                 self.assertEqual(result["output_tokens"], 4 * len(calls) + 80)
@@ -951,6 +954,49 @@ class LocalAgentRunnerTests(unittest.TestCase):
         self.assertEqual(response["result"]["base_revision"], self.inspected["revision"])
         self.assertNotIn("operations", response["result"])
         self.assertIn("service.propose_delta", response["next_actions"][0])
+
+    def test_compaction_is_disabled_by_default_and_preserves_raw_history(self):
+        messages = [
+            {"role": "system", "content": "system"},
+            {"role": "user", "content": "task"},
+            {"role": "assistant", "content": "raw assistant history"},
+            {"role": "tool", "content": "raw tool result"},
+        ]
+        compacted = _maybe_compact_conversation(
+            SimpleNamespace(),
+            messages,
+            messages[:2],
+            self.inspected,
+            self.inspected_operations,
+            ["service.inspect"],
+            [{"tool": "service.inspect", "ok": True}],
+        )
+        self.assertIs(compacted, messages)
+        self.assertEqual(compacted, messages)
+
+    def test_compaction_requires_explicit_opt_in_and_uses_gateway_ledger(self):
+        base = [
+            {"role": "system", "content": "system"},
+            {"role": "user", "content": "task"},
+        ]
+        messages = [*base, {"role": "assistant", "content": "raw history"}]
+        compacted = _maybe_compact_conversation(
+            SimpleNamespace(enable_compaction=True),
+            messages,
+            base,
+            self.inspected,
+            self.inspected_operations,
+            ["service.inspect"],
+            [{"tool": "service.inspect", "ok": True}],
+        )
+        self.assertEqual(compacted[:2], base)
+        self.assertEqual(len(compacted), 3)
+        ledger = json.loads(compacted[2]["content"].split("\\n", 1)[1])
+        self.assertEqual(ledger["tool_sequence"], ["service.inspect"])
+        self.assertEqual(
+            ledger["recent_tool_outcomes"],
+            [{"tool": "service.inspect", "ok": True}],
+        )
 
     def test_compaction_deduplicates_outcomes_and_preserves_latest_guidance(self):
         schema = {
