@@ -124,7 +124,6 @@ def read_gateway_surface(
     try:
         if process.stdout is None:
             raise RuntimeError("gateway_stdout_unavailable")
-        deadline = time.monotonic() + timeout
         raw = bytearray()
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ)
