@@ -118,3 +118,7 @@ The existing evidence is insufficient to select Go, Rust, WASI P2, or BEAM:
 5. The observed CPU values are not a basis for runtime elimination under the revised product envelope.
 
 No weighted winner is computed. The next decision-grade comparison must implement the agent/tool-control-plane request mix, the full failure semantics suite, and a controlled-host protocol before selecting a runtime. The four candidates remain research candidates; none is promoted to the product runtime.
+
+## T10 controlled-cgroup follow-up — 20 November 2026
+
+The T09 follow-up completed ten randomized repetitions for each of Go/net-http, Rust/Tokio + Hyper, WASI P2/Wasmtime, and Elixir/BEAM; all 40 passed only the narrow in-memory HTTP probe. The measured trade-offs and limitations are recorded in the [canonical T10 runtime decision](../../docs/T10_RUNTIME_DECISION.md), with the audit and branch reconciliation in [Issue #114's T10 audit](../../docs/issue-114-t10-runtime-decision.md). Source provenance is [workflow 44741277036](https://github.com/mojtaba-arvin/agent-native/actions/runs/44741277036) and [raw artifact 14630464028](https://github.com/mojtaba-arvin/agent-native/actions/runs/44741277036/artifacts/14630464028). These shared-host, closed-loop, 2-GiB diagnostic observations are not the registered T02 product cohort and do not select a runtime.
