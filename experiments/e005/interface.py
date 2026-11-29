@@ -355,8 +355,29 @@ class AgentInterface:
             or plan.get("will_deploy")
         ):
             raise InterfaceError("APPLY_PLAN_NOT_ALLOWED", "The current plan is not eligible for isolated sandbox apply.")
+        # The injected callback receives a trusted, exact-head authorization
+        # envelope derived only after this interface revalidates the proposal,
+        # validation state, and current plan. Caller-supplied context is not
+        # forwarded as authority.
+        callback_context = {
+            "request_id": (context or {}).get("request_id"),
+            "sandbox_apply_authorization": {
+                "authority": "agent-native.e005.interface",
+                "decision": "allow",
+                "change_set_id": change_set_id,
+                "service_id": proposal["service_id"],
+                "base_revision": proposal["base_revision"],
+                "candidate_revision": digest(proposal["ir"]),
+                "validated": True,
+                "planned": True,
+                "will_mutate": plan["will_mutate"],
+                "will_deploy": plan["will_deploy"],
+                "human_approval_required": plan["human_approval_required"],
+                "effects": sorted(set(plan["effects"])),
+            },
+        }
         try:
-            applied = self.apply_callback(copy.deepcopy(proposal), dict(context or {}))
+            applied = self.apply_callback(copy.deepcopy(proposal), callback_context)
         except Exception as error:
             raise InterfaceError("APPLY_FAILED", "The isolated sandbox apply failed closed.") from error
         if not isinstance(applied, dict) or applied.get("applied") is not True:
