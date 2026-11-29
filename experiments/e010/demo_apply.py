@@ -118,9 +118,6 @@ class SandboxApplyCoordinator:
             raise ValueError("sandbox_apply_contract_not_preserved")
 
         revision = digest(ir)
-        if self.applied_revision == revision and self._applied_result is not None:
-            return {**self._applied_result, "replayed": True}
-
         authorization = context.get("_apply_authorization") if isinstance(context, dict) else None
         if not isinstance(authorization, ApplyAuthorization):
             raise ValueError("sandbox_apply_authorization_required")
@@ -147,6 +144,9 @@ class SandboxApplyCoordinator:
         request_id = context.get("request_id")
         if not isinstance(request_id, str) or not request_id:
             raise ValueError("sandbox_apply_request_id_required")
+
+        if self.applied_revision == revision and self._applied_result is not None:
+            return {**self._applied_result, "replayed": True}
 
         # Smoke the candidate without writing an audit record. A failed
         # candidate must not look like an applied revision in the durable log.
