@@ -1135,7 +1135,15 @@ def run(args: argparse.Namespace) -> dict:
         sandbox_dir.mkdir(mode=0o700)
 
     started = time.monotonic_ns()
-    deadline = time.monotonic() + args.max_wall_seconds
+    now = time.monotonic()
+    deadline = now + args.max_wall_seconds
+    supplied_deadline = getattr(args, "deadline_monotonic", None)
+    if supplied_deadline is not None:
+        if isinstance(supplied_deadline, bool) or not isinstance(supplied_deadline, (int, float)) or not math.isfinite(supplied_deadline):
+            raise ValueError("absolute_deadline_invalid")
+        deadline = min(deadline, float(supplied_deadline))
+    if deadline <= now:
+        raise AgentRunError("wall_clock_budget_exhausted")
     process = None
     record = {
         "schema_version": 1,
@@ -1380,6 +1388,8 @@ def run(args: argparse.Namespace) -> dict:
 
             if calls:
                 for provider_call in calls:
+                    if time.monotonic() >= deadline:
+                        raise AgentRunError("wall_clock_budget_exhausted")
                     call_number += 1
                     if call_number > args.max_tool_calls:
                         raise AgentRunError("tool_call_budget_exceeded")
@@ -1561,6 +1571,8 @@ def run(args: argparse.Namespace) -> dict:
                 raise AgentRunError("provider_final_content_missing")
             final_content = content
 
+        if time.monotonic() >= deadline:
+            raise AgentRunError("wall_clock_budget_exhausted")
         raw_candidate = final_content.encode("utf-8")
         if len(raw_candidate) > MAX_CANDIDATE_BYTES:
             raise AgentRunError("candidate_too_large")
@@ -1587,6 +1599,8 @@ def run(args: argparse.Namespace) -> dict:
             allow_sandbox_apply=allow_sandbox_apply,
             apply_result=apply_result,
         )
+        if time.monotonic() >= deadline:
+            raise AgentRunError("wall_clock_budget_exhausted")
         record["verification"] = verification
         record["apply_result"] = apply_result
         record["status"] = "candidate_verified_locally"
@@ -1623,6 +1637,7 @@ def main() -> None:
     parser.add_argument("--max-output-tokens", type=int, default=6000)
     parser.add_argument("--max-tool-calls", type=int, default=20)
     parser.add_argument("--max-wall-seconds", type=float, default=600)
+    parser.add_argument("--deadline-monotonic", type=float, default=None)
     parser.add_argument("--num-ctx", type=int, default=32768)
     parser.add_argument("--num-predict", type=int, default=2048)
     parser.add_argument("--temperature", type=float, default=0.0)
