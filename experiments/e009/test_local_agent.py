@@ -1225,6 +1225,9 @@ class LocalAgentRunnerTests(unittest.TestCase):
             if process.poll() is None:
                 process.kill()
             process.wait(timeout=2)
+            for stream in (process.stdin, process.stdout, process.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
 
     def test_gateway_exchange_deadline_cancels_a_blocked_tool_request_write(self):
         process = subprocess.Popen(
@@ -1241,6 +1244,9 @@ class LocalAgentRunnerTests(unittest.TestCase):
             if process.poll() is None:
                 process.kill()
             process.wait(timeout=2)
+            for stream in (process.stdin, process.stdout, process.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
 
     def test_ollama_endpoint_is_strictly_loopback_ip(self):
         self.assertEqual(validate_ollama_endpoint("http://127.0.0.1:11434"), ("127.0.0.1", 11434))
