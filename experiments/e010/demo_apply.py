@@ -138,9 +138,9 @@ class SandboxApplyCoordinator:
         if smoke.status_code != 200 or smoke.body.get("data", {}).get("name") != "blue-lamp":
             raise ValueError("sandbox_runtime_smoke_test_failed")
 
-        # Publish the exact candidate that passed the unaudited smoke test.
-        # Do not emit a runtime-operation audit event before service.apply.
-        published_runtime = candidate_runtime
+        # Construct the audited runtime only after the candidate passes smoke.
+        # Do not dispatch it until service.apply has been durably recorded.
+        published_runtime = self._build_runtime(ir)
 
         self.audit_sink({
             "principal_id": self.identity.principal_id,
