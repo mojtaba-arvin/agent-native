@@ -849,7 +849,22 @@ def _deduplicate_tool_outcomes(tool_outcomes: list[dict]) -> list[dict]:
         for field, value in outcome.items():
             if field not in item and field != "repeat_count":
                 item[field] = value
-    return compacted[-12:]
+    # Keep every failed outcome (including a successful request followed by a
+    # failed runner duplicate), while bounding successful history to the latest
+    # twelve compacted outcomes. The append-only raw trace retains every call.
+    recent_success_positions = {
+        index
+        for index, item in enumerate(compacted)
+        if item.get("ok") is True and item.get("latest_ok") is not False
+    }
+    keep_success_positions = set(sorted(recent_success_positions)[-12:])
+    return [
+        item
+        for index, item in enumerate(compacted)
+        if index in keep_success_positions
+        or item.get("ok") is not True
+        or item.get("latest_ok") is False
+    ]
 
 
 def _build_compaction_ledger(
