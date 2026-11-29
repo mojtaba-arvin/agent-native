@@ -151,6 +151,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Validate human-authored PR branch name
+        if: github.event_name == 'pull_request'
+        env:
+          BRANCH_NAME: ${{ github.head_ref }}
+        run: python scripts/validate_branch_name.py "$BRANCH_NAME"
       - name: Verify PR head includes the latest target branch
         if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
         shell: bash
