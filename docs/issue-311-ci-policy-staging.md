@@ -28,9 +28,9 @@ The branch `ci/m2-fast-pipeline` shares the old merge base; PR #65 is the select
 
 ## Current required-check authority
 
-The repository's current default/integration branch is `research/reboot-core`; this audit does not change it.
+The repository API confirms the current default branch is `research/reboot-core`; this audit does not change it.
 
-The repository evidence in `research/commit-identity-attribution.md` records the active **Protect research/reboot-core** ruleset (ID `27708604`) as requiring exactly these GitHub Actions status contexts:
+The live GitHub ruleset API read on 2026-11-30 confirms that the active **Protect research/reboot-core** ruleset (ID `27708604`) requires these GitHub Actions status contexts:
 
 1. `gate`
 2. `acceptance`
@@ -45,6 +45,37 @@ The same ruleset requires all review threads resolved and zero approving reviews
 The ruleset snapshot is recorded in the repository's commit-identity attribution evidence (2026-11-28). The GitHub integration used for this audit does not provide repository-administration writes, and the classic branch-protection endpoint is not readable through the current integration. Consequently, no claim is made that classic protection settings on `main` have been inspected or that every setting on every ref is independently verified live.
 
 The repository's owner-action/blocker records distinguish the active research-branch PR flow from the separate `main` administration question. The classic `main` protection audit remains owner-controlled. This is not a reason to change the default branch, relax the active research ruleset, or bypass a merge gate.
+
+## Live ruleset verification (2026-11-30)
+
+The repository ruleset collection and both ruleset records were read directly through GitHub's repository API:
+
+### `Protect research/reboot-core` — ruleset 27708604
+
+- Enforcement: active; applies only to `refs/heads/research/reboot-core`.
+- Required status contexts: `gate` and `acceptance`, both produced by GitHub Actions integration `15368`.
+- `strict_required_status_checks_policy`: **false**.
+- Pull-request rule: zero approving reviews; required review-thread resolution enabled; stale reviews are not dismissed on push; code-owner approval and last-push approval are not required.
+- Allowed merge methods: squash and rebase.
+- Deletion and non-fast-forward protections are enabled.
+- Bypass actors: none; `current_user_can_bypass` is `never`.
+
+### Consequence: base freshness is not a native required-check condition
+
+The Agent Native CI Layer 0 workflow checks that the PR head contains the latest target-branch commit. However, Layer 0 is not one of the ruleset's required contexts. Since the ruleset's strict-required-status-check setting is false, GitHub's native ruleset does not independently require the PR branch to be up to date.
+
+The current task-gate and task-acceptance workflows also do not perform that merge-base ancestry check. Therefore the repository documentation's desired freshness condition is implemented as an additional CI validation, but is **not guaranteed as a hard merge prerequisite by the active ruleset**. A failing, skipped, or absent Agent Native CI Layer 0 result is not equivalent to a failing required context.
+
+This is a governance gap to report, not a reason to bypass or weaken anything. If freshness must be a hard merge gate, an authorized owner must separately review and change the ruleset's strictness or require a trusted freshness context, then verify the resulting live ruleset. No such administrative change was made here.
+
+### `Protect Main Branch` — ruleset 27363699
+
+- Enforcement: active; applies only to `refs/heads/main`.
+- Rules present in this ruleset: deletion and non-fast-forward protection only.
+- Bypass actors: none; `current_user_can_bypass` is `never`.
+- The classic `main` branch-protection endpoint returned HTTP 403 (Resource not accessible by integration). Classic protection may coexist with the ruleset and remains unverified.
+
+The repository API also confirms `research/reboot-core` is still the default branch. No default-branch migration or repository-setting change was attempted.
 
 ## Workflow-to-policy map
 
@@ -76,10 +107,10 @@ This audit PR adds a separate static contract regression test. It does not claim
 ## Blockers and non-actions
 
 1. **Live docs-only trigger observation remains open** under Issue #311. Do not mark the Issue complete from static assertions or the PR #323 result.
-2. **Classic `main` branch protection remains unverified** through the current integration. It is a separate owner-controlled audit and does not block the current `research/reboot-core` PR flow.
-3. **Commit identity is not currently a required status context** in ruleset 27708604. Making it required would require a separately authorized repository-administration change; this audit does not attempt one.
-4. **Historical staging branch is deeply divergent** (179 ahead / 913 behind). Preserve it; do not merge wholesale, rename, delete, force-update, or use it as the PR base.
-5. **Default branch remains unchanged.** No branch protection, required-check list, approval count, bypass actor, or repository setting was modified.
+2. **Base-branch freshness is not enforced by the active ruleset.** Layer 0 checks freshness but is not required; ruleset strictness is false. This must not be described as a hard merge gate until an authorized ruleset change is made and verified.\n3. **Classic `main` branch protection remains unverified** through the current integration. Its active ruleset has deletion/non-fast-forward rules only; classic settings returned 403. It is a separate owner-controlled audit and does not block the current `research/reboot-core` PR flow.
+4. **Commit identity is not currently a required status context** in ruleset 27708604. Making it required would require a separately authorized repository-administration change; this audit does not attempt one.
+5. **Historical staging branch is deeply divergent** (179 ahead / 913 behind). Preserve it; do not merge wholesale, rename, delete, force-update, or use it as the PR base.
+6. **Default branch remains unchanged.** No branch protection, required-check list, approval count, bypass actor, or repository setting was modified.
 
 ## Validation performed
 
