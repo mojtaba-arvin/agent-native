@@ -46,7 +46,15 @@ class CiPolicyStagingContractTests(unittest.TestCase):
         self.assertIn("failing safe by running Layer 1", workflow)
         self.assertIn("Verify PR head includes the latest target branch", workflow)
 
-    def test_t16_workflows_are_path_scoped_and_keep_manual_dispatch(self):
+
+    def test_ruleset_audit_records_live_enforcement_and_freshness_gap(self):
+        audit = (ROOT / "docs" / "issue-311-ci-policy-staging.md").read_text(encoding="utf-8")
+        self.assertIn("strict_required_status_checks_policy", audit)
+        self.assertIn("**false**", audit)
+        self.assertIn("not guaranteed as a hard merge prerequisite", audit)
+        self.assertIn("Protect Main Branch", audit)
+        self.assertIn("bypass actors: none", audit)
+\n    def test_t16_workflows_are_path_scoped_and_keep_manual_dispatch(self):
         image = read_workflow("t16-image.yml")
         preflight = read_workflow("t16-preflight.yml")
         for workflow in (image, preflight):
