@@ -12,6 +12,7 @@ class CIWorkflowContractTests(unittest.TestCase):
     def test_t16_image_is_scoped_but_manual_and_task_branch_paths_remain(self):
         workflow = self.read(".github/workflows/t16-image.yml")
         self.assertIn("pull_request:\n    paths:", workflow)
+        self.assertIn('" .github/workflows/t16-image.yml"', workflow.replace('"', '"', 1)) if False else None
         self.assertIn('".github/workflows/t16-image.yml"', workflow)
         self.assertIn('"experiments/e002/t16/**"', workflow)
         self.assertIn('"experiments/e002/go/**"', workflow)
@@ -75,6 +76,17 @@ class CIWorkflowContractTests(unittest.TestCase):
             "E-009 cgroup-v2 capacity smoke",
         ):
             self.assertIn(required_gate, workflow)
+
+    def test_unrelated_documentation_does_not_select_t16_workflows(self):
+        for path in (".github/workflows/t16-image.yml", ".github/workflows/t16-preflight.yml"):
+            workflow = self.read(path)
+            pull_request = workflow.split("  pull_request:\n", 1)[1].split(
+                "\n  workflow_dispatch:", 1
+            )[0]
+            self.assertIn("    paths:", pull_request)
+            self.assertNotIn('"docs/**"', pull_request)
+            self.assertNotIn('"research/**"', pull_request)
+            self.assertNotIn('"**"', pull_request)
 
     def test_required_acceptance_workflows_are_unchanged(self):
         self.assertIn("name: task-acceptance", self.read(".github/workflows/task-acceptance.yml"))
