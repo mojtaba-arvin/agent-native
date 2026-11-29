@@ -1078,6 +1078,33 @@ class LocalAgentRunnerTests(unittest.TestCase):
             ["first", "second"],
         )
 
+    def test_compaction_retains_failures_beyond_successful_history_window(self):
+        outcomes = [
+            {
+                "request_id": "early-failure",
+                "tool": "service.inspect",
+                "ok": False,
+                "diagnostics": [{"code": "ARGUMENTS_REQUIRED"}],
+            },
+            *[
+                {
+                    "request_id": f"success-{index}",
+                    "tool": "service.inspect",
+                    "ok": True,
+                    "result": {"revision": str(index)},
+                }
+                for index in range(13)
+            ],
+        ]
+        compacted = _deduplicate_tool_outcomes(outcomes)
+        self.assertEqual(len(compacted), 13)
+        self.assertEqual(compacted[0]["request_id"], "early-failure")
+        self.assertEqual(compacted[0]["diagnostics"][0]["code"], "ARGUMENTS_REQUIRED")
+        self.assertEqual(
+            [item["request_id"] for item in compacted[1:]],
+            [f"success-{index}" for index in range(1, 13)],
+        )
+
     def test_compaction_preserves_each_repeated_failed_request(self):
         outcomes = [
             {
