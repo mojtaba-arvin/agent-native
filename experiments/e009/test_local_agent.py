@@ -1134,6 +1134,24 @@ class LocalAgentRunnerTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=5)
 
+    def test_provider_deadline_budget_is_absolute_and_never_floored(self):
+        deadline = 12.5
+        self.assertEqual(local_agent._remaining_provider_budget(deadline, now=10.0), 2.5)
+        self.assertEqual(local_agent._remaining_provider_budget(deadline, now=12.4), 0.1)
+        self.assertLessEqual(local_agent._remaining_provider_budget(deadline, now=12.5), 0.0)
+        self.assertEqual(local_agent._remaining_provider_budget(deadline, now=14.0), -1.5)
+
+    @patch("local_agent.HTTPConnection")
+    def test_provider_does_not_open_connection_after_absolute_deadline(self, connection):
+        with patch("local_agent.time.monotonic", return_value=20.0):
+            with self.assertRaisesRegex(AgentRunError, "provider_deadline_exceeded"):
+                provider_chat(("127.0.0.1", 11434), {}, deadline=20.0)
+        connection.assert_not_called()
+
+    def test_provider_rejects_streaming_instead_of_silently_dropping_deadline(self):
+        with self.assertRaisesRegex(AgentRunError, "provider_streaming_unsupported"):
+            provider_chat(("127.0.0.1", 11434), {"stream": True}, timeout=1.0)
+
     def test_provider_chat_enforces_absolute_deadline_during_slow_drip_response(self):
         class SlowDripHandler(BaseHTTPRequestHandler):
             def do_POST(self):
