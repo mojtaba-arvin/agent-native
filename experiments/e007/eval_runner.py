@@ -5,13 +5,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-from collections import Counter
 import json
 import math
 import os
+import signal
 import statistics
 import subprocess
-import signal
 import sys
 import time
 import uuid
