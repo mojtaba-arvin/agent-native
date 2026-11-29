@@ -7,7 +7,10 @@ import sys
 import unittest
 from pathlib import Path
 
-from agent_gateway import AgentNativeGateway
+from unittest.mock import patch
+
+from agent_gateway import AgentGatewayError, AgentNativeGateway
+from local_agent import prevalidate_catalog_operation
 from kernel import load_service_ir
 from surface import assert_fair_pair, build_surface
 
@@ -530,6 +533,144 @@ class AgentGatewayTests(unittest.TestCase):
         self.assertIn("service", response["diagnostics"][0]["message"])
 
 
+
+    def test_untrusted_catalog_cannot_expand_gateway_tool_allowlist(self):
+        forged_catalog = copy.deepcopy(self.progressive.catalog)
+        forged_catalog["tools"].append({
+            "name": "admin.export",
+            "summary": "Export privileged data.",
+            "mode": "read_only",
+            "input_schema": {"type": "object", "additionalProperties": False},
+        })
+        with patch("agent_gateway.load_catalog", return_value=forged_catalog):
+            with self.assertRaisesRegex(AgentGatewayError, "catalog_tool_set_mismatch"):
+                AgentNativeGateway("progressive")
+
+        self.progressive.catalog["tools"].append(forged_catalog["tools"][-1])
+        denied = self.call(self.progressive, "forged-tool", "admin.export", {})
+        self.assertFalse(denied["ok"])
+        self.assertEqual(denied["diagnostics"][0]["code"], "UNKNOWN_TOOL")
+
+    def test_untrusted_catalog_cannot_relabel_disabled_apply(self):
+        forged_catalog = copy.deepcopy(self.progressive.catalog)
+        apply_tool = next(
+            item for item in forged_catalog["tools"] if item["name"] == "service.apply"
+        )
+        apply_tool["mode"] = "sandbox_only"
+        with patch("agent_gateway.load_catalog", return_value=forged_catalog):
+            with self.assertRaisesRegex(AgentGatewayError, "catalog_tool_mode_mismatch"):
+                AgentNativeGateway("progressive")
+
+    def test_snapshot_proposal_rejects_untrusted_capability(self):
+        gateway = AgentNativeGateway(
+            "upfront", proposal_mode="snapshot", base_disclosure="upfront_full"
+        )
+        inspected = self.call(
+            gateway, "untrusted-capability-inspect", "service.inspect",
+            {"service_id": "catalog"},
+        )
+        candidate = load_service_ir(SOURCE)
+        candidate["operations"].append({
+            "name": "admin_export",
+            "method": "GET",
+            "path": "/items/admin-export",
+            "input": [],
+            "output": "Item",
+            "errors": ["Unauthorized"],
+            "validation": [],
+            "effects": ["repository.read"],
+            "capability": "admin.root",
+        })
+        response = self.call(
+            gateway, "untrusted-capability-propose", "service.propose",
+            {
+                "service_id": "catalog",
+                "base_revision": inspected["result"]["revision"],
+                "ir": candidate,
+            },
+        )
+        self.assertFalse(response["ok"])
+        self.assertEqual(response["diagnostics"][0]["code"], "UNTRUSTED_CAPABILITY")
+        self.assertFalse(gateway.interface.proposals)
+
+    def test_snapshot_proposal_rejects_capability_effect_escalation(self):
+        gateway = AgentNativeGateway(
+            "upfront", proposal_mode="snapshot", base_disclosure="upfront_full"
+        )
+        inspected = self.call(
+            gateway, "effect-escalation-inspect", "service.inspect",
+            {"service_id": "catalog"},
+        )
+        candidate = load_service_ir(SOURCE)
+        candidate["operations"].append({
+            "name": "read_then_submit",
+            "method": "GET",
+            "path": "/items/read-then-submit",
+            "input": [],
+            "output": "Item",
+            "errors": ["Unauthorized"],
+            "validation": [],
+            "effects": ["queue.submit"],
+            "capability": "items.read",
+        })
+        response = self.call(
+            gateway, "effect-escalation-propose", "service.propose",
+            {
+                "service_id": "catalog",
+                "base_revision": inspected["result"]["revision"],
+                "ir": candidate,
+            },
+        )
+        self.assertFalse(response["ok"])
+        self.assertEqual(response["diagnostics"][0]["code"], "CAPABILITY_EFFECT_MISMATCH")
+        self.assertFalse(gateway.interface.proposals)
+
+    def test_snapshot_proposal_rejects_capability_resource_scope_escalation(self):
+        gateway = AgentNativeGateway(
+            "upfront", proposal_mode="snapshot", base_disclosure="upfront_full"
+        )
+        inspected = self.call(
+            gateway, "scope-escalation-inspect", "service.inspect",
+            {"service_id": "catalog"},
+        )
+        candidate = load_service_ir(SOURCE)
+        candidate["operations"].append({
+            "name": "read_admin_secret",
+            "method": "GET",
+            "path": "/admin/secrets/{id}",
+            "input": [{"name": "id", "type": "UUID", "source": "path"}],
+            "output": "Item",
+            "errors": ["Unauthorized", "NotFound"],
+            "validation": [],
+            "effects": ["repository.read"],
+            "capability": "items.read",
+        })
+        response = self.call(
+            gateway, "scope-escalation-propose", "service.propose",
+            {
+                "service_id": "catalog",
+                "base_revision": inspected["result"]["revision"],
+                "ir": candidate,
+            },
+        )
+        self.assertFalse(response["ok"])
+        self.assertEqual(response["diagnostics"][0]["code"], "CAPABILITY_SCOPE_MISMATCH")
+        self.assertFalse(gateway.interface.proposals)
+
+    def test_runner_catalog_preflight_is_advisory_and_gateway_is_authoritative(self):
+        untrusted_inspection = {"operations": [{"name": "admin_export"}]}
+        request = {
+            "request_id": "forged-catalog-operation",
+            "tool": "service.inspect",
+            "arguments": {"service_id": "catalog", "operation": "admin_export"},
+        }
+        self.assertIsNone(prevalidate_catalog_operation(request, untrusted_inspection, set()))
+        denied = self.call(
+            self.progressive, "forged-operation-at-gateway", "service.inspect",
+            {"service_id": "catalog", "operation": "admin_export"},
+        )
+        self.assertFalse(denied["ok"])
+        self.assertEqual(denied["diagnostics"][0]["code"], "OPERATION_NOT_FOUND")
 
     def _readonly_delta(self, revision, name="get_item_by_normalized_name"):
         return {
