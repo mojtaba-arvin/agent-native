@@ -228,7 +228,10 @@ def _wait_for_pipe(fd: int, *, readable: bool, deadline: float) -> None:
 
 def _kill_gateway(process: subprocess.Popen) -> None:
     if process.poll() is None:
-        process.kill()
+        try:
+            process.kill()
+        except OSError:
+            pass
     try:
         process.wait(timeout=1)
     except subprocess.TimeoutExpired:
@@ -311,7 +314,10 @@ def close_gateway(process: subprocess.Popen | None, deadline: float | None = Non
             raise subprocess.TimeoutExpired("gateway_shutdown", 0)
         process.wait(timeout=min(10.0, remaining))
     except subprocess.TimeoutExpired:
-        process.kill()
+        try:
+            process.kill()
+        except OSError:
+            pass
         try:
             process.wait(timeout=1)
         except subprocess.TimeoutExpired:
