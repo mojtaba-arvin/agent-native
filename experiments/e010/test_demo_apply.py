@@ -37,6 +37,28 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
             "ir": ir,
         }
 
+    def _ready_gateway(self, coordinator):
+        gateway = AgentNativeGateway("upfront", apply_callback=coordinator.apply)
+        inspected = self._call(gateway, "service.inspect", {"service_id": "catalog"}, "ready-inspect")
+        for operation in inspected["result"]["operations"]:
+            self._call(
+                gateway, "service.inspect",
+                {"service_id": "catalog", "operation": operation["name"]},
+                f"ready-inspect-{operation['name']}",
+            )
+        proposal = self._proposal(coordinator)
+        proposed = self._call(gateway, "service.propose", proposal, "ready-propose")
+        self.assertTrue(proposed["ok"])
+        change_set_id = proposed["result"]["change_set_id"]
+        validation = self._call(
+            gateway, "service.validate", {"change_set_id": change_set_id}, "ready-validate"
+        )
+        self.assertTrue(validation["ok"])
+        plan = self._call(gateway, "service.plan", {"change_set_id": change_set_id}, "ready-plan")
+        self.assertTrue(plan["ok"])
+        self.assertTrue(plan["result"]["will_mutate"])
+        return gateway, change_set_id
+
     def test_inspect_propose_validate_plan_apply_publishes_runtime_and_audit(self):
         with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
             coordinator = SandboxApplyCoordinator(Path(temporary) / "sandbox")
@@ -145,12 +167,19 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
                     allow_sandbox_apply=True,
                     apply_result=mismatched_apply,
                 )
+            route_smoke = coordinator.runtime.dispatch(
+                "GET",
+                "/items/by-normalized-name/BLUE-LAMP",
+                {},
+                coordinator.identity,
+                request_id="post-apply-route-smoke",
+            )
+            self.assertEqual(route_smoke.status_code, 200)
             events = coordinator.audit_sink.list_events()
-            self.assertTrue(any(event["operation"] == "service.apply" for event in events))
-            self.assertTrue(any(
-                event["operation"] == "get_item_by_normalized_name" and event["decision"] == "allow"
-                for event in events
-            ))
+            apply_index = next(i for i, event in enumerate(events) if event["operation"] == "service.apply")
+            route_index = next(i for i, event in enumerate(events) if event["operation"] == "get_item_by_normalized_name")
+            self.assertLess(apply_index, route_index)
+            self.assertEqual(events[apply_index]["decision"], "allow")
 
             replay = self._call(gateway, "service.apply", {"change_set_id": change_set_id}, "apply-replay")
             self.assertTrue(replay["ok"])
@@ -204,24 +233,76 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
     def test_concurrent_same_revision_publishes_once(self):
         with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
             coordinator = SandboxApplyCoordinator(Path(temporary) / "sandbox")
-            proposal = self._proposal(coordinator)
+            gateway, change_set_id = self._ready_gateway(coordinator)
             with ThreadPoolExecutor(max_workers=8) as pool:
                 results = list(pool.map(
-                    lambda index: coordinator.apply(proposal, {"request_id": f"parallel-{index}"}),
+                    lambda index: self._call(
+                        gateway, "service.apply",
+                        {"change_set_id": change_set_id},
+                        f"parallel-{index}",
+                    ),
                     range(8),
                 ))
-            self.assertEqual(sum(not result.get("replayed", False) for result in results), 1)
-            self.assertEqual(sum(result.get("replayed", False) for result in results), 7)
+            self.assertTrue(all(result["ok"] for result in results))
             apply_events = [
                 event for event in coordinator.audit_sink.list_events()
                 if event["operation"] == "service.apply"
             ]
             self.assertEqual(len(apply_events), 1)
-            self.assertEqual(coordinator.applied_revision, digest(proposal["ir"]))
+            self.assertEqual(coordinator.applied_revision, digest(self._proposal(coordinator)["ir"]))
+
+    def test_coordinator_rejects_apply_without_trusted_authorization(self):
+        with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
+            coordinator = SandboxApplyCoordinator(Path(temporary) / "sandbox")
+            with self.assertRaisesRegex(ValueError, "sandbox_apply_authorization_required"):
+                coordinator.apply(self._proposal(coordinator), {"request_id": "forged-direct-call"})
+            with self.assertRaisesRegex(ValueError, "sandbox_apply_authorization_required"):
+                coordinator.apply(
+                    self._proposal(coordinator),
+                    {"request_id": "forged-context", "_apply_authorization": {"decision": "allow"}},
+                )
+            self.assertIsNone(coordinator.applied_revision)
+            self.assertEqual(coordinator.audit_sink.list_events(), [])
+
+    def test_stale_proposal_evidence_is_rejected_at_apply(self):
+        with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
+            coordinator = SandboxApplyCoordinator(Path(temporary) / "sandbox")
+            gateway, change_set_id = self._ready_gateway(coordinator)
+            gateway.interface.proposals[change_set_id]["ir"]["service"]["name"] = "Tampered"
+            response = self._call(
+                gateway, "service.apply",
+                {"change_set_id": change_set_id},
+                "apply-stale-evidence",
+            )
+            self.assertFalse(response["ok"])
+            self.assertEqual(response["diagnostics"][0]["code"], "APPLY_EVIDENCE_STALE")
+            self.assertIsNone(coordinator.applied_revision)
+            self.assertEqual(coordinator.audit_sink.list_events(), [])
+
+    def test_apply_audit_failure_keeps_previous_runtime_and_revision(self):
+        with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
+            coordinator = SandboxApplyCoordinator(Path(temporary) / "sandbox")
+            gateway, change_set_id = self._ready_gateway(coordinator)
+            previous_runtime = coordinator.runtime
+
+            def fail_audit(_event):
+                raise OSError("injected audit failure")
+
+            coordinator.audit_sink = fail_audit
+            response = self._call(
+                gateway, "service.apply",
+                {"change_set_id": change_set_id},
+                "apply-audit-failure",
+            )
+            self.assertFalse(response["ok"])
+            self.assertEqual(response["diagnostics"][0]["code"], "APPLY_FAILED")
+            self.assertIs(coordinator.runtime, previous_runtime)
+            self.assertIsNone(coordinator.applied_revision)
 
     def test_failed_candidate_smoke_keeps_previous_runtime_and_revision(self):
         with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
             coordinator = SandboxApplyCoordinator(Path(temporary) / "sandbox")
+            gateway, change_set_id = self._ready_gateway(coordinator)
             previous_runtime = coordinator.runtime
 
             class FailedRuntime:
@@ -236,8 +317,13 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
                 return original_build(ir, audit_sink=audit_sink)
 
             coordinator._build_runtime = injected_build
-            with self.assertRaisesRegex(ValueError, "sandbox_runtime_smoke_test_failed"):
-                coordinator.apply(self._proposal(coordinator), {"request_id": "failed-candidate"})
+            response = self._call(
+                gateway, "service.apply",
+                {"change_set_id": change_set_id},
+                "failed-candidate",
+            )
+            self.assertFalse(response["ok"])
+            self.assertEqual(response["diagnostics"][0]["code"], "APPLY_FAILED")
             self.assertIs(coordinator.runtime, previous_runtime)
             self.assertIsNone(coordinator.applied_revision)
             self.assertFalse(any(
