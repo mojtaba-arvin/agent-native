@@ -110,6 +110,63 @@ class SandboxApplyCoordinator:
             audit_sink=self.audit_sink if audit_sink is None else (None if audit_sink is False else audit_sink),
         )
 
+    def _recover_committed_apply(self) -> None:
+        """Rebuild the only allowlisted revision after an audited pre-publication crash.
+
+        An apply audit row is committed only after both candidate and publication
+        smoke checks. Its revision binding therefore permits deterministic
+        rehydration without writing a second apply event. Any ambiguous row blocks
+        startup rather than guessing.
+        """
+        events = [
+            event for event in self.audit_sink.list_events()
+            if event["operation"] == "service.apply"
+        ]
+        if not events:
+            return
+        expected_ir = {
+            **self.initial_ir,
+            "operations": [*self.initial_ir["operations"], NEW_OPERATION],
+        }
+        revision = digest(expected_ir)
+        if len(events) != 1:
+            raise ValueError("sandbox_apply_recovery_ambiguous")
+        event = events[0]
+        if (
+            event["resource"] != f"catalog@{revision}"
+            or event["requested_effects"] != [APPLY_CAPABILITY]
+            or event["decision"] != "allow"
+            or event["reason_code"] != "ISOLATED_SANDBOX_APPLY"
+            or event["principal_id"] != self.identity.principal_id
+            or event["tenant_id"] != self.identity.tenant_id
+        ):
+            raise ValueError("sandbox_apply_recovery_ambiguous")
+
+        candidate_runtime = self._build_runtime(expected_ir, audit_sink=False)
+        smoke = candidate_runtime.dispatch(
+            "GET",
+            "/items/by-normalized-name/BLUE-LAMP",
+            {},
+            self.identity,
+            request_id=f"{event['request_id']}-runtime-smoke",
+        )
+        if smoke.status_code != 200 or smoke.body.get("data", {}).get("name") != "blue-lamp":
+            raise ValueError("sandbox_apply_recovery_smoke_failed")
+
+        self.runtime = self._build_runtime(expected_ir)
+        self.applied_revision = revision
+        self._applied_result = {
+            "applied": True,
+            "sandbox_only": True,
+            "revision": revision,
+            "runtime_smoke_test": {"status_code": smoke.status_code, "body": smoke.body},
+            "audit_event_count": len(events),
+            "apply_request_id": event["request_id"],
+            "runtime_request_id": f"{event['request_id']}-runtime-smoke",
+            "replayed": False,
+            "recovered": True,
+        }
+
     def apply(self, proposal: dict, context: dict) -> dict:
         # Serialize validation, smoke, audit, and publication. A same-revision
         # contender observes the committed result instead of publishing twice.
@@ -117,6 +174,8 @@ class SandboxApplyCoordinator:
             return self._apply_locked(proposal, context)
 
     def _apply_locked(self, proposal: dict, context: dict) -> dict:
+        if not isinstance(proposal, dict) or not isinstance(context, dict):
+            raise ValueError("sandbox_apply_request_shape_invalid")
         ir = proposal.get("ir")
         if not isinstance(ir, dict) or not isinstance(ir.get("operations"), list):
             raise ValueError("sandbox_apply_ir_missing")
