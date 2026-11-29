@@ -21,3 +21,12 @@ A live docs-only PR observation remains outstanding in Issue #311. The current r
 ## Preservation boundary
 
 The historical candidate is retained unchanged. Its old CI workflow history is not copied into the current branch; selected unified CI work already exists through PR #65, and the current cost/path-filter work is tracked through Issue #311 and PR #312/#323. No default-branch or ruleset change is proposed.
+
+## Live ruleset read (2026-11-30)
+
+- Repository API confirms default branch `research/reboot-core`.
+- Active ruleset 27708604 applies to `research/reboot-core`; required contexts are `gate` and `acceptance` (GitHub Actions integration 15368).
+- The ruleset has `strict_required_status_checks_policy=false`, requires zero approvals, requires review-thread resolution, permits squash/rebase, protects deletion/non-fast-forward, and has no bypass actors (`current_user_can_bypass=never`).
+- Agent Native CI Layer 0 checks merge-base freshness but is not a required context. Neither `gate` nor `acceptance` performs that ancestry check. Consequently, freshness is not guaranteed by native merge protection; treat this as a governance gap.
+- Active ruleset 27363699 for `main` contains deletion and non-fast-forward protection only. The classic branch-protection endpoint returned 403, so classic settings remain unknown.
+- No ruleset, branch protection, required-check, bypass, or default-branch setting was changed.
