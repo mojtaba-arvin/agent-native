@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import subprocess
 import stat
 import sys
 import tempfile
@@ -22,6 +23,7 @@ from kernel import load_service_ir
 from local_agent import (
     AgentRunError,
     provider_chat,
+    gateway_exchange,
     EXPECTED_OPERATION,
     SERVICE_ID,
     TASK_ID,
@@ -1169,6 +1171,76 @@ class LocalAgentRunnerTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=5)
 
+
+    def test_provider_chat_uses_absolute_deadline_even_when_socket_timeout_is_larger(self):
+        class SlowDripHandler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers["Content-Length"])
+                self.rfile.read(length)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", "100")
+                self.end_headers()
+                try:
+                    self.wfile.write(b"{")
+                    self.wfile.flush()
+                    for _ in range(99):
+                        time.sleep(0.05)
+                        self.wfile.write(b" ")
+                        self.wfile.flush()
+                except OSError:
+                    return
+
+            def log_message(self, *_args):
+                return
+
+        server = HTTPServer(("127.0.0.1", 0), SlowDripHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        started = time.monotonic()
+        try:
+            with self.assertRaisesRegex(AgentRunError, "provider_deadline_exceeded"):
+                provider_chat(
+                    ("127.0.0.1", server.server_port), {},
+                    timeout=5.0, deadline=time.monotonic() + 0.25,
+                )
+            self.assertLess(time.monotonic() - started, 1.0)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+    def test_gateway_exchange_deadline_cancels_a_gateway_that_never_replies(self):
+        process = subprocess.Popen(
+            [sys.executable, "-c", "import sys,time; sys.stdin.readline(); time.sleep(5)"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        )
+        started = time.monotonic()
+        try:
+            with self.assertRaisesRegex(AgentRunError, "wall_clock_budget_exhausted"):
+                gateway_exchange(process, {"request_id": "hung-tool"}, started + 0.15)
+            self.assertLess(time.monotonic() - started, 1.0)
+            self.assertIsNotNone(process.poll())
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=2)
+
+    def test_gateway_exchange_deadline_cancels_a_blocked_tool_request_write(self):
+        process = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(5)"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        )
+        started = time.monotonic()
+        try:
+            with self.assertRaisesRegex(AgentRunError, "wall_clock_budget_exhausted"):
+                gateway_exchange(process, {"payload": "x" * 200_000}, started + 0.15)
+            self.assertLess(time.monotonic() - started, 1.0)
+            self.assertIsNotNone(process.poll())
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=2)
 
     def test_ollama_endpoint_is_strictly_loopback_ip(self):
         self.assertEqual(validate_ollama_endpoint("http://127.0.0.1:11434"), ("127.0.0.1", 11434))
