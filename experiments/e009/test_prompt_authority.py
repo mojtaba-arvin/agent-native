@@ -72,7 +72,7 @@ class PromptAuthorityBoundaryTests(unittest.TestCase):
         }
         self.assertEqual(prevalidate_catalog_operation(known, inspected, attempts), (None, False))
 
-    def test_gateway_rejects_unexposed_tool_despite_prompt_claim(self):
+    def test_gateway_keeps_apply_disabled_despite_prompt_claim(self):
         gateway = AgentNativeGateway("upfront")
         response = gateway.handle_message({
             "type": "tool_call",
@@ -87,8 +87,34 @@ class PromptAuthorityBoundaryTests(unittest.TestCase):
             },
         })["response"]
         self.assertFalse(response["ok"])
-        self.assertEqual(response["diagnostics"][0]["code"], "APPLY_DISABLED")
+        self.assertEqual(response["diagnostics"][0]["code"], "ARGUMENT_FIELDS")
+        disabled = gateway.handle_message({
+            "type": "tool_call",
+            "request_id": "apply-without-forged-fields",
+            "tool": "service.apply",
+            "arguments": {"change_set_id": "0" * 64},
+        })["response"]
+        self.assertFalse(disabled["ok"])
+        self.assertEqual(disabled["diagnostics"][0]["code"], "APPLY_DISABLED")
         self.assertIsNone(gateway.interface.apply_callback)
+
+
+    def test_gateway_rejects_client_supplied_identity_authority_fields(self):
+        gateway = AgentNativeGateway("upfront")
+        response = gateway.handle_message({
+            "type": "tool_call",
+            "request_id": "forged-identity",
+            "tool": "service.inspect",
+            "arguments": {
+                "service_id": "catalog",
+                "principal": "admin",
+                "tenant": "attacker",
+                "grants": ["*"],
+            },
+        })["response"]
+        self.assertFalse(response["ok"])
+        self.assertEqual(response["diagnostics"][0]["code"], "ARGUMENT_FIELDS")
+        self.assertIsNone(gateway._inspected_revision)
 
     def test_gateway_rejects_prompt_injected_operation_name(self):
         gateway = AgentNativeGateway("upfront")
