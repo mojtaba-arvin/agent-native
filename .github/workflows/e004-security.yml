@@ -31,3 +31,7 @@ jobs:
           python-version: "3.12"
       - name: Run E-004 reference and signed-token security tests
         run: python -m unittest discover -s experiments/e004 -p "test_*.py" -v
+      - name: Verify E-009 trusted runtime authorization and tenant boundaries
+        run: |
+          python -m unittest discover -s experiments/e009 -p "test_kernel.py" -v
+          python -m unittest discover -s experiments/e009 -p "test_repository.py" -v
