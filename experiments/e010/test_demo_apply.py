@@ -54,7 +54,11 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
                 "will_mutate": True,
                 "will_deploy": False,
                 "human_approval_required": False,
-                "effects": ["repository.read"],
+                "effects": sorted({
+                    effect
+                    for operation in proposal["ir"]["operations"]
+                    for effect in operation["effects"]
+                }),
             },
         }
 
