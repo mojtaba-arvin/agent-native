@@ -73,7 +73,10 @@ def _run_agent_process(command: list[str], *, cwd: Path, timeout: float) -> subp
             except ProcessLookupError:
                 pass
         elif process.poll() is None:
-            process.kill()
+            try:
+                process.kill()
+            except OSError:
+                pass
         stdout, stderr = process.communicate()
         raise subprocess.TimeoutExpired(
             command, timeout, output=stdout, stderr=stderr
