@@ -107,7 +107,8 @@ This audit PR adds a separate static contract regression test. It does not claim
 ## Blockers and non-actions
 
 1. **Live docs-only trigger observation remains open** under Issue #311. Do not mark the Issue complete from static assertions or the PR #323 result.
-2. **Base-branch freshness is not enforced by the active ruleset.** Layer 0 checks freshness but is not required; ruleset strictness is false. This must not be described as a hard merge gate until an authorized ruleset change is made and verified.\n3. **Classic `main` branch protection remains unverified** through the current integration. Its active ruleset has deletion/non-fast-forward rules only; classic settings returned 403. It is a separate owner-controlled audit and does not block the current `research/reboot-core` PR flow.
+2. **Base-branch freshness is not enforced by the active ruleset.** Layer 0 checks freshness but is not required; ruleset strictness is false. This must not be described as a hard merge gate until an authorized ruleset change is made and verified.
+3. **Classic `main` branch protection remains unverified** through the current integration. Its active ruleset has deletion/non-fast-forward rules only; classic settings returned 403. It is a separate owner-controlled audit and does not block the current `research/reboot-core` PR flow.
 4. **Commit identity is not currently a required status context** in ruleset 27708604. Making it required would require a separately authorized repository-administration change; this audit does not attempt one.
 5. **Historical staging branch is deeply divergent** (179 ahead / 913 behind). Preserve it; do not merge wholesale, rename, delete, force-update, or use it as the PR base.
 6. **Default branch remains unchanged.** No branch protection, required-check list, approval count, bypass actor, or repository setting was modified.
