@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import stat
 import sys
 import threading
 from pathlib import Path
@@ -19,6 +20,8 @@ from kernel import DomainFault, ServiceRuntime, load_service_ir
 from repository import SQLiteCatalogRepository
 from security_model import Grant, RequestContext
 from interface import digest
+
+APPLY_CAPABILITY = "service.apply.sandbox"
 
 TRUSTED_EFFECTS = {
     "repository.read", "repository.write", "queue.submit", "queue.read", "queue.cancel"
@@ -44,8 +47,16 @@ class SandboxApplyCoordinator:
     """
 
     def __init__(self, root: str | Path):
-        self.root = Path(root).expanduser().resolve()
-        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        raw_root = Path(root).expanduser()
+        if raw_root.is_symlink():
+            raise ValueError("sandbox_root_must_not_be_symlink")
+        raw_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if raw_root.is_symlink() or not raw_root.is_dir():
+            raise ValueError("sandbox_root_must_be_directory")
+        root_mode = stat.S_IMODE(raw_root.stat().st_mode)
+        if root_mode & 0o077 or root_mode & 0o700 != 0o700:
+            raise ValueError("sandbox_root_permissions_must_be_private")
+        self.root = raw_root.absolute()
         self.now = 1_800_000_000
         self.repository = SQLiteCatalogRepository(self.root / "catalog.sqlite")
         self.audit_sink = SQLiteAuditSink(self.root / "audit.sqlite")
@@ -64,12 +75,17 @@ class SandboxApplyCoordinator:
                 principal_id="demo-agent",
                 tenant_id="demo-tenant",
                 capability="items.read",
-            ),),
+            ), Grant(
+                principal_id="demo-agent",
+                tenant_id="demo-tenant",
+                capability=APPLY_CAPABILITY,
+            )),
         )
         self.runtime = self._build_runtime(self.initial_ir)
         self.applied_revision: str | None = None
         self._applied_result: dict | None = None
         self._apply_lock = threading.RLock()
+        self._recover_committed_apply()
 
     def _get_item_by_normalized_name(self, context):
         normalized = str(context.values["name"]).strip().casefold()
