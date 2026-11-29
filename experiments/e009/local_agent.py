@@ -1142,8 +1142,6 @@ def run(args: argparse.Namespace) -> dict:
         if isinstance(supplied_deadline, bool) or not isinstance(supplied_deadline, (int, float)) or not math.isfinite(supplied_deadline):
             raise ValueError("absolute_deadline_invalid")
         deadline = min(deadline, float(supplied_deadline))
-    if deadline <= now:
-        raise AgentRunError("wall_clock_budget_exhausted")
     process = None
     record = {
         "schema_version": 1,
@@ -1168,6 +1166,8 @@ def run(args: argparse.Namespace) -> dict:
     }
 
     try:
+        if time.monotonic() >= deadline:
+            raise AgentRunError("wall_clock_budget_exhausted")
         clean_env = {"PATH": os.environ.get("PATH", ""), "PYTHONIOENCODING": "utf-8"}
         process = subprocess.Popen(
             [
