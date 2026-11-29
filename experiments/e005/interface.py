@@ -376,6 +376,8 @@ class AgentInterface:
         proposal = self.proposals.get(change_set_id)
         if proposal is None:
             raise InterfaceError("CHANGE_SET_NOT_FOUND", "Unknown change_set_id.")
+        if digest(proposal) != change_set_id:
+            raise InterfaceError("CHANGE_SET_ID_MISMATCH", "The proposal no longer matches its content-addressed change_set_id.")
         if change_set_id in self.applied_change_sets:
             return {
                 **copy.deepcopy(self.applied_change_sets[change_set_id]),
