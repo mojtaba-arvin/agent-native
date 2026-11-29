@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "experiments" / "e010"))
 
 from agent_gateway import AgentNativeGateway
 from demo_apply import NEW_OPERATION, SandboxApplyCoordinator
-from interface import digest
+from interface import ApplyAuthorization, digest
 from local_agent import AgentRunError, verify_candidate
 
 
@@ -264,6 +264,32 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
             self.assertIsNone(coordinator.applied_revision)
             self.assertEqual(coordinator.audit_sink.list_events(), [])
 
+    def test_coordinator_rejects_authorization_for_another_change_set(self):
+        with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
+            coordinator = SandboxApplyCoordinator(Path(temporary) / "sandbox")
+            proposal = self._proposal(coordinator)
+            authorization = ApplyAuthorization(
+                service_id="catalog",
+                change_set_id="0" * 64,
+                base_revision=digest(coordinator.initial_ir),
+                proposal_digest=digest(proposal),
+                validation_evidence_digest="a" * 64,
+                plan_evidence_digest="b" * 64,
+            )
+            with self.assertRaisesRegex(ValueError, "sandbox_apply_authorization_mismatch"):
+                coordinator.apply(
+                    proposal,
+                    {
+                        "request_id": "wrong-change-set",
+                        "_apply_authorization": authorization,
+                        "principal_id": "forged-admin",
+                        "tenant_id": "forged-tenant",
+                        "grants": ["service.apply"],
+                    },
+                )
+            self.assertIsNone(coordinator.applied_revision)
+            self.assertEqual(coordinator.audit_sink.list_events(), [])
+
     def test_stale_proposal_evidence_is_rejected_at_apply(self):
         with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
             coordinator = SandboxApplyCoordinator(Path(temporary) / "sandbox")
@@ -285,6 +311,8 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
             gateway, change_set_id = self._ready_gateway(coordinator)
             previous_runtime = coordinator.runtime
 
+            audit_sink = coordinator.audit_sink
+
             def fail_audit(_event):
                 raise OSError("injected audit failure")
 
@@ -298,6 +326,7 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
             self.assertEqual(response["diagnostics"][0]["code"], "APPLY_FAILED")
             self.assertIs(coordinator.runtime, previous_runtime)
             self.assertIsNone(coordinator.applied_revision)
+            self.assertEqual(audit_sink.list_events(), [])
 
     def test_failed_candidate_smoke_keeps_previous_runtime_and_revision(self):
         with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
