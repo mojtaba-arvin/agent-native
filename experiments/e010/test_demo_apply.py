@@ -14,7 +14,8 @@ sys.path.insert(0, str(ROOT / "experiments" / "e004"))
 sys.path.insert(0, str(ROOT / "experiments" / "e010"))
 
 from agent_gateway import AgentNativeGateway
-from demo_apply import NEW_OPERATION, SandboxApplyCoordinator
+from demo_apply import APPLY_CAPABILITY, NEW_OPERATION, SandboxApplyCoordinator
+from security_model import Grant, RequestContext
 from interface import digest
 from local_agent import AgentRunError, verify_candidate
 
@@ -35,6 +36,25 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
             "service_id": "catalog",
             "base_revision": digest(coordinator.initial_ir),
             "ir": ir,
+        }
+
+    def _authorized_context(self, proposal, request_id):
+        return {
+            "request_id": request_id,
+            "sandbox_apply_authorization": {
+                "authority": "agent-native.e005.interface",
+                "decision": "allow",
+                "change_set_id": digest(proposal),
+                "service_id": proposal["service_id"],
+                "base_revision": proposal["base_revision"],
+                "candidate_revision": digest(proposal["ir"]),
+                "validated": True,
+                "planned": True,
+                "will_mutate": True,
+                "will_deploy": False,
+                "human_approval_required": False,
+                "effects": ["repository.read"],
+            },
         }
 
     def test_inspect_propose_validate_plan_apply_publishes_runtime_and_audit(self):
@@ -207,7 +227,9 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
             proposal = self._proposal(coordinator)
             with ThreadPoolExecutor(max_workers=8) as pool:
                 results = list(pool.map(
-                    lambda index: coordinator.apply(proposal, {"request_id": f"parallel-{index}"}),
+                    lambda index: coordinator.apply(
+                        proposal, self._authorized_context(proposal, f"parallel-{index}")
+                    ),
                     range(8),
                 ))
             self.assertEqual(sum(not result.get("replayed", False) for result in results), 1)
@@ -236,8 +258,9 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
                 return original_build(ir, audit_sink=audit_sink)
 
             coordinator._build_runtime = injected_build
+            proposal = self._proposal(coordinator)
             with self.assertRaisesRegex(ValueError, "sandbox_runtime_smoke_test_failed"):
-                coordinator.apply(self._proposal(coordinator), {"request_id": "failed-candidate"})
+                coordinator.apply(proposal, self._authorized_context(proposal, "failed-candidate"))
             self.assertIs(coordinator.runtime, previous_runtime)
             self.assertIsNone(coordinator.applied_revision)
             self.assertFalse(any(
