@@ -699,7 +699,7 @@ class LocalAgentRunnerTests(unittest.TestCase):
         thread.start()
         gateway_calls = []
 
-        def fake_gateway(_process, request):
+        def fake_gateway(_process, request, _deadline):
             gateway_calls.append(copy.deepcopy(request))
             arguments = request["arguments"]
             if "operation" not in arguments:
