@@ -28,6 +28,9 @@ from kernel import load_service_ir  # noqa: E402
 from delta_materializer import materialize_add_operation  # noqa: E402
 
 
+RUNNER_CLEANUP_GRACE_SECONDS = 5.0
+
+
 INFRA_FAILURE_PREFIXES = (
     "provider_transport_failure",
     "provider_http_",
@@ -495,8 +498,16 @@ def _budget_snapshot(run_results: list[dict], budget: dict) -> dict:
     complete = len(known) == len(completed)
     input_tokens = sum(item["input_tokens"] for item in known)
     output_tokens = sum(item["output_tokens"] for item in known)
-    wall_seconds = sum(item["duration_ms"] / 1000 for item in completed
-                       if isinstance(item.get("duration_ms"), (int, float)))
+    # Count the outer runner's observed process lifetime as well as the
+    # agent's self-reported duration. Cleanup/termination overhead is real
+    # wall time and must consume the aggregate budget too.
+    wall_seconds = sum(
+        max(value for value in (item.get("duration_ms"), item.get("process_duration_ms"))
+            if isinstance(value, (int, float)) and math.isfinite(value) and value >= 0) / 1000
+        for item in completed
+        if any(isinstance(value, (int, float)) and math.isfinite(value) and value >= 0
+               for value in (item.get("duration_ms"), item.get("process_duration_ms")))
+    )
     return {
         "completed_repetitions": len(completed),
         "usage_complete": complete,
@@ -934,7 +945,7 @@ def run_eval(args: argparse.Namespace) -> dict:
                 cwd=ROOT,
                 text=True,
                 capture_output=True,
-                timeout=args.max_wall_seconds + 45,
+                timeout=args.max_wall_seconds + RUNNER_CLEANUP_GRACE_SECONDS,
                 check=False,
             )
             stdout = _captured_text(completed.stdout)
@@ -996,6 +1007,7 @@ def run_eval(args: argparse.Namespace) -> dict:
             "status": run_record.get("status"),
             "return_code": return_code,
             "duration_ms": run_record.get("duration_ms"),
+            "process_duration_ms": round(process_duration_ms, 3),
             "input_tokens": run_record.get("input_tokens"),
             "output_tokens": run_record.get("output_tokens"),
             "tool_calls": run_record.get("tool_calls"),
