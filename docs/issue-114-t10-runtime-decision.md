@@ -93,7 +93,7 @@ This follow-up preserves the unique traceability value by linking the current E-
 
 - Issue #114 is confirmed closed as completed; no duplicate Issue was created and no closed Issue was reopened.
 - PR #159 is confirmed merged into `research/reboot-core` at merge commit `2f64728d53fe0d51f0cfaf8444f267d9f308d40a`.
-- Its recorded workflow checks include successful Layer 1 validation, but one Layer 0 fast-check run on the merge commit reports failure while another Layer 0 run reports success. This audit does not silently convert the failure to success or claim that all historical checks passed.
+- PR #159's exact head `d0a2ec5e409bbe554d1f7618e4e50e8e97809a16` has recorded successful `gate`, `acceptance`, and Layer 0 fast checks. The extended Layer 1/performance lanes were skipped for that head; no benchmark or extended validation is claimed by those skipped jobs.
 - The current `research/reboot-core` ruleset requires PR review flow, resolved review threads, and status contexts `gate` and `acceptance`; bypass is disabled. Branch protection API inspection was denied to this connection, so no additional protection claims are made.
 - No new benchmark was run and no raw observation was modified. The new audit document and matrix cross-reference are documentation-only; exact-head CI on their PR is the remaining merge gate.
 
