@@ -242,10 +242,14 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
             coordinator = SandboxApplyCoordinator(Path(temporary) / "sandbox")
             proposal = self._proposal(coordinator)
-            context = self._authorized_context(proposal, "mismatched-authorization")
-            context["sandbox_apply_authorization"]["candidate_revision"] = "0" * 64
-            with self.assertRaisesRegex(ValueError, "sandbox_apply_authorization_required"):
-                coordinator.apply(proposal, context)
+            for field in ("change_set_id", "base_revision", "candidate_revision"):
+                with self.subTest(field=field):
+                    context = self._authorized_context(
+                        proposal, f"mismatched-authorization-{field}"
+                    )
+                    context["sandbox_apply_authorization"][field] = "0" * 64
+                    with self.assertRaisesRegex(ValueError, "sandbox_apply_authorization_required"):
+                        coordinator.apply(proposal, context)
             self.assertEqual(coordinator.audit_sink.list_events(), [])
 
     def test_apply_requires_explicit_sandbox_capability_grant(self):
@@ -322,6 +326,36 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
             self.assertTrue(replay["result"]["recovered"])
             self.assertEqual(len([
                 event for event in recovered.audit_sink.list_events()
+                if event["operation"] == "service.apply"
+            ]), 1)
+
+    def test_restart_recovery_smoke_failure_fails_closed(self):
+        with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
+            root = Path(temporary) / "sandbox"
+            first = SandboxApplyCoordinator(root)
+            proposal = self._proposal(first)
+            first.apply(proposal, self._authorized_context(proposal, "recovery-smoke-failure"))
+
+            class FailedRuntime:
+                def dispatch(self, *args, **kwargs):
+                    return type("Response", (), {"status_code": 503, "body": {}})()
+
+            original_build = SandboxApplyCoordinator._build_runtime
+
+            def failed_recovery_build(instance, ir, *, audit_sink=None):
+                if audit_sink is False:
+                    return FailedRuntime()
+                return original_build(instance, ir, audit_sink=audit_sink)
+
+            SandboxApplyCoordinator._build_runtime = failed_recovery_build
+            try:
+                with self.assertRaisesRegex(ValueError, "sandbox_apply_recovery_smoke_failed"):
+                    SandboxApplyCoordinator(root)
+            finally:
+                SandboxApplyCoordinator._build_runtime = original_build
+
+            self.assertEqual(len([
+                event for event in first.audit_sink.list_events()
                 if event["operation"] == "service.apply"
             ]), 1)
 
