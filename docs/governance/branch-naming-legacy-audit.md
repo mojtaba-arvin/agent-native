@@ -2,7 +2,7 @@
 
 Audit date: 2026-11-29. Repository: `mojtaba-arvin/agent-native`. Default branch at audit: `research/reboot-core`.
 
-This is a read-only inventory. All 86 currently listed branch refs were preserved. Pull request history was inspected across 247 PR records. No legacy branch was renamed or deleted.
+This is a read-only snapshot taken after creating the Issue #319 implementation branch but before its implementation commits and before PR #320 was opened. It records 86 branch refs and 247 historical PR records at that snapshot. The `chore/issue-319-enforce-branch-naming` row therefore records its initial base SHA at snapshot time, not the later PR head. No pre-existing legacy branch was renamed or deleted.
 
 ## Open pull requests
 
