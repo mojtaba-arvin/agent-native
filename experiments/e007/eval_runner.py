@@ -11,6 +11,7 @@ import math
 import os
 import statistics
 import subprocess
+import signal
 import sys
 import time
 import uuid
@@ -52,6 +53,32 @@ INFRA_FAILURE_PREFIXES = (
     "model_turn_budget_exceeded",
     "candidate_too_large",
 )
+
+
+def _run_agent_process(command: list[str], *, cwd: Path, timeout: float) -> subprocess.CompletedProcess:
+    """Run the agent in its own process group and cancel descendants on timeout."""
+    process = subprocess.Popen(
+        command,
+        cwd=cwd,
+        text=True,
+        capture_output=True,
+        start_new_session=(os.name == "posix"),
+    )
+    try:
+        stdout, stderr = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired as error:
+        if os.name == "posix":
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        elif process.poll() is None:
+            process.kill()
+        stdout, stderr = process.communicate()
+        raise subprocess.TimeoutExpired(
+            command, timeout, output=stdout, stderr=stderr
+        ) from error
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
 
 def _strict_json(path: Path) -> Any:
@@ -948,13 +975,10 @@ def run_eval(args: argparse.Namespace) -> dict:
         stderr = ""
         return_code = None
         try:
-            completed = subprocess.run(
+            completed = _run_agent_process(
                 command,
                 cwd=ROOT,
-                text=True,
-                capture_output=True,
                 timeout=runner_timeout,
-                check=False,
             )
             stdout = _captured_text(completed.stdout)
             stderr = _captured_text(completed.stderr)
