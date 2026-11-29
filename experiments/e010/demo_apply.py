@@ -186,7 +186,6 @@ class SandboxApplyCoordinator:
             "sandbox_only": True,
             "revision": revision,
             "runtime_smoke_test": {"status_code": smoke.status_code, "body": smoke.body},
-            "audit_event_count": len(self.audit_sink.list_events()),
             "apply_request_id": request_id,
             "runtime_request_id": f"{request_id}-runtime-smoke",
             "replayed": False,
