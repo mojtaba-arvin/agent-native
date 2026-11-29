@@ -146,11 +146,24 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
                     apply_result=mismatched_apply,
                 )
             events = coordinator.audit_sink.list_events()
-            self.assertTrue(any(event["operation"] == "service.apply" for event in events))
-            self.assertTrue(any(
-                event["operation"] == "get_item_by_normalized_name" and event["decision"] == "allow"
-                for event in events
-            ))
+            self.assertEqual([event["operation"] for event in events], ["service.apply"])
+
+            # The apply authorization is durably recorded before the first
+            # request audit from the newly published runtime.
+            runtime_response = coordinator.runtime.dispatch(
+                "GET",
+                "/items/by-normalized-name/BLUE-LAMP",
+                {},
+                coordinator.identity,
+                request_id="post-apply-runtime-request",
+            )
+            self.assertEqual(runtime_response.status_code, 200)
+            ordered_events = coordinator.audit_sink.list_events()
+            self.assertEqual(
+                [event["operation"] for event in ordered_events],
+                ["service.apply", "get_item_by_normalized_name"],
+            )
+            self.assertLess(ordered_events[0]["event_id"], ordered_events[1]["event_id"])
 
             replay = self._call(gateway, "service.apply", {"change_set_id": change_set_id}, "apply-replay")
             self.assertTrue(replay["ok"])
@@ -240,10 +253,53 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
                 coordinator.apply(self._proposal(coordinator), {"request_id": "failed-candidate"})
             self.assertIs(coordinator.runtime, previous_runtime)
             self.assertIsNone(coordinator.applied_revision)
+            self.assertEqual(coordinator.audit_sink.list_events(), [])
+
+
+    def test_apply_audit_failure_keeps_previous_runtime_and_revision(self):
+        with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
+            coordinator = SandboxApplyCoordinator(Path(temporary) / "sandbox")
+            previous_runtime = coordinator.runtime
+            durable_sink = coordinator.audit_sink
+
+            def failed_audit(_event):
+                raise OSError("injected_apply_audit_failure")
+
+            coordinator.audit_sink = failed_audit
+            with self.assertRaisesRegex(OSError, "injected_apply_audit_failure"):
+                coordinator.apply(self._proposal(coordinator), {"request_id": "audit-failure"})
+
+            self.assertIs(coordinator.runtime, previous_runtime)
+            self.assertIsNone(coordinator.applied_revision)
+            self.assertEqual(durable_sink.list_events(), [])
+
+
+    def test_process_restart_does_not_claim_durable_apply_recovery(self):
+        with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
+            root = Path(temporary) / "sandbox"
+            coordinator = SandboxApplyCoordinator(root)
+            result = coordinator.apply(self._proposal(coordinator), {"request_id": "before-restart"})
+            self.assertTrue(result["applied"])
+            self.assertEqual(
+                len([event for event in coordinator.audit_sink.list_events()
+                     if event["operation"] == "service.apply"]),
+                1,
+            )
+
+            restarted = SandboxApplyCoordinator(root)
+            self.assertIsNone(restarted.applied_revision)
+            self.assertIsNone(restarted._applied_result)
             self.assertFalse(any(
-                event["operation"] == "service.apply"
-                for event in coordinator.audit_sink.list_events()
+                operation.get("name") == NEW_OPERATION["name"]
+                for operation in restarted.runtime.operations
             ))
+            # The append-only audit survives restart, but it is not a durable
+            # publication/idempotency record for this in-memory demo adapter.
+            self.assertEqual(
+                len([event for event in restarted.audit_sink.list_events()
+                     if event["operation"] == "service.apply"]),
+                1,
+            )
 
 
 if __name__ == "__main__":
