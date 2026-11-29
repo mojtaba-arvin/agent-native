@@ -30,7 +30,11 @@ for candidate in (E001_ROOT, E004_ROOT, E005_ROOT, PILOT_ROOT, E007_ROOT, E009_R
 from interface import AgentInterface  # noqa: E402
 from kernel import load_service_ir  # noqa: E402
 from surface import SurfaceError, build_surface, load_catalog  # noqa: E402
-from delta_materializer import DeltaMaterializationError, materialize_add_operation  # noqa: E402
+from delta_materializer import (  # noqa: E402
+    DeltaMaterializationError,
+    TRUSTED_CAPABILITY_POLICIES,
+    materialize_add_operation,
+)
 
 
 PROTOCOL_VERSION = "0.1"
@@ -60,34 +64,6 @@ TRUSTED_TOOL_MODES = {
     "service.validate": "read_only",
     "service.plan": "read_only",
     "service.apply": "disabled",
-}
-TRUSTED_CAPABILITY_POLICIES = {
-    "items.read": {
-        "effects": frozenset({"repository.read"}),
-        "method": "GET",
-        "path_prefix": "/items/",
-    },
-    "items.create": {
-        "effects": frozenset({"repository.write"}),
-        "method": "POST",
-        "path": "/items",
-    },
-    "jobs.submit": {
-        "effects": frozenset({"queue.submit"}),
-        "method": "POST",
-        "path": "/items/rebuild",
-    },
-    "jobs.read": {
-        "effects": frozenset({"queue.read"}),
-        "method": "GET",
-        "path_prefix": "/jobs/",
-    },
-    "jobs.cancel": {
-        "effects": frozenset({"queue.cancel"}),
-        "method": "POST",
-        "path_prefix": "/jobs/",
-        "path_suffix": "/cancel",
-    },
 }
 
 DELTA_ALLOWED_EFFECTS = {"repository.read"}
@@ -401,6 +377,9 @@ class AgentNativeGateway:
                 request_id, code, "The append-only delta was rejected by the trusted materializer.",
                 fix_hint="Submit exactly one add_operation against the current inspected base, using only trusted effects and capabilities.",
             )
+        authority_error = self._proposal_authority_error(request_id, materialized["ir"])
+        if authority_error is not None:
+            return authority_error["response"]
         proposal_response = self.interface.handle({
             "protocol_version": PROTOCOL_VERSION,
             "request_id": request_id,
