@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import os
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -220,6 +221,113 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
             self.assertFalse(result["ok"])
             self.assertEqual(result["diagnostics"][0]["code"], "APPLY_REQUIRES_VALIDATED_PLAN")
             self.assertIsNone(coordinator.applied_revision)
+
+    def test_direct_apply_without_gateway_authorization_fails_closed(self):
+        with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
+            coordinator = SandboxApplyCoordinator(Path(temporary) / "sandbox")
+            proposal = self._proposal(coordinator)
+            with self.assertRaisesRegex(ValueError, "sandbox_apply_authorization_required"):
+                coordinator.apply(proposal, {"request_id": "unauthorized-direct"})
+            self.assertIsNone(coordinator.applied_revision)
+            self.assertFalse(any(
+                event["operation"] == "service.apply"
+                for event in coordinator.audit_sink.list_events()
+            ))
+
+    def test_apply_rejects_mismatched_authorization_binding(self):
+        with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
+            coordinator = SandboxApplyCoordinator(Path(temporary) / "sandbox")
+            proposal = self._proposal(coordinator)
+            context = self._authorized_context(proposal, "mismatched-authorization")
+            context["sandbox_apply_authorization"]["candidate_revision"] = "0" * 64
+            with self.assertRaisesRegex(ValueError, "sandbox_apply_authorization_required"):
+                coordinator.apply(proposal, context)
+            self.assertEqual(coordinator.audit_sink.list_events(), [])
+
+    def test_apply_requires_explicit_sandbox_capability_grant(self):
+        with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
+            coordinator = SandboxApplyCoordinator(Path(temporary) / "sandbox")
+            proposal = self._proposal(coordinator)
+            coordinator.identity = RequestContext(
+                principal_id="demo-agent",
+                tenant_id="demo-tenant",
+                now=coordinator.now,
+                grants=(Grant(
+                    principal_id="demo-agent",
+                    tenant_id="demo-tenant",
+                    capability="items.read",
+                ),),
+            )
+            with self.assertRaisesRegex(ValueError, "sandbox_apply_authorization_denied"):
+                coordinator.apply(proposal, self._authorized_context(proposal, "missing-grant"))
+            self.assertEqual(coordinator.audit_sink.list_events(), [])
+
+    def test_restart_recovers_audited_revision_without_duplicate_apply(self):
+        with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
+            root = Path(temporary) / "sandbox"
+            first = SandboxApplyCoordinator(root)
+            proposal = self._proposal(first)
+            first_result = first.apply(proposal, self._authorized_context(proposal, "restart-recovery"))
+            self.assertTrue(first_result["applied"])
+            self.assertEqual(len([
+                event for event in first.audit_sink.list_events()
+                if event["operation"] == "service.apply"
+            ]), 1)
+
+            recovered = SandboxApplyCoordinator(root)
+            self.assertEqual(recovered.applied_revision, digest(proposal["ir"]))
+            self.assertTrue(recovered._applied_result["recovered"])
+            runtime_result = recovered.runtime.dispatch(
+                "GET",
+                "/items/by-normalized-name/BLUE-LAMP",
+                {},
+                recovered.identity,
+                request_id="recovered-runtime-smoke",
+            )
+            self.assertEqual(runtime_result.status_code, 200)
+            replay = recovered.apply(
+                proposal, self._authorized_context(proposal, "restart-replay")
+            )
+            self.assertTrue(replay["replayed"])
+            self.assertEqual(len([
+                event for event in recovered.audit_sink.list_events()
+                if event["operation"] == "service.apply"
+            ]), 1)
+
+    def test_restart_rejects_ambiguous_legacy_apply_audit(self):
+        with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
+            root = Path(temporary) / "sandbox"
+            coordinator = SandboxApplyCoordinator(root)
+            coordinator.audit_sink({
+                "principal_id": "demo-agent",
+                "tenant_id": "demo-tenant",
+                "operation": "service.apply",
+                "resource": "catalog",
+                "requested_effects": [APPLY_CAPABILITY],
+                "decision": "allow",
+                "reason_code": "ISOLATED_SANDBOX_APPLY",
+                "request_id": "legacy-unbound-apply",
+                "timestamp": coordinator.now,
+            })
+            with self.assertRaisesRegex(ValueError, "sandbox_apply_recovery_ambiguous"):
+                SandboxApplyCoordinator(root)
+
+    def test_rejects_symlink_sandbox_root(self):
+        with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
+            target = Path(temporary) / "target"
+            target.mkdir(mode=0o700)
+            link = Path(temporary) / "sandbox-link"
+            link.symlink_to(target, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "sandbox_root_must_not_be_symlink"):
+                SandboxApplyCoordinator(link)
+
+    def test_rejects_group_or_world_accessible_sandbox_root(self):
+        with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
+            root = Path(temporary) / "permissive"
+            root.mkdir(mode=0o700)
+            os.chmod(root, 0o755)
+            with self.assertRaisesRegex(ValueError, "sandbox_root_permissions_must_be_private"):
+                SandboxApplyCoordinator(root)
 
     def test_concurrent_same_revision_publishes_once(self):
         with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
