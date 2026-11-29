@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 import sys
@@ -35,6 +36,18 @@ def digest(value: object) -> str:
     return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
 
 
+@dataclass(frozen=True)
+class ApplyAuthorization:
+    """Trusted, in-process evidence binding one apply to its validated plan."""
+
+    service_id: str
+    change_set_id: str
+    base_revision: str
+    proposal_digest: str
+    validation_evidence_digest: str
+    plan_evidence_digest: str
+
+
 class AgentInterface:
     def __init__(
         self,
@@ -49,6 +62,8 @@ class AgentInterface:
         self.proposals: dict[str, dict] = {}
         self.validated_change_sets: set[str] = set()
         self.planned_change_sets: set[str] = set()
+        self.validation_evidence: dict[str, dict] = {}
+        self.plan_evidence: dict[str, dict] = {}
         self.applied_change_sets: dict[str, dict] = {}
         self.catalog = json.loads(
             (Path(__file__).parent / "tools.json").read_text(encoding="utf-8")
@@ -261,15 +276,28 @@ class AgentInterface:
         if diagnostics:
             self.validated_change_sets.discard(change_set_id)
             self.planned_change_sets.discard(change_set_id)
+            self.validation_evidence.pop(change_set_id, None)
+            self.plan_evidence.pop(change_set_id, None)
         else:
             self.validated_change_sets.add(change_set_id)
+            self.validation_evidence[change_set_id] = {
+                "service_id": proposal["service_id"],
+                "base_revision": proposal["base_revision"],
+                "proposal_digest": digest(proposal),
+                "validation_result_digest": digest({
+                    "change_set_id": change_set_id,
+                    "valid": True,
+                    "diagnostics": diagnostics,
+                }),
+            }
+            self.plan_evidence.pop(change_set_id, None)
         return {
             "change_set_id": change_set_id,
             "valid": not diagnostics,
             "diagnostics": diagnostics,
         }, ["service.plan with the change_set_id"] if not diagnostics else ["service.propose a corrected IR"]
 
-    def _plan(self, arguments: dict, _context: dict):
+    def _plan(self, arguments: dict, _context: dict, *, record_evidence: bool = True):
         change_set_id = arguments.get("change_set_id")
         proposal = self.proposals.get(change_set_id)
         if proposal is None:
@@ -304,8 +332,24 @@ class AgentInterface:
         )
         if sandbox_apply_ready:
             self.planned_change_sets.add(change_set_id)
+            if record_evidence:
+                validation_evidence = self.validation_evidence.get(change_set_id)
+                self.plan_evidence[change_set_id] = {
+                    "service_id": proposal["service_id"],
+                    "base_revision": proposal["base_revision"],
+                    "proposal_digest": digest(proposal),
+                    "validation_evidence_digest": digest(validation_evidence),
+                    "plan_result_digest": digest({
+                        "change_set_id": change_set_id,
+                        "valid": True,
+                        "effects": effects,
+                        "will_mutate": True,
+                        "will_deploy": False,
+                    }),
+                }
         else:
             self.planned_change_sets.discard(change_set_id)
+            self.plan_evidence.pop(change_set_id, None)
         return {
             "change_set_id": change_set_id,
             "valid": not validation_diagnostics,
@@ -347,7 +391,22 @@ class AgentInterface:
         diagnostics = self._validate_ir(proposal["ir"])
         if diagnostics:
             raise InterfaceError("APPLY_VALIDATION_FAILED", "The proposed service no longer passes validation.")
-        plan, _ = self._plan({"change_set_id": change_set_id}, context)
+        proposal_digest = digest(proposal)
+        validation_evidence = self.validation_evidence.get(change_set_id)
+        plan_evidence = self.plan_evidence.get(change_set_id)
+        if (
+            not isinstance(validation_evidence, dict)
+            or not isinstance(plan_evidence, dict)
+            or validation_evidence.get("service_id") != proposal["service_id"]
+            or validation_evidence.get("base_revision") != proposal["base_revision"]
+            or validation_evidence.get("proposal_digest") != proposal_digest
+            or plan_evidence.get("service_id") != proposal["service_id"]
+            or plan_evidence.get("base_revision") != proposal["base_revision"]
+            or plan_evidence.get("proposal_digest") != proposal_digest
+            or plan_evidence.get("validation_evidence_digest") != digest(validation_evidence)
+        ):
+            raise InterfaceError("APPLY_EVIDENCE_STALE", "Fresh validation and plan evidence for this exact proposal is required.")
+        plan, _ = self._plan({"change_set_id": change_set_id}, context, record_evidence=False)
         if (
             not plan.get("valid")
             or not plan.get("will_mutate")
@@ -355,8 +414,18 @@ class AgentInterface:
             or plan.get("will_deploy")
         ):
             raise InterfaceError("APPLY_PLAN_NOT_ALLOWED", "The current plan is not eligible for isolated sandbox apply.")
+        authorization = ApplyAuthorization(
+            service_id=proposal["service_id"],
+            change_set_id=change_set_id,
+            base_revision=proposal["base_revision"],
+            proposal_digest=proposal_digest,
+            validation_evidence_digest=digest(validation_evidence),
+            plan_evidence_digest=digest(plan_evidence),
+        )
+        callback_context = dict(context or {})
+        callback_context["_apply_authorization"] = authorization
         try:
-            applied = self.apply_callback(copy.deepcopy(proposal), dict(context or {}))
+            applied = self.apply_callback(copy.deepcopy(proposal), callback_context)
         except Exception as error:
             raise InterfaceError("APPLY_FAILED", "The isolated sandbox apply failed closed.") from error
         if not isinstance(applied, dict) or applied.get("applied") is not True:
