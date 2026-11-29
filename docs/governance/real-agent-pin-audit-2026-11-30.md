@@ -103,4 +103,6 @@ consistent. No model dispatch, image pull, paid request, lock regeneration,
 or evidence rewrite is authorized or performed by this audit.
 
 Validation must run against the exact PR head. Existing evidence is not
-substituted for new exact-head CI.
+substituted for new exact-head CI. The PR links this audit through the required
+`Research issue: #321` metadata line so repository task-gate and acceptance
+automation evaluate the correct issue rather than an unrelated E-007/E-010 task.
