@@ -9,7 +9,7 @@ from argparse import Namespace
 from pathlib import Path
 from unittest.mock import patch
 
-from eval_runner import (score_run, _wilson, _eligible, _failure_categories, _budget_can_start_next, _estimate_cost_usd, run_eval, _e007_events, load_service_ir, E009_ROOT, _canonical_hash, materialize_add_operation)
+from eval_runner import (score_run, _wilson, _eligible, _failure_categories, _budget_can_start_next, _budget_snapshot, _estimate_cost_usd, run_eval, _e007_events, load_service_ir, E009_ROOT, _canonical_hash, materialize_add_operation)
 from metrics import summarize
 
 
@@ -669,6 +669,24 @@ class EvalRunnerTests(unittest.TestCase):
             persisted = json.loads(Path(diagnostic["diagnostic_path"]).read_text(encoding="utf-8"))
             self.assertEqual(persisted["stderr_excerpt"], stderr)
             self.assertEqual(persisted["cwd"], str(Path(__file__).resolve().parents[2]))
+
+    def test_aggregate_wall_budget_counts_outer_process_and_cleanup_time(self):
+        snapshot = _budget_snapshot(
+            [{
+                "status": "failed",
+                "usage_available": True,
+                "input_tokens": 10,
+                "output_tokens": 5,
+                "duration_ms": 1000.0,
+                "process_duration_ms": 3200.0,
+            }],
+            {
+                "cost_pricing_mode": "unpriced_local",
+                "input_price_per_million_usd": None,
+                "output_price_per_million_usd": None,
+            },
+        )
+        self.assertEqual(snapshot["wall_seconds"], 3.2)
 
     def test_unpriced_local_inference_is_unknown_not_zero(self):
         self.assertIsNone(_estimate_cost_usd(100000, 20000, {
