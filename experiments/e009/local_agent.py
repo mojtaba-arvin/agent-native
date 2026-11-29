@@ -213,6 +213,7 @@ def provider_chat(
         raise AgentRunError("provider_response_must_be_object")
     return result
 
+
 def _wait_for_pipe(fd: int, *, readable: bool, deadline: float) -> None:
     remaining = deadline - time.monotonic()
     if remaining <= 0:
