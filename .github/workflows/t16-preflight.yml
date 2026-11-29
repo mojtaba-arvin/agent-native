@@ -5,6 +5,16 @@ on:
     branches:
       - "task/T16-controlled-host-slo"
   pull_request:
+    paths:
+      - ".github/workflows/t16-preflight.yml"
+      - ".github/workflows/t16-image.yml"
+      - "experiments/e002/t16/**"
+      - "experiments/e002/go/**"
+      - "experiments/e002/rust/**"
+      - "experiments/e002/loadgen/**"
+      - "experiments/e002/conformance.py"
+      - "experiments/e002/product_workload.py"
+      - "experiments/e002/storage-conformance-contract.md"
   workflow_dispatch:
 
 permissions:
@@ -85,6 +95,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11.18"
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - name: Compile preflight tooling
         run: python -m py_compile experiments/e002/t16/preflight.py experiments/e002/t16/run.py
       - name: Install PostgreSQL test driver
@@ -119,25 +131,60 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.23.12"
+          cache: true
+          cache-dependency-path: |
+            experiments/e002/go/go.mod
+            experiments/e002/t16/loadgen/go.mod
       - name: Test Go product server against PostgreSQL
         run: go test ./...
         working-directory: experiments/e002/go
       - name: Install OpenSSL development library for Rust HMAC verifier
         run: sudo apt-get update && sudo apt-get install -y libssl-dev
       - uses: dtolnay/rust-toolchain@1.100.0
+      - name: Cache Rust candidate build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: experiments/e002/rust
+          cache-on-failure: true
       - name: Test Rust product candidate
         run: cargo test --locked
         working-directory: experiments/e002/rust
-      - name: Build both candidate runtimes in the production benchmark image
+      - name: Compute tracked T16 source fingerprint
+        id: t16-source
         run: |
-          docker build \
+          fingerprint="$(git ls-files -z experiments/e002 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore T16 BuildKit cache marker
+        id: t16-buildkit-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/t16-buildkit-cache-marker
+          key: t16-buildkit-v1-${{ steps.t16-source.outputs.fingerprint }}
+      - uses: docker/setup-buildx-action@v4
+      - uses: crazy-max/ghaction-github-runtime@v3
+      - name: Build both candidate runtimes in the production benchmark image
+        env:
+          T16_BUILDKIT_CACHE_HIT: ${{ steps.t16-buildkit-cache.outputs.cache-hit }}
+        run: |
+          cache_to_args=()
+          if [[ "$T16_BUILDKIT_CACHE_HIT" != "true" ]]; then
+            cache_to_args+=(--cache-to type=gha,mode=max,scope=t16-candidates)
+          fi
+          docker buildx build --load \
             --build-arg GO_IMAGE=golang:1.23.12-bookworm@sha256:167053a2bb901972bf2c1611f8f52c44d5fe7e762e5cab213708d82c421614db \
             --build-arg RUST_IMAGE=rust:1.100-bookworm@sha256:ade39a710ef85f3506cffcfec3e8a24ba090badef1dff2fb798f71d878833fea \
             --build-arg POSTGRES_IMAGE=postgres:16.4@sha256:e62fbf9d3e2b49816a32c400ed2dba83e3b361e6833e624024309c35d334b412 \
             --build-arg DOCKER_IMAGE="$DOCKER_IMAGE" \
             --build-arg SOURCE_SHA="$GITHUB_SHA" \
             --build-arg BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --file experiments/e002/t16/Dockerfile --tag t16-candidates-ci .
+            --file experiments/e002/t16/Dockerfile --tag t16-candidates-ci \
+            --cache-from type=gha,scope=t16-candidates \
+            "${cache_to_args[@]}" .
+      - name: Mark T16 BuildKit cache as populated
+        if: steps.t16-buildkit-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/t16-buildkit-cache-marker"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/t16-buildkit-cache-marker/source-sha"
       - name: Verify candidate image includes the pinned PostgreSQL client
         run: docker run --rm --entrypoint psql t16-candidates-ci --version
       - name: Refresh short-lived signed conformance credentials
