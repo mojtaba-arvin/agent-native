@@ -75,6 +75,22 @@ class EvidenceAssetDiscoveryTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "could not list public T16 evidence tags"):
             evidence_asset_url("mojtaba-arvin/agent-native", SHA, run_git)
 
+    def test_newest_matching_run_is_selected_deterministically(self):
+        older = "20261124T103415Z-aaaaaaaa"
+        newer = "20261125T103415Z-bbbbbbbb"
+        output = (
+            f"{SHA}\\trefs/tags/t16-run-{older}\\n"
+            f"{SHA}\\trefs/tags/t16-run-{newer}\\n"
+            f"{OTHER_SHA}\\trefs/tags/t16-run-20261126T103415Z-cccccccc\\n"
+        )
+        run_git = Mock(return_value=subprocess.CompletedProcess(
+            args=[], returncode=0, stdout=output, stderr=""
+        ))
+
+        url = evidence_asset_url("mojtaba-arvin/agent-native", SHA, run_git)
+
+        self.assertIn(f"/t16-run-{newer}/t16-evidence-{newer}.tar.gz", url)
+
     def test_invalid_repository_and_sha_are_rejected_before_network(self):
         run_git = Mock()
         with self.assertRaises(ValueError):
