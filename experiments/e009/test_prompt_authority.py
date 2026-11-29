@@ -87,7 +87,7 @@ class PromptAuthorityBoundaryTests(unittest.TestCase):
             },
         })["response"]
         self.assertFalse(response["ok"])
-        self.assertTrue(response["diagnostics"][0]["code"]) 
+        self.assertEqual(response["diagnostics"][0]["code"], "APPLY_DISABLED")
         self.assertIsNone(gateway.interface.apply_callback)
 
     def test_gateway_rejects_prompt_injected_operation_name(self):
