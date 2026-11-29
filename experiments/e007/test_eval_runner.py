@@ -599,7 +599,7 @@ class EvalRunnerTests(unittest.TestCase):
                     command, 0, stdout=json.dumps(record), stderr=""
                 )
 
-            with patch("eval_runner.subprocess.run", side_effect=fake_run):
+            with patch("eval_runner.subprocess.run", side_effect=fake_run), patch("eval_runner._run_agent_process", side_effect=fake_run):
                 result = run_eval(args)
 
             self.assertEqual(invocation_count["agent"], 1)
@@ -651,7 +651,7 @@ class EvalRunnerTests(unittest.TestCase):
                     return subprocess.CompletedProcess(command, 0, stdout=output, stderr="")
                 return subprocess.CompletedProcess(command, 2, stdout="", stderr=stderr)
 
-            with patch("eval_runner.subprocess.run", side_effect=fake_run):
+            with patch("eval_runner.subprocess.run", side_effect=fake_run), patch("eval_runner._run_agent_process", side_effect=fake_run):
                 result = run_eval(args)
 
             self.assertEqual(result["accepted_runs"], 0)
