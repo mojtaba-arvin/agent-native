@@ -301,7 +301,7 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
                 "apply-stale-evidence",
             )
             self.assertFalse(response["ok"])
-            self.assertEqual(response["diagnostics"][0]["code"], "APPLY_EVIDENCE_STALE")
+            self.assertEqual(response["diagnostics"][0]["code"], "CHANGE_SET_ID_MISMATCH")
             self.assertIsNone(coordinator.applied_revision)
             self.assertEqual(coordinator.audit_sink.list_events(), [])
 
