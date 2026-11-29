@@ -47,6 +47,7 @@ fi
 # gateway and provider-adapter security regressions before the first model call.
 python -m unittest discover -s "$WORKTREE/experiments/e009" -p 'test_agent_gateway.py' -v
 python -m unittest discover -s "$WORKTREE/experiments/e009" -p 'test_local_agent.py' -v
+python -m unittest discover -s "$WORKTREE/experiments/e007" -p 'test_delta_materializer.py' -v
 
 OUTPUT_ROOT="${FACTORIAL_OUTPUT_DIR:-/tmp/agent-native-e007-factorial-${GITHUB_RUN_ID:-local}}"
 case "$OUTPUT_ROOT" in
