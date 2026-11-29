@@ -108,7 +108,7 @@ python experiments/e007/analyze_post_proposal_failures.py \
   --artifact 14454630854=/path/to/github-actions-artifact-14454630854.zip \
   --output /tmp/e007-post-proposal-analysis.json
 
-python -m unittest experiments/e007/test_post_proposal_analysis.py
+python -m unittest discover -s experiments/e007 -p 'test_post_proposal_analysis.py'
 ```
 
 The analyzer reports source values and trace/log observations. It intentionally does not infer a provider root cause, task acceptance, or model capability from an HTTP status or an incomplete run.
