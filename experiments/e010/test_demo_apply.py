@@ -274,6 +274,38 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
             self.assertEqual(durable_sink.list_events(), [])
 
 
+    def test_uncertain_apply_audit_commit_is_not_recovered_after_restart(self):
+        with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
+            root = Path(temporary) / "sandbox"
+            coordinator = SandboxApplyCoordinator(root)
+            previous_runtime = coordinator.runtime
+            durable_sink = coordinator.audit_sink
+
+            def commit_then_lose_ack(event):
+                durable_sink(event)
+                raise OSError("injected_lost_audit_ack")
+
+            coordinator.audit_sink = commit_then_lose_ack
+            with self.assertRaisesRegex(OSError, "injected_lost_audit_ack"):
+                coordinator.apply(self._proposal(coordinator), {"request_id": "uncertain-commit"})
+
+            self.assertIs(coordinator.runtime, previous_runtime)
+            self.assertIsNone(coordinator.applied_revision)
+            committed = durable_sink.list_events()
+            self.assertEqual([event["operation"] for event in committed], ["service.apply"])
+
+            restarted = SandboxApplyCoordinator(root)
+            self.assertIsNone(restarted.applied_revision)
+            self.assertFalse(any(
+                operation.get("name") == NEW_OPERATION["name"]
+                for operation in restarted.runtime.operations
+            ))
+            self.assertEqual(
+                [event["operation"] for event in restarted.audit_sink.list_events()],
+                ["service.apply"],
+            )
+
+
     def test_process_restart_does_not_claim_durable_apply_recovery(self):
         with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
             root = Path(temporary) / "sandbox"
