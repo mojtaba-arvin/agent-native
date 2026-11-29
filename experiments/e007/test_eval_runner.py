@@ -9,7 +9,11 @@ from argparse import Namespace
 from pathlib import Path
 from unittest.mock import patch
 
-from eval_runner import (score_run, _wilson, _eligible, _failure_categories, _budget_can_start_next, _budget_snapshot, _estimate_cost_usd, run_eval, _e007_events, load_service_ir, E009_ROOT, _canonical_hash, materialize_add_operation)
+from eval_runner import (
+    score_run, _wilson, _eligible, _failure_categories, _budget_can_start_next,
+    _budget_snapshot, _estimate_cost_usd, run_eval, _e007_events, load_service_ir,
+    E009_ROOT, _canonical_hash, materialize_add_operation,
+)
 from metrics import summarize
 
 
@@ -599,7 +603,10 @@ class EvalRunnerTests(unittest.TestCase):
                     command, 0, stdout=json.dumps(record), stderr=""
                 )
 
-            with patch("eval_runner.subprocess.run", side_effect=fake_run), patch("eval_runner._run_agent_process", side_effect=fake_run):
+            with (
+                patch("eval_runner.subprocess.run", side_effect=fake_run),
+                patch("eval_runner._run_agent_process", side_effect=fake_run),
+            ):
                 result = run_eval(args)
 
             self.assertEqual(invocation_count["agent"], 1)
