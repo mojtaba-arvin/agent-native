@@ -427,6 +427,20 @@ class AgentGatewayTests(unittest.TestCase):
             self.assertFalse(response["ok"])
             self.assertEqual(response["diagnostics"][0]["code"], expected)
 
+    def test_delta_mode_rejects_capability_resource_scope_escalation(self):
+        gateway = AgentNativeGateway("upfront", proposal_mode="delta")
+        inspected = self.call(
+            gateway, "delta-scope-inspect", "service.inspect", {"service_id": "catalog"}
+        )
+        delta = self._readonly_delta(inspected["result"]["revision"])
+        delta["changes"][0]["operation"]["path"] = "/admin/secrets/{name}"
+        response = self.call(gateway, "delta-scope-escalation", "service.propose_delta", delta)
+        self.assertFalse(response["ok"])
+        self.assertEqual(
+            response["diagnostics"][0]["code"], "DELTA_CAPABILITY_SCOPE_MISMATCH"
+        )
+        self.assertFalse(gateway.interface.proposals)
+
     def test_cli_process_emits_session_and_dispatches_live_tool_call(self):
         process = subprocess.Popen(
             [
