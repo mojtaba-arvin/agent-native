@@ -678,7 +678,7 @@ class AgentGatewayTests(unittest.TestCase):
             "tool": "service.inspect",
             "arguments": {"service_id": "catalog", "operation": "admin_export"},
         }
-        self.assertIsNone(prevalidate_catalog_operation(request, untrusted_inspection, set()))
+        self.assertEqual(prevalidate_catalog_operation(request, untrusted_inspection, set()), (None, False))
         denied = self.call(
             self.progressive, "forged-operation-at-gateway", "service.inspect",
             {"service_id": "catalog", "operation": "admin_export"},
