@@ -13,7 +13,7 @@ class TaskAcceptanceTests(unittest.TestCase):
         }
 
 
-    def research_context(self, *, labels=("kind:research",), state="open",
+    def research_context(self, *, number=290, labels=("kind:research",), state="open",
                          has_goal=True, has_acceptance=True,
                          paths=("experiments/e007/m3_alt_model_cohort.py",
                                 "experiments/e007/test_m3_alt_model_cohort.py",
@@ -21,7 +21,7 @@ class TaskAcceptanceTests(unittest.TestCase):
         return {
             "task_id": None,
             "research_issue": {
-                "number": 290,
+                "number": number,
                 "state": state,
                 "labels": list(labels),
                 "has_goal": has_goal,
@@ -32,6 +32,39 @@ class TaskAcceptanceTests(unittest.TestCase):
 
     def test_research_issue_selects_test_backed_research_ci_mode(self):
         self.assertEqual(select_mode(self.research_context()), "research-ci")
+
+    def test_t16_research_acceptance_exception_is_exactly_issue_and_path_scoped(self):
+        allowed = self.research_context(
+            number=324,
+            paths=(
+                "acceptance/T16.sh",
+                "experiments/e002/t16/release_discovery.py",
+                "experiments/e002/t16/tests/test_release_discovery.py",
+            ),
+        )
+        self.assertEqual(select_mode(allowed), "research-ci")
+
+        wrong_issue = self.research_context(
+            number=325,
+            paths=(
+                "acceptance/T16.sh",
+                "experiments/e002/t16/release_discovery.py",
+                "experiments/e002/t16/tests/test_release_discovery.py",
+            ),
+        )
+        with self.assertRaisesRegex(ValueError, "non-research paths"):
+            select_mode(wrong_issue)
+
+        wrong_path = self.research_context(
+            number=324,
+            paths=(
+                "acceptance/T17.sh",
+                "experiments/e002/t16/release_discovery.py",
+                "experiments/e002/t16/tests/test_release_discovery.py",
+            ),
+        )
+        with self.assertRaisesRegex(ValueError, "non-research paths"):
+            select_mode(wrong_path)
 
     def test_research_issue_requires_open_unblocked_research_label(self):
         with self.assertRaisesRegex(ValueError, "open"):
