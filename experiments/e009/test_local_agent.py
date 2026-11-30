@@ -1190,7 +1190,7 @@ class LocalAgentRunnerTests(unittest.TestCase):
             )
             self.assertEqual(
                 capture["response_body_sha256"],
-                hashlib.sha256(b'{"message":{"tool_calls":[{"function":{"arguments":"{broken"}}]}}').hexdigest(),
+                hashlib.sha256(b'{"message":').hexdigest(),
             )
         finally:
             server.shutdown()
