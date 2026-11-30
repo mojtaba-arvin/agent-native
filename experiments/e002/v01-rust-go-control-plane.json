@@ -1,0 +1,1009 @@
+{
+  "spec_id": "agent-native.v0.1.rust-go.control-plane",
+  "spec_version": "1.0.0",
+  "status": "proposed",
+  "issue": 483,
+  "metadata": {
+    "supersedes": [
+      "docs/T02_SLO_AND_RUNTIME.md#3"
+    ],
+    "historical_evidence": [
+      "experiments/e009/kernel.py"
+    ],
+    "decision_refs": [
+      "protocol-owner-decision-2026-11-30-issue-483"
+    ],
+    "semantic_authority": "this_spec",
+    "historical_sources_are_non_normative": true
+  },
+  "candidates": [
+    "rust-tokio-hyper",
+    "go-net-http"
+  ],
+  "workload_mix_percent": {
+    "authorized_read": 60,
+    "validate_plan": 20,
+    "durable_job_admission": 10,
+    "expected_denial": 10
+  },
+  "deterministic_schedule": {
+    "algorithm": "seeded_deterministic_schedule",
+    "seed": "required_run_manifest_field",
+    "minimum_cycle_requests": 10,
+    "cycle_counts": {
+      "authorized_read": 6,
+      "validate_plan": 2,
+      "durable_job_admission": 1,
+      "expected_denial": 1
+    },
+    "same_seed_fixtures_and_contract_produce_same_sequence": true,
+    "expected_denial_variants": [
+      "missing_capability",
+      "tenant_mismatch"
+    ],
+    "expected_denial_variant_balance": "balanced_over_even_number_of_ten-request-cycles; seeded_order"
+  },
+  "registered_envelope": {
+    "cpu_vcpu": 1,
+    "memory_bytes": 1073741824,
+    "completed_requests_per_second": 100,
+    "concurrency": 32,
+    "p99_latency_ms_max": 100,
+    "repetitions": 10,
+    "measured_requests_per_repetition": 5000,
+    "warmup_requests_per_repetition": 250
+  },
+  "decisions": {
+    "request_stage_order": [
+      "bounded_parse",
+      "principal_resolution",
+      "authorization",
+      "validation",
+      "handler_execution",
+      "single_durable_audit",
+      "response"
+    ],
+    "authorization_before_validation": true,
+    "authorization_default": "deny",
+    "authorization_failure_mode": "fail_closed",
+    "validation_details_visible_only_after_authorization_allow": true,
+    "audit_record_count_per_request": 1,
+    "audit_after_validation_and_handler_outcome": true,
+    "audit_before_response": true,
+    "intermediate_audit_records_forbidden": true,
+    "successful_response_without_committed_audit_forbidden": true,
+    "audit_write_failure": {
+      "http_status": 500,
+      "error_code": "AUDIT_UNAVAILABLE",
+      "admission_outcome_if_validation_passed": "admitted",
+      "execution_outcome": "failed",
+      "execution_error_code": "AUDIT_UNAVAILABLE",
+      "audit_written_at": null,
+      "successful_response_forbidden": true
+    },
+    "scoring": false,
+    "comparison": false,
+    "winner_selection": false
+  },
+  "transport": {
+    "protocol": "HTTP/1.1",
+    "service_version": "1",
+    "content_type": "application/json",
+    "max_request_body_bytes": 1048576,
+    "request_read_timeout_ms": "pinned_run_config_same_for_both_candidates",
+    "duplicate_json_keys": "reject",
+    "non_finite_json_numbers": "reject",
+    "top_level_request_body": "object",
+    "transfer_encoding": "reject",
+    "content_length_for_body_methods": "required_decimal",
+    "body_methods": [
+      "POST",
+      "PUT",
+      "PATCH"
+    ],
+    "bodyless_methods": [
+      "GET",
+      "HEAD",
+      "DELETE",
+      "OPTIONS"
+    ],
+    "request_id": {
+      "source": "server_generated",
+      "format": "uuid_v4",
+      "response_header": "X-Request-ID",
+      "response_body_field": "request_id",
+      "audit_field": "request_id"
+    },
+    "trace_id": {
+      "request_header": "X-Trace-ID",
+      "format": "canonical_nonzero_uuid",
+      "response_header": "X-Trace-ID",
+      "invalid_status": 400
+    },
+    "success_body": {
+      "data": "operation_output",
+      "request_id": "uuid"
+    },
+    "error_body": {
+      "error": {
+        "code": "stable_error_code"
+      },
+      "request_id": "uuid"
+    },
+    "response_connection": "close"
+  },
+  "lifecycle": [
+    {
+      "index": 1,
+      "stage": "bounded_parse",
+      "inputs": [
+        "method",
+        "request_target",
+        "headers",
+        "raw_body"
+      ],
+      "outputs": [
+        "normalized_method",
+        "normalized_target",
+        "normalized_headers",
+        "parsed_body",
+        "request_id"
+      ],
+      "effects": [],
+      "timeout": "bounded_by_identical_pinned_run_config"
+    },
+    {
+      "index": 2,
+      "stage": "principal_resolution",
+      "inputs": [
+        "authorization_header",
+        "trusted_identity_provider"
+      ],
+      "outputs": [
+        "principal_id",
+        "tenant_id",
+        "trusted_grants"
+      ],
+      "effects": []
+    },
+    {
+      "index": 3,
+      "stage": "authorization",
+      "inputs": [
+        "principal_id",
+        "tenant_id",
+        "route",
+        "required_capability",
+        "requested_effects"
+      ],
+      "outputs": [
+        "authz_decision",
+        "authz_reason_code"
+      ],
+      "effects": []
+    },
+    {
+      "index": 4,
+      "stage": "validation",
+      "condition": "authz_decision == allow",
+      "inputs": [
+        "route_contract",
+        "path_parameters",
+        "query_parameters",
+        "headers",
+        "parsed_body"
+      ],
+      "outputs": [
+        "typed_inputs",
+        "validation_result"
+      ],
+      "effects": []
+    },
+    {
+      "index": 5,
+      "stage": "handler_execution",
+      "condition": "validation_result == pass",
+      "inputs": [
+        "typed_inputs",
+        "principal_id",
+        "tenant_id",
+        "request_id"
+      ],
+      "outputs": [
+        "execution_outcome",
+        "handler_result_or_error"
+      ],
+      "effects": [
+        "declared_operation_effects_only"
+      ],
+      "timeout": "bounded_by_identical_pinned_run_config"
+    },
+    {
+      "index": 6,
+      "stage": "single_durable_audit",
+      "inputs": [
+        "final_request_state",
+        "authz_decision",
+        "validation_result",
+        "admission_outcome",
+        "execution_outcome",
+        "http_status"
+      ],
+      "outputs": [
+        "audit_written_at",
+        "audit_commit_receipt"
+      ],
+      "effects": [
+        "exactly_one_final_audit_record"
+      ],
+      "must_commit_before_response": true,
+      "timeout": "bounded_by_identical_pinned_run_config"
+    },
+    {
+      "index": 7,
+      "stage": "response",
+      "condition": "audit_commit_receipt == committed",
+      "inputs": [
+        "final_http_status",
+        "final_response_body",
+        "request_id"
+      ],
+      "outputs": [
+        "http_response"
+      ],
+      "effects": []
+    }
+  ],
+  "request_state_schema": {
+    "request_id": "uuid",
+    "principal_id": "string_or_null",
+    "tenant_id": "string_or_null",
+    "route": "canonical_route_template_or_null",
+    "authz_decision": [
+      "allow",
+      "deny",
+      "error",
+      "not_evaluated"
+    ],
+    "validation_result": [
+      "pass",
+      "fail",
+      "skipped"
+    ],
+    "admission_outcome": [
+      "admitted",
+      "rejected_parse",
+      "rejected_principal",
+      "rejected_authz",
+      "rejected_validation"
+    ],
+    "execution_outcome": [
+      "not_executed",
+      "completed",
+      "failed"
+    ],
+    "audit_written_at": "rfc3339_utc_timestamp_or_null"
+  },
+  "request_state_invariants": [
+    "allow_plus_validation_fail_plus_rejected_validation_is_valid",
+    "allow_does_not_imply_admitted",
+    "validation_is_skipped_when_authz_is_not_allow",
+    "execution_is_not_executed_unless_validation_passes_and_admission_is_admitted",
+    "audit_written_at_is_non_null_only_after_durable_commit",
+    "exactly_one_final_audit_record_per_request",
+    "no_intermediate_allow_or_deny_audit_record"
+  ],
+  "audit_record_schema": {
+    "schema_version": 1,
+    "required_fields": {
+      "request_id": "uuid",
+      "principal_id": "string_or_null",
+      "tenant_id": "string_or_null",
+      "route": "canonical_route_template_or_null",
+      "method": "http_method_or_null",
+      "authz_decision": [
+        "allow",
+        "deny",
+        "error",
+        "not_evaluated"
+      ],
+      "authz_reason_code": "stable_code_or_null",
+      "validation_result": [
+        "pass",
+        "fail",
+        "skipped"
+      ],
+      "validation_error_code": "stable_code_or_null",
+      "admission_outcome": [
+        "admitted",
+        "rejected_parse",
+        "rejected_principal",
+        "rejected_authz",
+        "rejected_validation"
+      ],
+      "execution_outcome": [
+        "not_executed",
+        "completed",
+        "failed"
+      ],
+      "execution_error_code": "stable_code_or_null",
+      "http_status": "integer",
+      "audit_written_at": "rfc3339_utc_timestamp"
+    },
+    "write_order": "after_validation_and_handler_outcome_before_http_response",
+    "durability": "database_commit_acknowledgement_required",
+    "duplicate_records": "forbidden",
+    "transactional_job_admission": [
+      "job",
+      "outbox_event",
+      "idempotency_result",
+      "single_final_audit_record"
+    ],
+    "transactional_job_admission_commit": "single_database_transaction",
+    "partial_job_admission_commit": "forbidden",
+    "audit_failure": {
+      "http_status": 500,
+      "error_code": "AUDIT_UNAVAILABLE",
+      "successful_response": "forbidden",
+      "audit_written_at": null,
+      "audit_record_persisted": false,
+      "validation_passed_state": {
+        "admission_outcome": "admitted",
+        "execution_outcome": "failed",
+        "execution_error_code": "AUDIT_UNAVAILABLE"
+      },
+      "job_admission_effects": "rollback_entire_transaction"
+    }
+  },
+  "outcomes": [
+    {
+      "case": "parse_fail",
+      "authz_decision": "not_evaluated",
+      "validation_result": "skipped",
+      "admission_outcome": "rejected_parse",
+      "execution_outcome": "not_executed",
+      "http_status": 400,
+      "error_code": "INVALID_REQUEST"
+    },
+    {
+      "case": "principal_absent",
+      "authz_decision": "not_evaluated",
+      "validation_result": "skipped",
+      "admission_outcome": "rejected_principal",
+      "execution_outcome": "not_executed",
+      "http_status": 401,
+      "error_code": "UNAUTHENTICATED"
+    },
+    {
+      "case": "authz_deny",
+      "authz_decision": "deny",
+      "validation_result": "skipped",
+      "admission_outcome": "rejected_authz",
+      "execution_outcome": "not_executed",
+      "http_status": 403,
+      "error_code": "FORBIDDEN"
+    },
+    {
+      "case": "authz_error",
+      "authz_decision": "error",
+      "validation_result": "skipped",
+      "admission_outcome": "rejected_authz",
+      "execution_outcome": "not_executed",
+      "http_status": 503,
+      "error_code": "AUTHORIZATION_UNAVAILABLE"
+    },
+    {
+      "case": "authz_allow_validation_fail",
+      "authz_decision": "allow",
+      "validation_result": "fail",
+      "admission_outcome": "rejected_validation",
+      "execution_outcome": "not_executed",
+      "http_status": 400,
+      "error_code": "INVALID_INPUT"
+    },
+    {
+      "case": "handler_success",
+      "authz_decision": "allow",
+      "validation_result": "pass",
+      "admission_outcome": "admitted",
+      "execution_outcome": "completed",
+      "http_status": "operation_success_status"
+    },
+    {
+      "case": "handler_error",
+      "authz_decision": "allow",
+      "validation_result": "pass",
+      "admission_outcome": "admitted",
+      "execution_outcome": "failed",
+      "http_status": "operation_declared_error_or_500"
+    },
+    {
+      "case": "audit_write_failure_after_handler",
+      "authz_decision": "allow",
+      "validation_result": "pass",
+      "admission_outcome": "admitted",
+      "execution_outcome": "failed",
+      "http_status": 500,
+      "error_code": "AUDIT_UNAVAILABLE",
+      "audit_written_at": null
+    }
+  ],
+  "operations": [
+    {
+      "id": "get_item",
+      "method": "GET",
+      "path": "/items/{id}",
+      "capability": "items.read",
+      "effects": [
+        "repository.read"
+      ],
+      "inputs": [
+        {
+          "name": "id",
+          "source": "path",
+          "type": "uuid",
+          "required": true
+        }
+      ],
+      "output": {
+        "type": "Item",
+        "fields": {
+          "id": "uuid",
+          "name": "string"
+        }
+      },
+      "success_status": [
+        200
+      ],
+      "errors": {
+        "INVALID_INPUT": 400,
+        "NOT_FOUND": 404,
+        "FORBIDDEN": 403,
+        "UNAUTHENTICATED": 401,
+        "AUTHORIZATION_UNAVAILABLE": 503,
+        "AUDIT_UNAVAILABLE": 500
+      },
+      "side_effect_order": [
+        "read_item",
+        "write_final_audit",
+        "respond"
+      ],
+      "state_transitions": [],
+      "cancellation": "cancel_read_then_final_audit_if_process_alive",
+      "timeout": {
+        "deadline_source": "pinned_run_config_same_for_both_candidates",
+        "on_deadline": "cancel_work_then_write_single_final_audit_if_process_alive",
+        "response_status": 504,
+        "audit_failure_status": 500
+      },
+      "crash_restart": [
+        "before_audit_commit_no_success_response",
+        "after_audit_commit_audit_remains_durable"
+      ]
+    },
+    {
+      "id": "get_item_by_name",
+      "method": "GET",
+      "path": "/items/by-name/{name}",
+      "capability": "items.read",
+      "effects": [
+        "repository.read"
+      ],
+      "inputs": [
+        {
+          "name": "name",
+          "source": "path",
+          "type": "string",
+          "required": true,
+          "constraints": [
+            "non_empty"
+          ]
+        }
+      ],
+      "output": {
+        "type": "Item",
+        "fields": {
+          "id": "uuid",
+          "name": "string"
+        }
+      },
+      "success_status": [
+        200
+      ],
+      "errors": {
+        "INVALID_INPUT": 400,
+        "NOT_FOUND": 404,
+        "FORBIDDEN": 403,
+        "UNAUTHENTICATED": 401,
+        "AUTHORIZATION_UNAVAILABLE": 503,
+        "AUDIT_UNAVAILABLE": 500
+      },
+      "side_effect_order": [
+        "read_item_by_name",
+        "write_final_audit",
+        "respond"
+      ],
+      "state_transitions": [],
+      "cancellation": "cancel_read_then_final_audit_if_process_alive",
+      "timeout": {
+        "deadline_source": "pinned_run_config_same_for_both_candidates",
+        "on_deadline": "cancel_work_then_write_single_final_audit_if_process_alive",
+        "response_status": 504,
+        "audit_failure_status": 500
+      },
+      "crash_restart": [
+        "before_audit_commit_no_success_response",
+        "after_audit_commit_audit_remains_durable"
+      ]
+    },
+    {
+      "id": "create_item",
+      "method": "POST",
+      "path": "/items",
+      "capability": "items.create",
+      "effects": [
+        "repository.write"
+      ],
+      "inputs": [
+        {
+          "name": "idempotency_key",
+          "source": "header",
+          "header": "Idempotency-Key",
+          "type": "string",
+          "required": true,
+          "constraints": [
+            "non_empty"
+          ]
+        },
+        {
+          "name": "name",
+          "source": "body",
+          "type": "string",
+          "required": true,
+          "constraints": [
+            "non_empty"
+          ]
+        }
+      ],
+      "output": {
+        "type": "Item",
+        "fields": {
+          "id": "uuid",
+          "name": "string"
+        }
+      },
+      "success_status": [
+        201
+      ],
+      "errors": {
+        "INVALID_INPUT": 400,
+        "CONFLICT": 409,
+        "FORBIDDEN": 403,
+        "UNAUTHENTICATED": 401,
+        "AUTHORIZATION_UNAVAILABLE": 503,
+        "AUDIT_UNAVAILABLE": 500
+      },
+      "side_effect_order": [
+        "validate",
+        "create_item_and_audit_transaction",
+        "commit",
+        "respond"
+      ],
+      "state_transitions": [
+        "absent_to_created"
+      ],
+      "cancellation": "rollback_before_commit; committed_result_replayed_by_same_idempotency_key",
+      "timeout": {
+        "deadline_source": "pinned_run_config_same_for_both_candidates",
+        "on_deadline": "cancel_work_then_write_single_final_audit_if_process_alive",
+        "response_status": 504,
+        "audit_failure_status": 500
+      },
+      "crash_restart": [
+        "before_commit_no_item_or_audit",
+        "after_commit_item_and_audit_durable_and_idempotent_replay"
+      ]
+    },
+    {
+      "id": "plan_operation",
+      "method": "POST",
+      "path": "/control/validate-plan",
+      "capability": "contracts.plan",
+      "effects": [
+        "contract.read"
+      ],
+      "inputs": [
+        {
+          "name": "operation_name",
+          "source": "body",
+          "type": "string",
+          "required": true,
+          "constraints": [
+            "non_empty"
+          ]
+        },
+        {
+          "name": "base_revision",
+          "source": "body",
+          "type": "string",
+          "required": true,
+          "constraints": [
+            "non_empty"
+          ]
+        }
+      ],
+      "output": {
+        "type": "PlanResult",
+        "fields": {
+          "valid": "boolean",
+          "will_mutate": "boolean",
+          "will_deploy": "boolean",
+          "operation": "string",
+          "revision": "string"
+        }
+      },
+      "success_status": [
+        200
+      ],
+      "errors": {
+        "INVALID_INPUT": 400,
+        "FORBIDDEN": 403,
+        "UNAUTHENTICATED": 401,
+        "AUTHORIZATION_UNAVAILABLE": 503,
+        "AUDIT_UNAVAILABLE": 500
+      },
+      "side_effect_order": [
+        "read_contract",
+        "produce_non_mutating_plan",
+        "write_final_audit",
+        "respond"
+      ],
+      "state_transitions": [],
+      "cancellation": "cancel_plan_then_final_audit_if_process_alive",
+      "timeout": {
+        "deadline_source": "pinned_run_config_same_for_both_candidates",
+        "on_deadline": "cancel_work_then_write_single_final_audit_if_process_alive",
+        "response_status": 504,
+        "audit_failure_status": 500
+      },
+      "crash_restart": [
+        "after_audit_commit_audit_remains_durable"
+      ]
+    },
+    {
+      "id": "submit_rebuild",
+      "method": "POST",
+      "path": "/items/rebuild",
+      "capability": "jobs.submit",
+      "effects": [
+        "queue.submit"
+      ],
+      "inputs": [
+        {
+          "name": "idempotency_key",
+          "source": "header",
+          "header": "Idempotency-Key",
+          "type": "string",
+          "required": true,
+          "constraints": [
+            "non_empty"
+          ]
+        }
+      ],
+      "output": {
+        "type": "WorkTicket",
+        "fields": {
+          "id": "uuid",
+          "state": "string"
+        }
+      },
+      "success_status": [
+        202
+      ],
+      "errors": {
+        "INVALID_INPUT": 400,
+        "CONFLICT": 409,
+        "RATE_LIMITED": 429,
+        "SERVICE_UNAVAILABLE": 503,
+        "FORBIDDEN": 403,
+        "UNAUTHENTICATED": 401,
+        "AUTHORIZATION_UNAVAILABLE": 503,
+        "AUDIT_UNAVAILABLE": 500
+      },
+      "side_effect_order": [
+        "insert_job_outbox_idempotency_and_final_audit_in_one_transaction",
+        "commit",
+        "respond"
+      ],
+      "state_transitions": [
+        "absent_to_queued",
+        "same_key_same_request_replays_original_job",
+        "same_key_different_request_returns_409"
+      ],
+      "cancellation": "rollback_before_commit; committed_job_survives_client_disconnect",
+      "timeout": {
+        "deadline_source": "pinned_run_config_same_for_both_candidates",
+        "on_deadline": "cancel_work_then_write_single_final_audit_if_process_alive",
+        "response_status": 504,
+        "audit_failure_status": 500
+      },
+      "crash_restart": [
+        "before_commit_no_partial_state",
+        "after_commit_job_outbox_idempotency_audit_durable_and_replayable"
+      ]
+    },
+    {
+      "id": "get_job",
+      "method": "GET",
+      "path": "/jobs/{id}",
+      "capability": "jobs.read",
+      "effects": [
+        "queue.read"
+      ],
+      "inputs": [
+        {
+          "name": "id",
+          "source": "path",
+          "type": "uuid",
+          "required": true
+        }
+      ],
+      "output": {
+        "type": "WorkTicket",
+        "fields": {
+          "id": "uuid",
+          "state": "string"
+        }
+      },
+      "success_status": [
+        200
+      ],
+      "errors": {
+        "INVALID_INPUT": 400,
+        "NOT_FOUND": 404,
+        "SERVICE_UNAVAILABLE": 503,
+        "FORBIDDEN": 403,
+        "UNAUTHENTICATED": 401,
+        "AUTHORIZATION_UNAVAILABLE": 503,
+        "AUDIT_UNAVAILABLE": 500
+      },
+      "side_effect_order": [
+        "read_job",
+        "write_final_audit",
+        "respond"
+      ],
+      "state_transitions": [],
+      "cancellation": "cancel_read_then_final_audit_if_process_alive",
+      "timeout": {
+        "deadline_source": "pinned_run_config_same_for_both_candidates",
+        "on_deadline": "cancel_work_then_write_single_final_audit_if_process_alive",
+        "response_status": 504,
+        "audit_failure_status": 500
+      },
+      "crash_restart": [
+        "after_audit_commit_audit_remains_durable"
+      ]
+    },
+    {
+      "id": "cancel_job",
+      "method": "POST",
+      "path": "/jobs/{id}/cancel",
+      "capability": "jobs.cancel",
+      "effects": [
+        "queue.cancel"
+      ],
+      "inputs": [
+        {
+          "name": "id",
+          "source": "path",
+          "type": "uuid",
+          "required": true
+        }
+      ],
+      "output": {
+        "type": "WorkTicket",
+        "fields": {
+          "id": "uuid",
+          "state": "string"
+        }
+      },
+      "success_status": [
+        200
+      ],
+      "errors": {
+        "INVALID_INPUT": 400,
+        "NOT_FOUND": 404,
+        "SERVICE_UNAVAILABLE": 503,
+        "FORBIDDEN": 403,
+        "UNAUTHENTICATED": 401,
+        "AUTHORIZATION_UNAVAILABLE": 503,
+        "AUDIT_UNAVAILABLE": 500
+      },
+      "side_effect_order": [
+        "request_job_cancellation",
+        "write_final_audit",
+        "respond"
+      ],
+      "state_transitions": [
+        "queued_to_cancelled",
+        "running_to_cancellation_requested",
+        "cancellation_requested_to_cancelled_after_worker_stop_ack"
+      ],
+      "cancellation": "client_disconnect_does_not_revert_committed_cancellation",
+      "timeout": {
+        "deadline_source": "pinned_run_config_same_for_both_candidates",
+        "on_deadline": "cancel_work_then_write_single_final_audit_if_process_alive",
+        "response_status": 504,
+        "audit_failure_status": 500
+      },
+      "crash_restart": [
+        "committed_cancellation_state_remains_durable"
+      ]
+    }
+  ],
+  "error_contract": {
+    "INVALID_REQUEST": 400,
+    "INVALID_INPUT": 400,
+    "UNAUTHENTICATED": 401,
+    "FORBIDDEN": 403,
+    "NOT_FOUND": 404,
+    "METHOD_NOT_ALLOWED": 405,
+    "CONFLICT": 409,
+    "RATE_LIMITED": 429,
+    "GATEWAY_TIMEOUT": 504,
+    "AUTHORIZATION_UNAVAILABLE": 503,
+    "SERVICE_UNAVAILABLE": 503,
+    "AUDIT_UNAVAILABLE": 500,
+    "INTERNAL_ERROR": 500
+  },
+  "tenant_and_denial_cases": [
+    {
+      "case": "missing_capability",
+      "authz_decision": "deny",
+      "validation_result": "skipped",
+      "admission_outcome": "rejected_authz",
+      "execution_outcome": "not_executed",
+      "http_status": 403
+    },
+    {
+      "case": "tenant_mismatch",
+      "authz_decision": "deny",
+      "validation_result": "skipped",
+      "admission_outcome": "rejected_authz",
+      "execution_outcome": "not_executed",
+      "http_status": 403
+    }
+  ],
+  "fault_contract": {
+    "cancellation": {
+      "before_handler": "execution_not_executed",
+      "during_handler": "cooperative_cancel_then_final_audit_if_process_alive",
+      "during_audit_commit": "never_send_success",
+      "after_audit_commit": "never_write_second_audit"
+    },
+    "timeouts": {
+      "request_read_deadline": "pinned_run_config_same_for_both_candidates",
+      "handler_deadline": "pinned_run_config_same_for_both_candidates",
+      "audit_commit_deadline": "pinned_run_config_same_for_both_candidates",
+      "handler_timeout_status": 504,
+      "audit_timeout_status": 500,
+      "numeric_deadlines_must_not_be_invented_or_differ_between_candidates": true
+    },
+    "crash_points": [
+      {
+        "point": "before_principal_resolution",
+        "durable_effects": []
+      },
+      {
+        "point": "after_authorization_before_validation",
+        "durable_effects": []
+      },
+      {
+        "point": "after_validation_before_handler",
+        "durable_effects": []
+      },
+      {
+        "point": "during_transaction_before_commit",
+        "restart": "rollback_transactional_mutations"
+      },
+      {
+        "point": "after_audit_commit_before_response",
+        "durable_effects": [
+          "final_audit_record",
+          "committed_transactional_effects"
+        ],
+        "restart": "preserve_commit_and_idempotent_replay"
+      }
+    ],
+    "invariants": [
+      "no_success_without_audit_commit",
+      "no_duplicate_final_audit",
+      "job_outbox_idempotency_and_audit_are_atomic",
+      "no_job_execution_before_durable_job_commit"
+    ]
+  },
+  "conformance": {
+    "categories": [
+      "positive",
+      "negative",
+      "authorization",
+      "tenant_isolation",
+      "audit_ordering",
+      "idempotency",
+      "failure_contract"
+    ],
+    "assertions": [
+      "authorization_precedes_validation",
+      "unauthorized_invalid_payload_returns_403_without_validation_details",
+      "authorized_invalid_payload_returns_400",
+      "allow_plus_validation_fail_is_audited_as_rejected_validation",
+      "one_final_audit_record_per_request",
+      "audit_commit_precedes_response",
+      "audit_failure_never_returns_success",
+      "audit_failure_returns_500_without_committed_audit_timestamp",
+      "tenant_mismatch_is_denied_without_business_mutation",
+      "job_outbox_idempotency_and_audit_commit_atomically",
+      "same_idempotency_key_same_request_replays_original_result",
+      "same_idempotency_key_different_request_returns_409",
+      "rust_and_go_have_identical_observable_http_and_durable_state"
+    ],
+    "stop_conditions": [
+      "any_conformance_failure",
+      "any_integrity_violation",
+      "missing_raw_trace",
+      "manifest_digest_mismatch"
+    ]
+  },
+  "evidence": {
+    "per_request": [
+      "request_id",
+      "sequence",
+      "seed",
+      "operation_id",
+      "request_digest",
+      "response_digest",
+      "authz_decision",
+      "validation_result",
+      "admission_outcome",
+      "execution_outcome",
+      "http_status",
+      "latency_ns",
+      "audit_written_at_or_null"
+    ],
+    "run_manifest": [
+      "source_sha",
+      "container_digest",
+      "config_digest",
+      "seed",
+      "request_schedule_digest",
+      "fixture_digest",
+      "adapter_version",
+      "database_version",
+      "database_config_digest",
+      "host_identity",
+      "kernel_version",
+      "cgroup_v2_configuration",
+      "toolchain_versions",
+      "run_id"
+    ],
+    "immutable_raw_evidence": true,
+    "reproduction_requires_same": [
+      "source_sha",
+      "container_digest",
+      "config_digest",
+      "seed",
+      "fixture_digest"
+    ]
+  },
+  "scope": {
+    "wasi": "excluded",
+    "beam": "excluded",
+    "issue_209": "do_not_reopen_or_reuse",
+    "pull_request_256": "do_not_reopen_or_reuse",
+    "issue_58": "not_closed_or_narrowed",
+    "issue_480": "not_a_prerequisite",
+    "issue_484": "blocked_until_issue_483_is_accepted_and_merged",
+    "decision_record_update": "forbidden_until_issue_484_is_complete_and_merged"
+  }
+}
+
