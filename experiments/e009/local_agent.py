@@ -7,11 +7,13 @@ not an acceptance oracle. It writes private run artifacts outside the checkout.
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import ipaddress
 import json
 import math
 import os
+import re
 import subprocess
 import socket
 import threading
@@ -34,6 +36,7 @@ from delta_materializer import materialize_add_operation  # noqa: E402
 
 MAX_MESSAGE_BYTES = 256 * 1024
 MAX_PROVIDER_BYTES = 8 * 1024 * 1024
+MAX_PROVIDER_CAPTURE_BYTES = 64 * 1024
 MAX_CANDIDATE_BYTES = 1024 * 1024
 TASK_ID = "e009-add-readonly-operation"
 SERVICE_ID = "catalog"
@@ -52,6 +55,51 @@ EXPECTED_OPERATION = {
 
 class AgentRunError(RuntimeError):
     pass
+
+
+class ProviderExchangeError(AgentRunError):
+    """Provider failure carrying bounded, redacted response evidence."""
+
+    def __init__(self, message: str, capture: dict):
+        super().__init__(message)
+        self.capture = capture
+
+
+def _redact_provider_bytes(raw: bytes) -> bytes:
+    """Redact common credential forms before persisting diagnostic response bytes."""
+    patterns = (
+        (rb"(?i)(authorization\\s*[:=]\\s*bearer\\s+)[^\\s\\\"',}]+", rb"\\1<redacted>"),
+        (rb"(?i)(\\\"(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|secret)\\\"\\s*:\\s*\\\")[^\\\"]*", rb"\\1<redacted>"),
+        (rb"(?i)(\\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret)\\s*[=:]\\s*)[^\\s&,;]+", rb"\\1<redacted>"),
+    )
+    result = raw
+    for pattern, replacement in patterns:
+        result = re.sub(pattern, replacement, result)
+    return result
+
+
+def _provider_response_capture(
+    raw: bytes, status: int | None, headers: Any = None
+) -> dict:
+    """Keep a bounded redacted body, while hashing the exact received bytes."""
+    redacted = _redact_provider_bytes(raw)
+    captured = redacted[:MAX_PROVIDER_CAPTURE_BYTES]
+    allowed_headers = {}
+    if headers is not None:
+        for name in ("content-type", "server", "x-request-id", "retry-after"):
+            value = headers.get(name) if hasattr(headers, "get") else None
+            if isinstance(value, str):
+                allowed_headers[name] = value[:256]
+    return {
+        "http_status": status,
+        "response_headers": allowed_headers,
+        "response_body_sha256": hashlib.sha256(raw).hexdigest(),
+        "response_body_bytes": len(raw),
+        "captured_body_bytes": len(captured),
+        "response_body_truncated": len(redacted) > len(captured),
+        "response_body_redacted": redacted != raw,
+        "response_body_base64": base64.b64encode(captured).decode("ascii"),
+    }
 
 
 def _resolve_task_path(
@@ -204,8 +252,9 @@ def provider_chat(
         raw = response.read(MAX_PROVIDER_BYTES + 1)
         if deadline_expired.is_set() or _remaining_provider_budget(deadline) <= 0:
             raise AgentRunError("provider_deadline_exceeded")
+        capture = _provider_response_capture(raw, response.status, response.headers)
         if len(raw) > MAX_PROVIDER_BYTES:
-            raise AgentRunError("provider_response_too_large")
+            raise ProviderExchangeError("provider_response_too_large", capture)
         if response.status != 200:
             detail = None
             try:
@@ -215,25 +264,34 @@ def provider_chat(
             except (ValueError, TypeError):
                 detail = None
             suffix = f":{detail}" if detail else ""
-            raise AgentRunError(f"provider_http_{response.status}{suffix}")
-        result = strict_json(raw)
+            raise ProviderExchangeError(f"provider_http_{response.status}{suffix}", capture)
+        try:
+            result = strict_json(raw)
+        except (ValueError, TypeError, UnicodeDecodeError) as error:
+            raise ProviderExchangeError("provider_response_invalid_json", capture) from error
         if deadline_expired.is_set() or _remaining_provider_budget(deadline) <= 0:
             raise AgentRunError("provider_deadline_exceeded")
     except AgentRunError:
         if deadline_expired.is_set() or _remaining_provider_budget(deadline) <= 0:
             raise AgentRunError("provider_deadline_exceeded")
         raise
+    except ProviderExchangeError:
+        raise
     except Exception as error:
         if deadline_expired.is_set() or _remaining_provider_budget(deadline) <= 0:
             raise AgentRunError("provider_deadline_exceeded") from error
-        raise AgentRunError("provider_transport_failure") from error
+        raise ProviderExchangeError(
+            "provider_transport_failure",
+            _provider_response_capture(b"", None),
+        ) from error
     finally:
         timer.cancel()
         if timer.ident is not None:
             timer.join()
         connection.close()
     if not isinstance(result, dict):
-        raise AgentRunError("provider_response_must_be_object")
+        raise ProviderExchangeError("provider_response_must_be_object", capture)
+    result["_agent_native_capture"] = capture
     return result
 
 
@@ -1310,26 +1368,45 @@ def run(args: argparse.Namespace) -> dict:
                 "num_ctx": payload["options"]["num_ctx"],
                 "num_predict": payload["options"]["num_predict"],
             }
-            response = provider_chat(endpoint, payload, deadline=deadline)
-            message = response.get("message")
-            if isinstance(message, dict):
-                calls_for_diagnostics = message.get("tool_calls")
+            try:
+                response = provider_chat(endpoint, payload, deadline=deadline)
+            except ProviderExchangeError as error:
                 _append_jsonl(provider_diagnostics_path, {
                     "response_index": turn,
                     "prompt_state_sha256": prompt_state_sha256,
                     "prompt_messages_sha256": prompt_messages_sha256,
                     "payload_sha256": payload_sha256,
                     "payload_metadata": payload_metadata,
-                    "model": response.get("model"),
-                    "done": response.get("done"),
-                    "done_reason": response.get("done_reason"),
-                    "prompt_eval_count": response.get("prompt_eval_count"),
-                    "eval_count": response.get("eval_count"),
-                    "message_keys": sorted(message.keys()),
-                    "content_chars": len(message.get("content")) if isinstance(message.get("content"), str) else None,
-                    "thinking_chars": len(message.get("thinking")) if isinstance(message.get("thinking"), str) else None,
-                    "tool_calls_count": len(calls_for_diagnostics) if isinstance(calls_for_diagnostics, list) else None,
+                    "failure_class": (
+                        "provider_http_error" if error.capture.get("http_status") not in (None, 200)
+                        else "malformed_or_oversized_response"
+                        if "invalid_json" in str(error) or "too_large" in str(error)
+                        else "transport_failure"
+                    ),
+                    "error": str(error)[:240],
+                    **error.capture,
                 })
+                raise
+            message = response.get("message")
+            capture = response.get("_agent_native_capture", {})
+            calls_for_diagnostics = message.get("tool_calls") if isinstance(message, dict) else None
+            _append_jsonl(provider_diagnostics_path, {
+                "response_index": turn,
+                "prompt_state_sha256": prompt_state_sha256,
+                "prompt_messages_sha256": prompt_messages_sha256,
+                "payload_sha256": payload_sha256,
+                "payload_metadata": payload_metadata,
+                "model": response.get("model"),
+                "done": response.get("done"),
+                "done_reason": response.get("done_reason"),
+                "prompt_eval_count": response.get("prompt_eval_count"),
+                "eval_count": response.get("eval_count"),
+                "message_keys": sorted(message.keys()) if isinstance(message, dict) else None,
+                "content_chars": len(message.get("content")) if isinstance(message, dict) and isinstance(message.get("content"), str) else None,
+                "thinking_chars": len(message.get("thinking")) if isinstance(message, dict) and isinstance(message.get("thinking"), str) else None,
+                "tool_calls_count": len(calls_for_diagnostics) if isinstance(calls_for_diagnostics, list) else None,
+                **capture,
+            })
             if not isinstance(message, dict) or message.get("role") != "assistant":
                 raise AgentRunError("provider_assistant_message_missing")
             input_tokens = response.get("prompt_eval_count")
