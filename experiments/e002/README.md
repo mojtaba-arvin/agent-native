@@ -72,7 +72,7 @@ A WASI Preview 2 HTTP component is now included at `wasi-p2/`, using `wstd` 0.6.
 
 Important comparison boundary: `wasmtime serve` is a development/test host, not a production server. It owns the socket and HTTP admission path; the guest component does not own the listener. Guest-global concurrency state cannot be assumed to persist across requests, so concurrency limits and isolation overhead must be measured at the host boundary. The WASI arm is not semantically equivalent for every E-002 dimension yet.
 
-WASI Preview 3 is a separate candidate, not silently substituted for Preview 2. Rust 1.100 now provides the `wasm32-wasip3` target, but the current `wasip3` bindings are still documented as a snapshot and Wasmtime's P3 HTTP host implementation is described as experimental/incomplete. Build/runtime compatibility must be established before treating it as a benchmark arm.
+WASI Preview 3 is a separate candidate, not silently substituted for Preview 2. Rust 1.100.1 provides a stable Tier 2 `wasm32-wasip3` target for WASI 0.3.0, and Wasmtime 46+ can execute P3 components. The remaining production blocker is the Wasmtime P3 HTTP host API, which is still documented as experimental, unstable, and incomplete. The command-component smoke in `wasi-p3/` proves toolchain/runtime execution only; it does not prove HTTP service compatibility or semantic parity. See [Issue #451's decision record](../../research/issue-451-wasi-preview3-compatibility.md). Keep P3 out of the measured matrix until a stable host passes the full E-002 contract.
 
 
 For the full four-candidate randomized matrix (after building `/tmp/e002-go` and the Rust release binary):
