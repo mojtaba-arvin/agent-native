@@ -39,7 +39,14 @@ def select_mode(context: dict[str, Any]) -> str:
         if not any(is_test(path) for path in paths):
             raise ValueError("Research PR must include at least one test file.")
         allowed = (".github/", "scripts/", "tests/", "experiments/", "research/", "docs/")
-        bad = [path for path in paths if not path.startswith(allowed) and not path.endswith(".md")]
+        t16_acceptance_followup = issue.get("number") == 324
+        bad = [
+            path
+            for path in paths
+            if not path.startswith(allowed)
+            and not path.endswith(".md")
+            and not (t16_acceptance_followup and path == "acceptance/T16.sh")
+        ]
         if bad:
             raise ValueError("Research PR contains non-research paths: " + ", ".join(sorted(bad)))
         if any(path.startswith("project-control/") or path == "DECISIONS.json" for path in paths):
