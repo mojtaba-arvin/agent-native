@@ -90,7 +90,8 @@ def validate_payload(payload: dict[str, Any]) -> tuple[list[str], int, int]:
     if not isinstance(commits, list) or not commits:
         errors.append("payload: commit list is empty or malformed")
         return errors, 0, 0
-    if commits[-1].get("sha") != head_sha:
+    last_commit = commits[-1]
+    if not isinstance(last_commit, dict) or last_commit.get("sha") != head_sha:
         errors.append("payload: final enumerated commit does not match the event PR head")
     seen: set[str] = set()
     checked = legacy = 0
