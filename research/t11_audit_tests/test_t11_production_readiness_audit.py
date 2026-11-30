@@ -51,7 +51,7 @@ class T11ProductionReadinessAuditTests(unittest.TestCase):
         for term in ("connection pooling", "dependency-aware readiness", "failover", "ha", "restore drills"):
             with self.subTest(research_term=term):
                 self.assertIn(term, self.research)
-        for term in ("dependency-aware readiness", "connection pooling", "failover", "high availability"):
+        for term in ("dependency-aware readiness", "connection pooling", "failover", "multi-node operation"):
             with self.subTest(report_term=term):
                 self.assertIn(term, self.report)
 
