@@ -36,7 +36,10 @@ def select_mode(context: dict[str, Any]) -> str:
             path.startswith("tests/")
             or "/tests/" in path
             or path.rsplit("/", 1)[-1].startswith("test_")
-            or path.endswith(("_test.py", "_test.go"))
+            or path.endswith(("_test.py", "_test.go", "_test.rs"))
+            or ("/go/" in path and path.endswith(".go"))
+            or ("/rust/" in path and path.endswith(".rs"))
+            or ("/beam/" in path and path.endswith((".ex", ".exs")))
         )
         if not any(path.startswith(("experiments/", "research/")) for path in paths):
             raise ValueError("Research PR must include research artifacts.")
