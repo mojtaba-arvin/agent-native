@@ -99,7 +99,29 @@ Use the constrained, general, and advanced agent cohorts defined in EVALUATION.m
 
 For Temporal and LangGraph, compare only matched sub-capabilities and report their setup/operational cost separately. Do not claim whole-product superiority from a narrow durable-workflow or orchestration result.
 
-## 6. Claim policy
+## 6. Baseline adapter contract
+
+Design adapters against one provider-neutral harness before implementing them. The adapter boundary must expose:
+
+- `prepare(task, environment, pinned_config)`: create an isolated candidate workspace and provision only declared dependencies.
+- `execute(task, agent_config, budget)`: run the same agent task and tool policy without changing the task statement or acceptance oracle.
+- `collect_trace(run_id)`: return raw provider-neutral tool, token, retry, repair, intervention, timing, and failure events.
+- `collect_resources(run_id)`: report candidate and supporting-service CPU, memory, storage, network, and lifecycle costs.
+- `teardown(run_id)`: destroy the disposable environment and retain only declared evidence artifacts.
+
+Every adapter must emit the same versioned trace/result schema and preserve source, image, model, task, oracle, and configuration digests. Missing telemetry remains unknown. The evaluator/oracle must be isolated from the agent-visible workspace; adapters must never copy hidden acceptance details into prompts, logs exposed to the agent, or tool outputs.
+
+### Temporal adapter design
+
+Use Temporal's native workflow/activity model, durable history, retry, timeout, and recovery semantics. Include the Temporal service, persistence, workers, task queues, and required operational dependencies in the cost/resource boundary. Do not reimplement durability outside Temporal merely to simplify the comparison.
+
+### LangGraph adapter design
+
+Use LangGraph's native graph/state/checkpointing and interrupt/human-in-the-loop capabilities where relevant. Include its checkpointer, persistence, model/tool integrations, and required supporting services. Do not score it as a complete backend service framework when the task measures backend service lifecycle.
+
+Adapter implementation and execution remain gated on the fresh matched workload (#483), evaluator custody, and a separate preregistration. This document defines the adapter interface only; it does not dispatch a cohort or claim that either adapter exists.
+
+## 7. Claim policy
 
 - Before G0-G6: report hypotheses and feasibility observations only.
 - After matched controlled experiments: make only workload- and envelope-specific claims supported by reproducible evidence.
@@ -107,6 +129,6 @@ For Temporal and LangGraph, compare only matched sub-capabilities and report the
 - If evidence is incomplete, report no conclusion.
 - Production readiness requires the full G0-G6 evidence; a green unit-test suite or a single benchmark is insufficient.
 
-## 7. Explicit non-claims
+## 8. Explicit non-claims
 
 This document does not claim that Agent Native is faster, cheaper, safer, more reliable, or more productive than any baseline. It does not select Rust or Go, alter T02/D-0015/D-0016, authorize model spending, or authorize production apply/deploy. It defines what evidence would be required to support a future, bounded product claim.
