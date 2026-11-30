@@ -75,9 +75,9 @@ jobs:
       PYTHON_IMAGE: python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
       CANDIDATES: experiments/e007/model_candidates_v2.json
       LOCK: experiments/e007/model-lock-v2.json
-      MODEL_DIR: ${{ runner.temp }}/m3-007-models
-      DETAILS_DIR: ${{ runner.temp }}/m3-007-details
-      OUTPUT_DIR: ${{ runner.temp }}/m3-007-output
+      MODEL_DIR: ${{ github.workspace }}/.runner-temp/m3-007-models
+      DETAILS_DIR: ${{ github.workspace }}/.runner-temp/m3-007-details
+      OUTPUT_DIR: ${{ github.workspace }}/.runner-temp/m3-007-output
     steps:
       - name: Require the locked manifest for verify and trial
         if: inputs.phase != 'bootstrap'
@@ -237,7 +237,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: m3-007-bootstrap-${{ github.run_id }}
-          path: ${{ runner.temp }}/m3-007-output/
+          path: ${{ github.workspace }}/.runner-temp/m3-007-output/
           if-no-files-found: error
           retention-days: 30
 
@@ -246,7 +246,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: m3-007-verification-${{ github.run_id }}
-          path: ${{ runner.temp }}/m3-007-output/verification-report.json
+          path: ${{ github.workspace }}/.runner-temp/m3-007-output/verification-report.json
           if-no-files-found: error
           retention-days: 90
 
@@ -299,7 +299,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: m3-007-trial-${{ github.run_id }}
-          path: ${{ runner.temp }}/m3-007-output/
+          path: ${{ github.workspace }}/.runner-temp/m3-007-output/
           if-no-files-found: warn
           retention-days: 90
 
