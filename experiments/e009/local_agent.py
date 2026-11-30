@@ -849,7 +849,22 @@ def _deduplicate_tool_outcomes(tool_outcomes: list[dict]) -> list[dict]:
         for field, value in outcome.items():
             if field not in item and field != "repeat_count":
                 item[field] = value
-    return compacted[-12:]
+    # Keep every failed outcome (including a successful request followed by a
+    # failed runner duplicate), while bounding successful history to the latest
+    # twelve compacted outcomes. The append-only raw trace retains every call.
+    recent_success_positions = {
+        index
+        for index, item in enumerate(compacted)
+        if item.get("ok") is True and item.get("latest_ok") is not False
+    }
+    keep_success_positions = set(sorted(recent_success_positions)[-12:])
+    return [
+        item
+        for index, item in enumerate(compacted)
+        if index in keep_success_positions
+        or item.get("ok") is not True
+        or item.get("latest_ok") is False
+    ]
 
 
 def _build_compaction_ledger(
@@ -891,6 +906,24 @@ def _compact_conversation(
             ),
         },
     ]
+
+
+
+def _maybe_compact_conversation(
+    args: argparse.Namespace,
+    messages: list[dict],
+    base_messages: list[dict],
+    inspected: dict | None,
+    inspected_operations: dict[str, dict],
+    tool_sequence: list[str],
+    tool_outcomes: list[dict],
+) -> list[dict]:
+    """Compact provider history only when the operator explicitly opts in."""
+    if not getattr(args, "enable_compaction", False):
+        return messages
+    return _compact_conversation(
+        base_messages, inspected, inspected_operations, tool_sequence, tool_outcomes
+    )
 
 
 def _duplicate_completed_tool_response(
@@ -1062,6 +1095,7 @@ def run(args: argparse.Namespace) -> dict:
         "arm": args.arm,
         "proposal_mode": getattr(args, "proposal_mode", "snapshot"),
         "base_disclosure": base_disclosure,
+        "compaction_enabled": bool(getattr(args, "enable_compaction", False)),
         "status": "running",
         "started_at_monotonic_ns": started,
         "finished_at_monotonic_ns": None,
@@ -1464,7 +1498,9 @@ def run(args: argparse.Namespace) -> dict:
                         "tool_name": provider_function_name if isinstance(provider_function_name, str) else "<invalid>",
                         "content": json.dumps(nested, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
                     })
-                messages = _compact_conversation(
+                messages = _maybe_compact_conversation(
+                    args,
+                    messages,
                     base_messages,
                     inspected,
                     inspected_operations,
@@ -1535,6 +1571,7 @@ def main() -> None:
     parser.add_argument("--arm", choices=("progressive", "upfront"), default="progressive")
     parser.add_argument("--proposal-mode", choices=("snapshot", "delta"), default="snapshot")
     parser.add_argument("--base-disclosure", choices=("per_operation", "upfront_full", "minimal"))
+    parser.add_argument("--enable-compaction", action="store_true", help="opt in to deterministic Gateway-state prompt compaction")
     parser.add_argument("--results-dir", type=Path, default=Path("/tmp/agent-native-e009-runs"))
     parser.add_argument("--max-input-tokens", type=int, default=24000)
     parser.add_argument("--max-output-tokens", type=int, default=6000)

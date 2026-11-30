@@ -30,6 +30,8 @@ See [the performance evidence and repeatability analysis](performance-evidence-2
 
 ## Run tests
 
+The local agent's deterministic prompt-history compaction is disabled by default and requires `--enable-compaction`; its token-accounting and execution/security boundaries are documented in [COMPACTION.md](COMPACTION.md).
+
 From the repository root:
 
 ```sh
