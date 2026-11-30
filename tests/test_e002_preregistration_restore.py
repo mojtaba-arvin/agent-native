@@ -14,7 +14,7 @@ EXPECTED_BLOB_SHA1 = "d7dc0253bbf51c2e806d126775fd494c19f8079b"
 class E002PreregistrationIntegrityTests(unittest.TestCase):
     def test_decision_matrix_retains_exact_historical_git_blob(self):
         content = MATRIX.read_bytes()
-        header = f"blob {len(content)}\\0".encode("ascii")
+        header = f"blob {len(content)}\0".encode("ascii")
         actual = hashlib.sha1(header + content).hexdigest()
         self.assertEqual(actual, EXPECTED_BLOB_SHA1)
 
