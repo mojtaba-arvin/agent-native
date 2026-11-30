@@ -31,8 +31,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: 1.100.1
           targets: wasm32-wasip3
       - name: Install and verify pinned Wasmtime
         shell: bash
