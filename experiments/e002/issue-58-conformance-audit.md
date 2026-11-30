@@ -99,3 +99,10 @@ The branch's CI workflow contains Go and Rust PostgreSQL adapter tests, Python S
 ### Updated gate decision
 
 Go and Rust have meaningful single-candidate PostgreSQL adapter evidence in source and tests, but their normal E-002 HTTP paths are still toy handlers rather than the shared authenticated lifecycle. Their conformance is not fully proven for the differing-hash race and publish-before-ack crash cases above. WASI P2 and BEAM have no durable adapter. The four-way gate therefore remains **blocked**, and no E-002 performance comparison is authorized.
+
+
+## 2026-11-30 follow-up — publish-before-ack crash/redelivery
+
+This branch adds matching Go and Rust PostgreSQL adapter regressions for the critical consumer sequence: claim outbox event, commit the local consumer effect plus inbox/dedupe marker, simulate relay process death before outbox acknowledgement, reopen the adapter, reclaim after lease expiry, redeliver, verify the local effect is not repeated, and acknowledge with the current fencing token. The final durable state must contain one outbox event, one consumed-event marker, and one consumer effect.
+
+Exact-head native CI is pending. This proves only adapter-level local-effect deduplication under publish-before-ack redelivery; it does not prove external side-effect exactly-once semantics, authenticated HTTP tenant isolation, or four-way WASI P2/BEAM parity.
