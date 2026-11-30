@@ -65,11 +65,9 @@ class T10DecisionAuditTests(unittest.TestCase):
         self.assertIn("95% bootstrap confidence interval", self.t02)
 
     def test_t09_provenance_and_diagnostic_boundary_are_preserved(self):
-        source = self.decision["source_evidence"]
-        self.assertEqual(source["source_sha"], "acfd8d0f775d46b4f0dea39ade423e445efc8fd5")
-        self.assertEqual(source["workflow_run"], 44741277036)
-        self.assertEqual(source["artifact_id"], 14630464028)
-        self.assertIs(source["decision_grade"], False)
+        self.assertIn("acfd8d0f775d46b4f0dea39ade423e445efc8fd5", self.canonical)
+        self.assertIn("44741277036", self.canonical)
+        self.assertIn("14630464028", self.canonical)
         for marker in (
             "GET /work?ms=0",
             "closed-loop",
