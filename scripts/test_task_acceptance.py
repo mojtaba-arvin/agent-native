@@ -12,8 +12,7 @@ class TaskAcceptanceTests(unittest.TestCase):
             "has_acceptance": has_acceptance,
         }
 
-
-    def research_context(self, *, labels=("kind:research",), state="open",
+    def research_context(self, *, number=290, labels=("kind:research",), state="open",
                          has_goal=True, has_acceptance=True,
                          paths=("experiments/e007/m3_alt_model_cohort.py",
                                 "experiments/e007/test_m3_alt_model_cohort.py",
@@ -21,7 +20,7 @@ class TaskAcceptanceTests(unittest.TestCase):
         return {
             "task_id": None,
             "research_issue": {
-                "number": 290,
+                "number": number,
                 "state": state,
                 "labels": list(labels),
                 "has_goal": has_goal,
@@ -60,6 +59,50 @@ class TaskAcceptanceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "frozen project state"):
             select_mode(self.research_context(paths=("experiments/e007/test_x.py",
                                                      "project-control/HANDOFF.md")))
+
+    def test_issue_324_can_change_only_exact_t16_acceptance_path(self):
+        context = self.research_context(
+            number=324,
+            paths=("acceptance/T16.sh",
+                   "experiments/e002/t16/release_discovery.py",
+                   "experiments/e002/t16/tests/test_release_discovery.py",
+                   "research/T16_RELEASE_DISCOVERY.md"),
+        )
+        self.assertEqual(select_mode(context), "research-ci")
+
+    def test_t16_acceptance_exception_rejects_other_issue_numbers(self):
+        context = self.research_context(
+            number=325,
+            paths=("acceptance/T16.sh",
+                   "experiments/e002/t16/release_discovery.py",
+                   "experiments/e002/t16/tests/test_release_discovery.py"),
+        )
+        with self.assertRaisesRegex(ValueError, "acceptance/T16.sh"):
+            select_mode(context)
+
+    def test_t16_acceptance_exception_rejects_every_other_acceptance_path(self):
+        for path in ("acceptance/T17.sh", "acceptance/T16.sh.md",
+                     "acceptance/nested/T16.sh", "acceptance/T16.sh.extra"):
+            with self.subTest(path=path):
+                context = self.research_context(
+                    number=324,
+                    paths=(path,
+                           "acceptance/T16.sh",
+                           "experiments/e002/t16/release_discovery.py",
+                           "experiments/e002/t16/tests/test_release_discovery.py"),
+                )
+                with self.assertRaisesRegex(ValueError, "non-research paths"):
+                    select_mode(context)
+
+    def test_research_issue_rejects_t16_path_without_exact_issue_binding(self):
+        context = self.research_context(
+            number=324,
+            paths=("acceptance/T16.sh.md",
+                   "experiments/e002/t16/release_discovery.py",
+                   "experiments/e002/t16/tests/test_release_discovery.py"),
+        )
+        with self.assertRaisesRegex(ValueError, "non-research paths"):
+            select_mode(context)
 
     def test_research_ci_exit_status_is_the_acceptance_result(self):
         self.assertEqual(evaluate_exit_status("research-ci", 0), 0)
