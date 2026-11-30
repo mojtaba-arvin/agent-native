@@ -21,6 +21,7 @@ The first tranche is not a statistical agent comparison. It is an executable ref
 
 - [Feature matrix](feature-matrix.md): documented capability availability, integration boundary, and source references.
 - [Experimental protocol](protocol.md): matched tasks, controls, measurements, failure classes, and preregistration requirements.
+- [Public HTTP contract](contract.md) and [conformance probe](conformance.py): a sequential black-box contract check, not an agent or performance benchmark.
 - [Candidate registry](candidates.json): machine-readable candidate IDs, ecosystems, and benchmark-only status.
 - [Source registry](sources.json): official/primary source URLs and the claims they support.
 
@@ -40,6 +41,7 @@ A documentation feature is not evidence that an agent can discover, correctly co
 |---|---|
 | Official-source feature inventory | Initial matrix recorded; needs version-pinned source audit |
 | Reproducible task and measurement protocol | Defined in `protocol.md` |
+| Public HTTP contract probe | Implemented; its own transport tests are deterministic fixtures only |
 | Reference applications / exact dependency locks | Not yet implemented |
 | Black-box conformance runs across >=3 ecosystems | Not yet run |
 | Agent traces, token/tool-call/cost measurements | Not yet run |
