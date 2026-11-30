@@ -257,12 +257,7 @@
           }
         }
       },
-      "then": {
-        "required": [
-          "input_tokens",
-          "output_tokens"
-        ]
-      }
+      "then": {}
     },
     {
       "if": {

@@ -68,3 +68,15 @@ See [OWNER_SETUP.md](OWNER_SETUP.md) for the complete security, runner, model-bu
 Until those controls are configured and independently verified,
 `evaluator_isolation.implemented` remains false and the M3 cohort remains a
 non-executable draft.
+
+
+## Issue #15 operational evaluator components
+
+- adapter.py validates a complete immutable run lock and constructs a network-disabled, read-only OCI evaluator invocation. It classifies agent, sandbox, and evaluator failures separately. It does not contain an oracle.
+- telemetry.py normalizes common OpenAI-compatible and Ollama usage envelopes plus arbitrary provider field mappings. Missing token, cost, tool-call, retry, or intervention values remain null; conflicting usage fields fail. Raw provider records must be retained separately; normalized records include a SHA-256 reference.
+- repeated_trials.py aggregates randomized repeated trials per task/candidate, reports Wilson 95% acceptance intervals and deterministic percentile bootstrap intervals for observed numeric metrics. Missing observations remain explicitly incomplete.
+- run-lock.schema.json requires exact model/revision, provider, tool-policy digest, tool catalog version, context limit, agent/evaluator image digests, corpus/schema hashes, oracle version/hash, randomization seed, repetitions, and resource limits.
+
+These are preparation/evaluation primitives, not authorization to run an agent cohort. Real evaluation remains blocked until protected oracle custody, a separate ephemeral evaluator runner, and all owner setup requirements are verified. No productivity or cost claim is supported by these components.
+
+The public trace schema and metrics aggregator accept partial model-usage events. Token completeness and cost completeness are evaluated independently, so a cost-only record can contribute known cost while token totals remain null; a partial token record is never padded with zero.
