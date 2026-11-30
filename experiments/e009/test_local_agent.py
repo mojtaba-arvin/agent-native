@@ -1137,7 +1137,7 @@ class LocalAgentRunnerTests(unittest.TestCase):
     def test_provider_deadline_budget_is_absolute_and_never_floored(self):
         deadline = 12.5
         self.assertEqual(local_agent._remaining_provider_budget(deadline, now=10.0), 2.5)
-        self.assertEqual(local_agent._remaining_provider_budget(deadline, now=12.4), 0.1)
+        self.assertAlmostEqual(local_agent._remaining_provider_budget(deadline, now=12.4), 0.1, places=12)
         self.assertLessEqual(local_agent._remaining_provider_budget(deadline, now=12.5), 0.0)
         self.assertEqual(local_agent._remaining_provider_budget(deadline, now=14.0), -1.5)
 
