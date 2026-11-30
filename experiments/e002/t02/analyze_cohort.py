@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""Analyze a completed, preregistered T02 Rust/Go cohort. Never launches workloads."""
+
+from __future__ import annotations
+
+import argparse
+import itertools
+import json
+import random
+import re
+import statistics
+import sys
+from pathlib import Path
+from typing import Any
+
+CANDIDATES = ("Rust/Tokio + Hyper", "Go/net/http")
+WEIGHTS = {
+    "p99_ms": 25,
+    "completed_rps": 20,
+    "peak_memory_bytes": 15,
+    "cpu_seconds": 10,
+    "ecosystem_score": 10,
+    "failure_semantics": 10,
+    "startup_ms": 5,
+    "artifact_size_bytes": 5,
+}
+LOWER = ("p99_ms", "peak_memory_bytes", "cpu_seconds", "startup_ms", "artifact_size_bytes")
+METRICS = ("completed_rps", "p99_ms", "peak_memory_bytes", "cpu_seconds", "startup_ms")
+MEMORY_LIMIT = 1_073_741_824
+HEX_256 = re.compile(r"^[0-9a-f]{64}$")
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise ValueError(message)
+
+
+def validate_input(data: dict[str, Any]) -> tuple[bool, list[str], dict[str, list[dict[str, Any]]]]:
+    errors: list[str] = []
+    require(data.get("schema_version") == 1, "schema_version must equal 1")
+    prereg = data.get("preregistration")
+    require(isinstance(prereg, dict), "preregistration object is required")
+    require(isinstance(prereg.get("bootstrap_seed"), int), "preregistered bootstrap_seed is required")
+    require(prereg.get("bootstrap_resamples") == 10000, "D-0015 requires exactly 10,000 bootstrap resamples")
+    require(prereg.get("weights") == WEIGHTS, "weights differ from frozen D-0015/T02 weights")
+    require(prereg.get("repetitions_per_candidate") == 10, "exactly 10 repetitions are required")
+    require(prereg.get("measured_requests_per_repetition") == 5000, "exactly 5,000 measured requests are required")
+    require(prereg.get("warmup_requests_per_repetition") == 250, "exactly 250 warm-up requests are required")
+    require(prereg.get("concurrency") == 32 and prereg.get("target_rps") == 100, "registered 32 concurrency / 100 RPS envelope required")
+    for key in ("host_fingerprint", "storage_config_digest", "fixture_digest", "request_schedule_digest"):
+        require(isinstance(prereg.get(key), str) and prereg[key], f"preregistration.{key} is required")
+    candidates = data.get("candidates")
+    require(isinstance(candidates, dict) and set(candidates) == set(CANDIDATES), "exact Rust and Go candidate records are required")
+
+    all_runs: dict[str, list[dict[str, Any]]] = {}
+    pair_sets: dict[str, set[str]] = {}
+    for candidate in CANDIDATES:
+        record = candidates[candidate]
+        require(isinstance(record, dict), f"{candidate}: candidate record is required")
+        require(isinstance(record.get("source_sha"), str) and re.fullmatch(r"[0-9a-f]{40}", record["source_sha"]), f"{candidate}: exact source_sha required")
+        require(isinstance(record.get("image_digest"), str) and "sha256:" in record["image_digest"], f"{candidate}: immutable image_digest required")
+        require(isinstance(record.get("toolchain_version"), str) and record["toolchain_version"], f"{candidate}: toolchain_version required")
+        require(isinstance(record.get("artifact_size_bytes"), int) and record["artifact_size_bytes"] > 0, f"{candidate}: comparable artifact_size_bytes required")
+        require(record.get("artifact_scope") == "complete_linux_amd64_deployable_payload", f"{candidate}: artifact scope must be complete Linux amd64 payload")
+        require(isinstance(record.get("artifact_evidence"), str) and record["artifact_evidence"], f"{candidate}: artifact evidence reference required")
+        ecosystem = record.get("ecosystem_score")
+        require(isinstance(ecosystem, (int, float)) and 0 <= ecosystem <= 5, f"{candidate}: ecosystem_score must be 0..5")
+        require(isinstance(record.get("ecosystem_evidence"), list) and len(record["ecosystem_evidence"]) == 5, f"{candidate}: five rubric evidence entries required")
+        runs = record.get("runs")
+        require(isinstance(runs, list) and len(runs) == 10, f"{candidate}: exactly 10 run records required")
+        ids: set[str] = set()
+        for index, run in enumerate(runs):
+            require(isinstance(run, dict), f"{candidate}: run {index} must be an object")
+            for key in ("run_id", "pair_id", "seed"):
+                require(key in run, f"{candidate}: run {index} missing {key}")
+            pair_id = str(run["pair_id"])
+            require(pair_id not in ids, f"{candidate}: duplicate pair_id {pair_id}")
+            ids.add(pair_id)
+            for key in METRICS:
+                value = run.get(key)
+                require(isinstance(value, (int, float)) and value > 0, f"{candidate}/{pair_id}: positive {key} required")
+            require(run.get("completed_requests") == 5000, f"{candidate}/{pair_id}: completed_requests must equal 5000")
+            require(run.get("functional_conformance_pass") in (True, False), f"{candidate}/{pair_id}: functional_conformance_pass required")
+            for key in ("integrity_violations", "failure_assertions_passed", "failure_assertions_total", "oom_events"):
+                require(isinstance(run.get(key), int) and run[key] >= 0, f"{candidate}/{pair_id}: non-negative {key} required")
+            require(run["failure_assertions_total"] > 0 and run["failure_assertions_passed"] <= run["failure_assertions_total"], f"{candidate}/{pair_id}: invalid failure assertion counts")
+            require(isinstance(run.get("raw_trace_sha256"), str) and HEX_256.fullmatch(run["raw_trace_sha256"]), f"{candidate}/{pair_id}: raw trace SHA-256 required")
+            require(isinstance(run.get("ledger_entry"), str) and run["ledger_entry"], f"{candidate}/{pair_id}: ledger_entry required")
+            for key in ("host_fingerprint", "storage_config_digest", "fixture_digest", "request_schedule_digest"):
+                require(run.get(key) == prereg.get(key), f"{candidate}/{pair_id}: {key} differs from preregistration")
+        all_runs[candidate] = runs
+        pair_sets[candidate] = ids
+
+    require(pair_sets[CANDIDATES[0]] == pair_sets[CANDIDATES[1]], "Rust and Go must contain the same 10 matched pair IDs")
+    rust_by_pair = {str(r["pair_id"]): r for r in all_runs[CANDIDATES[0]]}
+    go_by_pair = {str(r["pair_id"]): r for r in all_runs[CANDIDATES[1]]}
+    for pair_id in rust_by_pair:
+        require(rust_by_pair[pair_id]["seed"] == go_by_pair[pair_id]["seed"], f"pair {pair_id}: workload seeds differ")
+    return True, errors, all_runs
+
+
+def gate_failures(candidate: str, record: dict[str, Any], runs: list[dict[str, Any]]) -> list[str]:
+    failures: list[str] = []
+    for run in runs:
+        pair = run["pair_id"]
+        checks = {
+            "functional_conformance": run["functional_conformance_pass"] is True,
+            "integrity": run["integrity_violations"] == 0,
+            "failure_semantics": run["failure_assertions_passed"] == run["failure_assertions_total"],
+            "throughput": run["completed_rps"] >= 100,
+            "p99": run["p99_ms"] <= 100,
+            "CPU": run["cpu_seconds"] <= 25,
+            "memory": run["peak_memory_bytes"] <= MEMORY_LIMIT,
+            "OOM": run["oom_events"] == 0,
+        }
+        failures.extend(f"{pair}:{name}" for name, passed in checks.items() if not passed)
+    return failures
+
+
+def normalized_score(values: dict[str, float], best: dict[str, float], weights: dict[str, float]) -> float:
+    normalized = {
+        "p99_ms": best["p99_ms"] / values["p99_ms"],
+        "completed_rps": values["completed_rps"] / best["completed_rps"],
+        "peak_memory_bytes": best["peak_memory_bytes"] / values["peak_memory_bytes"],
+        "cpu_seconds": best["cpu_seconds"] / values["cpu_seconds"],
+        "ecosystem_score": values["ecosystem_score"] / 5,
+        "failure_semantics": 1.0,
+        "startup_ms": best["startup_ms"] / values["startup_ms"],
+        "artifact_size_bytes": best["artifact_size_bytes"] / values["artifact_size_bytes"],
+    }
+    return sum(weights[key] * normalized[key] for key in WEIGHTS)
+
+
+def medians(record: dict[str, Any], runs: list[dict[str, Any]]) -> dict[str, float]:
+    result = {key: statistics.median(run[key] for run in runs) for key in METRICS}
+    result["ecosystem_score"] = float(record["ecosystem_score"])
+    result["artifact_size_bytes"] = float(record["artifact_size_bytes"])
+    return result
+
+
+def percentile(sorted_values: list[float], fraction: float) -> float:
+    position = (len(sorted_values) - 1) * fraction
+    lower = int(position)
+    upper = min(lower + 1, len(sorted_values) - 1)
+    return sorted_values[lower] + (sorted_values[upper] - sorted_values[lower]) * (position - lower)
+
+
+def bootstrap_ci(differences: list[float], seed: int, resamples: int = 10000) -> dict[str, float]:
+    rng = random.Random(seed)
+    n = len(differences)
+    means = [statistics.mean(rng.choices(differences, k=n)) for _ in range(resamples)]
+    means.sort()
+    return {"lower_95": percentile(means, 0.025), "upper_95": percentile(means, 0.975), "resamples": resamples, "seed": seed}
+
+
+def sensitivity(data: dict[str, float], best: dict[str, float], baseline_difference: float) -> dict[str, Any]:
+    signs: set[int] = set()
+    minimum = float("inf")
+    maximum = float("-inf")
+    names = list(WEIGHTS)
+    for factors in itertools.product((0.8, 1.2), repeat=len(names)):
+        varied = {name: WEIGHTS[name] * factor for name, factor in zip(names, factors)}
+        total = sum(varied.values())
+        varied = {name: value * 100 / total for name, value in varied.items()}
+        difference = normalized_score(data, best, varied) - normalized_score(best, data, varied)
+        minimum, maximum = min(minimum, difference), max(maximum, difference)
+        signs.add(1 if difference > 1e-12 else -1 if difference < -1e-12 else 0)
+    baseline_sign = 1 if baseline_difference > 0 else -1 if baseline_difference < 0 else 0
+    return {
+        "variants_checked": 2 ** len(names),
+        "difference_min": minimum,
+        "difference_max": maximum,
+        "ordering_stable": signs == {baseline_sign},
+    }
+
+
+def analyze(data: dict[str, Any]) -> dict[str, Any]:
+    _, _, runs = validate_input(data)
+    records = data["candidates"]
+    failures = {name: gate_failures(name, records[name], runs[name]) for name in CANDIDATES}
+    report: dict[str, Any] = {
+        "schema_version": 1,
+        "decision_rule": "D-0015/T02",
+        "evidence_complete": True,
+        "hard_gates": {name: {"passed": not failures[name], "failures": failures[name]} for name in CANDIDATES},
+        "scores": None,
+        "bootstrap": None,
+        "weight_sensitivity": None,
+        "selection": "no_selection",
+    }
+    if any(failures.values()):
+        if not failures[CANDIDATES[0]] and failures[CANDIDATES[1]]:
+            report["selection"] = CANDIDATES[0]
+            report["selection_reason"] = "sole candidate passing every hard gate; no weighted score computed"
+        elif not failures[CANDIDATES[1]] and failures[CANDIDATES[0]]:
+            report["selection"] = CANDIDATES[1]
+            report["selection_reason"] = "sole candidate passing every hard gate; no weighted score computed"
+        else:
+            report["selection"] = "select_neither"
+            report["selection_reason"] = "neither candidate passes every hard gate"
+        return report
+
+    values = {name: medians(records[name], runs[name]) for name in CANDIDATES}
+    best = {key: min(values[name][key] for name in CANDIDATES) if key in LOWER else max(values[name][key] for name in CANDIDATES) for key in WEIGHTS}
+    scores = {name: normalized_score(values[name], best, WEIGHTS) for name in CANDIDATES}
+    difference = scores[CANDIDATES[0]] - scores[CANDIDATES[1]]
+
+    rust = {str(r["pair_id"]): r for r in runs[CANDIDATES[0]]}
+    go = {str(r["pair_id"]): r for r in runs[CANDIDATES[1]]}
+    pair_differences: list[float] = []
+    for pair_id in sorted(rust):
+        pair_values = {}
+        for candidate, run in ((CANDIDATES[0], rust[pair_id]), (CANDIDATES[1], go[pair_id])):
+            pair_values[candidate] = {key: float(run[key]) for key in METRICS}
+            pair_values[candidate]["ecosystem_score"] = float(records[candidate]["ecosystem_score"])
+            pair_values[candidate]["artifact_size_bytes"] = float(records[candidate]["artifact_size_bytes"])
+        pair_best = {key: min(pair_values[c][key] for c in CANDIDATES) if key in LOWER else max(pair_values[c][key] for c in CANDIDATES) for key in WEIGHTS}
+        pair_differences.append(
+            normalized_score(pair_values[CANDIDATES[0]], pair_best, WEIGHTS)
+            - normalized_score(pair_values[CANDIDATES[1]], pair_best, WEIGHTS)
+        )
+
+    ci = bootstrap_ci(pair_differences, data["preregistration"]["bootstrap_seed"])
+    sensitivity_result = sensitivity(values[CANDIDATES[0]], values[CANDIDATES[1]], difference)
+    margin_pass = abs(difference) >= 5
+    ci_excludes_zero = ci["lower_95"] > 0 or ci["upper_95"] < 0
+    if margin_pass and ci_excludes_zero and sensitivity_result["ordering_stable"]:
+        report["selection"] = CANDIDATES[0] if difference > 0 else CANDIDATES[1]
+        report["selection_reason"] = "5-point margin, paired 95% bootstrap interval, and ±20% weight sensitivity all pass"
+    else:
+        report["selection"] = "no_selection"
+        report["selection_reason"] = "one or more D-0015 winner conditions did not pass"
+    report["scores"] = scores
+    report["score_difference_rust_minus_go"] = difference
+    report["minimum_margin_passed"] = margin_pass
+    report["bootstrap"] = ci
+    report["weight_sensitivity"] = sensitivity_result
+    report["run_level_medians"] = values
+    return report
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("evidence", type=Path, help="completed preregistered cohort evidence JSON")
+    parser.add_argument("--output", type=Path, required=True, help="write the decision report JSON")
+    args = parser.parse_args()
+    try:
+        data = json.loads(args.evidence.read_text(encoding="utf-8"))
+        report = analyze(data)
+        args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    except (OSError, json.JSONDecodeError, ValueError, TypeError) as error:
+        print(f"evidence rejected: {error}", file=sys.stderr)
+        return 2
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
