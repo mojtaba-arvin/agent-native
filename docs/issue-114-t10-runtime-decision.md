@@ -89,7 +89,7 @@ The original T10 implementation is already merged by [PR #159](https://github.co
 
 The still-existing branch `task/T10-runtime-decision` points to `f25d948ba9c1627c90ff27061747ea03ed282390`. Compared with `research/reboot-core` at `8b106a402d454140b45ad1d021307f26c1c84a94` (30 November 2026), it is four commits ahead and 234 behind. Its unique additions are a T09 result report at `experiments/e002/results/2026-11-20-t09-runtime-decision.md` and a short follow-up in `experiments/e002/decision-matrix.md`. The result report duplicates the canonical T10 report's measurements and conclusion. Its matrix note links to the result-report path, which is absent from the current base branch. Merging this stale branch wholesale would introduce substantial unrelated history and a duplicate decision report.
 
-This follow-up preserves the unique traceability value by linking the current E-002 matrix to the canonical T10 report and raw artifact instead of merging the stale branch. The old branch is left untouched; no evidence or branch history is rewritten or deleted.
+The audit report links the frozen [E-002 decision matrix](../experiments/e002/decision-matrix.md), the [canonical T10 runtime decision](T10_RUNTIME_DECISION.md), the [retained T09 evidence](../experiments/e002/T09-evidence.md), and the exact workflow and raw artifact above. The matrix itself remains byte-for-byte pinned by its historical preregistration. The old branch is left untouched; no evidence or branch history is rewritten or deleted.
 
 ## 8. Validation and limitations
 

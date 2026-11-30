@@ -35,6 +35,12 @@ class SuiteSelectionTests(unittest.TestCase):
     def test_e004_change_selects_security_and_kernel(self):
         self.assertEqual(self.names(["experiments/e004/removed.py"]), {"e004-security", "e009-kernel"})
 
+    def test_frozen_e002_decision_matrix_selects_project_control(self):
+        self.assertEqual(
+            self.names(["experiments/e002/decision-matrix.md"]),
+            {"e002-python", "project-control"},
+        )
+
     def test_e001_change_selects_prototype_and_pilot(self):
         self.assertEqual(self.names(["experiments/e001/examples/catalog.an"]), {"e001-prototype", "pilot-protocol"})
 
