@@ -106,3 +106,9 @@ Go and Rust have meaningful single-candidate PostgreSQL adapter evidence in sour
 PR #452 adds 32-way same-key/different-payload race tests to both the Go and Rust PostgreSQL adapters. Each test requires exactly one created admission, 31 conflict outcomes, one durable job/outbox/idempotency record, and 32 durable audit records (including every losing conflict attempt). The Go test uses a synchronized start gate; the Rust test uses 32 independent PostgreSQL adapter connections.
 
 This is candidate-level race coverage only. Exact-head Layer 1 CI is pending; this section is not a pass claim. It does not establish authenticated HTTP tenant isolation, cross-candidate trace parity, WASI P2/BEAM adapter conformance, publish-before-ack crash recovery, or controlled performance. The four-way gate remains blocked.
+
+## 2026-11-30 follow-up — publish-before-ack crash/redelivery
+
+This branch adds matching Go and Rust PostgreSQL adapter regressions for the critical consumer sequence: claim outbox event, commit the local consumer effect plus inbox/dedupe marker, simulate relay process death before outbox acknowledgement, reopen the adapter, reclaim after lease expiry, redeliver, verify the local effect is not repeated, and acknowledge with the current fencing token. The final durable state must contain one outbox event, one consumed-event marker, and one consumer effect.
+
+Exact-head native CI is pending. This proves only adapter-level local-effect deduplication under publish-before-ack redelivery; it does not prove external side-effect exactly-once semantics, authenticated HTTP tenant isolation, or four-way WASI P2/BEAM parity.
