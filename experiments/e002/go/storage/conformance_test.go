@@ -136,6 +136,64 @@ func TestConcurrentSameKeyAdmissionIsLinearizable(t *testing.T) {
 	}
 }
 
+func TestConcurrentDifferentHashesAuditEveryAttempt(t *testing.T) {
+	adapter := openTestAdapter(t, true)
+	ctx := context.Background()
+	const workers = 32
+	type result struct {
+		status string
+		err    error
+	}
+	start := make(chan struct{})
+	results := make(chan result, workers)
+	var group sync.WaitGroup
+	for index := 0; index < workers; index++ {
+		group.Add(1)
+		go func(index int) {
+			defer group.Done()
+			<-start
+			request := testAdmission(
+				fmt.Sprintf("different-hash-%02d", index),
+				"tenant-a", "jobs.create", "one-conflicting-key",
+				fmt.Sprintf("item-%02d", index),
+			)
+			value, err := adapter.AdmitJob(ctx, request)
+			results <- result{status: value.Status, err: err}
+		}(index)
+	}
+	close(start)
+	group.Wait()
+	close(results)
+
+	created, conflicts := 0, 0
+	for value := range results {
+		if value.err != nil {
+			t.Fatalf("concurrent different-hash admission failed: %v", value.err)
+		}
+		switch value.status {
+		case "created":
+			created++
+		case "conflict":
+			conflicts++
+		default:
+			t.Fatalf("unexpected different-hash result: %+v", value)
+		}
+	}
+	if created != 1 || conflicts != workers-1 {
+		t.Fatalf("same-key different-hash race was not linearizable: created=%d conflicts=%d", created, conflicts)
+	}
+	counts, err := adapter.Recover(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts.Jobs != 1 || counts.Outbox != 1 || counts.Idempotency != 1 || counts.Audit != workers {
+		t.Fatalf("conflict attempts were not individually audited or logical admission duplicated: %+v", counts)
+	}
+	if _, err := adapter.LookupIdempotency(ctx, "tenant-a", "jobs.create", "one-conflicting-key"); err != nil {
+		t.Fatalf("winning idempotency record is not durable: %v", err)
+	}
+}
+
 func TestAuditUnavailableFailsClosed(t *testing.T) {
 	adapter := openTestAdapter(t, true)
 	ctx := context.Background()
