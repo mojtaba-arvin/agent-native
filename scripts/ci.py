@@ -36,6 +36,7 @@ SUITES = (
     Suite("e009-kernel", (sys.executable, "-m", "unittest", "discover", "-s", "experiments/e009", "-p", "test*.py"), ("experiments/e009/**",)),
     Suite("e010-apply", (sys.executable, "-m", "unittest", "discover", "-s", "experiments/e010", "-p", "test*.py"), ("experiments/e010/**",)),
     Suite("e011-semantics", (sys.executable, "-m", "unittest", "discover", "-s", "experiments/e011", "-p", "test*.py"), ("experiments/e011/**",)),
+    Suite("e012-framework-baselines", (sys.executable, "-m", "unittest", "discover", "-s", "experiments/e012", "-p", "test*.py"), ("experiments/e012/**",)),
     Suite("pilot-protocol", (sys.executable, "-m", "unittest", "discover", "-s", "experiments/pilot", "-p", "test*.py"), ("experiments/pilot/**",)),
     Suite("project-control", (sys.executable, "project_control.py", "validate"), ("project-control/**", "project_control.py")),
     Suite("ci-runner", (sys.executable, "-m", "unittest", "discover", "-s", "scripts", "-p", "test*.py"), ("scripts/**",)),
