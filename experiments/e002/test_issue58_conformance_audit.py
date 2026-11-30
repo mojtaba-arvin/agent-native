@@ -25,17 +25,19 @@ class Issue58ConformanceAuditTests(unittest.TestCase):
         self.assertIn("issue #209", self.lower)
         self.assertIn("no performance result", self.lower)
 
-    def test_different_hash_race_coverage_is_candidate_level_and_pending(self):
+    def test_different_hash_race_coverage_is_merged_candidate_level_evidence(self):
         self.assertIn("32-way same-key/different-payload race tests", self.lower)
         self.assertIn("31 conflict outcomes", self.lower)
-        self.assertIn("exact-head layer 1 ci is pending", self.lower)
+        self.assertIn("merged via pr #452 after exact-head ci and native/container validation passed", self.lower)
         self.assertIn("four-way gate remains blocked", self.lower)
 
-    def test_publish_before_ack_recovery_is_scoped_to_local_effect(self):
+    def test_publish_before_ack_recovery_is_merged_and_scoped_to_local_effect(self):
         self.assertIn("publish-before-ack crash/redelivery", self.lower)
         self.assertIn("one consumed-event marker", self.lower)
         self.assertIn("external side-effect exactly-once semantics", self.lower)
-        self.assertIn("exact-head native ci is pending", self.lower)
+        self.assertIn("pr #452", self.lower)
+        self.assertIn("pr #468", self.lower)
+        self.assertIn("merged via pr #468 after exact-head checks passed", self.lower)
 
     def test_cgroup_cpu_accounting_boundary_is_explicit(self):
         self.assertIn("cgroup-v2", self.lower)
