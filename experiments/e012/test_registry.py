@@ -55,6 +55,12 @@ class E012RegistryTests(unittest.TestCase):
         self.assertIn("not yet run", readme)
         self.assertIn("Do not mark Issue #3 complete", readme)
 
+    def test_issue_acceptance_requires_real_cross_ecosystem_and_agent_evidence(self):
+        readme = (ROOT / "README.md").read_text()
+        self.assertIn("Black-box conformance runs across >=3 ecosystems", readme)
+        self.assertIn("Agent traces, token/tool-call/cost measurements", readme)
+        self.assertIn("Not yet run", readme)
+
 
 if __name__ == "__main__":
     unittest.main()
