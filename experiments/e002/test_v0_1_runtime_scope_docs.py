@@ -15,7 +15,7 @@ class V01RuntimeScopeDocumentationTests(unittest.TestCase):
         self.assertIn("Rust/Tokio + Hyper", text)
         self.assertIn("Go/net/http", text)
         self.assertIn("No Selection", text)
-        self.assertIn("does not select", text.lower())
+        self.assertIn("selects neither candidate", text)
         self.assertIn("#58", text)
         self.assertIn("#209", text)
         self.assertIn("#483", text)
@@ -35,7 +35,7 @@ class V01RuntimeScopeDocumentationTests(unittest.TestCase):
         plan = V1_PLAN.read_text(encoding="utf-8")
         self.assertIn("Rust/Tokio + Hyper", t02)
         self.assertIn("Go/net/http", t02)
-        self.assertIn("No runtime selected", t02)
+        self.assertIn("No runtime is selected", t02)
         self.assertIn("WASI", plan)
         self.assertIn("BEAM", plan)
 
