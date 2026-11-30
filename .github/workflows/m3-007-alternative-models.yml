@@ -1,15 +1,13 @@
 name: M3-007 Alternative CPU Model Cohort
 
 on:
+  # Every push to the research namespace must instantiate the cheap
+  # validation and guard jobs. The cohort remains dispatch-only below.
+  # This is intentional even for docs-only research pushes: the dispatch guard
+  # makes the expensive model cohort unreachable from push events.
   push:
     branches:
       - "research/**"
-    paths:
-      - ".github/workflows/m3-007-alternative-models.yml"
-      - "experiments/e007/model_candidates_v2.json"
-      - "experiments/e007/m3_alt_model_cohort.py"
-      - "experiments/e007/test_m3_alt_model_cohort.py"
-      - "experiments/e007/test_m3_007_workflow.py"
   workflow_dispatch:
     inputs:
       phase:
@@ -69,7 +67,7 @@ jobs:
 
   cohort:
     needs: [static-validation, guard]
-    if: needs.guard.outputs.allowed == 'true'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/research/reboot-core' && needs.guard.outputs.allowed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
