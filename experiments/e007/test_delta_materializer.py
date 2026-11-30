@@ -168,7 +168,7 @@ class DeltaMaterializerTests(unittest.TestCase):
 
     def test_non_canonical_operation_is_rejected_by_kernel_validator(self):
         operation = deepcopy(self.operation)
-        operation["method"] = "NOT-A-METHOD"
+        operation["output"] = "MissingType"
         request = self.request(changes=[{"kind": "add_operation", "operation": operation}])
         self.assert_code("materialized_ir_invalid", request)
 
