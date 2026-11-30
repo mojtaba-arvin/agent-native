@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "research/**"
+      - "test/**"
     paths:
       - ".github/workflows/m3-007-alternative-models.yml"
       - "experiments/e007/model_candidates_v2.json"
