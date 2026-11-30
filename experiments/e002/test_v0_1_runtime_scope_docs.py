@@ -17,6 +17,7 @@ class V01RuntimeScopeDocumentationTests(unittest.TestCase):
         self.assertIn("Go/net/http", text)
         self.assertIn("No Selection", text)
         self.assertIn("selects neither candidate", text)
+        self.assertIn("#8", text)
         self.assertIn("#58", text)
         self.assertIn("#209", text)
         self.assertIn("#483", text)
@@ -45,6 +46,7 @@ class V01RuntimeScopeDocumentationTests(unittest.TestCase):
         self.assertIn("Go/net/http", t02)
         self.assertIn("No runtime is selected", t02)
         self.assertIn("WASI", plan)
+        self.assertIn("four-substrate runtime exploration", WASI_BEAM.read_text(encoding="utf-8"))
         self.assertIn("BEAM", plan)
 
     def test_relative_markdown_links_resolve(self):
