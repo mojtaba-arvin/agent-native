@@ -13,6 +13,10 @@ from pathlib import Path
 from typing import Any
 
 
+T16_FOLLOWUP_ISSUE = 324
+T16_FOLLOWUP_ACCEPTANCE_PATH = "acceptance/T16.sh"
+
+
 def select_mode(context: dict[str, Any]) -> str:
     task_id = context.get("task_id")
     if task_id is None:
@@ -38,8 +42,20 @@ def select_mode(context: dict[str, Any]) -> str:
             raise ValueError("Research PR must include research artifacts.")
         if not any(is_test(path) for path in paths):
             raise ValueError("Research PR must include at least one test file.")
+
+        t16_followup = issue.get("number") == T16_FOLLOWUP_ISSUE
         allowed = (".github/", "scripts/", "tests/", "experiments/", "research/", "docs/")
-        bad = [path for path in paths if not path.startswith(allowed) and not path.endswith(".md")]
+        bad = [
+            path for path in paths
+            if (
+                path.startswith("acceptance/")
+                and not (t16_followup and path == T16_FOLLOWUP_ACCEPTANCE_PATH)
+            ) or (
+                not path.startswith("acceptance/")
+                and not path.startswith(allowed)
+                and not path.endswith(".md")
+            )
+        ]
         if bad:
             raise ValueError("Research PR contains non-research paths: " + ", ".join(sorted(bad)))
         if any(path.startswith("project-control/") or path == "DECISIONS.json" for path in paths):
