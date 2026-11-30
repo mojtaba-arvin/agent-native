@@ -4,7 +4,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-REPORT = (ROOT / "experiments/e002/wasi-p3/README.md").read_text(encoding="utf-8")
+REPORT = (ROOT / "research/issue-451-wasi-preview3-compatibility.md").read_text(encoding="utf-8")
 CARGO = (ROOT / "experiments/e002/wasi-p3/Cargo.toml").read_text(encoding="utf-8")
 
 
