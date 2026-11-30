@@ -1116,6 +1116,7 @@ mod tests {
         Ok(())
     }
 
+    #[tokio::test]
     async fn test_consumer_deduplicates_local_effect() -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
         let a = open(true).await?;
