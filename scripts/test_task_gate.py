@@ -68,8 +68,90 @@ class TaskGateTests(unittest.TestCase):
     def test_missing_task_line(self):
         self.assert_fails({"files": ["src/a.py"], "body": "no task"}, "Task: T07")
 
+    def test_duplicate_pr_task_lines_fail_closed(self):
+        context = make_context(
+            ["src/a.py", "tests/test_a.py"],
+            body="Task: T07\nTask: T08",
+        )
+        self.assert_fails(context, "exactly one Task")
+
+    def test_malformed_pr_task_line_fails_closed(self):
+        context = make_context(
+            ["src/a.py", "tests/test_a.py"],
+            body="Task: T7",
+        )
+        self.assert_fails(context, "malformed")
+
+    def test_canonical_issue_title_resolves_task_from_body(self):
+        issue = {
+            "number": 396,
+            "title": "fix(governance): resolve task IDs from issue body",
+            "body": "Task: T07\n\nAttempt budget: 3",
+            "state": "open",
+            "labels": ["v1", "kind:code"],
+        }
+        context = {
+            "files": ["src/runtime.py", "tests/test_runtime.py"],
+            "body": "Task: T07\n\nImplementation",
+            "issues": [issue],
+            "attempts": 0,
+            "acceptance_exists": True,
+            "paused": False,
+        }
+        self.assert_passes(context)
+
+    def test_legacy_bracketed_title_remains_supported(self):
+        issue = {
+            "number": 7,
+            "title": "[T07] legacy task title",
+            "body": "Attempt budget: 3",
+            "state": "open",
+            "labels": ["v1", "kind:code"],
+        }
+        self.assertEqual(gate.resolve_task_issue([issue], "T07"), issue)
+
+    def test_duplicate_task_body_lines_fail_closed(self):
+        issue = {
+            "number": 7,
+            "title": "fix: canonical title",
+            "body": "Task: T07\nTask: T07",
+            "state": "open",
+            "labels": ["v1", "kind:code"],
+        }
+        with self.assertRaisesRegex(ValueError, "multiple Task"):
+            gate.resolve_task_issue([issue], "T07")
+
+    def test_missing_task_identity_on_canonical_title_does_not_resolve(self):
+        issue = {
+            "number": 7,
+            "title": "fix: canonical title",
+            "body": "No task identifier",
+            "state": "open",
+            "labels": ["v1", "kind:code"],
+        }
+        self.assertIsNone(gate.resolve_task_issue([issue], "T07"))
+
+    def test_duplicate_task_ids_across_issues_fail_closed(self):
+        issues = [
+            {"number": 7, "title": "first", "body": "Task: T07", "state": "open", "labels": ["v1"]},
+            {"number": 8, "title": "second", "body": "Task: T07", "state": "open", "labels": ["v1"]},
+        ]
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            gate.resolve_task_issue(issues, "T07")
+
+    def test_body_and_legacy_title_task_id_conflict_fails_closed(self):
+        issue = {
+            "number": 7,
+            "title": "[T08] legacy title",
+            "body": "Task: T07",
+            "state": "open",
+            "labels": ["v1"],
+        }
+        with self.assertRaisesRegex(ValueError, "conflicts"):
+            gate.resolve_task_issue([issue], "T07")
+
     def test_unknown_task_issue(self):
-        self.assert_fails({"files": ["src/a.py"], "body": "Task: T07", "task": None}, "No issue")
+        self.assert_fails({"files": ["src/a.py"], "body": "Task: T07", "task": None}, "No unique v1 issue")
 
     def test_docs_only_pr_rejected_for_code_task(self):
         self.assert_fails(make_context(["README.md", "docs/status.md"]), "must change at least one")
