@@ -1152,6 +1152,14 @@ class LocalAgentRunnerTests(unittest.TestCase):
         with self.assertRaisesRegex(AgentRunError, "provider_streaming_unsupported"):
             provider_chat(("127.0.0.1", 11434), {"stream": True}, timeout=1.0)
 
+    @patch("local_agent.HTTPConnection")
+    def test_provider_does_not_dispatch_if_serialization_consumes_deadline(self, connection):
+        with patch("local_agent.time.monotonic", side_effect=[10.0, 20.0]):
+            with patch("local_agent.canonical_json", return_value=b"{}"):
+                with self.assertRaisesRegex(AgentRunError, "provider_deadline_exceeded"):
+                    provider_chat(("127.0.0.1", 11434), {}, deadline=20.0)
+        connection.assert_not_called()
+
     def test_provider_chat_enforces_absolute_deadline_during_slow_drip_response(self):
         class SlowDripHandler(BaseHTTPRequestHandler):
             def do_POST(self):
