@@ -10,7 +10,8 @@ CARGO = (ROOT / "experiments/e002/wasi-p3/Cargo.toml").read_text(encoding="utf-8
 
 class WasiP3CompatibilityProbeTests(unittest.TestCase):
     def test_ci_pins_stable_rust_target_and_wasmtime_runtime(self):
-        self.assertIn("dtolnay/rust-toolchain@1.100.1", WORKFLOW)
+        self.assertIn("dtolnay/rust-toolchain@stable", WORKFLOW)
+        self.assertIn("toolchain: 1.100.1", WORKFLOW)
         self.assertIn("wasm32-wasip3", WORKFLOW)
         self.assertIn("wasmtime-v50.0.2-x86_64-linux.tar.xz", WORKFLOW)
         self.assertIn("5db0ca8e838ab95a51ba9acdf11f42888bcd0092dda45a86129ae540c4fa952c", WORKFLOW)
