@@ -185,7 +185,7 @@ async fn read_bounded_body(mut body: Incoming) -> Result<Vec<u8>, ()> {
 }
 
 fn is_body_method(method: &Method) -> bool {
-    matches!(*method, Method::POST | Method::PUT | Method::PATCH)
+    matches!(method.as_str(), "POST" | "PUT" | "PATCH")
 }
 
 fn transport_body_is_valid(
@@ -229,7 +229,9 @@ fn lifecycle_response(
 ) -> Response<Full<Bytes>> {
     let status = StatusCode::from_u16(result.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     let request_id = result.state.request_id;
-    response(status, result.body, &request_id, trace_id)
+    let mut body = result.body;
+    body["request_id"] = Value::String(request_id.clone());
+    response(status, body, &request_id, trace_id)
 }
 
 /// Route one HTTP request into the shared v0.1 lifecycle core.
