@@ -1166,7 +1166,7 @@ class LocalAgentRunnerTests(unittest.TestCase):
             def do_POST(self):
                 length = int(self.headers["Content-Length"])
                 self.rfile.read(length)
-                body = b'{"message":{"tool_calls":[{"function":{"arguments":"{broken"}}]}}'
+                body = b'{"message":'
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
@@ -1186,7 +1186,7 @@ class LocalAgentRunnerTests(unittest.TestCase):
             self.assertEqual(capture["http_status"], 200)
             self.assertEqual(
                 base64.b64decode(capture["response_body_base64"]),
-                b'{"message":{"tool_calls":[{"function":{"arguments":"{broken"}}]}}',
+                b'{"message":',
             )
             self.assertEqual(
                 capture["response_body_sha256"],
