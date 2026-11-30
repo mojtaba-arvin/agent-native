@@ -57,3 +57,45 @@ The following must be identical at the adapter boundary and observable request b
 6. Record complete engine/durability/filesystem/host provenance and run correctness gates before considering any controlled performance work.
 
 No performance result, runtime choice, or storage choice is authorized by this audit.
+
+
+## 2026-11-30 source verification snapshot
+
+**Branch inspected:** `feat/issue-58-control-plane-conformance`  
+**Branch head observed:** `b48a6f0aac92b974d4fe90b1cc204199cb91e5e6`  
+**Scope:** source/test inspection only. No test execution or independent acceptance is claimed by this snapshot.
+
+### Go PostgreSQL adapter
+
+Inspected `go/storage/postgres_test.go`, `conformance_test.go`, and `fault_injection_test.go`.
+
+Observed coverage includes:
+- Atomic job + outbox + idempotency + admission-audit state and PostgreSQL metadata checks (`fsync=on`, `synchronous_commit=on`, WAL level, isolation and canonicalization version).
+- Sequential same-key replay and different-hash conflict; sequential tenant and operation scope isolation.
+- 32 concurrent same-key/same-hash admissions with exactly one create and 31 replays.
+- Rollback injection after job, outbox, idempotency and audit writes and before commit.
+- Audit insert outage fail-closed behavior, append-only mutation rejection, lease expiry/reclaim and stale-owner fencing.
+- Consumer-effect deduplication and recovered effect/marker counts.
+- A subprocess is killed after its post-commit marker and before the response; reopening and retrying the original key must replay the original job.
+
+Not demonstrated by these tests: a 32-way same-key/different-hash race with all losing attempts durably audited; a real publish-then-crash-before-ack redelivery sequence; OS/power-loss durability; or authenticated HTTP tenant isolation.
+
+### Rust PostgreSQL adapter
+
+Inspected `rust/src/storage.rs` and `Cargo.toml`.
+
+Observed implementation/test evidence includes direct `tokio-postgres` transactions, transaction-scoped advisory idempotency locks, a required `fsync=on` and `synchronous_commit=on` check, injected failures after each logical admission write and before commit, same-key/same-hash concurrency, process exit after commit/before response, lease expiry/fencing, and consumer effect plus consumed-event state.
+
+Not demonstrated by the inspected suite: a 32-way same-key/different-hash race with per-attempt audit assertions; a publish-before-ack process crash and subsequent redelivery; power-loss/replication behavior; or authenticated HTTP tenant isolation.
+
+### WASI P2 and BEAM
+
+The inspected BEAM `mix.exs` declares no dependencies, and `Server.route/2` exposes only toy `/health`, `/work`, and `/stream` routes. No durable adapter, idempotency store, audit store, or tenant/capability control path is present. The audit's corresponding WASI P2 finding remains unchanged: HTTP component only, with no E-002 adapter. These candidates are **not measured** for durable conformance, not failed storage implementations.
+
+### CI and acceptance evidence boundary
+
+The branch's CI workflow contains Go and Rust PostgreSQL adapter tests, Python SQLite/PostgreSQL reference tests, and SQLite/PostgreSQL trace parity. Those are distinct gates; none substitutes for WASI/BEAM adapter conformance. The commit-run lookup for the observed branch head returned no pull-request workflow runs, so this audit does not claim exact-head CI success. Historical reference-adapter workflow IDs in the contract are not evidence for the inspected branch head.
+
+### Updated gate decision
+
+Go and Rust have meaningful single-candidate PostgreSQL adapter evidence in source and tests, but their normal E-002 HTTP paths are still toy handlers rather than the shared authenticated lifecycle. Their conformance is not fully proven for the differing-hash race and publish-before-ack crash cases above. WASI P2 and BEAM have no durable adapter. The four-way gate therefore remains **blocked**, and no E-002 performance comparison is authorized.
