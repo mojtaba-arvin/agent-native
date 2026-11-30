@@ -152,6 +152,10 @@ def provider_chat(
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("provider_timeout_must_be_positive_and_finite")
         deadline = time.monotonic() + timeout
+    # Serialization is part of the same absolute budget. Do it before opening
+    # a socket, then recompute the remaining time so CPU/setup work cannot renew
+    # the transport timeout or cause a connection after expiry.
+    body = canonical_json(payload)
     remaining = _remaining_provider_budget(deadline)
     if not math.isfinite(remaining) or remaining <= 0:
         raise AgentRunError("provider_deadline_exceeded")
@@ -188,7 +192,7 @@ def provider_chat(
         connection.request(
             "POST",
             "/api/chat",
-            body=canonical_json(payload),
+            body=body,
             headers={"Content-Type": "application/json", "Connection": "close"},
         )
         request_socket = connection.sock
