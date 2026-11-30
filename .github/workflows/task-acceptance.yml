@@ -23,6 +23,13 @@ jobs:
           path: pr
           persist-credentials: false
 
+      - name: Checkout base acceptance helper
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+
       - name: Extract task or research issue reference
         id: task
         env:
@@ -165,7 +172,11 @@ jobs:
 
           if [[ "$ACCEPTANCE_MODE" == "research-ci" ]]; then
             set +e
-            python3 scripts/run_research_test_suites.py "$CONTEXT_FILE"
+            if [[ -f scripts/run_research_test_suites.py ]]; then
+              python3 scripts/run_research_test_suites.py "$CONTEXT_FILE"
+            else
+              python3 ../base/scripts/run_research_test_suites.py "$CONTEXT_FILE"
+            fi
             script_status=$?
             set -e
             python3 scripts/task_acceptance.py --mode "$ACCEPTANCE_MODE" --exit-code "$script_status"
