@@ -18,7 +18,7 @@ from catalog import build_catalog_handlers
 from kernel import DomainFault, ServiceRuntime, load_service_ir
 from repository import SQLiteCatalogRepository
 from security_model import Grant, RequestContext
-from interface import digest
+from interface import ApplyAuthorization, digest
 
 TRUSTED_EFFECTS = {
     "repository.read", "repository.write", "queue.submit", "queue.read", "queue.cancel"
@@ -118,12 +118,35 @@ class SandboxApplyCoordinator:
             raise ValueError("sandbox_apply_contract_not_preserved")
 
         revision = digest(ir)
-        if self.applied_revision == revision and self._applied_result is not None:
-            return {**self._applied_result, "replayed": True}
+        authorization = context.get("_apply_authorization") if isinstance(context, dict) else None
+        if not isinstance(authorization, ApplyAuthorization):
+            raise ValueError("sandbox_apply_authorization_required")
+        proposal_digest = digest(proposal)
+        evidence_digests = (
+            authorization.validation_evidence_digest,
+            authorization.plan_evidence_digest,
+        )
+        if (
+            authorization.service_id != "catalog"
+            or authorization.service_id != proposal.get("service_id")
+            or authorization.base_revision != proposal.get("base_revision")
+            or authorization.change_set_id != proposal_digest
+            or authorization.proposal_digest != proposal_digest
+            or any(
+                not isinstance(value, str)
+                or len(value) != 64
+                or any(char not in "0123456789abcdef" for char in value)
+                for value in evidence_digests
+            )
+        ):
+            raise ValueError("sandbox_apply_authorization_mismatch")
 
         request_id = context.get("request_id")
         if not isinstance(request_id, str) or not request_id:
             raise ValueError("sandbox_apply_request_id_required")
+
+        if self.applied_revision == revision and self._applied_result is not None:
+            return {**self._applied_result, "replayed": True}
 
         # Smoke the candidate without writing an audit record. A failed
         # candidate must not look like an applied revision in the durable log.
@@ -138,17 +161,12 @@ class SandboxApplyCoordinator:
         if smoke.status_code != 200 or smoke.body.get("data", {}).get("name") != "blue-lamp":
             raise ValueError("sandbox_runtime_smoke_test_failed")
 
+        # Construct the publishable runtime without executing it: only the
+        # isolated, audit-disabled candidate smoke runs before the apply record.
         published_runtime = self._build_runtime(ir)
-        published_smoke = published_runtime.dispatch(
-            "GET",
-            "/items/by-normalized-name/BLUE-LAMP",
-            {},
-            self.identity,
-            request_id=f"{request_id}-runtime-smoke",
-        )
-        if published_smoke.status_code != 200 or published_smoke.body.get("data", {}).get("name") != "blue-lamp":
-            raise ValueError("sandbox_runtime_smoke_test_failed")
 
+        # The append is the commit boundary. If durable audit fails, publication
+        # and applied_revision remain untouched.
         self.audit_sink({
             "principal_id": self.identity.principal_id,
             "tenant_id": self.identity.tenant_id,
@@ -168,7 +186,6 @@ class SandboxApplyCoordinator:
             "sandbox_only": True,
             "revision": revision,
             "runtime_smoke_test": {"status_code": smoke.status_code, "body": smoke.body},
-            "audit_event_count": len(self.audit_sink.list_events()),
             "apply_request_id": request_id,
             "runtime_request_id": f"{request_id}-runtime-smoke",
             "replayed": False,

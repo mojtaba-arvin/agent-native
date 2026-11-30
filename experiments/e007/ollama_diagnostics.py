@@ -62,6 +62,16 @@ def post_json(url: str, payload: dict, timeout: float = 600.0, deadline: float |
             except OSError:
                 pass
 
+    # Serialization and connection setup can consume time after the first
+    # remaining-budget calculation. Recompute immediately before dispatch so
+    # neither setup work nor a fresh socket timeout can renew the deadline.
+    if deadline is not None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            connection.close()
+            raise TimeoutError("benchmark_request_deadline_exhausted")
+        timeout = min(timeout, remaining)
+        connection.timeout = timeout
     timer = threading.Timer(timeout, interrupt_socket)
     timer.daemon = True
     try:
@@ -91,7 +101,17 @@ def post_json(url: str, payload: dict, timeout: float = 600.0, deadline: float |
     return result
 
 
-def read_gateway_surface(timeout: float = 120.0) -> tuple[subprocess.Popen, dict]:
+def read_gateway_surface(
+    timeout: float = 120.0, *, deadline: float | None = None
+) -> tuple[subprocess.Popen, dict]:
+    if deadline is not None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("benchmark_deadline_exhausted")
+        timeout = min(timeout, remaining)
+    if timeout <= 0 or not math.isfinite(timeout):
+        raise TimeoutError("gateway_surface_timeout")
+    local_deadline = time.monotonic() + timeout
     process = subprocess.Popen(
         [sys.executable, str(ROOT / "experiments/e009/agent_gateway.py"), "--arm", "upfront"],
         cwd=ROOT,
@@ -104,13 +124,19 @@ def read_gateway_surface(timeout: float = 120.0) -> tuple[subprocess.Popen, dict
     try:
         if process.stdout is None:
             raise RuntimeError("gateway_stdout_unavailable")
-        deadline = time.monotonic() + timeout
         raw = bytearray()
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ)
             while b"\n" not in raw:
-                remaining = deadline - time.monotonic()
+                remaining = local_deadline - time.monotonic()
+                if deadline is not None:
+                    budget_remaining = deadline - time.monotonic()
+                    if budget_remaining <= 0:
+                        raise TimeoutError("benchmark_deadline_exhausted")
+                    remaining = min(remaining, budget_remaining)
                 if remaining <= 0 or not selector.select(remaining):
+                    if deadline is not None and time.monotonic() >= deadline:
+                        raise TimeoutError("benchmark_deadline_exhausted")
                     raise TimeoutError("gateway_surface_timeout")
                 chunk = os.read(process.stdout.fileno(), 256 * 1024 + 1 - len(raw))
                 if not chunk:
@@ -290,7 +316,9 @@ def build_schema_probe_messages(surface: dict) -> list[dict]:
 
 
 def schema_probe(base_url: str, model: str, num_threads: int, *, deadline: float | None = None, gateway_timeout: float = 120.0, request_timeout: float = 120.0) -> dict:
-    gateway, session = read_gateway_surface(timeout=gateway_timeout)
+    if deadline is not None and deadline - time.monotonic() <= 0:
+        raise TimeoutError("benchmark_deadline_exhausted")
+    gateway, session = read_gateway_surface(timeout=gateway_timeout, deadline=deadline)
     try:
         surface = session.get("surface")
         dispatch = surface.get("dispatch") if isinstance(surface, dict) else None
