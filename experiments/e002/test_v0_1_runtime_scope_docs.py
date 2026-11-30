@@ -5,6 +5,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 ADR = ROOT / "docs" / "decisions" / "v0.1-runtime-scope.md"
 WASI_BEAM = ROOT / "docs" / "WASI_BEAM_SCOPE.md"
+RESEARCH_NOTE = ROOT / "experiments" / "e002" / "v0_1_runtime_scope_research.md"
 T02 = ROOT / "docs" / "T02_SLO_AND_RUNTIME.md"
 V1_PLAN = ROOT / "docs" / "V1_PLAN.md"
 
@@ -29,6 +30,13 @@ class V01RuntimeScopeDocumentationTests(unittest.TestCase):
         self.assertIn("separate preregistration", text)
         self.assertIn("host-owned", text)
         self.assertIn("exactly-once", text)
+
+    def test_research_artifact_is_not_a_preregistration_or_result(self):
+        text = RESEARCH_NOTE.read_text(encoding="utf-8")
+        self.assertIn("research artifact, not a benchmark result or preregistration", text)
+        self.assertIn("T02 remains No Selection", text)
+        self.assertIn("The fresh v0.1 workload successor is #483", text)
+        self.assertIn("No decision-grade T02 cohort is established", text)
 
     def test_canonical_t02_and_v1_scope_are_not_replaced_by_new_docs(self):
         t02 = T02.read_text(encoding="utf-8")
