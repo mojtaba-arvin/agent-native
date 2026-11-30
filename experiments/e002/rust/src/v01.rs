@@ -92,7 +92,6 @@ pub struct FinalAuditRecord {
     pub validation_error_code: Option<String>,
     pub execution_error_code: Option<String>,
     pub http_status: u16,
-    pub audit_written_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -132,11 +131,7 @@ pub trait DurableStore {
         &self,
         record: &FinalAuditRecord,
         effect: Option<&DurableEffect>,
-    ) -> Result<(), ()>;
-}
-
-pub trait AuditClock {
-    fn now_rfc3339(&self) -> String;
+    ) -> Result<String, ()>;
 }
 
 
@@ -290,7 +285,6 @@ pub fn process_request(
     validator: &dyn RequestValidator,
     handler: &dyn RequestHandler,
     store: &dyn DurableStore,
-    clock: &dyn AuditClock,
 ) -> Response {
     let request_id = Uuid::new_v4().to_string();
     let mut state = RequestState::new(
@@ -309,11 +303,11 @@ pub fn process_request(
     let parsed = match parse_bounded_object(&request.body) {
         Ok(value) => value,
         Err(code) => {
-            response_status = if code == "BODY_TOO_LARGE" { 413 } else { 400 };
+            response_status = 400;
             response_body = serde_json::json!({"error":{"code":code}});
             state.admission_outcome = "rejected_parse";
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store, clock);
+                response_status, response_body, effect, store);
         }
     };
 
@@ -325,7 +319,7 @@ pub fn process_request(
             response_status = 401;
             response_body = serde_json::json!({"error":{"code":"UNAUTHENTICATED"}});
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store, clock);
+                response_status, response_body, effect, store);
         }
         Err(()) => {
             state.admission_outcome = "rejected_principal";
@@ -412,19 +406,18 @@ fn finalize(
     mut response_body: Value,
     effect: Option<DurableEffect>,
     store: &dyn DurableStore,
-    clock: &dyn AuditClock,
 ) -> Response {
     stages.push("single_durable_audit");
-    let timestamp = clock.now_rfc3339();
     let record = FinalAuditRecord {
         state: state.clone(),
         authz_reason_code: authz_reason,
         validation_error_code: validation_error,
         execution_error_code: execution_error.clone(),
         http_status: response_status,
-        audit_written_at: timestamp.clone(),
     };
-    if store.commit_final(&record, effect.as_ref()).is_err() {
+    let committed_at = match store.commit_final(&record, effect.as_ref()) {
+        Ok(timestamp) => timestamp,
+        Err(()) => {
         if state.validation_result == "pass" {
             state.execution_outcome = "failed";
         }
@@ -432,8 +425,9 @@ fn finalize(
         response_status = 500;
         response_body = serde_json::json!({"error":{"code":"AUDIT_UNAVAILABLE"}});
         return Response { status: response_status, body: response_body, state, stage_events: stages };
-    }
-    state.audit_written_at = Some(timestamp);
+        }
+    };
+    state.audit_written_at = Some(committed_at);
     stages.push("response");
     response_body["request_id"] = Value::String(state.request_id.clone());
     Response { status: response_status, body: response_body, state, stage_events: stages }
@@ -473,17 +467,12 @@ mod tests {
         fail: bool,
     }
     impl DurableStore for Store {
-        fn commit_final(&self, record: &FinalAuditRecord, effect: Option<&DurableEffect>) -> Result<(), ()> {
+        fn commit_final(&self, record: &FinalAuditRecord, effect: Option<&DurableEffect>) -> Result<String, ()> {
             if self.fail { return Err(()); }
             self.records.lock().unwrap().push(record.clone());
             self.effects.lock().unwrap().push(effect.cloned());
-            Ok(())
+            Ok("2026-11-30T00:00:00Z".to_owned())
         }
-    }
-
-    struct Clock;
-    impl AuditClock for Clock {
-        fn now_rfc3339(&self) -> String { "2026-11-30T00:00:00Z".to_owned() }
     }
 
     fn req(body: &[u8]) -> RawRequest {
@@ -508,7 +497,7 @@ mod tests {
     fn authz_deny_skips_validation_and_commits_one_final_audit() {
         let store = Store::default();
         let response = process_request(req(br#"{"name":"x"}"#), &Resolver(Some(principal())),
-            &Policy(Authorization::Deny), &Validator(Ok(Value::Null)), &handler(), &store, &Clock);
+            &Policy(Authorization::Deny), &Validator(Ok(Value::Null)), &handler(), &store);
         assert_eq!(response.status, 403);
         assert_eq!(response.state.authz_decision, "deny");
         assert_eq!(response.state.validation_result, "skipped");
