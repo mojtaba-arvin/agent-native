@@ -17,7 +17,7 @@ class T11ProductionReadinessAuditTests(unittest.TestCase):
 
     def test_implementation_completion_is_not_production_readiness(self):
         self.assertIn("production readiness is **not established**", self.report)
-        self.assertIn("not production-ready", self.report)
+        self.assertIn("not describe the service as production-ready", self.report)
         self.assertIn("not established", self.research)
         self.assertIn("no production execution", self.research)
 
