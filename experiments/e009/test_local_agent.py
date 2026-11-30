@@ -1160,6 +1160,42 @@ class LocalAgentRunnerTests(unittest.TestCase):
                     provider_chat(("127.0.0.1", 11434), {}, deadline=20.0)
         connection.assert_not_called()
 
+    @patch("local_agent.threading.Timer")
+    @patch("local_agent.HTTPConnection")
+    def test_transport_timeout_before_deadline_stays_transport_failure_and_joins_timer(
+        self, connection_factory, timer_factory
+    ):
+        connection = connection_factory.return_value
+        connection.request.side_effect = TimeoutError("socket operation timed out")
+
+        class Timer:
+            ident = 1
+
+            def __init__(self, *_args, **_kwargs):
+                self.started = False
+                self.cancelled = False
+                self.joined = False
+
+            def start(self):
+                self.started = True
+
+            def cancel(self):
+                self.cancelled = True
+
+            def join(self):
+                self.joined = True
+
+        timer = Timer()
+        timer_factory.return_value = timer
+        with patch("local_agent.time.monotonic", return_value=10.0):
+            with self.assertRaisesRegex(AgentRunError, "provider_transport_failure"):
+                provider_chat(("127.0.0.1", 11434), {}, deadline=30.0)
+
+        self.assertTrue(timer.started)
+        self.assertTrue(timer.cancelled)
+        self.assertTrue(timer.joined)
+        connection.close.assert_called_once()
+
     def test_provider_chat_enforces_absolute_deadline_during_slow_drip_response(self):
         class SlowDripHandler(BaseHTTPRequestHandler):
             def do_POST(self):
