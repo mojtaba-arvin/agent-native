@@ -1,6 +1,6 @@
 # E-012 — Existing backend frameworks as external baselines
 
-**Status:** source-backed comparison and experimental protocol established; framework execution and real-agent cohorts are not yet run or recorded. No winner.
+**Status:** source-backed comparison and experimental protocol established; framework execution and real-agent cohorts are not yet run; results are not yet recorded. No winner.
 
 ## Purpose and boundary
 
