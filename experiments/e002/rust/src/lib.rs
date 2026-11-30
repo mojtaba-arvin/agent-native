@@ -6,6 +6,7 @@
 pub mod product;
 pub mod storage;
 pub mod t16_auth;
+pub mod v01;
 
 use std::{convert::Infallible, sync::Arc, time::Duration};
 
