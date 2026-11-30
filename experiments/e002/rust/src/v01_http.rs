@@ -244,10 +244,9 @@ pub async fn handle(
     dependencies: Arc<V01HttpDependencies>,
 ) -> Response<Full<Bytes>> {
     let (parts, incoming) = request.into_parts();
-    let trace_id = match valid_trace_id(&parts.headers) {
-        Ok(value) => value,
-        Err(()) => return early_response(StatusCode::BAD_REQUEST, "INVALID_REQUEST", None),
-    };
+    let trace_result = valid_trace_id(&parts.headers);
+    let trace_invalid = trace_result.is_err();
+    let trace_id = trace_result.unwrap_or(None);
 
     let route = match resolve_route(&parts.method, parts.uri.path()) {
         Ok(route) => route,
@@ -272,7 +271,8 @@ pub async fn handle(
     };
     let normalized = normalized_headers(&parts.headers);
     let body_length = body_result.as_ref().map(Vec::len).unwrap_or(0);
-    let transport_valid = content_length_result.is_ok()
+    let transport_valid = !trace_invalid
+        && content_length_result.is_ok()
         && body_result.is_ok()
         && normalized.is_ok()
         && parts.uri.query().is_none()
