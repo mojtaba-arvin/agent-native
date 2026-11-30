@@ -75,3 +75,13 @@ Read `COMMIT_IDENTITY.md` before creating, amending, or reviewing commits. Maint
 ## Evidence-gated PR review and integration
 
 The implementer may perform and record a complete self-review, including source-level security/threat analysis, and may merge their own PR when the exact head has all required status checks passing, relevant targeted and regression tests pass, trust-boundary changes include security regression coverage, the branch is up to date, the diff and risks are documented, and all material review threads are resolved or explicitly recorded as accepted limitations. A formal GitHub APPROVE review from the PR author is neither possible nor required; never fabricate one or describe self-review as independent peer review. Independent specialist review is risk-based supporting evidence, not a universal merge prerequisite. See [the evidence-gated PR playbook](docs/governance/evidence-gated-pr-merge.md) for the merge checklist. GitHub branch protection remains authoritative and must never be bypassed. Production deployment, paid workloads, destructive external actions, secrets, and repository security-setting changes retain their separate authorization gates.
+
+
+## Human-authored branch naming
+
+Before creating a task branch, create or reuse a relevant Issue in this repository and use the exact issue-linked format defined in [the branch naming policy](docs/governance/branch-naming.md): `<type>/issue-<number>-<lowercase-kebab-slug>`, where type is one of `feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality`. The only human-authored exception is `main`. Never include agent, command, session, date, or opaque run identifiers. Validate before push with `python3 scripts/validate_branch_name.py "$(git branch --show-current)"`. Existing legacy refs/open PR heads are preserved and inventoried; do not rename or delete them casually.
+
+
+## Commit messages
+
+Follow the canonical [commit message policy](docs/commit-message-policy.md) for all new commit subjects and PR titles. Install the optional commit-msg hook as documented there. The protected aggregate `gate` validates PR titles and all PR commit subjects; historical pre-cutoff messages are grandfathered and must never be rewritten.

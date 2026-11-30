@@ -57,3 +57,7 @@ Exact-head run on `573454a064031037eaa674dfd62a16eef0b4dd44`:
 Combined measured runner time for these jobs fell from about 614s to 489s, a reduction of 125s (about 2.1 runner-minutes / 20.4%) on this T16-relevant PR. T16 image's Docker build step fell from 95s to 70s; T16 preflight's build step fell from 86s to 72s. Go and Rust caches were restored. The native lane's Go, Rust, and PostgreSQL parity steps fell from 16s, 44s, and 48s to 3s, 23s, and 33s. PostgreSQL parity and cgroup validation remained enabled and passed.
 
 A docs-only PR has not yet been used to measure the T16 path-filter skip. The two T16 workflows previously consumed about 403 runner-seconds combined, so that is the baseline work expected to be avoided for unrelated docs changes; this remains an expected, not measured, saving.
+
+## Follow-up regression coverage
+
+Issue #311 follow-up adds a negative trigger-scope regression: both T16 pull-request workflows must retain explicit path filters and must not broaden to generic documentation, research, or catch-all paths. This static contract complements (but does not replace) a live docs-only pull-request run; no docs-only runtime skip is claimed by this test alone.
