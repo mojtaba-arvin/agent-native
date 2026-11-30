@@ -10,7 +10,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-DEFAULT_SPEC = Path(__file__).resolve().parents[2] / "workloads" / "v0.1-rust-go-control-plane.json"
+DEFAULT_SPEC = Path(__file__).resolve().parents[2] / "experiments" / "e002" / "v01-rust-go-control-plane.json"
 CYCLE_COUNTS = {
     "authorized_read": 6,
     "validate_plan": 2,
