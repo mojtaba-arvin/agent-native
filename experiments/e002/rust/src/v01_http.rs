@@ -241,12 +241,13 @@ pub async fn handle(
     request: Request<Incoming>,
     dependencies: Arc<V01HttpDependencies>,
 ) -> Response<Full<Bytes>> {
-    let trace_id = match valid_trace_id(request.headers()) {
+    let (parts, incoming) = request.into_parts();
+    let trace_id = match valid_trace_id(&parts.headers) {
         Ok(value) => value,
         Err(()) => return early_response(StatusCode::BAD_REQUEST, "INVALID_REQUEST", None),
     };
 
-    let route = match resolve_route(request.method(), request.uri().path()) {
+    let route = match resolve_route(&parts.method, parts.uri.path()) {
         Ok(route) => route,
         Err(RouteError::NotFound) => {
             return early_response(StatusCode::NOT_FOUND, "NOT_FOUND", trace_id.as_deref())
@@ -260,30 +261,49 @@ pub async fn handle(
         }
     };
 
-    let content_length = match decimal_content_length(request.headers()) {
-        Ok(value) => value,
-        Err(()) => None,
-    };
-    let mut body = if content_length.is_some_and(|length| length > MAX_REQUEST_BODY_BYTES) {
+    let content_length_result = decimal_content_length(&parts.headers);
+    let content_length = content_length_result.as_ref().ok().copied().flatten();
+    let body_result = if content_length.is_some_and(|length| length > MAX_REQUEST_BODY_BYTES) {
         Err(())
     } else {
-        read_bounded_body(request.into_body()).await
+        read_bounded_body(incoming).await
     };
-
-    let headers_ref = match normalized_headers_from_route_request_placeholder() {
-        Some(_) => unreachable!(),
-        None => (),
+    let normalized = normalized_headers(&parts.headers);
+    let body_length = body_result.as_ref().map(Vec::len).unwrap_or(0);
+    let transport_valid = content_length_result.is_ok()
+        && body_result.is_ok()
+        && normalized.is_ok()
+        && parts.uri.query().is_none()
+        && transport_body_is_valid(
+            &parts.method,
+            &parts.headers,
+            content_length,
+            body_length,
+        );
+    let body = if transport_valid {
+        body_result.expect("validated body result")
+    } else {
+        // The lifecycle core records this as one bounded parse rejection.
+        b"{".to_vec()
     };
-    let _ = headers_ref;
-
-    // HeaderMap is retained before consuming the request body below by the
-    // request-parts extraction in the actual handler.
-    let _ = &mut body;
-    early_response(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", trace_id.as_deref())
-}
-
-fn normalized_headers_from_route_request_placeholder() -> Option<()> {
-    None
+    let headers = normalized.unwrap_or_default();
+    let raw = RawRequest {
+        method: parts.method.to_string(),
+        route: route.template.to_owned(),
+        capability: route.capability.to_owned(),
+        headers,
+        path_parameters: route.path_parameters,
+        body,
+    };
+    let result = process_request(
+        raw,
+        dependencies.resolver.as_ref(),
+        dependencies.authorizer.as_ref(),
+        dependencies.validator.as_ref(),
+        dependencies.handler.as_ref(),
+        dependencies.store.as_ref(),
+    );
+    lifecycle_response(result, trace_id.as_deref())
 }
 
 #[cfg(test)]
