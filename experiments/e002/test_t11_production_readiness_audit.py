@@ -20,8 +20,7 @@ class T11ProductionReadinessAuditTests(unittest.TestCase):
         self.assertIn("do not describe the resulting service as production-ready", self.report)
         self.assertIn("readiness is not established", self.research)
         self.assertIn("no production execution", self.research)
-        self.assertIn("no production deployment", self.research)
-        self.assertIn("no security certification", self.research)
+        self.assertIn("no production execution, deployment, operational acceptance, or security certification is claimed", self.research)
 
     def test_historical_implementation_provenance_is_exact_and_source_backed(self):
         for evidence in (
