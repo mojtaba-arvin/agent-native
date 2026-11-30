@@ -64,8 +64,8 @@ class V01WorkloadSpecTests(unittest.TestCase):
             self.assertIn(field, schema)
         outcomes = self.spec["outcomes"]
         self.assertGreaterEqual(len(outcomes), 6)
-        self.assertTrue(any("rejected_validation" in str(value) for value in outcomes.values()))
-        self.assertTrue(any("AUDIT_UNAVAILABLE" in str(value) for value in outcomes.values()))
+        self.assertTrue(any(item.get("admission_outcome") == "rejected_validation" for item in outcomes))
+        self.assertTrue(any(item.get("error_code") == "AUDIT_UNAVAILABLE" for item in outcomes))
 
     def test_seven_operations_and_no_scoring_or_candidate_selection(self):
         self.assertEqual(len(self.spec["operations"]), 7)
