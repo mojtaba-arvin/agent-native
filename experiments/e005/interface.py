@@ -187,7 +187,7 @@ class AgentInterface:
             )
         for item in tools:
             if item["name"] == name:
-                return item, []
+                return copy.deepcopy(item), []
         raise InterfaceError("UNKNOWN_TOOL", f"No schema is published for {name!r}.")
 
     def _inspect(self, arguments: dict, _context: dict):
@@ -198,8 +198,8 @@ class AgentInterface:
         operation_name = arguments.get("operation")
         if operation_name is None:
             return {
-                "service": service["service"],
-                "types": service["types"],
+                "service": copy.deepcopy(service["service"]),
+                "types": copy.deepcopy(service["types"]),
                 "operations": [
                     {"name": op["name"], "method": op["method"], "path": op["path"]}
                     for op in service["operations"]
@@ -208,7 +208,7 @@ class AgentInterface:
             }, ["service.inspect with an operation name for its full contract"]
         for operation in service["operations"]:
             if operation["name"] == operation_name:
-                return {"operation": operation, "revision": digest(service)}, []
+                return {"operation": copy.deepcopy(operation), "revision": digest(service)}, []
         raise InterfaceError("OPERATION_NOT_FOUND", f"Unknown operation {operation_name!r}.")
 
     def _propose(self, arguments: dict, _context: dict):
