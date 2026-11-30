@@ -108,5 +108,10 @@ class M3007WorkflowContractTests(unittest.TestCase):
         self.assertIn("experiments/e009/agent_gateway.py", block)
         self.assertNotIn("m3_model_smoke.py", block)
 
+    def test_bootstrap_passes_host_runner_capacity_evidence(self):
+        block = job_block(self.source, "cohort")
+        self.assertIn("--runner-info /out/runner-info.json", block)
+
+
 if __name__ == "__main__":
     unittest.main()
