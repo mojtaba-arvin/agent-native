@@ -41,6 +41,7 @@ Use the most specific applicable type:
 - `ci` — workflows and automation.
 - `build` — packaging, dependencies, and build/release infrastructure.
 - `chore` — maintenance that does not fit a more specific type.
+- `style` — formatting or style-only changes without intended behavior change.
 - `audit` — evidence-based audit or review artifact.
 - `security` — security contract or mitigation work.
 - `research` — research artifacts and reproducible analysis.
@@ -86,7 +87,7 @@ The required aggregate `gate` depends on `commit-message` and fails if the depen
 
 ## Legacy-history transition
 
-The default branch `research/reboot-core` was completely enumerated on 2026-11-30: 1,853 commits from the initial repository commit through `b496a11f366404cf25c6857977a50f1ab9230fea`. A header-prefix inventory found 1,756 subjects with a recognizable type-like prefix and 97 free-form subjects without a Conventional-style header. This is a descriptive classification, not a claim that those historical messages violated an earlier policy: no normative commit-message policy existed. Experiment-specific historical prefixes are retained as history and are not rewritten.
+The default branch `research/reboot-core` was completely enumerated on 2026-11-30: 1,853 commits from the initial repository commit through `b496a11f366404cf25c6857977a50f1ab9230fea`. A full-message inventory found 1,756 subjects with a recognizable type-like header and 97 free-form subjects without one. Of the header-shaped subjects, 74 used the legacy `e009:` experiment prefix and one used `style:`; `style` is retained as an allowed type, while new E-009 work should use a semantic type with an `e009` scope (for example `fix(e009)`). The inventory also found 34 uppercase/non-kebab scopes and 54 merge commits. No subject exceeded 100 characters or ended in a period; there were no breaking-change markers, `Co-authored-by` trailers, or bot-authored commits in this history snapshot. This is a descriptive classification, not a claim that historical messages violated an earlier policy: no normative commit-message policy existed. Experiment-specific and free-form historical subjects are retained as history and are not rewritten.
 
 At the same snapshot, all 18 pre-existing open PRs were enumerated with complete commit lists (134 PR commit entries in total; each PR had fewer than 100 commits). Their titles were audited separately. Two titles with uppercase scopes / legacy task-style syntax were corrected to lowercase Conventional-style titles (#326 and #350). After opening this enforcement PR, the repository had 19 open PRs; all 19 current PR titles pass the new deterministic header/type/scope/length/punctuation validator. This does not claim that every legacy commit subject already matches the new grammar.
 
