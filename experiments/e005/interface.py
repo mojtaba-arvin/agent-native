@@ -437,7 +437,7 @@ class AgentInterface:
             **copy.deepcopy(applied),
             "change_set_id": change_set_id,
             "applied": True,
-            "replayed": False,
+            "replayed": bool(applied.get("replayed", False)),
         }
         self.applied_change_sets[change_set_id] = result
         return result, ["service.inspect to verify the applied service revision"]
