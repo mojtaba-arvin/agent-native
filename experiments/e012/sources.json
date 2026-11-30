@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "evidence_date": "2026-11-30",
+  "sources": [
+    {"candidate":"django","url":"https://docs.djangoproject.com/en/5.2/","topics":["models","migrations","authentication","testing","deployment"]},
+    {"candidate":"django","url":"https://docs.djangoproject.com/en/6.0/","topics":["tasks","logging","system checks","security"]},
+    {"candidate":"fastapi","url":"https://fastapi.tiangolo.com/features/","topics":["validation","OpenAPI","background tasks","testing"]},
+    {"candidate":"fastapi","url":"https://fastapi.tiangolo.com/tutorial/dependencies/","topics":["dependency injection","authorization composition"]},
+    {"candidate":"fastapi","url":"https://fastapi.tiangolo.com/tutorial/background-tasks/","topics":["in-process background task limitations"]},
+    {"candidate":"go-net-http","url":"https://pkg.go.dev/net/http","topics":["HTTP server/client primitives"]},
+    {"candidate":"go-chi","url":"https://github.com/go-chi/chi","topics":["routing","middleware","context","documentation generation"]},
+    {"candidate":"rails","url":"https://guides.rubyonrails.org/active_record_migrations.html","topics":["ORM","migrations","referential integrity"]},
+    {"candidate":"rails","url":"https://guides.rubyonrails.org/active_job_basics.html","topics":["background job abstraction"]},
+    {"candidate":"laravel","url":"https://laravel.com/docs","topics":["ORM","migrations","authorization","queues","testing","deployment"]},
+    {"candidate":"nestjs","url":"https://docs.nestjs.com/fundamentals","topics":["guards","pipes","testing","queues","logging"]},
+    {"candidate":"nestjs","url":"https://docs.nestjs.com/techniques/database","topics":["database integrations","migrations"]},
+    {"candidate":"spring-boot","url":"https://docs.spring.io/spring-boot/reference/","topics":["validation","data","actuator","testing","deployment"]},
+    {"candidate":"spring-boot","url":"https://docs.spring.io/spring-security/reference/","topics":["authentication","authorization"]},
+    {"candidate":"aspnet-core","url":"https://learn.microsoft.com/aspnet/core/","topics":["minimal APIs","authorization","hosted services","diagnostics","testing"]},
+    {"candidate":"aspnet-core","url":"https://learn.microsoft.com/ef/core/managing-schemas/migrations/","topics":["ORM","migrations"]}
+  ]
+}
