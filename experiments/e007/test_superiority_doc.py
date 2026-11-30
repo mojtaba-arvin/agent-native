@@ -21,6 +21,15 @@ class SuperiorityEvaluationContractTests(unittest.TestCase):
         self.assertIn("not direct substitutes", self.text)
         self.assertIn("non-comparable", self.text)
 
+    def test_provider_neutral_adapter_contract_is_defined(self):
+        self.assertIn("Baseline adapter contract", self.text)
+        self.assertIn("prepare(task, environment, pinned_config)", self.text)
+        self.assertIn("collect_trace(run_id)", self.text)
+        self.assertIn("collect_resources(run_id)", self.text)
+        self.assertIn("Temporal adapter design", self.text)
+        self.assertIn("LangGraph adapter design", self.text)
+        self.assertIn("fresh matched workload (#483)", self.text)
+
     def test_primary_metric_and_quality_guardrails_are_explicit(self):
         self.assertIn("total cost per accepted task", self.text)
         self.assertIn("unknown", self.text)
