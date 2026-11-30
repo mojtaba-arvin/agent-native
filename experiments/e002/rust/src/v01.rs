@@ -49,6 +49,7 @@ pub struct RawRequest {
     pub route: String,
     pub capability: String,
     pub headers: BTreeMap<String, String>,
+    pub path_parameters: BTreeMap<String, String>,
     pub body: Vec<u8>,
 }
 
@@ -102,28 +103,34 @@ pub struct Response {
     pub stage_events: Vec<&'static str>,
 }
 
-pub trait PrincipalResolver {
+pub trait PrincipalResolver: Send + Sync {
     fn resolve(&self, headers: &BTreeMap<String, String>) -> Result<Option<Principal>, ()>;
 }
 
-pub trait Authorizer {
+pub trait Authorizer: Send + Sync {
     fn authorize(&self, principal: &Principal, route: &str, capability: &str) -> Authorization;
 }
 
-pub trait RequestValidator {
-    fn validate(&self, route: &str, input: &Value) -> Result<Value, &'static str>;
+pub trait RequestValidator: Send + Sync {
+    fn validate(
+        &self,
+        route: &str,
+        path_parameters: &BTreeMap<String, String>,
+        input: &Value,
+    ) -> Result<Value, &'static str>;
 }
 
-pub trait RequestHandler {
+pub trait RequestHandler: Send + Sync {
     fn execute(
         &self,
         route: &str,
+        path_parameters: &BTreeMap<String, String>,
         principal: &Principal,
         input: Value,
     ) -> Result<HandlerResult, &'static str>;
 }
 
-pub trait DurableStore {
+pub trait DurableStore: Send + Sync {
     /// Atomically persist exactly one final audit record and any supplied
     /// durable effect. For JobAdmission this includes job, outbox,
     /// idempotency result, and audit in the same database transaction.
@@ -359,7 +366,7 @@ pub fn process_request(
     }
 
     stages.push("validation");
-    let validated = match validator.validate(&request.route, &parsed.0) {
+    let validated = match validator.validate(&request.route, &request.path_parameters, &parsed.0) {
         Ok(value) => {
             state.validation_result = "pass";
             value
@@ -377,7 +384,7 @@ pub fn process_request(
 
     state.admission_outcome = "admitted";
     stages.push("handler_execution");
-    match handler.execute(&request.route, &principal, validated) {
+    match handler.execute(&request.route, &request.path_parameters, &principal, validated) {
         Ok(result) => {
             state.execution_outcome = "completed";
             response_status = result.status;
@@ -452,12 +459,12 @@ mod tests {
 
     struct Validator(Result<Value, &'static str>);
     impl RequestValidator for Validator {
-        fn validate(&self, _: &str, _: &Value) -> Result<Value, &'static str> { self.0.clone() }
+        fn validate(&self, _: &str, _: &BTreeMap<String, String>, _: &Value) -> Result<Value, &'static str> { self.0.clone() }
     }
 
     struct Handler(Result<HandlerResult, &'static str>);
     impl RequestHandler for Handler {
-        fn execute(&self, _: &str, _: &Principal, _: Value) -> Result<HandlerResult, &'static str> { self.0.clone() }
+        fn execute(&self, _: &str, _: &BTreeMap<String, String>, _: &Principal, _: Value) -> Result<HandlerResult, &'static str> { self.0.clone() }
     }
 
     #[derive(Default)]
@@ -481,6 +488,7 @@ mod tests {
             route: "/items".to_owned(),
             capability: "items.create".to_owned(),
             headers: BTreeMap::new(),
+            path_parameters: BTreeMap::new(),
             body: body.to_vec(),
         }
     }
