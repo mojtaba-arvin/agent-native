@@ -134,6 +134,7 @@ def normalized_score(values: dict[str, float], best: dict[str, float], weights: 
 def medians(record: dict[str, Any], runs: list[dict[str, Any]]) -> dict[str, float]:
     result = {key: statistics.median(run[key] for run in runs) for key in METRICS}
     result["ecosystem_score"] = float(record["ecosystem_score"])
+    result["failure_semantics"] = 1.0
     result["artifact_size_bytes"] = float(record["artifact_size_bytes"])
     return result
 
@@ -153,7 +154,7 @@ def bootstrap_ci(differences: list[float], seed: int, resamples: int = 10000) ->
     return {"lower_95": percentile(means, 0.025), "upper_95": percentile(means, 0.975), "resamples": resamples, "seed": seed}
 
 
-def sensitivity(data: dict[str, float], best: dict[str, float], baseline_difference: float) -> dict[str, Any]:
+def sensitivity(rust: dict[str, float], go: dict[str, float], best: dict[str, float], baseline_difference: float) -> dict[str, Any]:
     signs: set[int] = set()
     minimum = float("inf")
     maximum = float("-inf")
@@ -162,7 +163,7 @@ def sensitivity(data: dict[str, float], best: dict[str, float], baseline_differe
         varied = {name: WEIGHTS[name] * factor for name, factor in zip(names, factors)}
         total = sum(varied.values())
         varied = {name: value * 100 / total for name, value in varied.items()}
-        difference = normalized_score(data, best, varied) - normalized_score(best, data, varied)
+        difference = normalized_score(rust, best, varied) - normalized_score(go, best, varied)
         minimum, maximum = min(minimum, difference), max(maximum, difference)
         signs.add(1 if difference > 1e-12 else -1 if difference < -1e-12 else 0)
     baseline_sign = 1 if baseline_difference > 0 else -1 if baseline_difference < 0 else 0
@@ -213,6 +214,7 @@ def analyze(data: dict[str, Any]) -> dict[str, Any]:
         for candidate, run in ((CANDIDATES[0], rust[pair_id]), (CANDIDATES[1], go[pair_id])):
             pair_values[candidate] = {key: float(run[key]) for key in METRICS}
             pair_values[candidate]["ecosystem_score"] = float(records[candidate]["ecosystem_score"])
+            pair_values[candidate]["failure_semantics"] = 1.0
             pair_values[candidate]["artifact_size_bytes"] = float(records[candidate]["artifact_size_bytes"])
         pair_best = {key: min(pair_values[c][key] for c in CANDIDATES) if key in LOWER else max(pair_values[c][key] for c in CANDIDATES) for key in WEIGHTS}
         pair_differences.append(
@@ -221,7 +223,7 @@ def analyze(data: dict[str, Any]) -> dict[str, Any]:
         )
 
     ci = bootstrap_ci(pair_differences, data["preregistration"]["bootstrap_seed"])
-    sensitivity_result = sensitivity(values[CANDIDATES[0]], values[CANDIDATES[1]], difference)
+    sensitivity_result = sensitivity(values[CANDIDATES[0]], values[CANDIDATES[1]], best, difference)
     margin_pass = abs(difference) >= 5
     ci_excludes_zero = ci["lower_95"] > 0 or ci["upper_95"] < 0
     if margin_pass and ci_excludes_zero and sensitivity_result["ordering_stable"]:
