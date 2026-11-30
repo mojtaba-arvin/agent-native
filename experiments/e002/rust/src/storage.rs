@@ -849,54 +849,56 @@ mod tests {
         Ok(())
     }
     #[tokio::test]
-    async fn test_concurrent_different_hashes_have_one_stable_winner() -> StorageResult<()> {
+    async fn test_concurrent_different_hashes_audit_every_attempt() -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
         let dsn =
             std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").map_err(|_| invalid("missing DSN"))?;
         let setup = open(true).await?;
         drop(setup);
-        let a = PostgresAdapter::connect_with_schema(&dsn, SCHEMA).await?;
-        let b = PostgresAdapter::connect_with_schema(&dsn, SCHEMA).await?;
-        let first = tokio::spawn(async move {
-            a.admit_job(request(
-                "race-a",
-                "tenant-a",
-                "jobs.create",
-                "diff-key",
-                "lamp",
-            ))
-            .await
-        });
-        let second = tokio::spawn(async move {
-            b.admit_job(request(
-                "race-b",
-                "tenant-a",
-                "jobs.create",
-                "diff-key",
-                "desk",
-            ))
-            .await
-        });
-        let x = first.await.map_err(|e| invalid(e.to_string()))??;
-        let y = second.await.map_err(|e| invalid(e.to_string()))??;
-        let created = if x.status == "created" {
-            x.clone()
-        } else {
-            y.clone()
-        };
-        let conflict = if x.status == "conflict" { x } else { y };
-        assert_eq!(created.status, "created");
-        assert_eq!(conflict.status, "conflict");
-        let a = open(false).await?;
-        let record = a
-            .lookup_idempotency("tenant-a", "jobs.create", "diff-key")
+        let mut adapters = Vec::with_capacity(32);
+        for _ in 0..32 {
+            adapters.push(PostgresAdapter::connect_with_schema(&dsn, SCHEMA).await?);
+        }
+        let mut tasks = Vec::new();
+        for (i, adapter) in adapters.into_iter().enumerate() {
+            tasks.push(tokio::spawn(async move {
+                adapter
+                    .admit_job(request(
+                        &format!("race-{i}"),
+                        "tenant-a",
+                        "jobs.create",
+                        "different-hash-key",
+                        &format!("item-{i}"),
+                    ))
+                    .await
+            }));
+        }
+        let mut winner = None;
+        let mut conflicts = 0;
+        for task in tasks {
+            let result = task.await.map_err(|e| invalid(e.to_string()))??;
+            match result.status.as_str() {
+                "created" => {
+                    if winner.replace(result).is_some() {
+                        return Err(invalid("multiple conflicting-hash requests were created"));
+                    }
+                }
+                "conflict" => conflicts += 1,
+                other => return Err(invalid(format!("unexpected conflicting-hash result: {other}"))),
+            }
+        }
+        assert_eq!(conflicts, 31);
+        let created = winner.ok_or_else(|| invalid("no conflicting-hash request won"))?;
+        let reopened = open(false).await?;
+        let record = reopened
+            .lookup_idempotency("tenant-a", "jobs.create", "different-hash-key")
             .await?
-            .unwrap();
+            .ok_or_else(|| invalid("winning idempotency record missing"))?;
         assert_eq!(record.outcome, created.outcome);
-        let counts = a.recover().await?;
+        let counts = reopened.recover().await?;
         assert_eq!(
             (counts.jobs, counts.outbox, counts.idempotency, counts.audit),
-            (1, 1, 1, 2)
+            (1, 1, 1, 32)
         );
         Ok(())
     }
