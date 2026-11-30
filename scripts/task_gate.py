@@ -57,16 +57,19 @@ def classify(path: str) -> str:
         return "state"
     if path.startswith("project-control/"):
         return "state"
-    if path.startswith((".github/", "scripts/")):
-        return "ci"
     name = path.rsplit("/", 1)[-1]
     if (
         path.startswith("tests/")
         or "/tests/" in path
-        or name.startswith("test_")
-        or name.endswith(("_test.go", "_test.py"))
+        or (name.startswith("test_") and name.endswith(".py"))
+        or name.endswith(("_test.go", "_test.py", "_test.rs"))
+        or ("/go/" in path and name.endswith(".go"))
+        or ("/rust/" in path and name.endswith(".rs"))
+        or ("/beam/" in path and name.endswith((".ex", ".exs")))
     ):
         return "test"
+    if path.startswith((".github/", "scripts/")):
+        return "ci"
     if path.startswith(PRODUCT_PREFIXES):
         return "product"
     if path.startswith(("experiments/", "research/")):
