@@ -36,7 +36,7 @@ class T11ProductionReadinessAuditTests(unittest.TestCase):
             "outbox",
             "single-process",
             "not a distributed scheduler",
-            "no stable capacity/slo guarantee",
+            "disclaims a stable capacity/slo guarantee",
             "SLO",
             "independent penetration test",
         ):
