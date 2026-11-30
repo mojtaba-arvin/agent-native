@@ -37,6 +37,7 @@ def require(condition: bool, message: str) -> None:
 
 def validate_input(data: dict[str, Any]) -> tuple[bool, list[str], dict[str, list[dict[str, Any]]]]:
     errors: list[str] = []
+    require(isinstance(data, dict), "top-level evidence must be a JSON object")
     require(data.get("schema_version") == 1, "schema_version must equal 1")
     prereg = data.get("preregistration")
     require(isinstance(prereg, dict), "preregistration object is required")
@@ -176,7 +177,20 @@ def sensitivity(rust: dict[str, float], go: dict[str, float], best: dict[str, fl
 
 
 def analyze(data: dict[str, Any]) -> dict[str, Any]:
-    _, _, runs = validate_input(data)
+    try:
+        _, _, runs = validate_input(data)
+    except (ValueError, TypeError, KeyError) as error:
+        return {
+            "schema_version": 1,
+            "decision_rule": "D-0015/T02",
+            "evidence_complete": False,
+            "selection": "no_selection",
+            "selection_reason": "required evidence is missing or invalid",
+            "evidence_errors": [str(error)],
+            "scores": None,
+            "bootstrap": None,
+            "weight_sensitivity": None,
+        }
     records = data["candidates"]
     failures = {name: gate_failures(name, records[name], runs[name]) for name in CANDIDATES}
     report: dict[str, Any] = {
