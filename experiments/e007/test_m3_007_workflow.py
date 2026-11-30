@@ -108,6 +108,16 @@ class M3007WorkflowContractTests(unittest.TestCase):
         self.assertIn("experiments/e009/agent_gateway.py", block)
         self.assertNotIn("m3_model_smoke.py", block)
 
+    def test_cohort_checks_out_repository_before_reading_manifests(self):
+        block = job_block(self.source, "cohort")
+        checkout = block.find("uses: actions/checkout@")
+        first_manifest_use = block.find("test -f \"$LOCK\"")
+        self.assertGreaterEqual(checkout, 0, "cohort must checkout repository contents")
+        self.assertGreaterEqual(first_manifest_use, 0, "cohort must validate the lock file")
+        self.assertLess(checkout, first_manifest_use, "checkout must precede manifest access")
+        self.assertIn("experiments/e007/model_candidates_v2.json", block)
+        self.assertIn("experiments/e007/model-lock-v2.json", block)
+
     def test_bootstrap_passes_host_runner_capacity_evidence(self):
         block = job_block(self.source, "cohort")
         self.assertIn("--runner-info /out/runner-info.json", block)
