@@ -54,9 +54,18 @@ pub struct RawRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CapabilityGrant {
+    pub capability: String,
+    pub resource_prefix: String,
+    pub expires_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Principal {
     pub principal_id: String,
     pub tenant_id: String,
+    pub expires_at: i64,
+    pub grants: Vec<CapabilityGrant>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -494,7 +503,7 @@ mod tests {
     }
 
     fn principal() -> Principal {
-        Principal { principal_id: "principal-1".to_owned(), tenant_id: "tenant-1".to_owned() }
+        Principal { principal_id: "principal-1".to_owned(), tenant_id: "tenant-1".to_owned(), expires_at: i64::MAX, grants: Vec::new() }
     }
 
     fn handler() -> Handler {
