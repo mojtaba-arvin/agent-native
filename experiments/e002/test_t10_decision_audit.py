@@ -89,7 +89,7 @@ class T10DecisionAuditTests(unittest.TestCase):
             "D-0015",
             "NO RUNTIME SELECTED",
             "not measured",
-            "no weighted score",
+            "weighted score is calculated",
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker.lower(), self.audit.lower())
@@ -106,7 +106,7 @@ class T10DecisionAuditTests(unittest.TestCase):
             lowered = text.lower()
             with self.subTest(document=label):
                 self.assertIn("no runtime selected", lowered)
-                self.assertIn("no weighted score", lowered)
+                self.assertIn("weighted score is calculated", lowered)
                 self.assertIn("not measured", lowered)
                 self.assertNotRegex(
                     lowered,
