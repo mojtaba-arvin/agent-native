@@ -111,56 +111,42 @@ jobs:
             let task = null;
             let researchIssue = null;
             let acceptanceExists = false;
+            let taskAttempts = 0;
+            let v1Issues = [];
 
             if (taskMatch) {
               const taskId = taskMatch[1];
               const issuesRaw = await github.paginate(github.rest.issues.listForRepo, {
                 owner: repo.owner, repo: repo.repo, labels: 'v1', state: 'all', per_page: 100
               });
-              const issues = issuesRaw.filter(issue => !issue.pull_request);
-              const issue = issues.find(item => item.title.startsWith('[' + taskId + ']'));
-
-              if (issue) {
-                const labels = issue.labels.map(label =>
+              v1Issues = issuesRaw.filter(issue => !issue.pull_request).map(issue => ({
+                number: issue.number,
+                title: issue.title,
+                body: issue.body || '',
+                state: issue.state,
+                labels: issue.labels.map(label =>
                   (typeof label === 'string' ? label : label.name)
-                );
-                const issueBody = issue.body || '';
-                const depLine = issueBody.match(/^Depends:[ \t]*(.*)$/m);
-                const deps = depLine ? (depLine[1].match(/T\d{2}/g) || []) : [];
-                const depsClosed = deps.every(dependency => {
-                  const dependencyIssue = issues.find(item => item.title.startsWith('[' + dependency + ']'));
-                  return dependencyIssue && dependencyIssue.state === 'closed';
+                )
+              }));
+
+              const closedPrs = await github.paginate(github.rest.pulls.list, {
+                owner: repo.owner, repo: repo.repo, state: 'closed', per_page: 100
+              });
+              taskAttempts = closedPrs.filter(pull => {
+                const match = (pull.body || '').match(/^Task:[ \t]*(T\d{2})[ \t]*$/m);
+                return match && match[1] === taskId && !pull.merged_at && pull.number !== pr.number;
+              }).length;
+
+              try {
+                await github.rest.repos.getContent({
+                  owner: repo.owner, repo: repo.repo,
+                  path: 'acceptance/' + taskId + '.sh', ref: pr.base.sha
                 });
-                const budgetMatch = issueBody.match(/^Attempt budget:[ \t]*(\d+)[ \t]*$/m);
-                const budget = budgetMatch ? parseInt(budgetMatch[1], 10) : 3;
-
-                const closedPrs = await github.paginate(github.rest.pulls.list, {
-                  owner: repo.owner, repo: repo.repo, state: 'closed', per_page: 100
-                });
-                const attempts = closedPrs.filter(pull => {
-                  const match = (pull.body || '').match(/^Task:[ \t]*(T\d{2})[ \t]*$/m);
-                  return match && match[1] === taskId && !pull.merged_at && pull.number !== pr.number;
-                }).length;
-
-                try {
-                  await github.rest.repos.getContent({
-                    owner: repo.owner, repo: repo.repo,
-                    path: 'acceptance/' + taskId + '.sh', ref: pr.base.sha
-                  });
-                  acceptanceExists = true;
-                } catch (error) {
-                  acceptanceExists = false;
-                }
-
-                task = {
-                  state: issue.state,
-                  labels,
-                  deps_closed: depsClosed,
-                  attempts,
-                  budget
-                };
+                acceptanceExists = true;
+              } catch (error) {
+                acceptanceExists = false;
               }
-            } else if (researchMatch) {
+            }            } else if (researchMatch) {
               const issueNumber = Number(researchMatch[1]);
               try {
                 const { data: issue } = await github.rest.issues.get({
@@ -189,6 +175,8 @@ jobs:
               files: fileNames,
               body,
               task,
+              issues: v1Issues,
+              attempts: taskAttempts,
               research_issue: researchIssue,
               acceptance_exists: acceptanceExists,
               paused: process.env.PAUSED === 'true'
