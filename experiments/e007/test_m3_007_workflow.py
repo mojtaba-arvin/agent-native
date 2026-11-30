@@ -43,6 +43,7 @@ class M3007WorkflowContractTests(unittest.TestCase):
         self.assertIsNotNone(push, "push trigger must exist")
         block = push.group(1)
         self.assertIn('"research/**"', block)
+        self.assertIn('"test/**"', block)
         for path in (
             ".github/workflows/m3-007-alternative-models.yml",
             "experiments/e007/model_candidates_v2.json",
