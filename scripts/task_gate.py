@@ -18,6 +18,7 @@ TASK_LINE = re.compile(r"^Task:[ \t]*(T\d{2})[ \t]*$", re.M)
 RESEARCH_ISSUE_LINE = re.compile(r"^Research issue:[ \t]*#([1-9]\d*)[ \t]*$", re.M)
 DEPENDS_LINE = re.compile(r"^Depends:[ \t]*(.*)$", re.M)
 BUDGET_LINE = re.compile(r"^Attempt budget:[ \t]*(\d+)[ \t]*$", re.M)
+LEGACY_TASK_TITLE = re.compile(r"^\[(T\d{2})\](?:\s|$)")
 
 PRODUCT_PREFIXES = (
     "src/", "services/", "schemas/", "runtime/", "crates/",
@@ -195,19 +196,100 @@ def evaluate_research_issue(ctx: dict[str, Any], issue_number: int) -> list[str]
         violations.append("Research PR must include at least one test file.")
     return violations
 
+
+
+def issue_task_id(issue: dict[str, Any]) -> str | None:
+    """Resolve canonical body Task ID, retaining legacy title compatibility."""
+    body = issue.get("body") or ""
+    title = issue.get("title") or ""
+    task_lines = [line for line in body.splitlines() if line.startswith("Task:")]
+    if len(task_lines) > 1:
+        raise ValueError("issue has multiple Task: lines")
+    body_id = None
+    if task_lines:
+        match = re.fullmatch(r"Task:[ \t]*(T\d{2})[ \t]*", task_lines[0])
+        if not match:
+            raise ValueError("issue has a malformed Task: line")
+        body_id = match.group(1)
+    legacy_match = LEGACY_TASK_TITLE.match(title)
+    legacy_id = legacy_match.group(1) if legacy_match else None
+    if body_id and legacy_id and body_id != legacy_id:
+        raise ValueError("issue body Task ID conflicts with legacy title prefix")
+    return body_id or legacy_id
+
+
+def resolve_task_issue(issues: list[dict[str, Any]], task_id: str) -> dict[str, Any] | None:
+    """Resolve exactly one v1 issue; ambiguous and malformed identities fail closed."""
+    matches: list[dict[str, Any]] = []
+    relevant_errors: list[str] = []
+    for issue in issues:
+        try:
+            resolved_id = issue_task_id(issue)
+        except ValueError as error:
+            body = issue.get("body") or ""
+            title = issue.get("title") or ""
+            task_lines = [line for line in body.splitlines() if line.startswith("Task:")]
+            if any(task_id in line for line in task_lines) or title.startswith(f"[{task_id}]"):
+                relevant_errors.append(f"Issue #{issue.get('number', '?')}: {error}")
+            continue
+        if resolved_id == task_id:
+            matches.append(issue)
+    if relevant_errors:
+        raise ValueError("; ".join(relevant_errors))
+    if len(matches) > 1:
+        numbers = sorted(str(item.get("number", "?")) for item in matches)
+        raise ValueError(f"Task {task_id} is ambiguous across issues #{', #'.join(numbers)}")
+    return matches[0] if matches else None
+
+
+def build_task_context(ctx: dict[str, Any], task_id: str) -> dict[str, Any] | None:
+    """Build gate context from repository v1 issues, not title-based lookup."""
+    issues = ctx.get("issues")
+    if not isinstance(issues, list):
+        return ctx.get("task")
+    issue = resolve_task_issue(issues, task_id)
+    if issue is None:
+        return None
+    issue_body = issue.get("body") or ""
+    dep_match = DEPENDS_LINE.search(issue_body)
+    dependencies = re.findall(r"T\d{2}", dep_match.group(1)) if dep_match else []
+    deps_closed = True
+    for dependency in dependencies:
+        if not re.fullmatch(r"T\d{2}", dependency):
+            continue
+        dependency_issue = resolve_task_issue(issues, dependency)
+        if dependency_issue is None or dependency_issue.get("state") != "closed":
+            deps_closed = False
+    budget_match = BUDGET_LINE.search(issue_body)
+    return {
+        "state": issue.get("state"),
+        "labels": issue.get("labels") or [],
+        "deps_closed": deps_closed,
+        "attempts": ctx.get("attempts", 0),
+        "budget": int(budget_match.group(1)) if budget_match else 3,
+    }
+
 def evaluate(ctx: dict[str, Any]) -> list[str]:
     files: list[str] = list(ctx.get("files") or [])
     body = ctx.get("body") or ""
-    match = TASK_LINE.search(body)
-    if not match:
+    task_lines = [line for line in body.splitlines() if line.startswith("Task:")]
+    if not task_lines:
         research_match = RESEARCH_ISSUE_LINE.search(body)
         if research_match:
             return evaluate_research_issue(ctx, int(research_match.group(1)))
-        return ["PR description needs a line exactly like 'Task: T07' or 'Research issue: #292'."]
+        return ["PR description needs exactly one line like 'Task: T07' or 'Research issue: #292'."]
+    if len(task_lines) != 1:
+        return ["PR description must contain exactly one Task: line."]
+    match = re.fullmatch(r"Task:[ \t]*(T\d{2})[ \t]*", task_lines[0])
+    if not match:
+        return ["PR Task: line is malformed; expected exactly 'Task: T07'."]
     tid = match.group(1)
-    task = ctx.get("task")
+    try:
+        task = build_task_context(ctx, tid)
+    except ValueError as error:
+        return [f"Task {tid} could not be resolved safely: {error}"]
     if not task:
-        return [f"No issue titled '[{tid}] ...' with label v1 exists."]
+        return [f"No unique v1 issue with Task: {tid} (or a legacy [{tid}] title) exists."]
     if not files:
         return ["PR changes no files."]
 
