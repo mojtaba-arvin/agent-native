@@ -3,11 +3,24 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
+import sysconfig
+from pathlib import Path
 import time
 import unittest
 import urllib.error
 import urllib.request
 import uuid
+
+# The installed-package smoke may run after experiment tests that put the
+# E-001 prototype directory on sys.path. Prefer the installed distribution and
+# evict any same-named prototype module before importing this package contract.
+_purelib = sysconfig.get_paths().get("purelib")
+if _purelib:
+    sys.path.insert(0, _purelib)
+for _module_name in tuple(sys.modules):
+    if _module_name == "agent_native" or _module_name.startswith("agent_native."):
+        del sys.modules[_module_name]
 
 from agent_native import CapabilityTokenAuthority, Grant
 
