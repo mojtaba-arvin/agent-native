@@ -79,6 +79,9 @@ jobs:
       DETAILS_DIR: ${{ github.workspace }}/.runner-temp/m3-007-details
       OUTPUT_DIR: ${{ github.workspace }}/.runner-temp/m3-007-output
     steps:
+      - name: Checkout the research branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
       - name: Require the locked manifest for verify and trial
         if: inputs.phase != 'bootstrap'
         shell: bash
