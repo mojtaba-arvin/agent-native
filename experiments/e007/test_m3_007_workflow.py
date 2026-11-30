@@ -64,7 +64,7 @@ class M3007WorkflowContractTests(unittest.TestCase):
     def test_pull_request_runs_static_validation_without_enabling_cohort(self):
         trigger = trigger_block(self.source)
         pull_request = re.search(
-            r"(?ms)^  pull_request:\\n(.*?)(?=^  workflow_dispatch:)",
+            r"(?ms)^  pull_request:\n(.*?)(?=^  workflow_dispatch:)",
             trigger,
         )
         self.assertIsNotNone(pull_request, "pull_request trigger must exist")
