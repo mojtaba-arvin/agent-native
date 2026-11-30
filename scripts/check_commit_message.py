@@ -12,7 +12,7 @@ from typing import Any
 
 ALLOWED_TYPES = {
     "feat", "fix", "docs", "test", "refactor", "perf", "ci", "build",
-    "chore", "audit", "security", "research", "experiment", "pilot",
+    "chore", "style", "audit", "security", "research", "experiment", "pilot",
     "evidence", "benchmark", "trace", "metrics", "harden", "semantics",
     "dispatch", "decisions", "durability", "evaluation", "governance",
     "integrate", "reset", "merge", "revert",
