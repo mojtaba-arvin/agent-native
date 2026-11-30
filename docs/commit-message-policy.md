@@ -94,10 +94,10 @@ This is a one-time migration boundary, not a permanent bypass. After the cutoff,
 
 ## Local validation
 
-Install pre-commit if it is not already available, then install the commit-msg hook:
+Install the optional native Git hook:
 
 ```bash
-pre-commit install --hook-type commit-msg
+python3 scripts/install_commit_hook.py
 ```
 
 Run the validator directly:
