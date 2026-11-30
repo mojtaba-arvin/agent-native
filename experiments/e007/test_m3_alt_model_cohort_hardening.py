@@ -9,7 +9,7 @@ import unittest
 from argparse import Namespace
 from pathlib import Path
 
-from m3_alt_model_cohort import model_manifest_path, observed_model, seal, verify
+from m3_alt_model_cohort import collect, model_manifest_path, observed_model, seal, verify
 
 
 def digest(label: str) -> str:
@@ -75,6 +75,32 @@ class AlternativeModelLockHardeningTests(unittest.TestCase):
         seal(Namespace(candidates=self.candidates, observation=observation, source_sha="source-sha",
                        candidates_output=sealed_candidates, lock_output=lock))
         return sealed_candidates, lock
+
+    def test_collect_preserves_host_runner_measurement(self):
+        runner = {
+            "os": "Linux-test",
+            "architecture": "x86_64",
+            "logical_cpu_count": 8,
+            "memory_total_bytes": 32 * 1024**3,
+            "model_disk_total_bytes": 100 * 1024**3,
+            "model_disk_free_bytes": 80 * 1024**3,
+        }
+        runner_path = self.root / "runner-info.json"
+        runner_path.write_text(json.dumps(runner), encoding="utf-8")
+        output = self.root / "bootstrap-observation.json"
+        collect(Namespace(
+            candidates=self.candidates,
+            model_dir=self.model_dir,
+            details_dir=self.details_dir,
+            output=output,
+            source_sha="source-sha",
+            run_id="100",
+            observed_at="2026-11-30T00:00:00Z",
+            ollama_version="ollama version 0.40.15",
+            runner_info=runner_path,
+        ))
+        observation = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual(observation["runner"], runner)
 
     def test_malformed_manifest_fails_closed(self):
         self.manifest_path.write_text("{not-json", encoding="utf-8")
