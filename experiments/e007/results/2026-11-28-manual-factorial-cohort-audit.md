@@ -51,3 +51,16 @@ A's raw trace contains eight Gateway tool calls and no successful proposal. The 
 Do not dispatch another unchanged A–D cohort yet. The manual preflight worked and one cell completed the full safe lifecycle, but the cohort aborted on the same malformed tool-argument/provider boundary previously observed. Keep the factorial manifest, settings, budgets, and execution order frozen. Before considering another matched Qwen3 run, complete a separately scoped deterministic investigation of tool-schema/prompt agreement and the per-request generation boundary, retain exact provider diagnostics, and preregister any changed diagnostic or design before collecting more model measurements. Do not increase budgets or introduce automatic runner-side validation into the model-invoked lifecycle arm.
 
 Issue #61 remains open. This run is partial lifecycle evidence only, not matched factorial acceptance, M3 acceptance, statistical evidence, or a runtime/architecture decision.
+
+## Reproduction
+
+Download the immutable artifact ZIP from the workflow link above, then run:
+
+```bash
+python experiments/e007/analyze_manual_cohort_artifact.py \\
+  --artifact /path/to/e007-run-46186628502.zip \\
+  --output /tmp/e007-manual-cohort-audit.json
+python -m unittest discover -s experiments/e007 -p 'test_manual_cohort_artifact.py' -v
+```
+
+The analyzer checks the fixed C-A-D-B order, treatment identity, pinned source consistency, no-apply dispatch flag, per-cell telemetry, same-hash propose/validate/plan continuity, safe-plan booleans, and absence of `service.apply` in the raw traces. The tests use synthetic ZIPs and never call a model provider.
