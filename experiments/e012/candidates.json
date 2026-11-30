@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "experiment": "E-012",
+  "status": "protocol_only",
+  "implementation_dependency_policy": "external_benchmarks_only",
+  "initial_tranche": [
+    {"id": "django", "ecosystem": "python", "framework": "Django", "tier": "initial"},
+    {"id": "fastapi", "ecosystem": "python", "framework": "FastAPI", "tier": "initial"},
+    {"id": "rails", "ecosystem": "ruby", "framework": "Ruby on Rails", "tier": "initial"},
+    {"id": "nestjs", "ecosystem": "typescript", "framework": "NestJS", "tier": "initial"},
+    {"id": "aspnet-core", "ecosystem": "dotnet", "framework": "ASP.NET Core", "tier": "initial"}
+  ],
+  "secondary": [
+    {"id": "go-net-http", "ecosystem": "go", "framework": "Go net/http", "tier": "secondary"},
+    {"id": "go-chi", "ecosystem": "go", "framework": "chi", "tier": "secondary"},
+    {"id": "laravel", "ecosystem": "php", "framework": "Laravel", "tier": "secondary"},
+    {"id": "spring-boot", "ecosystem": "jvm", "framework": "Spring Boot", "tier": "secondary"}
+  ],
+  "rules": [
+    "No framework is an Agent Native implementation dependency.",
+    "Each candidate requires pinned runtime, framework, transitive dependencies, and immutable image digest before execution.",
+    "A source-matrix entry is not an experimental result.",
+    "A framework arm cannot be ranked without equivalent semantics and hard-gate evidence."
+  ]
+}
