@@ -1,0 +1,35 @@
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+AUDIT = ROOT / "experiments" / "e002" / "issue-58-conformance-audit.md"
+
+
+class Issue58ConformanceAuditTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.text = AUDIT.read_text(encoding="utf-8")
+        cls.lower = cls.text.lower()
+
+    def test_audit_does_not_claim_four_way_conformance_or_select_a_winner(self):
+        self.assertIn("no candidate has passed", self.lower)
+        self.assertIn("no runtime or storage winner", self.lower)
+        self.assertIn("wasi p2", self.lower)
+        self.assertIn("beam", self.lower)
+
+    def test_frozen_workload_and_issue_209_scope_are_preserved(self):
+        self.assertIn("60/20/10/10", self.text)
+        self.assertIn("issue #209", self.lower)
+        self.assertIn("no performance result", self.lower)
+
+    def test_cgroup_cpu_accounting_boundary_is_explicit(self):
+        self.assertIn("cgroup-v2", self.lower)
+        self.assertIn("/proc", self.text)
+        self.assertIn("diagnostic-only", self.lower)
+
+
+if __name__ == "__main__":
+    unittest.main()
