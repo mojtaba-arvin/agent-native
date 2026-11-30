@@ -884,7 +884,11 @@ mod tests {
                     }
                 }
                 "conflict" => conflicts += 1,
-                other => return Err(invalid(format!("unexpected conflicting-hash result: {other}"))),
+                other => {
+                    return Err(invalid(format!(
+                        "unexpected conflicting-hash result: {other}"
+                    )))
+                }
             }
         }
         assert_eq!(conflicts, 31);
