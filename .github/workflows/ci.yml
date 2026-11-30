@@ -751,5 +751,5 @@ jobs:
         run: |
           set -euo pipefail
           output="$("$WASMTIME_BIN" run target/wasm32-wasip3/release/agent-native-e002-wasi-p3.wasm)"
-          printf '%s\\n' "$output"
+          printf '%s\n' "$output"
           test "$output" = "agent-native-e002-wasi-p3-ok"
