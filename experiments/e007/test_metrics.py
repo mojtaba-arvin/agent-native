@@ -100,7 +100,7 @@ class MetricsTests(unittest.TestCase):
             path.write_text(json.dumps(event) + "\n", encoding="utf-8")
             self.assertEqual(load_jsonl(path), [event])
 
-    def test_model_usage_events_require_both_token_counts(self):
+    def test_partial_model_usage_keeps_missing_token_counts_unknown(self):
         event = {
             "event_id": "usage-1",
             "task_id": "pilot",
@@ -108,9 +108,31 @@ class MetricsTests(unittest.TestCase):
             "timestamp_ns": 1,
             "event_type": "model_usage",
             "input_tokens": 123,
+            "cost_usd": 0.02,
         }
-        with self.assertRaisesRegex(ValueError, "model_usage_requires_token_counts"):
-            summarize([event])
+        result = summarize([event])
+        task = result["tasks"][0]
+        self.assertFalse(task["token_usage_complete"])
+        self.assertIsNone(task["input_tokens"])
+        self.assertIsNone(task["output_tokens"])
+        self.assertIsNone(task["total_tokens"])
+        self.assertTrue(task["cost_complete"])
+        self.assertEqual(task["inference_cost_usd"], 0.02)
+
+    def test_cost_only_model_usage_is_valid_and_tokens_remain_unknown(self):
+        event = {
+            "event_id": "usage-cost-only",
+            "task_id": "pilot",
+            "attempt": 1,
+            "timestamp_ns": 1,
+            "event_type": "model_usage",
+            "cost_usd": 0.03,
+        }
+        result = summarize([event])
+        self.assertFalse(result["token_usage_complete"])
+        self.assertTrue(result["cost_complete"])
+        self.assertIsNone(result["totals"]["input_tokens"])
+        self.assertEqual(result["total_inference_cost_usd"], 0.03)
 
     def test_token_counts_are_rejected_on_non_usage_events(self):
         event = {
