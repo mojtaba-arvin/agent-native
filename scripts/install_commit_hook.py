@@ -25,6 +25,17 @@ def main() -> int:
     if not destination.is_absolute():
         destination = root / destination
     source = root / "scripts" / "commit-msg-hook.sh"
+    if destination.exists():
+        existing = destination.read_text(encoding="utf-8")
+        if "agent-native-commit-message-hook" in existing:
+            print(f"Agent Native commit-msg hook already installed: {destination}")
+            return 0
+        print(
+            f"ERROR: existing hook will not be overwritten: {destination}. "
+            "Integrate scripts/commit-msg-hook.sh manually.",
+            file=sys.stderr,
+        )
+        return 1
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
     destination.chmod(0o755)
