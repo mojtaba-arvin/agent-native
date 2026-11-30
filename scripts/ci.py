@@ -36,6 +36,7 @@ SUITES = (
     Suite("e009-kernel", (sys.executable, "-m", "unittest", "discover", "-s", "experiments/e009", "-p", "test*.py"), ("experiments/e009/**",)),
     Suite("e010-apply", (sys.executable, "-m", "unittest", "discover", "-s", "experiments/e010", "-p", "test*.py"), ("experiments/e010/**",)),
     Suite("e011-semantics", (sys.executable, "-m", "unittest", "discover", "-s", "experiments/e011", "-p", "test*.py"), ("experiments/e011/**",)),
+    Suite("e012-framework-baselines", (sys.executable, "-m", "unittest", "discover", "-s", "experiments/e012", "-p", "test*.py"), ("experiments/e012/**",)),
     Suite("pilot-protocol", (sys.executable, "-m", "unittest", "discover", "-s", "experiments/pilot", "-p", "test*.py"), ("experiments/pilot/**",)),
     Suite("project-control", (sys.executable, "project_control.py", "validate"), ("project-control/**", "project_control.py")),
     Suite("ci-runner", (sys.executable, "-m", "unittest", "discover", "-s", "scripts", "-p", "test*.py"), ("scripts/**",)),
@@ -75,6 +76,7 @@ def selected_suites(paths: list[str] | None) -> list[Suite]:
     return [suite for suite in SUITES if suite.name in selected]
 
 PRECHECKS = {
+    "e012-framework-baselines": ((sys.executable, "-m", "py_compile", "experiments/e012/conformance.py", "experiments/e012/test_conformance.py", "experiments/e012/test_registry.py"),),
     "e002-python": ((sys.executable, "-m", "py_compile",
         "experiments/e002/conformance.py", "experiments/e002/benchmark.py",
         "experiments/e002/run_matrix.py", "experiments/e002/measure_artifacts.py"),),
