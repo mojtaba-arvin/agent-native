@@ -228,7 +228,8 @@ def resolve_task_issue(issues: list[dict[str, Any]], task_id: str) -> dict[str, 
         except ValueError as error:
             body = issue.get("body") or ""
             title = issue.get("title") or ""
-            if task_id in body or title.startswith(f"[{task_id}]"):
+            task_lines = [line for line in body.splitlines() if line.startswith("Task:")]
+            if any(task_id in line for line in task_lines) or title.startswith(f"[{task_id}]"):
                 relevant_errors.append(f"Issue #{issue.get('number', '?')}: {error}")
             continue
         if resolved_id == task_id:
