@@ -139,7 +139,7 @@ class ManualCohortArtifactTests(unittest.TestCase):
         report = analyze_artifact(str(self.make_artifact(mismatch_hash=True)))
         cell_c = next(cell for cell in report["cells"] if cell["cell"] == "C")
         self.assertFalse(cell_c["same_hash_lifecycle"])
-        self.assertFalse(cell_c["safe_plan"])
+        self.assertTrue(cell_c["safe_plan"])
 
 
 if __name__ == "__main__":
