@@ -68,6 +68,20 @@ class TaskGateTests(unittest.TestCase):
     def test_missing_task_line(self):
         self.assert_fails({"files": ["src/a.py"], "body": "no task"}, "Task: T07")
 
+    def test_duplicate_pr_task_lines_fail_closed(self):
+        context = make_context(
+            ["src/a.py", "tests/test_a.py"],
+            body="Task: T07\\nTask: T08",
+        )
+        self.assert_fails(context, "exactly one Task")
+
+    def test_malformed_pr_task_line_fails_closed(self):
+        context = make_context(
+            ["src/a.py", "tests/test_a.py"],
+            body="Task: T7",
+        )
+        self.assert_fails(context, "malformed")
+
     def test_canonical_issue_title_resolves_task_from_body(self):
         issue = {
             "number": 396,
