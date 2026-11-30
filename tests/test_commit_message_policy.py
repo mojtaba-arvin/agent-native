@@ -26,6 +26,7 @@ class CommitMessageValidationTests(unittest.TestCase):
             "test(m3-007): verify immutable model-lock metadata",
             "merge: synchronize a deliberately diverged integration base",
             "revert: restore the previous request contract",
+            "style(cli): format output consistently",
         ):
             with self.subTest(subject=subject):
                 self.assertEqual(validate_message(subject), [])
