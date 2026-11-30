@@ -47,6 +47,14 @@ class T11ProductionReadinessAuditTests(unittest.TestCase):
             with self.subTest(research_term=term):
                 self.assertIn(term, self.research)
 
+    def test_lifecycle_and_high_availability_gaps_remain_explicit(self):
+        for term in ("connection pooling", "dependency-aware readiness", "failover", "ha", "restore drills"):
+            with self.subTest(research_term=term):
+                self.assertIn(term, self.research)
+        for term in ("dependency-aware readiness", "connection pooling", "failover", "high availability"):
+            with self.subTest(report_term=term):
+                self.assertIn(term, self.report)
+
     def test_recovery_delivery_capacity_and_independent_assurance_gaps_remain(self):
         for term in ("backup", "rpo/rto", "outbox", "capacity", "independent penetration test"):
             with self.subTest(report_term=term):
