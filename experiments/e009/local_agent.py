@@ -125,26 +125,57 @@ def validate_ollama_endpoint(value: str) -> tuple[str, int]:
     return str(address), port
 
 
+def _remaining_provider_budget(deadline: float, now: float | None = None) -> float:
+    """Return the remaining monotonic budget without flooring or renewing it."""
+    current = time.monotonic() if now is None else now
+    return deadline - current
+
+
 def provider_chat(
     endpoint: tuple[str, int],
     payload: dict,
-    timeout: float,
+    timeout: float | None = None,
+    *,
+    deadline: float | None = None,
 ) -> dict:
+    """Perform one non-streaming provider exchange under one absolute deadline.
+
+    Callers that own a run deadline must pass that same monotonic deadline to
+    every exchange. The relative timeout form remains for isolated callers/tests.
+    This adapter intentionally has no retry or fallback policy.
+    """
+    if payload.get("stream") is True:
+        raise AgentRunError("provider_streaming_unsupported")
+    if (timeout is None) == (deadline is None):
+        raise ValueError("provide_exactly_one_provider_deadline_or_timeout")
+    if deadline is None:
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("provider_timeout_must_be_positive_and_finite")
+        deadline = time.monotonic() + timeout
+    # Serialization is part of the same absolute budget. Do it before opening
+    # a socket, then recompute the remaining time so CPU/setup work cannot renew
+    # the transport timeout or cause a connection after expiry.
+    body = canonical_json(payload)
+    remaining = _remaining_provider_budget(deadline)
+    if not math.isfinite(remaining) or remaining <= 0:
+        raise AgentRunError("provider_deadline_exceeded")
+
     host, port = endpoint
-    connection = HTTPConnection(host, port, timeout=timeout)
+    connection = HTTPConnection(host, port, timeout=remaining)
     deadline_expired = threading.Event()
     response = None
+    request_socket = None
 
     def interrupt_socket() -> None:
         deadline_expired.set()
-        active_socket = connection.sock
-        if response is not None:
-            response_file = getattr(response, "fp", None)
-            raw_stream = getattr(response_file, "raw", None)
-            response_socket = getattr(raw_stream, "_sock", None)
-            if response_socket is not None:
-                active_socket = response_socket
-        if active_socket is not None:
+        active_sockets = []
+        response_file = getattr(response, "fp", None) if response is not None else None
+        raw_stream = getattr(response_file, "raw", None)
+        response_socket = getattr(raw_stream, "_sock", None)
+        for active_socket in (request_socket, connection.sock, response_socket):
+            if active_socket is None or active_socket in active_sockets:
+                continue
+            active_sockets.append(active_socket)
             try:
                 active_socket.shutdown(socket.SHUT_RDWR)
             except OSError:
@@ -154,21 +185,24 @@ def provider_chat(
             except OSError:
                 pass
 
-    timer = threading.Timer(timeout, interrupt_socket)
+    timer = threading.Timer(remaining, interrupt_socket)
     timer.daemon = True
     try:
         timer.start()
         connection.request(
             "POST",
             "/api/chat",
-            body=canonical_json(payload),
+            body=body,
             headers={"Content-Type": "application/json", "Connection": "close"},
         )
-        if deadline_expired.is_set():
+        request_socket = connection.sock
+        if deadline_expired.is_set() or _remaining_provider_budget(deadline) <= 0:
             raise AgentRunError("provider_deadline_exceeded")
         response = connection.getresponse()
+        if deadline_expired.is_set() or _remaining_provider_budget(deadline) <= 0:
+            raise AgentRunError("provider_deadline_exceeded")
         raw = response.read(MAX_PROVIDER_BYTES + 1)
-        if deadline_expired.is_set():
+        if deadline_expired.is_set() or _remaining_provider_budget(deadline) <= 0:
             raise AgentRunError("provider_deadline_exceeded")
         if len(raw) > MAX_PROVIDER_BYTES:
             raise AgentRunError("provider_response_too_large")
@@ -183,16 +217,20 @@ def provider_chat(
             suffix = f":{detail}" if detail else ""
             raise AgentRunError(f"provider_http_{response.status}{suffix}")
         result = strict_json(raw)
+        if deadline_expired.is_set() or _remaining_provider_budget(deadline) <= 0:
+            raise AgentRunError("provider_deadline_exceeded")
     except AgentRunError:
-        if deadline_expired.is_set():
+        if deadline_expired.is_set() or _remaining_provider_budget(deadline) <= 0:
             raise AgentRunError("provider_deadline_exceeded")
         raise
     except Exception as error:
-        if deadline_expired.is_set():
+        if deadline_expired.is_set() or _remaining_provider_budget(deadline) <= 0:
             raise AgentRunError("provider_deadline_exceeded") from error
         raise AgentRunError("provider_transport_failure") from error
     finally:
         timer.cancel()
+        if timer.ident is not None:
+            timer.join()
         connection.close()
     if not isinstance(result, dict):
         raise AgentRunError("provider_response_must_be_object")
@@ -1272,7 +1310,7 @@ def run(args: argparse.Namespace) -> dict:
                 "num_ctx": payload["options"]["num_ctx"],
                 "num_predict": payload["options"]["num_predict"],
             }
-            response = provider_chat(endpoint, payload, timeout=max(0.1, remaining))
+            response = provider_chat(endpoint, payload, deadline=deadline)
             message = response.get("message")
             if isinstance(message, dict):
                 calls_for_diagnostics = message.get("tool_calls")
