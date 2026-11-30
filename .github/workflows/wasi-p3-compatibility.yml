@@ -46,19 +46,21 @@ jobs:
           echo "5db0ca8e838ab95a51ba9acdf11f42888bcd0092dda45a86129ae540c4fa952c  $archive" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/wasmtime"
           tar -xJf "$archive" -C "$RUNNER_TEMP/wasmtime"
-          wasmtime_bin="$(find "$RUNNER_TEMP/wasmtime" \( -type f -o -type l \) -name wasmtime -print -quit)"
+          wasmtime_bin="$(find "$RUNNER_TEMP/wasmtime" \\( -type f -o -type l \\) -name wasmtime -print -quit)"
           test -n "$wasmtime_bin"
           chmod +x "$wasmtime_bin"
-          "$wasmtime_bin" --version | grep -Fx "wasmtime 50.0.2"
+          version_output="$("$wasmtime_bin" --version)"
+          printf '%s\\n' "$version_output"
+          [[ "$version_output" == *"50.0.2"* ]]
           echo "WASMTIME_BIN=$wasmtime_bin" >> "$GITHUB_ENV"
       - name: Build stable Rust WASI P3 command component
         working-directory: experiments/e002/wasi-p3
-        run: cargo build --locked --release --target wasm32-wasip3
+        run: cargo +1.100.1 build --locked --release --target wasm32-wasip3
       - name: Execute component with pinned Wasmtime
         working-directory: experiments/e002/wasi-p3
         shell: bash
         run: |
           set -euo pipefail
           output="$("$WASMTIME_BIN" run target/wasm32-wasip3/release/agent-native-e002-wasi-p3.wasm)"
-          printf '%s\n' "$output"
+          printf '%s\\n' "$output"
           test "$output" = "agent-native-e002-wasi-p3:component-ok"
