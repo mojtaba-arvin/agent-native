@@ -81,7 +81,7 @@ jobs:
               owner, repo, pull_number: pr.number, per_page: 100
             });
             const body = pr.body || '';
-            const match = body.match(/^Research issue:[ \\t]*#([1-9]\\d*)[ \\t]*$/m);
+            const match = body.match(/^Research issue:[ \t]*#([1-9]\d*)[ \t]*$/m);
             if (!match) {
               core.setFailed('Repair PR must reference exactly one Research issue.');
               return;
@@ -102,8 +102,8 @@ jobs:
               title: issue.title,
               state: issue.state,
               labels,
-              has_goal: /^## Goal\\s*$/m.test(issueBody),
-              has_acceptance: /^## Acceptance\\s*$/m.test(issueBody)
+              has_goal: /^## Goal\s*$/m.test(issueBody),
+              has_acceptance: /^## Acceptance\s*$/m.test(issueBody)
             };
             fs.writeFileSync('context.json', JSON.stringify({
               files: files.flatMap(file =>
