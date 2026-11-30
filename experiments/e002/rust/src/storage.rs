@@ -1079,9 +1079,10 @@ mod tests {
         let first = a.claim_outbox("relay-a", 1, 5, 100).await?;
         assert_eq!(first.len(), 1);
         let effect = json!({"inventory_delta": -1, "sku": "lamp"});
-        assert!(a
-            .apply_consumer_effect("inventory", &event.event_id, &effect, 101)
-            .await?);
+        assert!(
+            a.apply_consumer_effect("inventory", &event.event_id, &effect, 101)
+                .await?
+        );
 
         // Simulate relay process death after the consumer transaction commits but before ack.
         drop(a);
@@ -1089,15 +1090,29 @@ mod tests {
         let second = restarted.claim_outbox("relay-b", 1, 5, 106).await?;
         assert_eq!(second.len(), 1);
         assert!(second[0].lease_token > first[0].lease_token);
-        assert!(!restarted
-            .apply_consumer_effect("inventory", &event.event_id, &effect, 107)
-            .await?);
+        assert!(
+            !restarted
+                .apply_consumer_effect("inventory", &event.event_id, &effect, 107)
+                .await?
+        );
+        assert!(
+            restarted
+                .ack_outbox(&event.event_id, "relay-b", second[0].lease_token, 108)
+                .await?
+        );
         assert!(restarted
-            .ack_outbox(&event.event_id, "relay-b", second[0].lease_token, 108)
-            .await?);
-        assert!(restarted.claim_outbox("relay-c", 1, 5, 109).await?.is_empty());
+            .claim_outbox("relay-c", 1, 5, 109)
+            .await?
+            .is_empty());
         let counts = restarted.recover().await?;
-        assert_eq!((counts.outbox, counts.consumed_events, counts.consumer_effects), (1, 1, 1));
+        assert_eq!(
+            (
+                counts.outbox,
+                counts.consumed_events,
+                counts.consumer_effects
+            ),
+            (1, 1, 1)
+        );
         Ok(())
     }
 
