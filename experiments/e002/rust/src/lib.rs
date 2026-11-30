@@ -8,6 +8,7 @@ pub mod storage;
 pub mod t16_auth;
 pub mod v01;
 pub mod v01_http;
+pub mod v01_identity;
 
 use std::{convert::Infallible, sync::Arc, time::Duration};
 
