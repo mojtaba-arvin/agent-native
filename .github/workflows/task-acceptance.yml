@@ -16,11 +16,18 @@ jobs:
   acceptance:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout PR head (for acceptance script)
+      - name: Checkout PR head (code and tests under evaluation)
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           path: pr
+          persist-credentials: false
+
+      - name: Checkout trusted base helpers and acceptance oracle
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
           persist-credentials: false
 
       - name: Extract task or research issue reference
@@ -91,7 +98,7 @@ jobs:
                   owner: context.repo.owner,
                   repo: context.repo.repo,
                   path: expectedPath,
-                  ref: pr.head.sha
+                  ref: pr.base.sha
                 });
                 hasAcceptance = true;
               } catch (error) {
@@ -143,7 +150,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mode="$(python3 scripts/task_acceptance.py --context-file "$CONTEXT_FILE")"
+          mode="$(python3 ../base/scripts/task_acceptance.py --context-file "$CONTEXT_FILE")"
           echo "Selected acceptance mode: $mode"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
 
@@ -156,19 +163,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SCRIPT="acceptance/$TASK_ID.sh"
+          SCRIPT="../base/acceptance/$TASK_ID.sh"
 
           if [[ "$ACCEPTANCE_MODE" == "skip-process" ]]; then
-            python3 scripts/task_acceptance.py --mode "$ACCEPTANCE_MODE" --exit-code 0
+            python3 ../base/scripts/task_acceptance.py --mode "$ACCEPTANCE_MODE" --exit-code 0
             exit 0
           fi
 
           if [[ "$ACCEPTANCE_MODE" == "research-ci" ]]; then
             set +e
-            python3 scripts/run_research_test_suites.py "$CONTEXT_FILE"
+            python3 ../base/scripts/run_research_test_suites.py "$CONTEXT_FILE"
             script_status=$?
             set -e
-            python3 scripts/task_acceptance.py --mode "$ACCEPTANCE_MODE" --exit-code "$script_status"
+            python3 ../base/scripts/task_acceptance.py --mode "$ACCEPTANCE_MODE" --exit-code "$script_status"
             exit 0
           fi
 
@@ -182,6 +189,6 @@ jobs:
           script_status=$?
           set -e
 
-          python3 scripts/task_acceptance.py \
+          python3 ../base/scripts/task_acceptance.py \
             --mode "$ACCEPTANCE_MODE" \
             --exit-code "$script_status"
