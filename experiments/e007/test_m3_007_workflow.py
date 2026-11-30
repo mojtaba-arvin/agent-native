@@ -61,6 +61,28 @@ class M3007WorkflowContractTests(unittest.TestCase):
         self.assertNotIn("ollama pull", static.lower())
         self.assertNotIn("inference", static.lower())
 
+    def test_pull_request_runs_static_validation_without_enabling_cohort(self):
+        trigger = trigger_block(self.source)
+        pull_request = re.search(
+            r"(?ms)^  pull_request:\\n(.*?)(?=^  workflow_dispatch:)",
+            trigger,
+        )
+        self.assertIsNotNone(pull_request, "pull_request trigger must exist")
+        block = pull_request.group(1)
+        self.assertIn('"research/**"', block)
+        for path in (
+            ".github/workflows/m3-007-alternative-models.yml",
+            "experiments/e007/model_candidates_v2.json",
+            "experiments/e007/m3_alt_model_cohort.py",
+            "experiments/e007/test_m3_alt_model_cohort.py",
+            "experiments/e007/test_m3_007_workflow.py",
+        ):
+            self.assertIn(path, block)
+        static = job_block(self.source, "static-validation")
+        self.assertNotRegex(static, r"(?m)^    if:")
+        guard = job_block(self.source, "guard")
+        self.assertIn('GITHUB_EVENT_NAME" == "workflow_dispatch"', guard)
+
     def test_manual_dispatch_exposes_only_the_three_separated_phases(self):
         trigger = trigger_block(self.source)
         self.assertIn("workflow_dispatch:", trigger)
