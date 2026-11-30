@@ -390,6 +390,9 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
 
             replay_gateway, replay_change_set_id = self._ready_gateway(recovered)
             self.assertEqual(replay_change_set_id, change_set_id)
+            # The E-005 Gateway has no persisted applied-change-set state; only the
+            # separate E-010 coordinator can recover this one allowlisted revision.
+            self.assertEqual(replay_gateway.interface.applied_change_sets, {})
             replay = self._call(
                 replay_gateway, "service.apply",
                 {"change_set_id": replay_change_set_id}, "recovered-replay",
