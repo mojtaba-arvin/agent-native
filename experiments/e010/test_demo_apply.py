@@ -471,5 +471,41 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
 
 
 
+    def test_lost_apply_ack_keeps_gateway_state_in_memory_only(self):
+        with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
+            root = Path(temporary) / "sandbox"
+            coordinator = SandboxApplyCoordinator(root)
+            gateway, change_set_id = self._ready_gateway(coordinator)
+            original_apply = coordinator.apply
+
+            def commit_then_lose_ack(proposal, context):
+                original_apply(proposal, context)
+                raise RuntimeError("simulated_lost_apply_ack")
+
+            gateway.interface.apply_callback = commit_then_lose_ack
+            lost_ack = self._call(
+                gateway, "service.apply",
+                {"change_set_id": change_set_id}, "apply-lost-ack",
+            )
+            self.assertFalse(lost_ack["ok"])
+            self.assertEqual(gateway.interface.applied_change_sets, {})
+            self.assertEqual(gateway.interface.services["catalog"], coordinator.initial_ir)
+
+            revision = coordinator.applied_revision
+            self.assertIsNotNone(revision)
+            self.assertEqual(len([
+                event for event in coordinator.audit_sink.list_events()
+                if event["operation"] == "service.apply"
+            ]), 1)
+
+            recovered = SandboxApplyCoordinator(root)
+            self.assertEqual(recovered.applied_revision, revision)
+            replay_gateway, replay_change_set_id = self._ready_gateway(recovered)
+            self.assertEqual(replay_change_set_id, change_set_id)
+            # E-005's in-memory adapter does not persist its own apply receipt.
+            # Only the separate E-010 coordinator recovers the allowlisted revision.
+            self.assertEqual(replay_gateway.interface.applied_change_sets, {})
+
+
 if __name__ == "__main__":
     unittest.main()
