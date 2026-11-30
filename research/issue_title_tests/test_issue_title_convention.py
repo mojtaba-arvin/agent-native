@@ -8,6 +8,10 @@ GUIDE = ROOT / "docs" / "issue-title-convention.md"
 AGENTS = ROOT / "AGENTS.md"
 V1_PLAN = ROOT / "docs" / "V1_PLAN.md"
 
+ALLOWED_TYPES = {
+    "feat", "fix", "docs", "refactor", "test",
+    "build", "ci", "chore", "perf", "revert",
+}
 TITLE_RE = re.compile(
     r"(?P<type>[a-z]+)\((?P<scope>[a-z0-9]+(?:-[a-z0-9]+)*)\): "
     r"(?P<description>\S(?:.*\S)?)"
@@ -18,19 +22,18 @@ TYPE_LINE_RE = re.compile(r"^- \x60([a-z]+)\x60 — ", re.MULTILINE)
 def is_valid_issue_title(title):
     """Return whether a title follows the documented, machine-checkable grammar."""
     match = TITLE_RE.fullmatch(title)
-    return bool(match and not match.group("description").endswith("."))
+    return bool(
+        match
+        and match.group("type") in ALLOWED_TYPES
+        and not match.group("description").endswith(".")
+    )
 
 
 class IssueTitleConventionTests(unittest.TestCase):
     def test_public_guide_defines_exact_format_and_allowed_types(self):
         guide = GUIDE.read_text(encoding="utf-8")
         self.assertIn("<type>(<scope>): <short, clear description>", guide)
-        documented_types = set(TYPE_LINE_RE.findall(guide))
-        self.assertEqual(
-            documented_types,
-            {"feat", "fix", "docs", "refactor", "test",
-             "build", "ci", "chore", "perf", "revert"},
-        )
+        self.assertEqual(set(TYPE_LINE_RE.findall(guide)), ALLOWED_TYPES)
 
     def test_title_validator_accepts_canonical_examples(self):
         guide = GUIDE.read_text(encoding="utf-8")
@@ -48,6 +51,7 @@ class IssueTitleConventionTests(unittest.TestCase):
     def test_title_validator_rejects_malformed_and_legacy_prefixes(self):
         invalid_titles = (
             "Docs(governance): uppercase type",
+            "unknown(governance): unsupported type",
             "docs(Governance): uppercase scope",
             "docs(governance area): invalid scope",
             "docs(governance):",
