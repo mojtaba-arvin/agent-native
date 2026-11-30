@@ -20,6 +20,25 @@ class T11ProductionReadinessAuditTests(unittest.TestCase):
         self.assertIn("do not describe the resulting service as production-ready", self.report)
         self.assertIn("readiness is not established", self.research)
         self.assertIn("no production execution", self.research)
+        self.assertIn("no production deployment", self.research)
+        self.assertIn("no security certification", self.research)
+
+    def test_historical_implementation_provenance_is_exact_and_source_backed(self):
+        for evidence in (
+            "pull/160",
+            "pull/161",
+            "pull/162",
+            "0488a72e4c7503195ff42e95685b5b1f92c90502",
+            "d6d9dce57bbb5911599a0b19368f6e91e6aa1e65",
+            "909541f249c87778c3616a0a3c4ef5f81ef63eda",
+            "0c63e073813b1356d643bb75510525b5e3bf80d2",
+            "src/agent_native/postgres.py",
+            "tests/test_production_core_postgres.py",
+            "acceptance/t11.sh",
+            "deploy/t18/readme.md",
+        ):
+            with self.subTest(evidence=evidence):
+                self.assertIn(evidence, self.research)
 
     def test_database_network_and_credential_gaps_remain_explicit(self):
         for term in ("row-level security", "least-privilege", "tls", "rotation"):
