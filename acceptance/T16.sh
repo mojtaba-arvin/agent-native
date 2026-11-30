@@ -30,43 +30,12 @@ if not isinstance(expected_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", expect
     fail("PR head SHA is unavailable; refusing unbound evidence")
 
 repository = os.getenv("GITHUB_REPOSITORY", "mojtaba-arvin/agent-native")
-headers = {
-    "Accept": "application/vnd.github+json",
-    "User-Agent": "agent-native-t16-acceptance",
-    "X-GitHub-Api-Version": "2022-11-28",
-}
-asset_url = None
-matches = []
-for page in range(1, 11):
-    url = f"https://api.github.com/repos/{repository}/releases?per_page=100&page={page}"
-    request = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(request, timeout=30) as response:
-        releases = json.loads(response.read())
-    if not releases:
-        break
-    for release in releases:
-        if release.get("draft") or release.get("prerelease"):
-            continue
-        if not str(release.get("tag_name", "")).startswith("t16-run-"):
-            continue
-        if release.get("target_commitish") != expected_sha:
-            continue
-        if f"Source: {expected_sha}" not in str(release.get("body", "")):
-            continue
-        for asset in release.get("assets", []):
-            if (
-                str(asset.get("name", "")).startswith("t16-evidence-")
-                and str(asset.get("name", "")).endswith(".tar.gz")
-                and asset.get("state") == "uploaded"
-                and asset.get("browser_download_url")
-            ):
-                matches.append((str(release.get("published_at", "")), asset["browser_download_url"]))
-    if len(releases) < 100:
-        break
-if not matches:
-    fail(f"no uploaded T16 evidence release is bound to PR head {expected_sha}")
-matches.sort(reverse=True)
-asset_url = matches[0][1]
+from experiments.e002.t16.release_discovery import evidence_asset_url
+
+try:
+    asset_url = evidence_asset_url(repository, expected_sha)
+except (LookupError, RuntimeError, ValueError) as error:
+    fail(str(error))
 
 target = Path("experiments/e002/t16/evidence/restored").resolve()
 if target.exists():
