@@ -266,7 +266,7 @@ def provider_chat(
             raise ProviderExchangeError(f"provider_http_{response.status}{suffix}", capture)
         try:
             result = strict_json(raw)
-        except (ValueError, TypeError, UnicodeDecodeError) as error:
+        except (AgentRunError, ValueError, TypeError, UnicodeDecodeError) as error:
             raise ProviderExchangeError("provider_response_invalid_json", capture) from error
         if deadline_expired.is_set() or _remaining_provider_budget(deadline) <= 0:
             raise AgentRunError("provider_deadline_exceeded")
@@ -1366,6 +1366,11 @@ def run(args: argparse.Namespace) -> dict:
                 "keep_alive": payload["keep_alive"],
                 "num_ctx": payload["options"]["num_ctx"],
                 "num_predict": payload["options"]["num_predict"],
+                "max_input_tokens": args.max_input_tokens,
+                "max_output_tokens": args.max_output_tokens,
+                "max_tool_calls": args.max_tool_calls,
+                "max_wall_seconds": args.max_wall_seconds,
+                "provider_runtime_version": os.environ.get("OLLAMA_VERSION") or os.environ.get("OLLAMA_RUNTIME_VERSION"),
             }
             try:
                 response = provider_chat(endpoint, payload, deadline=deadline)
