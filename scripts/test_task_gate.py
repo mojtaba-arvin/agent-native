@@ -486,7 +486,7 @@ class TaskGateTests(unittest.TestCase):
         self.assert_passes(context)
 
     def test_classify(self):
-        self.assertEqual(gate.classify("scripts/test_x.py"), "ci")
+        self.assertEqual(gate.classify("scripts/test_x.py"), "test")
         self.assertEqual(gate.classify("tests/a.py"), "test")
         self.assertEqual(gate.classify("src/a/test_b.py"), "test")
         self.assertEqual(gate.classify("services/x/service.an"), "product")
