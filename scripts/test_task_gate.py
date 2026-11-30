@@ -371,9 +371,20 @@ class TaskGateTests(unittest.TestCase):
         wrong_issue["research_issue"]["number"] = 325
         self.assert_fails(wrong_issue, "may not change: acceptance/T16.sh")
 
-        wrong_path = copy.deepcopy(context)
-        wrong_path["files"][0] = "acceptance/T17.sh"
-        self.assert_fails(wrong_path, "may not change: acceptance/T17.sh")
+        for wrong_path in (
+            "acceptance/T17.sh",
+            "acceptance/T16.sh.md",
+            "acceptance/nested/T16.sh",
+            "acceptance/T16.sh.extra",
+        ):
+            with self.subTest(path=wrong_path):
+                wrong = copy.deepcopy(context)
+                wrong["files"][0] = wrong_path
+                self.assert_fails(wrong, f"may not change: {wrong_path}")
+
+        extra_acceptance_path = copy.deepcopy(context)
+        extra_acceptance_path["files"].append("acceptance/T17.sh")
+        self.assert_fails(extra_acceptance_path, "may not change: acceptance/T17.sh")
 
     def test_paused_state_blocks_research_issue_prs(self):
         self.assert_fails(make_research_context(["experiments/a.py"], paused=True), "paused")
