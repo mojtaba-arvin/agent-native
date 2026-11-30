@@ -84,7 +84,7 @@ class ProtocolAdapterTests(unittest.TestCase):
 
     def test_all_discovery_adapters_publish_the_same_allowlist_and_disabled_mode(self):
         native = self.native.call("interface.describe", {})
-        rpc = self.json_rpc.handle({"jsonrpc": "2.0", "id": "list", "method": "tools/list"})["result"]["result"]
+        rpc = self.json_rpc.handle({"jsonrpc": "2.0", "id": "list", "method": "tools/list"})["result"]
         mcp = self.mcp.handle({"jsonrpc": "2.0", "id": "list", "method": "tools/list"})["result"]
         cli = self.cli.call(["agent-native", "tools", "list", "--compact"])["stdout_json"]["result"]
         expected = native["result"]["tools"]
