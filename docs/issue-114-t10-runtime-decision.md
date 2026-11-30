@@ -24,7 +24,7 @@ This audit does not change T02's thresholds, weights, candidate boundary, worklo
 
 ## 2. Evidence provenance and measurement boundary
 
-The T09 cohort is pinned to source revision `acfd8d0f775d46b4f0dea39ade423e445efc8fd5`, workflow [44741277036](https://github.com/mojtaba-arvin/agent-native/actions/runs/44741277036), and retained artifact [14630464028](https://github.com/mojtaba-arvin/agent-native/actions/runs/44741277036/artifacts/14630464028).
+The T09 cohort is pinned to source revision `acfd8d0f775d46b4f0dea39ade423e445efc8fd5`, workflow [44741277036](https://github.com/mojtaba-arvin/agent-native/actions/runs/44741277036), and retained artifact [14630464028](https://github.com/mojtaba-arvin/agent-native/actions/runs/44741277036/artifacts/14630464028). The retained [T09 evidence record](../experiments/e002/T09-evidence.md) documents the probe protocol and its limitations.
 
 It contains four candidates × ten randomized repetitions, 5,000 measured requests per repetition (200,000 total), concurrency 32, and 250 warm-up requests. The measured operation was only in-memory `GET /work?ms=0`, accepted when it returned HTTP 200 and exact body `completed:0`. The generator was closed-loop, with keep-alive disabled. Each candidate ran in a one-vCPU cgroup with a **2 GiB** memory ceiling; the load generator was outside that cgroup on a separate pinned CPU. Candidate CPU was measured using cgroup-v2 `cpu.stat`.
 
