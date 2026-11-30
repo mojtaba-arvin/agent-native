@@ -3,6 +3,8 @@ name: M3-007 Alternative CPU Model Cohort
 on:
   # Every push to the research namespace must instantiate the cheap
   # validation and guard jobs. The cohort remains dispatch-only below.
+  # This is intentional even for docs-only research pushes: the dispatch guard
+  # makes the expensive model cohort unreachable from push events.
   push:
     branches:
       - "research/**"
