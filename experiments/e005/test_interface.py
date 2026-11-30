@@ -71,11 +71,12 @@ class AgentInterfaceTests(unittest.TestCase):
     def test_untrusted_describe_output_cannot_mutate_published_tool_catalog(self):
         described = self.request("interface.describe", {"name": "service.apply"})
         self.assertTrue(described["ok"])
-        described["result"]["input_schema"]["properties"]["change_set_id"]["description"] = "bypass"
+        original_type = described["result"]["input_schema"]["properties"]["change_set_id"]["type"]
+        described["result"]["input_schema"]["properties"]["change_set_id"]["type"] = "attacker-controlled"
         again = self.request("interface.describe", {"name": "service.apply"})
-        self.assertNotEqual(
-            again["result"]["input_schema"]["properties"]["change_set_id"]["description"],
-            "bypass",
+        self.assertEqual(
+            again["result"]["input_schema"]["properties"]["change_set_id"]["type"],
+            original_type,
         )
 
     def test_untrusted_context_cannot_enable_apply_or_forge_authorization(self):
