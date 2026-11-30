@@ -265,9 +265,9 @@ jobs:
             experiments/e002/go/go.mod
             experiments/e002/loadgen/go.mod
             experiments/e002/t16/loadgen/go.mod
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: dtolnay/rust-toolchain@1.100.0
         with:
-          targets: wasm32-wasip2,wasm32-wasip3
+          targets: wasm32-wasip2
       - name: Cache Rust workspace builds
         uses: Swatinem/rust-cache@v2
         with:
@@ -324,7 +324,8 @@ jobs:
       - name: E-002 WASI Preview 3 compile and command-host probe
         run: |
           set -euo pipefail
-          cargo build --locked --release --target wasm32-wasip3
+          rustup toolchain install 1.100.1 --profile minimal --target wasm32-wasip3
+          cargo +1.100.1 build --locked --release --target wasm32-wasip3
           curl -fsSL https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.2/wasmtime-v50.0.2-x86_64-linux.tar.xz -o "$RUNNER_TEMP/wasmtime-p3.tar.xz"
           echo "5db0ca8e838ab95a51ba9acdf11f42888bcd0092dda45a86129ae540c4fa952c  $RUNNER_TEMP/wasmtime-p3.tar.xz" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/wasmtime-p3"
