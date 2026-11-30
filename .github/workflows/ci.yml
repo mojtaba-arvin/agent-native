@@ -335,7 +335,7 @@ jobs:
           WASMTIME_VERSION_OUTPUT="$("$WASMTIME_BIN" --version)"
           echo "$WASMTIME_VERSION_OUTPUT"
           [[ "$WASMTIME_VERSION_OUTPUT" == "wasmtime 50.0.2"* ]]
-          "$WASMTIME_BIN" run target/wasm32-wasip3/release/agent_native_e002_wasi_p3.wasm | tee "$RUNNER_TEMP/wasi-p3-output.txt"
+          "$WASMTIME_BIN" run target/wasm32-wasip3/release/agent-native-e002-wasi-p3.wasm | tee "$RUNNER_TEMP/wasi-p3-output.txt"
           grep -Fx "agent-native-e002-wasi-p3:component-ok" "$RUNNER_TEMP/wasi-p3-output.txt"
         working-directory: experiments/e002/wasi-p3
       - name: E-002 BEAM runtime
