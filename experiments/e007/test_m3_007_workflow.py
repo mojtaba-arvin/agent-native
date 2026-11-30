@@ -105,7 +105,10 @@ class M3007WorkflowContractTests(unittest.TestCase):
         legacy = (ROOT / ".github" / "workflows" / "m3-model-feasibility.yml").read_text(
             encoding="utf-8"
         )
+        push = re.search(
             r"(?ms)^  push:\n(.*?)(?=^  workflow_dispatch:)",
+            legacy,
+        )
         self.assertIsNotNone(push, "legacy push trigger must exist")
         block = push.group(1)
         self.assertIn("experiments/e007/model_candidates.json", block)
@@ -113,7 +116,6 @@ class M3007WorkflowContractTests(unittest.TestCase):
         self.assertIn("experiments/e009/local_agent.py", block)
         self.assertIn("experiments/e009/agent_gateway.py", block)
         self.assertNotIn("m3_model_smoke.py", block)
-
 
 if __name__ == "__main__":
     unittest.main()
