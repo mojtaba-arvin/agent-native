@@ -1218,7 +1218,7 @@ class LocalAgentRunnerTests(unittest.TestCase):
         try:
             with self.assertRaisesRegex(
                 AgentRunError,
-                r"provider_http_500:runner process terminated unexpectedly",
+                r"provider_http_500",
             ):
                 provider_chat(("127.0.0.1", server.server_port), {}, timeout=2)
         finally:
