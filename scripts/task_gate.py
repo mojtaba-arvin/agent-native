@@ -251,7 +251,7 @@ def build_task_context(ctx: dict[str, Any], task_id: str) -> dict[str, Any] | No
         return None
     issue_body = issue.get("body") or ""
     dep_match = DEPENDS_LINE.search(issue_body)
-    dependencies = re.findall(r"T\\d{2}", dep_match.group(1)) if dep_match else []
+    dependencies = re.findall(r"T\d{2}", dep_match.group(1)) if dep_match else []
     deps_closed = True
     for dependency in dependencies:
         if not re.fullmatch(r"T\d{2}", dependency):
@@ -279,7 +279,7 @@ def evaluate(ctx: dict[str, Any]) -> list[str]:
         return ["PR description needs exactly one line like 'Task: T07' or 'Research issue: #292'."]
     if len(task_lines) != 1:
         return ["PR description must contain exactly one Task: line."]
-    match = re.fullmatch(r"Task:[ \\t]*(T\\d{2})[ \\t]*", task_lines[0])
+    match = re.fullmatch(r"Task:[ \t]*(T\d{2})[ \t]*", task_lines[0])
     if not match:
         return ["PR Task: line is malformed; expected exactly 'Task: T07'."]
     tid = match.group(1)
