@@ -229,3 +229,6 @@ The helper validates the lock against the checked-out source and Dockerfile, ver
 Each helper invocation defaults to a fresh UTC-timestamped directory under `experiments/e002/t16/evidence/`. Prior evidence directories are retained and allowed by the runner's untracked-file guard; image locks and operator attestations remain outside the checkout.
 
 If the branch-push publication run needs to be retried manually, open the repository Actions tab, select **T16 immutable benchmark image**, choose **Run workflow**, and select `task/T16-controlled-host-slo`. The workflow-dispatch path performs the same build, publish, attestation, and image-lock steps; PR-triggered runs deliberately do not publish packages.
+
+## Runtime comparison readiness (2026-11-30)
+The current four-candidate transport probes, pinned toolchains, historical ten-run diagnostics, and remaining semantic-equivalence gates are summarized in the [Issue #8 runtime comparison readiness audit](runtime-comparison-readiness-audit-2026-11-30.md). The audit preserves historical raw evidence, makes no new performance claim, and keeps runtime selection at none. Do not rerun the toy HTTP matrix as a substitute for the common cancellation, admission, streaming, shutdown, and fault-injection contract.
