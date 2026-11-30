@@ -1,0 +1,587 @@
+//! Rust v0.1 authenticated control-plane lifecycle.
+//!
+//! This module is the first Rust implementation slice for #483. It keeps the
+//! protocol ordering explicit and isolates durable commit behind one interface
+//! so job admission and its final audit can share one database transaction.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::Value;
+use uuid::Uuid;
+
+pub const MAX_REQUEST_BODY_BYTES: usize = 1_048_576;
+const MAX_JSON_DEPTH: usize = 64;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestState {
+    pub request_id: String,
+    pub principal_id: Option<String>,
+    pub tenant_id: Option<String>,
+    pub route: Option<String>,
+    pub method: Option<String>,
+    pub authz_decision: &'static str,
+    pub validation_result: &'static str,
+    pub admission_outcome: &'static str,
+    pub execution_outcome: &'static str,
+    pub audit_written_at: Option<String>,
+}
+
+impl RequestState {
+    fn new(request_id: String, route: Option<String>, method: Option<String>) -> Self {
+        Self {
+            request_id,
+            principal_id: None,
+            tenant_id: None,
+            route,
+            method,
+            authz_decision: "not_evaluated",
+            validation_result: "skipped",
+            admission_outcome: "rejected_parse",
+            execution_outcome: "not_executed",
+            audit_written_at: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct RawRequest {
+    pub method: String,
+    pub route: String,
+    pub capability: String,
+    pub headers: BTreeMap<String, String>,
+    pub body: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Principal {
+    pub principal_id: String,
+    pub tenant_id: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Authorization {
+    Allow,
+    Deny,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum DurableEffect {
+    JobAdmission {
+        tenant_id: String,
+        operation_id: String,
+        idempotency_key: String,
+        payload: Value,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HandlerResult {
+    pub data: Value,
+    pub status: u16,
+    /// When present, the store must commit this effect and the final audit
+    /// record in one transaction. A partial job/outbox/idempotency/audit commit
+    /// is forbidden by the v0.1 contract.
+    pub durable_effect: Option<DurableEffect>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FinalAuditRecord {
+    pub state: RequestState,
+    pub authz_reason_code: Option<String>,
+    pub validation_error_code: Option<String>,
+    pub execution_error_code: Option<String>,
+    pub http_status: u16,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Response {
+    pub status: u16,
+    pub body: Value,
+    pub state: RequestState,
+    pub stage_events: Vec<&'static str>,
+}
+
+pub trait PrincipalResolver {
+    fn resolve(&self, headers: &BTreeMap<String, String>) -> Result<Option<Principal>, ()>;
+}
+
+pub trait Authorizer {
+    fn authorize(&self, principal: &Principal, route: &str, capability: &str) -> Authorization;
+}
+
+pub trait RequestValidator {
+    fn validate(&self, route: &str, input: &Value) -> Result<Value, &'static str>;
+}
+
+pub trait RequestHandler {
+    fn execute(
+        &self,
+        route: &str,
+        principal: &Principal,
+        input: Value,
+    ) -> Result<HandlerResult, &'static str>;
+}
+
+pub trait DurableStore {
+    /// Atomically persist exactly one final audit record and any supplied
+    /// durable effect. For JobAdmission this includes job, outbox,
+    /// idempotency result, and audit in the same database transaction.
+    fn commit_final(
+        &self,
+        record: &FinalAuditRecord,
+        effect: Option<&DurableEffect>,
+    ) -> Result<String, ()>;
+}
+
+
+struct ParsedInput(Value);
+
+fn parse_bounded_object(body: &[u8]) -> Result<ParsedInput, &'static str> {
+    if body.len() > MAX_REQUEST_BODY_BYTES {
+        return Err("BODY_TOO_LARGE");
+    }
+    if body.is_empty() {
+        return Ok(ParsedInput(Value::Object(Default::default())));
+    }
+    let text = std::str::from_utf8(body).map_err(|_| "INVALID_REQUEST")?;
+    let mut scanner = UniqueJsonScanner::new(text);
+    scanner.parse_value(0).map_err(|_| "INVALID_REQUEST")?;
+    scanner.skip_whitespace();
+    if scanner.offset != scanner.bytes.len() {
+        return Err("INVALID_REQUEST");
+    }
+    let value: Value = serde_json::from_slice(body).map_err(|_| "INVALID_REQUEST")?;
+    if !value.is_object() {
+        return Err("INVALID_REQUEST");
+    }
+    Ok(ParsedInput(value))
+}
+
+struct UniqueJsonScanner<'a> {
+    bytes: &'a [u8],
+    offset: usize,
+}
+
+impl<'a> UniqueJsonScanner<'a> {
+    fn new(value: &'a str) -> Self {
+        Self { bytes: value.as_bytes(), offset: 0 }
+    }
+
+    fn skip_whitespace(&mut self) {
+        while self.offset < self.bytes.len()
+            && matches!(self.bytes[self.offset], b' ' | b'\n' | b'\r' | b'\t')
+        {
+            self.offset += 1;
+        }
+    }
+
+    fn parse_string(&mut self) -> Result<String, ()> {
+        let start = self.offset;
+        if self.bytes.get(self.offset) != Some(&b'"') {
+            return Err(());
+        }
+        self.offset += 1;
+        while self.offset < self.bytes.len() {
+            match self.bytes[self.offset] {
+                b'"' => {
+                    self.offset += 1;
+                    return serde_json::from_slice(&self.bytes[start..self.offset]).map_err(|_| ());
+                }
+                b'\\' => {
+                    self.offset += 1;
+                    if self.offset >= self.bytes.len() {
+                        return Err(());
+                    }
+                    self.offset += 1;
+                }
+                byte if byte < 0x20 => return Err(()),
+                _ => self.offset += 1,
+            }
+        }
+        Err(())
+    }
+
+    fn parse_value(&mut self, depth: usize) -> Result<(), ()> {
+        if depth > MAX_JSON_DEPTH {
+            return Err(());
+        }
+        self.skip_whitespace();
+        match self.bytes.get(self.offset).copied() {
+            Some(b'{') => self.parse_object(depth + 1),
+            Some(b'[') => self.parse_array(depth + 1),
+            Some(b'"') => self.parse_string().map(|_| ()),
+            Some(_) => {
+                let start = self.offset;
+                while self.offset < self.bytes.len()
+                    && !matches!(self.bytes[self.offset], b',' | b']' | b'}' | b' ' | b'\n' | b'\r' | b'\t')
+                {
+                    self.offset += 1;
+                }
+                if start == self.offset { Err(()) } else { Ok(()) }
+            }
+            None => Err(()),
+        }
+    }
+
+    fn parse_object(&mut self, depth: usize) -> Result<(), ()> {
+        self.offset += 1;
+        self.skip_whitespace();
+        if self.bytes.get(self.offset) == Some(&b'}') {
+            self.offset += 1;
+            return Ok(());
+        }
+        let mut keys = BTreeSet::new();
+        loop {
+            self.skip_whitespace();
+            let key = self.parse_string()?;
+            if !keys.insert(key) {
+                return Err(());
+            }
+            self.skip_whitespace();
+            if self.bytes.get(self.offset) != Some(&b':') {
+                return Err(());
+            }
+            self.offset += 1;
+            self.parse_value(depth)?;
+            self.skip_whitespace();
+            match self.bytes.get(self.offset) {
+                Some(b',') => self.offset += 1,
+                Some(b'}') => {
+                    self.offset += 1;
+                    return Ok(());
+                }
+                _ => return Err(()),
+            }
+        }
+    }
+
+    fn parse_array(&mut self, depth: usize) -> Result<(), ()> {
+        self.offset += 1;
+        self.skip_whitespace();
+        if self.bytes.get(self.offset) == Some(&b']') {
+            self.offset += 1;
+            return Ok(());
+        }
+        loop {
+            self.parse_value(depth)?;
+            self.skip_whitespace();
+            match self.bytes.get(self.offset) {
+                Some(b',') => self.offset += 1,
+                Some(b']') => {
+                    self.offset += 1;
+                    return Ok(());
+                }
+                _ => return Err(()),
+            }
+        }
+    }
+}
+
+pub fn process_request(
+    request: RawRequest,
+    resolver: &dyn PrincipalResolver,
+    authorizer: &dyn Authorizer,
+    validator: &dyn RequestValidator,
+    handler: &dyn RequestHandler,
+    store: &dyn DurableStore,
+) -> Response {
+    let request_id = Uuid::new_v4().to_string();
+    let mut state = RequestState::new(
+        request_id.clone(),
+        Some(request.route.clone()),
+        Some(request.method.clone()),
+    );
+    let mut stages = vec!["bounded_parse"];
+    let mut authz_reason = None;
+    let mut validation_error = None;
+    let mut execution_error = None;
+    let mut effect = None;
+    let mut response_status = 400;
+    let mut response_body = serde_json::json!({"error":{"code":"INVALID_REQUEST"}});
+
+    let parsed = match parse_bounded_object(&request.body) {
+        Ok(value) => value,
+        Err(code) => {
+            response_status = 400;
+            response_body = serde_json::json!({"error":{"code":code}});
+            state.admission_outcome = "rejected_parse";
+            return finalize(state, stages, authz_reason, validation_error, execution_error,
+                response_status, response_body, effect, store);
+        }
+    };
+
+    stages.push("principal_resolution");
+    let principal = match resolver.resolve(&request.headers) {
+        Ok(Some(value)) => value,
+        Ok(None) => {
+            state.admission_outcome = "rejected_principal";
+            response_status = 401;
+            response_body = serde_json::json!({"error":{"code":"UNAUTHENTICATED"}});
+            return finalize(state, stages, authz_reason, validation_error, execution_error,
+                response_status, response_body, effect, store);
+        }
+        Err(()) => {
+            state.admission_outcome = "rejected_principal";
+            response_status = 503;
+            response_body = serde_json::json!({"error":{"code":"IDENTITY_UNAVAILABLE"}});
+            return finalize(state, stages, authz_reason, validation_error, execution_error,
+                response_status, response_body, effect, store);
+        }
+    };
+    state.principal_id = Some(principal.principal_id.clone());
+    state.tenant_id = Some(principal.tenant_id.clone());
+
+    stages.push("authorization");
+    match authorizer.authorize(&principal, &request.route, &request.capability) {
+        Authorization::Allow => {
+            state.authz_decision = "allow";
+            authz_reason = Some("ALLOW".to_owned());
+        }
+        Authorization::Deny => {
+            state.authz_decision = "deny";
+            state.admission_outcome = "rejected_authz";
+            authz_reason = Some("DENIED".to_owned());
+            response_status = 403;
+            response_body = serde_json::json!({"error":{"code":"FORBIDDEN"}});
+            return finalize(state, stages, authz_reason, validation_error, execution_error,
+                response_status, response_body, effect, store);
+        }
+        Authorization::Error => {
+            state.authz_decision = "error";
+            state.admission_outcome = "rejected_authz";
+            authz_reason = Some("AUTHORIZATION_UNAVAILABLE".to_owned());
+            response_status = 503;
+            response_body = serde_json::json!({"error":{"code":"AUTHORIZATION_UNAVAILABLE"}});
+            return finalize(state, stages, authz_reason, validation_error, execution_error,
+                response_status, response_body, effect, store);
+        }
+    }
+
+    stages.push("validation");
+    let validated = match validator.validate(&request.route, &parsed.0) {
+        Ok(value) => {
+            state.validation_result = "pass";
+            value
+        }
+        Err(code) => {
+            state.validation_result = "fail";
+            state.admission_outcome = "rejected_validation";
+            validation_error = Some(code.to_owned());
+            response_status = 400;
+            response_body = serde_json::json!({"error":{"code":code}});
+            return finalize(state, stages, authz_reason, validation_error, execution_error,
+                response_status, response_body, effect, store);
+        }
+    };
+
+    state.admission_outcome = "admitted";
+    stages.push("handler_execution");
+    match handler.execute(&request.route, &principal, validated) {
+        Ok(result) => {
+            state.execution_outcome = "completed";
+            response_status = result.status;
+            response_body = serde_json::json!({"data":result.data});
+            effect = result.durable_effect;
+        }
+        Err(code) => {
+            state.execution_outcome = "failed";
+            execution_error = Some(code.to_owned());
+            response_status = 500;
+            response_body = serde_json::json!({"error":{"code":code}});
+        }
+    }
+
+    finalize(state, stages, authz_reason, validation_error, execution_error,
+        response_status, response_body, effect, store)
+}
+
+fn finalize(
+    mut state: RequestState,
+    mut stages: Vec<&'static str>,
+    authz_reason: Option<String>,
+    validation_error: Option<String>,
+    execution_error: Option<String>,
+    mut response_status: u16,
+    mut response_body: Value,
+    effect: Option<DurableEffect>,
+    store: &dyn DurableStore,
+) -> Response {
+    stages.push("single_durable_audit");
+    let record = FinalAuditRecord {
+        state: state.clone(),
+        authz_reason_code: authz_reason,
+        validation_error_code: validation_error,
+        execution_error_code: execution_error.clone(),
+        http_status: response_status,
+    };
+    let committed_at = match store.commit_final(&record, effect.as_ref()) {
+        Ok(timestamp) => timestamp,
+        Err(()) => {
+        if state.validation_result == "pass" {
+            state.execution_outcome = "failed";
+        }
+        state.audit_written_at = None;
+        response_status = 500;
+        response_body = serde_json::json!({"error":{"code":"AUDIT_UNAVAILABLE"}});
+        return Response { status: response_status, body: response_body, state, stage_events: stages };
+        }
+    };
+    state.audit_written_at = Some(committed_at);
+    stages.push("response");
+    response_body["request_id"] = Value::String(state.request_id.clone());
+    Response { status: response_status, body: response_body, state, stage_events: stages }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    struct Resolver(Option<Principal>);
+    impl PrincipalResolver for Resolver {
+        fn resolve(&self, _: &BTreeMap<String, String>) -> Result<Option<Principal>, ()> {
+            Ok(self.0.clone())
+        }
+    }
+
+    struct Policy(Authorization);
+    impl Authorizer for Policy {
+        fn authorize(&self, _: &Principal, _: &str, _: &str) -> Authorization { self.0 }
+    }
+
+    struct Validator(Result<Value, &'static str>);
+    impl RequestValidator for Validator {
+        fn validate(&self, _: &str, _: &Value) -> Result<Value, &'static str> { self.0.clone() }
+    }
+
+    struct Handler(Result<HandlerResult, &'static str>);
+    impl RequestHandler for Handler {
+        fn execute(&self, _: &str, _: &Principal, _: Value) -> Result<HandlerResult, &'static str> { self.0.clone() }
+    }
+
+    #[derive(Default)]
+    struct Store {
+        records: Mutex<Vec<FinalAuditRecord>>,
+        effects: Mutex<Vec<Option<DurableEffect>>>,
+        fail: bool,
+    }
+    impl DurableStore for Store {
+        fn commit_final(&self, record: &FinalAuditRecord, effect: Option<&DurableEffect>) -> Result<String, ()> {
+            if self.fail { return Err(()); }
+            self.records.lock().unwrap().push(record.clone());
+            self.effects.lock().unwrap().push(effect.cloned());
+            Ok("2026-11-30T00:00:00Z".to_owned())
+        }
+    }
+
+    fn req(body: &[u8]) -> RawRequest {
+        RawRequest {
+            method: "POST".to_owned(),
+            route: "/items".to_owned(),
+            capability: "items.create".to_owned(),
+            headers: BTreeMap::new(),
+            body: body.to_vec(),
+        }
+    }
+
+    fn principal() -> Principal {
+        Principal { principal_id: "principal-1".to_owned(), tenant_id: "tenant-1".to_owned() }
+    }
+
+    fn handler() -> Handler {
+        Handler(Ok(HandlerResult { data: serde_json::json!({"id":"item-1"}), status:201, durable_effect:None }))
+    }
+
+    #[test]
+    fn authz_deny_skips_validation_and_commits_one_final_audit() {
+        let store = Store::default();
+        let response = process_request(req(br#"{"name":"x"}"#), &Resolver(Some(principal())),
+            &Policy(Authorization::Deny), &Validator(Ok(Value::Null)), &handler(), &store);
+        assert_eq!(response.status, 403);
+        assert_eq!(response.state.authz_decision, "deny");
+        assert_eq!(response.state.validation_result, "skipped");
+        assert_eq!(response.state.admission_outcome, "rejected_authz");
+        assert!(!response.stage_events.contains(&"validation"));
+        assert_eq!(store.records.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn authorization_allow_validation_failure_is_a_valid_rejected_state() {
+        let store = Store::default();
+        let response = process_request(req(br#"{"name":""}"#), &Resolver(Some(principal())),
+            &Policy(Authorization::Allow), &Validator(Err("INVALID_INPUT")), &handler(), &store);
+        assert_eq!(response.status, 400);
+        assert_eq!(response.state.authz_decision, "allow");
+        assert_eq!(response.state.validation_result, "fail");
+        assert_eq!(response.state.admission_outcome, "rejected_validation");
+        assert_eq!(response.state.execution_outcome, "not_executed");
+    }
+
+    #[test]
+    fn missing_principal_never_evaluates_authorization_or_validation() {
+        let store = Store::default();
+        let response = process_request(req(br#"{"name":"x"}"#), &Resolver(None),
+            &Policy(Authorization::Allow), &Validator(Ok(Value::Null)), &handler(), &store);
+        assert_eq!(response.status, 401);
+        assert_eq!(response.state.authz_decision, "not_evaluated");
+        assert_eq!(response.state.validation_result, "skipped");
+        assert_eq!(response.state.admission_outcome, "rejected_principal");
+    }
+
+    #[test]
+    fn parse_failure_is_audited_once_without_identity_or_validation() {
+        let store = Store::default();
+        let response = process_request(req(br#"{"name":"x","name":"y"}"#), &Resolver(Some(principal())),
+            &Policy(Authorization::Allow), &Validator(Ok(Value::Null)), &handler(), &store);
+        assert_eq!(response.status, 400);
+        assert_eq!(response.state.admission_outcome, "rejected_parse");
+        assert_eq!(store.records.lock().unwrap().len(), 1);
+        assert_eq!(response.state.validation_result, "skipped");
+    }
+
+    #[test]
+    fn durable_effect_is_submitted_with_the_single_final_audit() {
+        let store = Store::default();
+        let effect = DurableEffect::JobAdmission {
+            tenant_id: "tenant-1".to_owned(),
+            operation_id: "rebuild".to_owned(),
+            idempotency_key: "key-1".to_owned(),
+            payload: serde_json::json!({"item":"all"}),
+        };
+        let handler = Handler(Ok(HandlerResult {
+            data: serde_json::json!({"id":"job-1","state":"queued"}),
+            status:202,
+            durable_effect:Some(effect.clone()),
+        }));
+        let response = process_request(req(br#"{"name":"x"}"#), &Resolver(Some(principal())),
+            &Policy(Authorization::Allow), &Validator(Ok(serde_json::json!({"name":"x"}))),
+            &handler, &store);
+        assert_eq!(response.status, 202);
+        assert_eq!(store.records.lock().unwrap().len(), 1);
+        assert_eq!(store.effects.lock().unwrap()[0], Some(effect));
+        assert_eq!(response.stage_events.last(), Some(&"response"));
+    }
+
+    #[test]
+    fn audit_failure_never_returns_success_or_sets_audit_timestamp() {
+        let store = Store { fail:true, ..Store::default() };
+        let response = process_request(req(br#"{"name":"x"}"#), &Resolver(Some(principal())),
+            &Policy(Authorization::Allow), &Validator(Ok(serde_json::json!({"name":"x"}))),
+            &handler(), &store);
+        assert_eq!(response.status, 500);
+        assert_eq!(response.body["error"]["code"], "AUDIT_UNAVAILABLE");
+        assert_eq!(response.state.audit_written_at, None);
+        assert_eq!(response.state.execution_outcome, "failed");
+        assert!(!response.stage_events.contains(&"response"));
+    }
+
+    #[test]
+    fn parser_enforces_size_top_level_object_and_json_key_uniqueness() {
+        assert!(parse_bounded_object(&vec![b'a'; MAX_REQUEST_BODY_BYTES + 1]).is_err());
+        assert!(parse_bounded_object(br#"[1,2]"#).is_err());
+        assert!(parse_bounded_object(br#"{"name":"x","\u006eame":"y"}"#).is_err());
+        assert!(parse_bounded_object(br#"{"name":"x","nested":{"id":1,"id":2}}"#).is_err());
+        assert!(parse_bounded_object(br#"{"name":"x","ok":true}"#).is_ok());
+    }
+}
