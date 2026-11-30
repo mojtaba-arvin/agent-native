@@ -326,7 +326,7 @@ pub fn process_request(
             response_status = 503;
             response_body = serde_json::json!({"error":{"code":"IDENTITY_UNAVAILABLE"}});
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store, clock);
+                response_status, response_body, effect, store);
         }
     };
     state.principal_id = Some(principal.principal_id.clone());
@@ -345,7 +345,7 @@ pub fn process_request(
             response_status = 403;
             response_body = serde_json::json!({"error":{"code":"FORBIDDEN"}});
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store, clock);
+                response_status, response_body, effect, store);
         }
         Authorization::Error => {
             state.authz_decision = "error";
@@ -354,7 +354,7 @@ pub fn process_request(
             response_status = 503;
             response_body = serde_json::json!({"error":{"code":"AUTHORIZATION_UNAVAILABLE"}});
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store, clock);
+                response_status, response_body, effect, store);
         }
     }
 
@@ -371,7 +371,7 @@ pub fn process_request(
             response_status = 400;
             response_body = serde_json::json!({"error":{"code":code}});
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store, clock);
+                response_status, response_body, effect, store);
         }
     };
 
@@ -393,7 +393,7 @@ pub fn process_request(
     }
 
     finalize(state, stages, authz_reason, validation_error, execution_error,
-        response_status, response_body, effect, store, clock)
+        response_status, response_body, effect, store)
 }
 
 fn finalize(
@@ -510,7 +510,7 @@ mod tests {
     fn authorization_allow_validation_failure_is_a_valid_rejected_state() {
         let store = Store::default();
         let response = process_request(req(br#"{"name":""}"#), &Resolver(Some(principal())),
-            &Policy(Authorization::Allow), &Validator(Err("INVALID_INPUT")), &handler(), &store, &Clock);
+            &Policy(Authorization::Allow), &Validator(Err("INVALID_INPUT")), &handler(), &store);
         assert_eq!(response.status, 400);
         assert_eq!(response.state.authz_decision, "allow");
         assert_eq!(response.state.validation_result, "fail");
@@ -522,7 +522,7 @@ mod tests {
     fn missing_principal_never_evaluates_authorization_or_validation() {
         let store = Store::default();
         let response = process_request(req(br#"{"name":"x"}"#), &Resolver(None),
-            &Policy(Authorization::Allow), &Validator(Ok(Value::Null)), &handler(), &store, &Clock);
+            &Policy(Authorization::Allow), &Validator(Ok(Value::Null)), &handler(), &store);
         assert_eq!(response.status, 401);
         assert_eq!(response.state.authz_decision, "not_evaluated");
         assert_eq!(response.state.validation_result, "skipped");
@@ -533,7 +533,7 @@ mod tests {
     fn parse_failure_is_audited_once_without_identity_or_validation() {
         let store = Store::default();
         let response = process_request(req(br#"{"name":"x","name":"y"}"#), &Resolver(Some(principal())),
-            &Policy(Authorization::Allow), &Validator(Ok(Value::Null)), &handler(), &store, &Clock);
+            &Policy(Authorization::Allow), &Validator(Ok(Value::Null)), &handler(), &store);
         assert_eq!(response.status, 400);
         assert_eq!(response.state.admission_outcome, "rejected_parse");
         assert_eq!(store.records.lock().unwrap().len(), 1);
@@ -556,7 +556,7 @@ mod tests {
         }));
         let response = process_request(req(br#"{"name":"x"}"#), &Resolver(Some(principal())),
             &Policy(Authorization::Allow), &Validator(Ok(serde_json::json!({"name":"x"}))),
-            &handler, &store, &Clock);
+            &handler, &store);
         assert_eq!(response.status, 202);
         assert_eq!(store.records.lock().unwrap().len(), 1);
         assert_eq!(store.effects.lock().unwrap()[0], Some(effect));
@@ -568,7 +568,7 @@ mod tests {
         let store = Store { fail:true, ..Store::default() };
         let response = process_request(req(br#"{"name":"x"}"#), &Resolver(Some(principal())),
             &Policy(Authorization::Allow), &Validator(Ok(serde_json::json!({"name":"x"}))),
-            &handler(), &store, &Clock);
+            &handler(), &store);
         assert_eq!(response.status, 500);
         assert_eq!(response.body["error"]["code"], "AUDIT_UNAVAILABLE");
         assert_eq!(response.state.audit_written_at, None);
