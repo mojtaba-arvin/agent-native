@@ -79,9 +79,9 @@ class EvidenceAssetDiscoveryTests(unittest.TestCase):
         older = "20261124T103415Z-aaaaaaaa"
         newer = "20261125T103415Z-bbbbbbbb"
         output = (
-            f"{SHA}\\trefs/tags/t16-run-{older}\\n"
-            f"{SHA}\\trefs/tags/t16-run-{newer}\\n"
-            f"{OTHER_SHA}\\trefs/tags/t16-run-20261126T103415Z-cccccccc\\n"
+            f"{SHA}\trefs/tags/t16-run-{older}\n"
+            f"{SHA}\trefs/tags/t16-run-{newer}\n"
+            f"{OTHER_SHA}\trefs/tags/t16-run-20261126T103415Z-cccccccc\n"
         )
         run_git = Mock(return_value=subprocess.CompletedProcess(
             args=[], returncode=0, stdout=output, stderr=""
