@@ -52,6 +52,19 @@ class TaskAcceptanceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "test file"):
             select_mode(self.research_context(paths=("research/only.md",)))
 
+    def test_native_go_and_rust_sources_count_as_test_inputs(self):
+        context = self.research_context(paths=(
+            "experiments/e002/go/storage/postgres.go",
+            "experiments/e002/rust/src/storage.rs",
+        ))
+        self.assertEqual(select_mode(context), "research-ci")
+
+    def test_native_beam_sources_count_as_test_inputs(self):
+        context = self.research_context(paths=(
+            "experiments/e002/beam/lib/agent_native_e002_beam/server.ex",
+        ))
+        self.assertEqual(select_mode(context), "research-ci")
+
     def test_research_issue_rejects_product_and_frozen_state_paths(self):
         with self.assertRaisesRegex(ValueError, "non-research paths"):
             select_mode(self.research_context(paths=("src/agent_native/runtime.py",
