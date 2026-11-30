@@ -32,7 +32,7 @@ The following must be identical at the adapter boundary and observable request b
 ## Test coverage and gaps
 
 - Go and Rust adapter suites already contain same-key replay/conflict, tenant/operation scope, 32-way same-hash race, audit outage, append-only audit, outbox lease fencing, consumer dedupe and recovery tests. These are adapter-level evidence, not proof that their ordinary E-002 HTTP servers use the adapters.
-- Required explicit gaps for the shared gate: 32-way same-key/different-hash races with one winner and all other attempts audited; process crash after commit but before response on every candidate; atomic consumer effect + inbox marker and publish-before-ack redelivery; tenant mismatch at the authenticated HTTP boundary; and a shared generated trace whose outcome digest is identical across all four candidates.
+- Remaining shared-gate gaps: process-crash-after-commit/before-response and consumer inbox/outbox recovery are not implemented across all four candidates; tenant mismatch is not yet demonstrated at the authenticated HTTP boundary; and there is no shared generated trace whose outcome digest is identical across all four candidates. The Go/Rust-specific 32-way same-key/different-hash race and publish-before-ack redelivery gaps were closed by merged PRs #452 and #468 respectively.
 - WASI P2 and BEAM currently have no adapter tests because the corresponding adapters do not exist. They cannot be marked pass by reusing the Python, Go, Rust, or T16 test results.
 - The Python SQLite/PostgreSQL trace parity is reference-adapter evidence only; it is not four-candidate parity.
 
@@ -105,10 +105,18 @@ Go and Rust have meaningful single-candidate PostgreSQL adapter evidence in sour
 
 PR #452 adds 32-way same-key/different-payload race tests to both the Go and Rust PostgreSQL adapters. Each test requires exactly one created admission, 31 conflict outcomes, one durable job/outbox/idempotency record, and 32 durable audit records (including every losing conflict attempt). The Go test uses a synchronized start gate; the Rust test uses 32 independent PostgreSQL adapter connections.
 
-This is candidate-level race coverage only. Exact-head Layer 1 CI is pending; this section is not a pass claim. It does not establish authenticated HTTP tenant isolation, cross-candidate trace parity, WASI P2/BEAM adapter conformance, publish-before-ack crash recovery, or controlled performance. The four-way gate remains blocked.
+This is candidate-level race coverage only. Merged via PR #452 after exact-head CI and native/container validation passed. This closes the Go/Rust adapter-level 32-way same-key/different-hash race gap only; it does not establish authenticated HTTP tenant isolation, cross-candidate trace parity, WASI P2/BEAM adapter conformance, or controlled performance. The four-way gate remains blocked.
 
 ## 2026-11-30 follow-up — publish-before-ack crash/redelivery
 
 This branch adds matching Go and Rust PostgreSQL adapter regressions for the critical consumer sequence: claim outbox event, commit the local consumer effect plus inbox/dedupe marker, simulate relay process death before outbox acknowledgement, reopen the adapter, reclaim after lease expiry, redeliver, verify the local effect is not repeated, and acknowledge with the current fencing token. The final durable state must contain one outbox event, one consumed-event marker, and one consumer effect.
 
-Exact-head native CI is pending. This proves only adapter-level local-effect deduplication under publish-before-ack redelivery; it does not prove external side-effect exactly-once semantics, authenticated HTTP tenant isolation, or four-way WASI P2/BEAM parity.
+Merged via PR #468 after exact-head checks passed. This proves only adapter-level local-effect deduplication under publish-before-ack redelivery; it does not prove external side-effect exactly-once semantics, authenticated HTTP tenant isolation, or four-way WASI P2/BEAM parity.
+
+
+## 2026-11-30 merge verification
+
+- PR #452 is merged to `research/reboot-core` (merge commit `57224f45d87d6e5d805d48a83e3847db8149a973`): Go/Rust 32-way same-key/different-hash race tests with one winner, 31 conflicts, and per-attempt durable audit assertions.
+- PR #468 is merged to `research/reboot-core` (merge commit `2b36c589dbaaa56b15e448a25f82975ff1d32ff3`): Go/Rust publish-before-ack crash/redelivery tests with inbox deduplication and fencing.
+- PR #457 was closed unmerged because its base-sync merge commits could not be rebased under the repository's merge policy; its six feature commits were replayed without merge commits into PR #468. No feature behavior was discarded.
+- These merges improve Go/Rust adapter evidence only. They do not close Issue #58 or authorize a performance matrix. WASI P2/BEAM durable adapters, authenticated request-path integration, four-candidate generated-trace parity, and controlled-host product workload evidence remain outstanding.
