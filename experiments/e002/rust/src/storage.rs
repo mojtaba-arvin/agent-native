@@ -860,8 +860,11 @@ mod tests {
             adapters.push(PostgresAdapter::connect_with_schema(&dsn, SCHEMA).await?);
         }
         let mut tasks = Vec::new();
+        let start = Arc::new(tokio::sync::Barrier::new(32));
         for (i, adapter) in adapters.into_iter().enumerate() {
+            let start = Arc::clone(&start);
             tasks.push(tokio::spawn(async move {
+                start.wait().await;
                 adapter
                     .admit_job(request(
                         &format!("race-{i}"),
