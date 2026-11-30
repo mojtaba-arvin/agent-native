@@ -1047,6 +1047,51 @@ mod tests {
         Ok(())
     }
     #[tokio::test]
+    async fn test_publish_before_ack_crash_redelivery_deduplicates_effect() -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let a = open(true).await?;
+        let admission = a
+            .admit_job(request(
+                "publish-before-ack",
+                "tenant-a",
+                "jobs.create",
+                "publish-before-ack-key",
+                "lamp",
+            ))
+            .await?;
+        let job_id = admission.outcome["job_id"]
+            .as_str()
+            .ok_or_else(|| invalid("missing admitted job id"))?
+            .to_string();
+        let event = a
+            .read_outbox_for_job(&job_id)
+            .await?
+            .ok_or_else(|| invalid("outbox event missing"))?;
+        let first = a.claim_outbox("relay-a", 1, 5, 100).await?;
+        assert_eq!(first.len(), 1);
+        let effect = json!({"inventory_delta": -1, "sku": "lamp"});
+        assert!(a
+            .apply_consumer_effect("inventory", &event.event_id, &effect, 101)
+            .await?);
+
+        // Simulate relay process death after the consumer transaction commits but before ack.
+        drop(a);
+        let restarted = open(false).await?;
+        let second = restarted.claim_outbox("relay-b", 1, 5, 106).await?;
+        assert_eq!(second.len(), 1);
+        assert!(second[0].lease_token > first[0].lease_token);
+        assert!(!restarted
+            .apply_consumer_effect("inventory", &event.event_id, &effect, 107)
+            .await?);
+        assert!(restarted
+            .ack_outbox(&event.event_id, "relay-b", second[0].lease_token, 108)
+            .await?);
+        assert!(restarted.claim_outbox("relay-c", 1, 5, 109).await?.is_empty());
+        let counts = restarted.recover().await?;
+        assert_eq!((counts.outbox, counts.consumed_events, counts.consumer_effects), (1, 1, 1));
+        Ok(())
+    }
+
     async fn test_consumer_deduplicates_local_effect() -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
         let a = open(true).await?;
