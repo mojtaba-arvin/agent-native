@@ -86,11 +86,13 @@ The required aggregate `gate` depends on `commit-message` and fails if the depen
 
 ## Legacy-history transition
 
-The active branch history was completely enumerated on 2026-11-30: 1,853 commits from the initial commit through `b496a11f366404cf25c6857977a50f1ab9230fea`. The history contains both Conventional Commit subjects and older free-form / experiment-specific prefixes. A further 18 open PRs were enumerated with their complete commit lists.
+The default branch `research/reboot-core` was completely enumerated on 2026-11-30: 1,853 commits from the initial repository commit through `b496a11f366404cf25c6857977a50f1ab9230fea`. A header-prefix inventory found 1,756 subjects with a recognizable type-like prefix and 97 free-form subjects without a Conventional-style header. This is a descriptive classification, not a claim that those historical messages violated an earlier policy: no normative commit-message policy existed. Experiment-specific historical prefixes are retained as history and are not rewritten.
+
+At the same snapshot, all 18 pre-existing open PRs were enumerated with complete commit lists (134 PR commit entries in total; each PR had fewer than 100 commits). Their titles were audited separately. Two titles with uppercase scopes / legacy task-style syntax were corrected to lowercase Conventional-style titles (#326 and #350). After opening this enforcement PR, the repository had 19 open PRs; all 19 current PR titles pass the new deterministic header/type/scope/length/punctuation validator. This does not claim that every legacy commit subject already matches the new grammar.
 
 No historical commit is rewritten. To make the transition explicit and preserve attribution, commit subjects authored before **2026-12-01 00:00:00 UTC** are inventoried and grandfathered by CI. The validator still enumerates every commit and requires its SHA, message, and author timestamp; missing metadata fails closed. Commits authored on or after the cutoff must satisfy this policy. PR titles are validated immediately, including titles on existing PRs.
 
-This is a one-time migration boundary, not a permanent bypass. After the cutoff, new commit subjects and all PR titles must comply. Historical free-form messages remain audit findings, not rewritten history.
+This is a one-time migration boundary, not a permanent bypass. After the cutoff, new commit subjects and all PR titles must comply. Historical free-form and experiment-specific messages remain audit findings, not rewritten history.
 
 ## Local validation
 
