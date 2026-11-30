@@ -17,7 +17,22 @@ The canonical manual preflight and one model attempt have now been exercised:
 - Cell A failed with provider HTTP 500 and incomplete `service.propose` JSON at the per-request 2,048-token generation boundary. The cohort aborted before D and B.
 - Raw traces contain no `service.apply` request; no apply or deployment occurred.
 
-This was a partial attempt, not a completed matched cohort, not M3 acceptance, and not statistical evidence. Do not dispatch another unchanged A–D cohort yet. Keep the manifest, settings, budgets, and C-A-D-B order frozen. First complete a separately scoped deterministic investigation of prompt/tool-schema agreement and the per-request generation boundary, capture complete provider/server diagnostics and provenance, and preregister any changed diagnostic or design. Do not increase budgets or add runner-side validation to the model-invoked lifecycle arm. Apply remains disabled.
+This was a partial attempt, not a completed matched cohort, not M3 acceptance, and not statistical evidence.
+
+### Diagnostic prerequisites completed (30 November 2026)
+
+The stop condition from the failed A cell has now been addressed without changing the frozen A–D protocol:
+
+- Issue #426 closed after [PR #434](https://github.com/mojtaba-arvin/agent-native/pull/434) merged as `42338b7915ea5247d60e5ad7c2892cedb5ef719a`. Its deterministic forensic report confirms that the failed A-cell request reached exactly 2,048 generated tokens, the configured `num_predict` ceiling, before the HTTP 500 invalid-tool-arguments error. This strongly supports output truncation but does not prove it; the original failed response body was not retained.
+- Issue #437 closed after [PR #450](https://github.com/mojtaba-arvin/agent-native/pull/450) merged as `ab26d905f63fd9afd73db63bb2884b583c62638d`. The current capture path retains a bounded 64 KiB redacted response body (with an 8 MiB read cap), hashes the exact received bytes, and has deterministic HTTP-failure and malformed-JSON fixtures.
+
+The separate deterministic investigation and provider-diagnostic capture prerequisite are therefore complete. No new A–D cohort has been dispatched. The forensic conclusion remains conservative: the 2,048-token boundary is strongly correlated with the failure, not causally proven.
+
+### Next eligible action
+
+The next cohort may be initiated only through the canonical manual `workflow_dispatch` on `research/reboot-core` with `model_suite=e007`, after all pre-dispatch checks below pass. Keep the Qwen3 model, A–D cases, C-A-D-B order, settings, and budgets unchanged. Do not selectively retry cells, increase limits, enable apply, or use the retired push-proxy route. This runbook update does not itself dispatch a workflow; no new model run or apply has occurred as part of this documentation change.
+
+Apply remains disabled.
 
 The full cell-level analysis and reproducible ZIP auditor are in [the cohort audit](results/2026-11-28-manual-factorial-cohort-audit.md) and [the artifact analyzer](analyze_manual_cohort_artifact.py).
 
