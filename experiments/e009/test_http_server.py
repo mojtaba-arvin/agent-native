@@ -665,5 +665,133 @@ class KernelHTTPServerTests(unittest.TestCase):
                 self.assertEqual(headers.get("X-Trace-ID"), headers.get("X-Request-ID"))
                 self.assertEqual(len(self.audit_sink.list_events()), before)
 
+
+    def test_invalid_request_metadata_and_auth_never_construct_trusted_context_or_mutate_state(self):
+        factory_calls = []
+
+        def trusted_context_factory():
+            factory_calls.append("constructed")
+            return make_context("trusted-operator", "tenant-a")
+
+        identity = MemoryIdentityProvider({
+            "factory-token-aaaaaaaaaaaaaaaa": trusted_context_factory,
+        })
+        server = create_server(self.runtime, identity, max_concurrency=8)
+        thread = threading.Thread(
+            target=server.serve_forever,
+            kwargs={"poll_interval": 0.01},
+            daemon=True,
+        )
+        thread.start()
+        previous_base = self.base_url
+        self.base_url = f"http://127.0.0.1:{server.server_port}"
+        try:
+            invalid_trace = self.request(
+                "POST",
+                "/items",
+                body={"name": "Rejected invalid trace"},
+                token="factory-token-aaaaaaaaaaaaaaaa",
+                headers={
+                    "X-Trace-ID": "not-a-uuid",
+                    "Idempotency-Key": "prevalidation-invalid-trace",
+                },
+            )
+            self.assertEqual(invalid_trace[0], 400)
+            self.assertEqual(invalid_trace[2]["error"]["code"], "INVALID_TRACE_ID")
+
+            duplicate_request = (
+                b"POST /items HTTP/1.1\r\n"
+                + f"Host: 127.0.0.1:{server.server_port}\r\n".encode()
+                + b"Authorization: Bearer factory-token-aaaaaaaaaaaaaaaa\r\n"
+                + b"authorization: Bearer factory-token-aaaaaaaaaaaaaaaa\r\n"
+                + b"Content-Type: application/json\r\n"
+                + b"Idempotency-Key: prevalidation-duplicate-auth\r\n"
+                + b"Content-Length: 2\r\nConnection: close\r\n\r\n{}"
+            )
+            with socket.create_connection(("127.0.0.1", server.server_port), timeout=5) as connection:
+                connection.sendall(duplicate_request)
+                connection.shutdown(socket.SHUT_WR)
+                chunks = []
+                while True:
+                    block = connection.recv(65536)
+                    if not block:
+                        break
+                    chunks.append(block)
+            duplicate_response = b"".join(chunks)
+            duplicate_head, _, duplicate_body = duplicate_response.partition(b"\r\n\r\n")
+            duplicate_status = int(duplicate_head.split(b"\r\n", 1)[0].split()[1])
+            self.assertEqual(duplicate_status, 400)
+            self.assertIn("INVALID_HEADERS", duplicate_body.decode("utf-8"))
+
+            missing_auth = self.request(
+                "POST",
+                "/items",
+                body={"name": "Rejected missing auth"},
+                token=None,
+                headers={"Idempotency-Key": "prevalidation-missing-auth"},
+            )
+            invalid_auth = self.request(
+                "POST",
+                "/items",
+                body={"name": "Rejected invalid auth"},
+                token="not-the-configured-token",
+                headers={"Idempotency-Key": "prevalidation-invalid-auth"},
+            )
+            self.assertEqual(missing_auth[0], 401)
+            self.assertEqual(invalid_auth[0], 401)
+            self.assertEqual(factory_calls, [])
+
+            for rejected_name in (
+                "Rejected invalid trace",
+                "Rejected missing auth",
+                "Rejected invalid auth",
+            ):
+                self.assertIsNone(
+                    self.repository.get_item_by_name(
+                        tenant_id="tenant-a",
+                        name=rejected_name,
+                    )
+                )
+
+            accepted = self.request(
+                "POST",
+                "/items",
+                body={"name": "Trusted factory identity"},
+                token="factory-token-aaaaaaaaaaaaaaaa",
+                headers={
+                    "X-Tenant-ID": "tenant-b",
+                    "X-Principal-ID": "attacker",
+                    "X-Capabilities": "admin",
+                    "Idempotency-Key": "prevalidation-trusted-identity",
+                },
+            )
+            self.assertEqual(accepted[0], 201, accepted[2])
+            self.assertEqual(factory_calls, ["constructed"])
+            self.assertIsNotNone(
+                self.repository.get_item_by_name(
+                    tenant_id="tenant-a",
+                    name="Trusted factory identity",
+                )
+            )
+            self.assertIsNone(
+                self.repository.get_item_by_name(
+                    tenant_id="tenant-b",
+                    name="Trusted factory identity",
+                )
+            )
+            events = self.audit_sink.list_events()
+            self.assertTrue(
+                all(
+                    event["principal_id"] in {None, "trusted-operator"}
+                    and event["tenant_id"] in {None, "tenant-a"}
+                    for event in events
+                )
+            )
+        finally:
+            self.base_url = previous_base
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
 if __name__ == "__main__":
     unittest.main()

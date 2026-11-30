@@ -11,9 +11,74 @@ permissions:
   pull-requests: read
 
 jobs:
+  commit-message:
+    name: commit-message
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout trusted base revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+
+      - name: Enumerate the exact PR title and every commit
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const pr = context.payload.pull_request;
+            const { owner, repo } = context.repo;
+            const { data: current } = await github.rest.pulls.get({
+              owner, repo, pull_number: pr.number
+            });
+            if (current.head.sha !== pr.head.sha) {
+              core.setFailed('PR head changed after this event; refusing stale commit-message validation.');
+              return;
+            }
+            const commits = await github.paginate(github.rest.pulls.listCommits, {
+              owner, repo, pull_number: pr.number, per_page: 100
+            });
+            if (!Array.isArray(commits) || commits.length === 0) {
+              core.setFailed('GitHub returned no PR commits; refusing to pass.');
+              return;
+            }
+            if (commits[commits.length - 1].sha !== pr.head.sha) {
+              core.setFailed('Complete PR commit enumeration does not end at the event head SHA.');
+              return;
+            }
+            const payload = {
+              complete: true,
+              title: pr.title,
+              head_sha: pr.head.sha,
+              commits: commits.map(commit => ({
+                sha: commit.sha,
+                message: commit.commit && commit.commit.message,
+                authored_at: commit.commit && commit.commit.author && commit.commit.author.date,
+                author_login: commit.author && commit.author.login,
+                author_type: commit.author && commit.author.type
+              }))
+            };
+            fs.writeFileSync('commit-message-payload.json', JSON.stringify(payload));
+
+      - name: Validate PR title and all PR commit subjects
+        run: python3 scripts/check_commit_message.py --payload-file commit-message-payload.json
+
   gate:
+    needs: commit-message
+    if: always()
     runs-on: ubuntu-latest
     steps:
+      - name: Require successful commit-message validation
+        if: needs.commit-message.result != 'success'
+        run: |
+          echo "commit-message result: ${{ needs.commit-message.result }}"
+          exit 1
+
       - name: Checkout base branch (for task_gate.py)
         uses: actions/checkout@v4
         with:
