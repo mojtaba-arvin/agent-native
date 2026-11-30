@@ -52,6 +52,7 @@ For either candidate, require:
 
 ## Existing work
 
+- [Issue #8](https://github.com/mojtaba-arvin/agent-native/issues/8): four-substrate runtime exploration; deferred from v0.1 T02.
 - [Issue #478](https://github.com/mojtaba-arvin/agent-native/issues/478): WASI P2 durable adapter.
 - [Issue #479](https://github.com/mojtaba-arvin/agent-native/issues/479): BEAM/OTP durable adapter.
 - [Issue #480](https://github.com/mojtaba-arvin/agent-native/issues/480): shared four-candidate trace conformance runner.
