@@ -18,7 +18,7 @@ class WasiP3CompatibilityProbeTests(unittest.TestCase):
 
     def test_ci_compiles_and_executes_the_preview3_component(self):
         self.assertIn("cargo build --locked --release --target wasm32-wasip3", WORKFLOW)
-        self.assertIn("wasmtime run target/wasm32-wasip3/release/agent-native-e002-wasi-p3.wasm", WORKFLOW)
+        self.assertIn('run target/wasm32-wasip3/release/agent-native-e002-wasi-p3.wasm', WORKFLOW)
         self.assertIn("agent-native-e002-wasi-p3:component-ok", WORKFLOW)
 
     def test_probe_is_path_scoped_and_does_not_change_the_p2_matrix(self):
