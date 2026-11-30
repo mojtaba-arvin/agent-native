@@ -1,9 +1,25 @@
 # E-007 — Manual factorial pilot operator runbook
 
-**Status:** the historical one-shot push-proxy route is retired. The frozen factorial manifest is prepared for the current manual workflow dispatch; it has not been run.  
+**Status:** the historical one-shot push-proxy route is retired. The frozen factorial manifest remains unchanged. One manual cohort attempt ran on 28 November 2026 and aborted after cells C and A; the four-cell factorial is incomplete.  
 **Canonical workflow:** [Agent Native CI](../../.github/workflows/ci.yml) — the E-007 lane is entered only by `workflow_dispatch` with `model_suite=e007`.  
 **Required dispatch ref:** `research/reboot-core`.  
 **Evidence class:** exploratory CPU-only model diagnostic; it does **not** satisfy M3 decision-grade acceptance.
+
+
+## Latest manual execution and current gate (30 November 2026)
+
+The canonical manual preflight and one model attempt have now been exercised:
+
+- Workflow: [Agent Native CI run 46186628502](https://github.com/mojtaba-arvin/agent-native/actions/runs/46186628502), dispatched with `workflow_dispatch`, ref `research/reboot-core`, and `model_suite=e007`.
+- Artifact: [15281728768](https://github.com/mojtaba-arvin/agent-native/actions/runs/46186628502/artifacts/15281728768); immutable ZIP SHA-256 `276b7ef750bfb7b6b9fa65b0627f5bf68cefbea0dcd7ad2dca305633b643b944`.
+- The exact manifest validator, shell syntax, deterministic E-007/E-009 preflight, Ollama installation, and Qwen3 pull passed.
+- Cell C completed inspect → propose → validate → plan with one stable change-set hash, six preserved base operations, and a valid plan reporting `will_mutate=false` and `will_deploy=false`.
+- Cell A failed with provider HTTP 500 and incomplete `service.propose` JSON at the per-request 2,048-token generation boundary. The cohort aborted before D and B.
+- Raw traces contain no `service.apply` request; no apply or deployment occurred.
+
+This was a partial attempt, not a completed matched cohort, not M3 acceptance, and not statistical evidence. Do not dispatch another unchanged A–D cohort yet. Keep the manifest, settings, budgets, and C-A-D-B order frozen. First complete a separately scoped deterministic investigation of prompt/tool-schema agreement and the per-request generation boundary, capture complete provider/server diagnostics and provenance, and preregister any changed diagnostic or design. Do not increase budgets or add runner-side validation to the model-invoked lifecycle arm. Apply remains disabled.
+
+The full cell-level analysis and reproducible ZIP auditor are in [the cohort audit](results/2026-11-28-manual-factorial-cohort-audit.md) and [the artifact analyzer](analyze_manual_cohort_artifact.py).
 
 ## Purpose and execution boundary
 
