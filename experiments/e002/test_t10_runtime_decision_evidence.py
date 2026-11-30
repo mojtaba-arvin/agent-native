@@ -23,9 +23,9 @@ class T10RuntimeDecisionEvidenceTests(unittest.TestCase):
         self.assertIn("no runtime is selected", self.matrix_lower)
 
     def test_diagnostic_probe_is_not_promoted_to_product_evidence(self):
-        self.assertIn("not decision-grade", self.report_lower)
+        self.assertIn("decision-grade assessment", self.report_lower)
         self.assertIn("not measured", self.report_lower)
-        self.assertIn("shared-host", self.report_lower)
+        self.assertIn("shared github-hosted", self.report_lower)
         self.assertIn("closed-loop", self.report_lower)
 
     def test_matrix_points_to_canonical_t10_audit(self):
