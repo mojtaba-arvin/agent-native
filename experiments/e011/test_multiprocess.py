@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import multiprocessing
+import os
 import tempfile
 import unittest
 from concurrent.futures import ProcessPoolExecutor
@@ -11,8 +12,20 @@ from urllib.error import URLError
 from multiprocess import effect_count, invoke, start_receiver
 
 
+_CLIENT_BARRIER = None
+
+
+def _initialize_duplicate_client(barrier):
+    global _CLIENT_BARRIER
+    _CLIENT_BARRIER = barrier
+
+
 def _invoke_duplicate_from_client_process(base_url: str):
-    return invoke(
+    # Hold each wave until all 12 distinct workers have arrived. This proves
+    # the pool actually uses 12 independent client processes, not merely a
+    # process-pool API whose short tasks might be consumed by fewer workers.
+    _CLIENT_BARRIER.wait(timeout=15)
+    return os.getpid(), invoke(
         base_url,
         tenant="tenant-a",
         operation="ledger.post",
@@ -50,18 +63,27 @@ class MultiProcessFailureModelTests(unittest.TestCase):
         )
 
     def test_concurrent_duplicate_requests_from_independent_clients_apply_once(self):
-        # Each worker is a separately spawned client process; the receiver is
-        # another process. Threads would not prove cross-process contention.
+        # Twelve synchronized client processes contend against a separately
+        # spawned receiver. Threads cannot prove cross-process contention.
         context = multiprocessing.get_context("spawn")
-        with ProcessPoolExecutor(max_workers=12, mp_context=context) as pool:
+        barrier = context.Barrier(12)
+        with ProcessPoolExecutor(
+            max_workers=12,
+            mp_context=context,
+            initializer=_initialize_duplicate_client,
+            initargs=(barrier,),
+        ) as pool:
             responses = list(pool.map(
                 _invoke_duplicate_from_client_process,
                 [self.url] * 24,
             ))
-        self.assertEqual({status for status, _ in responses}, {200})
-        self.assertEqual(len({body["effect_id"] for _, body in responses}), 1)
-        self.assertEqual(sum(not body["replayed"] for _, body in responses), 1)
-        self.assertEqual(sum(body["replayed"] for _, body in responses), 23)
+        process_ids = {process_id for process_id, _ in responses}
+        results = [response for _, response in responses]
+        self.assertEqual(len(process_ids), 12)
+        self.assertEqual({status for status, _ in results}, {200})
+        self.assertEqual(len({body["effect_id"] for _, body in results}), 1)
+        self.assertEqual(sum(not body["replayed"] for _, body in results), 1)
+        self.assertEqual(sum(body["replayed"] for _, body in results), 23)
         self.assertEqual(effect_count(self.db_path), 1)
 
     def test_same_key_with_different_payload_is_conflict(self):
