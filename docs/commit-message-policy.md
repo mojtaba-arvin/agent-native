@@ -81,7 +81,7 @@ A `BREAKING CHANGE:` footer without the header marker, or a marker without a non
 
 The repository's active integration ruleset permits squash and rebase merges. Validate every PR title because it may become the squash commit subject. Validate every commit subject in the PR as well. A title edit or new commit triggers the validation workflow again.
 
-The dedicated `commit-message` job runs on `pull_request_target`, checks out only the trusted base SHA, and reads PR metadata/commit messages through the read-only GitHub API. It does not execute PR code. API errors, an empty/truncated commit list, a stale event head, or missing commit metadata fail closed.
+The dedicated `commit-message` job runs on `pull_request_target`, checks out the current trusted target-branch ref (not an old base SHA recorded when a long-lived PR was opened), and reads PR metadata/commit messages through the read-only GitHub API. It does not execute PR code. API errors, an empty/truncated commit list, a stale event head, or missing commit metadata fail closed.
 
 The required aggregate `gate` depends on `commit-message` and fails if the dependency fails or is skipped. The active `Protect research/reboot-core` ruleset requires `gate` and `acceptance`; therefore commit-message validation is required-at-merge through the aggregate `gate`, not through a separately required check context.
 
