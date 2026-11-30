@@ -46,8 +46,9 @@ jobs:
           echo "5db0ca8e838ab95a51ba9acdf11f42888bcd0092dda45a86129ae540c4fa952c  $archive" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/wasmtime"
           tar -xJf "$archive" -C "$RUNNER_TEMP/wasmtime"
-          wasmtime_bin="$(find "$RUNNER_TEMP/wasmtime" -type f -name wasmtime -perm -111 -print -quit)"
+          wasmtime_bin="$(find "$RUNNER_TEMP/wasmtime" -name wasmtime -print -quit)"
           test -n "$wasmtime_bin"
+          chmod +x "$wasmtime_bin"
           "$wasmtime_bin" --version | grep -Fx "wasmtime 50.0.2"
           echo "WASMTIME_BIN=$wasmtime_bin" >> "$GITHUB_ENV"
       - name: Build stable Rust WASI P3 command component
