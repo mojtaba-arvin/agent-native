@@ -1,0 +1,62 @@
+name: WASI Preview 3 compatibility
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/wasi-p3-compatibility.yml"
+      - "experiments/e002/wasi-p3/**"
+      - "experiments/e002/test_wasi_p3_compatibility.py"
+      - "research/issue-451-wasi-preview3-compatibility.md"
+  push:
+    branches:
+      - "research/**"
+    paths:
+      - ".github/workflows/wasi-p3-compatibility.yml"
+      - "experiments/e002/wasi-p3/**"
+      - "experiments/e002/test_wasi_p3_compatibility.py"
+      - "research/issue-451-wasi-preview3-compatibility.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wasi-p3-compatibility-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  compile-and-run:
+    name: Rust 1.100.1 + Wasmtime 50.0.2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          targets: wasm32-wasip3
+      - name: Install and verify pinned Wasmtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/wasmtime-v50.0.2-x86_64-linux.tar.xz"
+          curl --fail --location --silent --show-error \
+            https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.2/wasmtime-v50.0.2-x86_64-linux.tar.xz \
+            --output "$archive"
+          echo "5db0ca8e838ab95a51ba9acdf11f42888bcd0092dda45a86129ae540c4fa952c  $archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/wasmtime"
+          tar -xJf "$archive" -C "$RUNNER_TEMP/wasmtime"
+          wasmtime_bin="$(find "$RUNNER_TEMP/wasmtime" -type f -name wasmtime -perm -111 -print -quit)"
+          test -n "$wasmtime_bin"
+          "$wasmtime_bin" --version | grep -Fx "wasmtime 50.0.2"
+          echo "WASMTIME_BIN=$wasmtime_bin" >> "$GITHUB_ENV"
+      - name: Build stable Rust WASI P3 command component
+        working-directory: experiments/e002/wasi-p3
+        run: cargo build --locked --release --target wasm32-wasip3
+      - name: Execute component with pinned Wasmtime
+        working-directory: experiments/e002/wasi-p3
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$("$WASMTIME_BIN" run target/wasm32-wasip3/release/agent-native-e002-wasi-p3.wasm)"
+          printf '%s\n' "$output"
+          test "$output" = "agent-native-e002-wasi-p3:component-ok"
