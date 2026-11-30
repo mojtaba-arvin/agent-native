@@ -1,6 +1,6 @@
 # E-005 protocol evaluation plan
 
-Status: preregistered evaluation design; no agent cohort has been run by this change.
+Status: four independent in-process wire adapters and deterministic adapter-contract tests are implemented; no agent cohort or live transport has been run by this change.
 
 ## Scope and invariants
 
@@ -19,7 +19,7 @@ All variants must call the same reference dispatcher and use the same service fi
 | MCP-compatible | MCP `tools/list` and `tools/call` envelopes, with tool name and arguments | `tools/list` exposes compact metadata; schema details can be returned through the same declared tool-discovery operation | MCP content/result plus structured diagnostic metadata; preserve request correlation | Compatibility adapter only; do not claim a live MCP server or transport exists |
 | CLI workflow | Structured argv vector and stdin/stdout JSON records; never a shell command string | `help/list` summary and `describe TOOL` schema | JSON result and stable exit/diagnostic mapping | Invoke a fixed in-process adapter; no subprocess, shell, or arbitrary command execution |
 
-The machine-readable examples in `protocols.json` are wire-shape fixtures, not implementations of four production transports. JSON-RPC and MCP are intentionally separate candidates: MCP is evaluated as a tool protocol with its own discovery and content conventions, not merely relabelled JSON-RPC.
+The machine-readable examples in `protocols.json` remain wire-shape fixtures. The in-process adapters in `adapters.py` now independently parse and map native-tool, JSON-RPC 2.0, MCP-compatible, and fixed-argv CLI requests to the same trusted dispatcher; `test_protocol_adapters.py` verifies equivalent semantics, correlation, error mapping, discovery, disabled apply, and fail-closed envelope handling. These are executable adapter contracts, not live provider transports, an MCP server, or a production CLI binary. JSON-RPC and MCP remain separate candidates: MCP has its own discovery and content-result conventions, not merely a relabelled JSON-RPC response.
 
 ## Task cohorts
 
