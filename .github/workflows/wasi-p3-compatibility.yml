@@ -46,7 +46,7 @@ jobs:
           echo "5db0ca8e838ab95a51ba9acdf11f42888bcd0092dda45a86129ae540c4fa952c  $archive" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/wasmtime"
           tar -xJf "$archive" -C "$RUNNER_TEMP/wasmtime"
-          wasmtime_bin="$(find "$RUNNER_TEMP/wasmtime" \\( -type f -o -type l \\) -name wasmtime -print -quit)"
+          wasmtime_bin="$(find "$RUNNER_TEMP/wasmtime" -type f -name wasmtime -print -quit)"
           test -n "$wasmtime_bin"
           chmod +x "$wasmtime_bin"
           version_output="$("$wasmtime_bin" --version)"
