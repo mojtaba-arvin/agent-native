@@ -3,6 +3,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 DOC = ROOT / "SUPERIORITY.md"
+RESEARCH_PLAN = ROOT / "experiments" / "e007" / "superiority_evaluation_plan.md"
 
 
 class SuperiorityEvaluationContractTests(unittest.TestCase):
@@ -32,6 +33,12 @@ class SuperiorityEvaluationContractTests(unittest.TestCase):
         self.assertIn("Issue #2", self.text)
         self.assertIn("Issue #15", self.text)
         self.assertIn("T02", self.text)
+
+    def test_research_plan_is_not_an_executed_benchmark(self):
+        plan = RESEARCH_PLAN.read_text(encoding="utf-8")
+        self.assertIn("research artifact, not an executed benchmark", plan)
+        self.assertIn("Preregistration required before execution", plan)
+        self.assertIn("no product superiority", plan)
 
     def test_no_unmeasured_superiority_claim_is_made(self):
         self.assertIn("This is a hypothesis, not a result", self.text)
