@@ -42,6 +42,35 @@ class CommitMessageValidationTests(unittest.TestCase):
         self.assertTrue(validate_message("feat(api): remove old field\n\nBREAKING CHANGE: use new field"))
         self.assertTrue(validate_message("feat(api)!: remove old field\n\nBREAKING CHANGE:"))
 
+    def test_invalid_pr_title_fails_even_when_all_commit_subjects_are_valid(self):
+        payload = {
+            "complete": True,
+            "head_sha": "a" * 40,
+            "title": "WIP update",
+            "commits": [
+                record("a" * 40, "feat(api): add a stable contract", "2026-12-01T00:01:00Z"),
+            ],
+        }
+        errors, checked, legacy = validate_payload(payload)
+        self.assertEqual(checked, 1)
+        self.assertEqual(legacy, 0)
+        self.assertTrue(any("PR title" in error for error in errors))
+
+    def test_valid_title_and_all_commit_subjects_pass(self):
+        payload = {
+            "complete": True,
+            "head_sha": "b" * 40,
+            "title": "fix(e009): preserve absolute request deadline",
+            "commits": [
+                record("a" * 40, "feat(e009): add deadline propagation", "2026-12-01T00:01:00Z"),
+                record("b" * 40, "test(e009): cover exact expiry", "2026-12-01T00:02:00Z"),
+            ],
+        }
+        errors, checked, legacy = validate_payload(payload)
+        self.assertEqual(errors, [])
+        self.assertEqual(checked, 2)
+        self.assertEqual(legacy, 0)
+
     def test_payload_validates_title_and_every_new_commit_not_only_head(self):
         payload = {
             "complete": True,
