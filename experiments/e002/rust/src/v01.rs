@@ -139,16 +139,6 @@ pub trait AuditClock {
     fn now_rfc3339(&self) -> String;
 }
 
-pub struct SystemAuditClock;
-
-impl AuditClock for SystemAuditClock {
-    fn now_rfc3339(&self) -> String {
-        // The production adapter supplies the database-generated UTC timestamp.
-        // This stable placeholder is only a request to the adapter to stamp commit
-        // time; it is never interpreted as an actual wall-clock observation.
-        "database_commit_timestamp".to_owned()
-    }
-}
 
 struct ParsedInput(Value);
 
@@ -417,7 +407,7 @@ fn finalize(
     mut stages: Vec<&'static str>,
     authz_reason: Option<String>,
     validation_error: Option<String>,
-    mut execution_error: Option<String>,
+    execution_error: Option<String>,
     mut response_status: u16,
     mut response_body: Value,
     effect: Option<DurableEffect>,
@@ -437,7 +427,6 @@ fn finalize(
     if store.commit_final(&record, effect.as_ref()).is_err() {
         if state.validation_result == "pass" {
             state.execution_outcome = "failed";
-            execution_error = Some("AUDIT_UNAVAILABLE".to_owned());
         }
         state.audit_written_at = None;
         response_status = 500;
