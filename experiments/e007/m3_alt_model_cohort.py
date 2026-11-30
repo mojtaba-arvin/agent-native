@@ -72,20 +72,25 @@ def collect(args: argparse.Namespace) -> int:
     candidates = read_json(args.candidates)
     if candidates.get("schema_version") != 2 or candidates.get("status") != "bootstrap_pending":
         raise ValueError("alternative_candidate_manifest_invalid")
-    disk = shutil.disk_usage(args.model_dir)
-    mem_total = None
-    for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
-        if line.startswith("MemTotal:"):
-            mem_total = int(line.split()[1]) * 1024
-            break
-    runner = {
-        "os": platform.platform(),
-        "architecture": platform.machine(),
-        "logical_cpu_count": os.cpu_count(),
-        "memory_total_bytes": mem_total,
-        "model_disk_total_bytes": disk.total,
-        "model_disk_free_bytes": disk.free,
-    }
+    if getattr(args, "runner_info", None):
+        # The workflow measures the host runner before entering the constrained
+        # evidence container; /proc/meminfo inside that container is not host capacity.
+        runner = read_json(args.runner_info)
+    else:
+        disk = shutil.disk_usage(args.model_dir)
+        mem_total = None
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemTotal:"):
+                mem_total = int(line.split()[1]) * 1024
+                break
+        runner = {
+            "os": platform.platform(),
+            "architecture": platform.machine(),
+            "logical_cpu_count": os.cpu_count(),
+            "memory_total_bytes": mem_total,
+            "model_disk_total_bytes": disk.total,
+            "model_disk_free_bytes": disk.free,
+        }
     models = []
     for item in candidates["models"]:
         details = args.details_dir / (hashlib.sha256(item["tag"].encode()).hexdigest() + ".json")
@@ -226,6 +231,7 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--ollama-version", required=True)
         if command == "collect":
             p.add_argument("--observed-at", required=True)
+            p.add_argument("--runner-info", type=Path)
         else:
             p.add_argument("--lock", type=Path, required=True)
     p = sub.add_parser("seal")
