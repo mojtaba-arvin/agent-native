@@ -327,7 +327,7 @@ jobs:
         working-directory: experiments/e002/beam
       - name: E-002 PostgreSQL storage and cross-engine parity
         run: |
-          python -m unittest experiments.e002.test_t11_production_readiness_audit -v
+          python -m unittest discover -s research/t11_audit_tests -p 'test*.py' -v
           python -m pip install "psycopg[binary]==3.2.9"
           python -m unittest discover -s experiments/e002 -p "test_postgres_reference_adapter.py" -v
           python -m unittest discover -s experiments/e002 -p "test_cross_engine_trace_parity.py" -v
