@@ -91,6 +91,36 @@ class M3007WorkflowContractTests(unittest.TestCase):
         self.assertIn("GITHUB_EVENT_NAME", guard)
         self.assertIn("workflow_dispatch", guard)
 
+    def test_push_trigger_has_no_path_filter(self):
+        push = re.search(
+            r"(?ms)^  push:\\n(.*?)(?=^  workflow_dispatch:)",
+            trigger_block(self.source),
+        )
+        self.assertIsNotNone(push, "push trigger must exist")
+        block = push.group(1)
+        self.assertIn('"research/**"', block)
+        self.assertNotIn("paths:", block)
+
+    def test_manual_cohort_gate_checks_event_branch_and_guard(self):
+        block = job_block(self.source, "cohort")
+        self.assertIn("needs: [static-validation, guard]", block)
+        self.assertIn("github.event_name == 'workflow_dispatch'", block)
+        self.assertIn("github.ref == 'refs/heads/research/reboot-core'", block)
+        self.assertIn("needs.guard.outputs.allowed == 'true'", block)
+
+    def test_legacy_feasibility_does_not_watch_shared_smoke_harness(self):
+        legacy = (ROOT / ".github" / "workflows" / "m3-model-feasibility.yml").read_text(
+            encoding="utf-8"
+        )
+        push = re.search(r"(?ms)^  push:\\n(.*?)(?=^  workflow_dispatch:)", legacy)
+        self.assertIsNotNone(push, "legacy push trigger must exist")
+        block = push.group(1)
+        self.assertIn("experiments/e007/model_candidates.json", block)
+        self.assertIn("experiments/e007/model-lock.json", block)
+        self.assertIn("experiments/e009/local_agent.py", block)
+        self.assertIn("experiments/e009/agent_gateway.py", block)
+        self.assertNotIn("m3_model_smoke.py", block)
+
 
 if __name__ == "__main__":
     unittest.main()
