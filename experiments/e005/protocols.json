@@ -1,46 +1,165 @@
 {
   "experiment": "E-005",
-  "status": "fixture_only_no_protocol_selected",
+  "status": "adapter_contracts_implemented_agent_cohorts_pending",
   "protocols": [
     {
       "id": "structured_native",
       "description": "Provider-native function/tool definition and typed arguments",
-      "request": {"name": "service.inspect", "arguments": {"service_id": "catalog"}},
-      "response": {"ok": true, "result": {"revision": "sha256:fixture"}},
-      "discovery": {"name": "interface.describe", "arguments": {}}
+      "request": {
+        "name": "service.inspect",
+        "arguments": {
+          "service_id": "catalog"
+        }
+      },
+      "response": {
+        "ok": true,
+        "result": {
+          "revision": "sha256:fixture"
+        }
+      },
+      "discovery": {
+        "name": "interface.describe",
+        "arguments": {}
+      }
     },
     {
       "id": "json_rpc",
       "description": "JSON-RPC 2.0 request/response envelope",
-      "request": {"jsonrpc": "2.0", "id": "r-1", "method": "tools/call", "params": {"name": "service.inspect", "arguments": {"service_id": "catalog"}}},
-      "response": {"jsonrpc": "2.0", "id": "r-1", "result": {"ok": true, "result": {"revision": "sha256:fixture"}}},
-      "discovery": {"jsonrpc": "2.0", "id": "d-1", "method": "tools/list", "params": {}}
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "r-1",
+        "method": "tools/call",
+        "params": {
+          "name": "service.inspect",
+          "arguments": {
+            "service_id": "catalog"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "r-1",
+        "result": {
+          "ok": true,
+          "result": {
+            "revision": "sha256:fixture"
+          }
+        }
+      },
+      "discovery": {
+        "jsonrpc": "2.0",
+        "id": "d-1",
+        "method": "tools/list",
+        "params": {}
+      }
     },
     {
       "id": "mcp_compatible",
       "description": "MCP-style tools/list and tools/call with content result",
-      "request": {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "service.inspect", "arguments": {"service_id": "catalog"}}},
-      "response": {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": "{\"ok\":true}"}], "isError": false}},
-      "discovery": {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+          "name": "service.inspect",
+          "arguments": {
+            "service_id": "catalog"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"ok\":true}"
+            }
+          ],
+          "isError": false
+        }
+      },
+      "discovery": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/list",
+        "params": {}
+      }
     },
     {
       "id": "cli_workflow",
       "description": "Fixed argv vector and JSON stdin/stdout; never shell text",
-      "request": {"argv": ["agent-native", "tool", "service.inspect", "--json"], "stdin": {"service_id": "catalog"}},
-      "response": {"exit_code": 0, "stdout_json": {"ok": true, "result": {"revision": "sha256:fixture"}}},
-      "discovery": {"argv": ["agent-native", "tools", "list", "--compact"]}
+      "request": {
+        "argv": [
+          "agent-native",
+          "tool",
+          "service.inspect",
+          "--json"
+        ],
+        "stdin": {
+          "service_id": "catalog"
+        }
+      },
+      "response": {
+        "exit_code": 0,
+        "stdout_json": {
+          "ok": true,
+          "result": {
+            "revision": "sha256:fixture"
+          }
+        }
+      },
+      "discovery": {
+        "argv": [
+          "agent-native",
+          "tools",
+          "list",
+          "--compact"
+        ]
+      }
     }
   ],
   "semantic_contract": {
-    "dispatcher_tools": ["interface.describe", "service.inspect", "service.propose", "service.validate", "service.plan"],
+    "dispatcher_tools": [
+      "interface.describe",
+      "service.inspect",
+      "service.propose",
+      "service.validate",
+      "service.plan"
+    ],
     "disabled_negative_control": "service.apply",
     "same_fixture_and_oracle": true,
     "same_task_and_budget_within_pair": true,
     "adapter_must_not_add_capabilities": true,
     "cli_argv_is_data_not_shell": true
   },
-  "disclosure_sizes": [6, 32, 128, 512],
-  "cohorts": ["constrained", "general", "advanced"],
-  "metrics": ["input_tokens", "output_tokens", "tool_calls", "wall_time_ms", "repair_loops", "task_completion", "human_intervention"],
-  "protocol_selection": null
+  "disclosure_sizes": [
+    6,
+    32,
+    128,
+    512
+  ],
+  "cohorts": [
+    "constrained",
+    "general",
+    "advanced"
+  ],
+  "metrics": [
+    "input_tokens",
+    "output_tokens",
+    "tool_calls",
+    "wall_time_ms",
+    "repair_loops",
+    "task_completion",
+    "human_intervention"
+  ],
+  "protocol_selection": null,
+  "adapter_implementation": {
+    "module": "experiments/e005/adapters.py",
+    "tests": "experiments/e005/test_protocol_adapters.py",
+    "boundary": "independent in-process wire adapters over one trusted AgentInterface dispatcher",
+    "live_transports": false,
+    "protocol_selection": null
+  }
 }
