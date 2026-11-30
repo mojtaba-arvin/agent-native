@@ -13,6 +13,7 @@ class WasiP3CompatibilityProbeTests(unittest.TestCase):
         self.assertIn("dtolnay/rust-toolchain@1.100.0", WORKFLOW)
         self.assertIn("rustup toolchain install 1.100.1 --profile minimal --target wasm32-wasip3", WORKFLOW)
         self.assertIn("wasmtime-v50.0.2-x86_64-linux.tar.xz", WORKFLOW)
+        self.assertIn('[[ "$WASMTIME_VERSION_OUTPUT" == "wasmtime 50.0.2"* ]]', WORKFLOW)
         self.assertIn("5db0ca8e838ab95a51ba9acdf11f42888bcd0092dda45a86129ae540c4fa952c", WORKFLOW)
 
     def test_ci_compiles_and_executes_the_preview3_component(self):
