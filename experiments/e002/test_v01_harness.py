@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+import sys
+import unittest
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from v01_conformance import assert_conformant, violations
+from v01_workload import generate_schedule, load_spec
+
+
+class V01WorkloadTests(unittest.TestCase):
+    def test_registered_5000_request_mix_and_denial_balance(self):
+        schedule = generate_schedule(5000, seed="acceptance-seed")
+        self.assertEqual(Counter(item["request_class"] for item in schedule), {
+            "authorized_read": 3000,
+            "validate_plan": 1000,
+            "durable_job_admission": 500,
+            "expected_denial": 500,
+        })
+        denials = [item["denial_variant"] for item in schedule if item["request_class"] == "expected_denial"]
+        self.assertEqual(denials.count("missing_capability"), 250)
+        self.assertEqual(denials.count("tenant_mismatch"), 250)
+
+    def test_schedule_is_stable_for_same_seed_and_changes_for_other_seed(self):
+        self.assertEqual(
+            generate_schedule(100, seed="seed-a"),
+            generate_schedule(100, seed="seed-a"),
+        )
+        self.assertNotEqual(
+            generate_schedule(100, seed="seed-a"),
+            generate_schedule(100, seed="seed-b"),
+        )
+
+    def test_schedule_rejects_non_cycle_request_count_and_empty_seed(self):
+        with self.assertRaisesRegex(ValueError, "multiple_of_ten"):
+            generate_schedule(11, seed="seed")
+        with self.assertRaisesRegex(ValueError, "non_empty_string"):
+            generate_schedule(10, seed=" ")
+
+    def test_generator_reads_the_proposed_machine_contract(self):
+        self.assertEqual(load_spec()["spec_id"], "agent-native.v0.1.rust-go.control-plane")
+
+
+class V01ConformanceTests(unittest.TestCase):
+    def valid_observation(self):
+        state = {
+            "request_id": "req-1",
+            "principal_id": "principal-1",
+            "tenant_id": "tenant-1",
+            "route": "POST /control/validate-plan",
+            "authz_decision": "allow",
+            "validation_result": "fail",
+            "admission_outcome": "rejected_validation",
+            "execution_outcome": "not_executed",
+            "audit_written_at": "2026-11-30T00:00:00Z",
+        }
+        record = {**state, "committed": True}
+        return {
+            "state": state,
+            "stage_events": [
+                "bounded_parse", "principal_resolution", "authorization",
+                "validation", "single_durable_audit", "response",
+            ],
+            "audit_records": [record],
+            "audit_commit_acknowledged": True,
+            "response_sent": True,
+        }
+
+    def test_valid_authorized_validation_failure_is_conformant(self):
+        assert_conformant(self.valid_observation())
+
+    def test_denial_must_skip_validation(self):
+        observation = self.valid_observation()
+        observation["state"]["authz_decision"] = "deny"
+        observation["state"]["validation_result"] = "fail"
+        self.assertIn("validation_must_be_skipped_without_authorization_allow", violations(observation))
+
+    def test_duplicate_or_uncommitted_audit_is_rejected(self):
+        observation = self.valid_observation()
+        observation["audit_records"].append(dict(observation["audit_records"][0]))
+        self.assertIn("exactly_one_final_audit_record_required", violations(observation))
+        observation = self.valid_observation()
+        observation["audit_records"][0]["committed"] = False
+        self.assertIn("audit_record_not_durably_committed", violations(observation))
+
+    def test_response_before_audit_is_rejected(self):
+        observation = self.valid_observation()
+        observation["stage_events"] = ["bounded_parse", "response", "single_durable_audit"]
+        self.assertIn("response_must_follow_final_audit", violations(observation))
+
+    def test_validation_failure_cannot_execute_handler(self):
+        observation = self.valid_observation()
+        observation["state"]["execution_outcome"] = "completed"
+        self.assertIn("handler_must_not_execute_after_validation_failure", violations(observation))
+
+
+if __name__ == "__main__":
+    unittest.main()
