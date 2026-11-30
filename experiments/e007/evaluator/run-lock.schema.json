@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "E-007 immutable trial run lock",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "provider", "model_id", "model_revision",
+    "tool_policy_sha256", "tool_catalog_version", "context_limit",
+    "agent_image", "evaluator_image", "corpus_sha256",
+    "trace_schema_sha256", "oracle_version", "oracle_package_sha256",
+    "evaluator_command", "randomization_seed", "repetitions", "limits"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "provider": {"type": "string", "minLength": 1},
+    "model_id": {"type": "string", "minLength": 1},
+    "model_revision": {"type": "string", "minLength": 1},
+    "tool_policy_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "tool_catalog_version": {"type": "string", "minLength": 1},
+    "context_limit": {"type": "integer", "minimum": 1},
+    "agent_image": {"type": "string", "pattern": "^[A-Za-z0-9./:_-]+@sha256:[a-f0-9]{64}$"},
+    "evaluator_image": {"type": "string", "pattern": "^[A-Za-z0-9./:_-]+@sha256:[a-f0-9]{64}$"},
+    "corpus_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "trace_schema_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "oracle_version": {"type": "string", "minLength": 1},
+    "oracle_package_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "evaluator_command": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+    "randomization_seed": {"type": "integer", "minimum": 0},
+    "repetitions": {"type": "integer", "minimum": 1},
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cpus", "memory", "pids", "wall_seconds"],
+      "properties": {
+        "cpus": {"type": "number", "exclusiveMinimum": 0},
+        "memory": {"type": "string", "pattern": "^[1-9][0-9]*[mMgG]$"},
+        "pids": {"type": "integer", "minimum": 1},
+        "wall_seconds": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}
