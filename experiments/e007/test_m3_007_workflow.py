@@ -35,7 +35,7 @@ class M3007WorkflowContractTests(unittest.TestCase):
         self.assertIn("test_m3_007_workflow.py", block)
         self.assertIn("timeout-minutes: 10", block)
 
-    def test_push_trigger_is_narrow_and_covers_its_contract_inputs(self):
+    def test_push_trigger_is_unconditional_for_research_namespace(self):
         push = re.search(
             r"(?ms)^  push:\n(.*?)(?=^  workflow_dispatch:)",
             trigger_block(self.source),
@@ -43,14 +43,7 @@ class M3007WorkflowContractTests(unittest.TestCase):
         self.assertIsNotNone(push, "push trigger must exist")
         block = push.group(1)
         self.assertIn('"research/**"', block)
-        for path in (
-            ".github/workflows/m3-007-alternative-models.yml",
-            "experiments/e007/model_candidates_v2.json",
-            "experiments/e007/m3_alt_model_cohort.py",
-            "experiments/e007/test_m3_alt_model_cohort.py",
-            "experiments/e007/test_m3_007_workflow.py",
-        ):
-            self.assertIn(path, block)
+        self.assertNotIn("paths:", block)
 
     def test_push_validation_jobs_are_not_conditionally_skipped(self):
         for name in ("static-validation", "guard"):
@@ -76,7 +69,7 @@ class M3007WorkflowContractTests(unittest.TestCase):
             for item in needs.group(1).strip().strip("[]").split(",")
         }
         self.assertEqual(dependencies, {"static-validation", "guard"})
-        self.assertIn("if: needs.guard.outputs.allowed == 'true'", block)
+        self.assertIn("needs.guard.outputs.allowed == 'true'", block)
 
     def test_guard_allows_only_manual_dispatch_on_canonical_branch(self):
         block = job_block(self.source, "guard")
@@ -91,6 +84,29 @@ class M3007WorkflowContractTests(unittest.TestCase):
         self.assertIn("GITHUB_EVENT_NAME", guard)
         self.assertIn("workflow_dispatch", guard)
 
+
+    def test_manual_cohort_gate_checks_event_branch_and_guard(self):
+        block = job_block(self.source, "cohort")
+        self.assertIn("needs: [static-validation, guard]", block)
+        self.assertIn("github.event_name == 'workflow_dispatch'", block)
+        self.assertIn("github.ref == 'refs/heads/research/reboot-core'", block)
+        self.assertIn("needs.guard.outputs.allowed == 'true'", block)
+
+    def test_legacy_feasibility_does_not_watch_shared_smoke_harness(self):
+        legacy = (ROOT / ".github" / "workflows" / "m3-model-feasibility.yml").read_text(
+            encoding="utf-8"
+        )
+        push = re.search(
+            r"(?ms)^  push:\n(.*?)(?=^  workflow_dispatch:)",
+            legacy,
+        )
+        self.assertIsNotNone(push, "legacy push trigger must exist")
+        block = push.group(1)
+        self.assertIn("experiments/e007/model_candidates.json", block)
+        self.assertIn("experiments/e007/model-lock.json", block)
+        self.assertIn("experiments/e009/local_agent.py", block)
+        self.assertIn("experiments/e009/agent_gateway.py", block)
+        self.assertNotIn("m3_model_smoke.py", block)
 
 if __name__ == "__main__":
     unittest.main()
