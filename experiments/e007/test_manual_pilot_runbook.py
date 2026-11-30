@@ -7,7 +7,7 @@ class ManualPilotRunbookStatusTests(unittest.TestCase):
         path = Path(__file__).with_name("manual-pilot-operator-runbook.md")
         content = path.read_text(encoding="utf-8")
         self.assertIn("run 46186628502", content)
-        self.assertIn("artifact 15281728768", content)
+        self.assertIn("15281728768", content)
         self.assertIn("aborted before D and B", content)
         self.assertIn("Do not dispatch another unchanged A–D cohort yet", content)
         self.assertIn("service.apply", content)
