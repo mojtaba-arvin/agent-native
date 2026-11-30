@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import sys
 import unittest
+from pathlib import Path
 
-from scripts.check_commit_message import LEGACY_CUTOFF, validate_message, validate_payload
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from scripts.check_commit_message import validate_message, validate_payload
 
 
 def record(sha: str, message: str, authored_at: str) -> dict:
