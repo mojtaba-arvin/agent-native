@@ -71,7 +71,7 @@ class TaskGateTests(unittest.TestCase):
     def test_duplicate_pr_task_lines_fail_closed(self):
         context = make_context(
             ["src/a.py", "tests/test_a.py"],
-            body="Task: T07\\nTask: T08",
+            body="Task: T07\nTask: T08",
         )
         self.assert_fails(context, "exactly one Task")
 
@@ -86,13 +86,13 @@ class TaskGateTests(unittest.TestCase):
         issue = {
             "number": 396,
             "title": "fix(governance): resolve task IDs from issue body",
-            "body": "Task: T07\\n\\nAttempt budget: 3",
+            "body": "Task: T07\n\nAttempt budget: 3",
             "state": "open",
             "labels": ["v1", "kind:code"],
         }
         context = {
             "files": ["src/runtime.py", "tests/test_runtime.py"],
-            "body": "Task: T07\\n\\nImplementation",
+            "body": "Task: T07\n\nImplementation",
             "issues": [issue],
             "attempts": 0,
             "acceptance_exists": True,
@@ -114,7 +114,7 @@ class TaskGateTests(unittest.TestCase):
         issue = {
             "number": 7,
             "title": "fix: canonical title",
-            "body": "Task: T07\\nTask: T07",
+            "body": "Task: T07\nTask: T07",
             "state": "open",
             "labels": ["v1", "kind:code"],
         }
@@ -151,7 +151,7 @@ class TaskGateTests(unittest.TestCase):
             gate.resolve_task_issue([issue], "T07")
 
     def test_unknown_task_issue(self):
-        self.assert_fails({"files": ["src/a.py"], "body": "Task: T07", "task": None}, "No issue")
+        self.assert_fails({"files": ["src/a.py"], "body": "Task: T07", "task": None}, "No unique v1 issue")
 
     def test_docs_only_pr_rejected_for_code_task(self):
         self.assert_fails(make_context(["README.md", "docs/status.md"]), "must change at least one")
