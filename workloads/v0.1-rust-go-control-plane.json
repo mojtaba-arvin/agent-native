@@ -36,7 +36,12 @@
       "durable_job_admission": 1,
       "expected_denial": 1
     },
-    "same_seed_fixtures_and_contract_produce_same_sequence": true
+    "same_seed_fixtures_and_contract_produce_same_sequence": true,
+    "expected_denial_variants": [
+      "missing_capability",
+      "tenant_mismatch"
+    ],
+    "expected_denial_variant_balance": "balanced_over_even_number_of_ten-request-cycles; seeded_order"
   },
   "registered_envelope": {
     "cpu_vcpu": 1,
@@ -85,7 +90,7 @@
     "service_version": "1",
     "content_type": "application/json",
     "max_request_body_bytes": 1048576,
-    "request_read_timeout_ms": 5000,
+    "request_read_timeout_ms": "pinned_run_config_same_for_both_candidates",
     "duplicate_json_keys": "reject",
     "non_finite_json_numbers": "reject",
     "top_level_request_body": "object",
@@ -144,7 +149,8 @@
         "parsed_body",
         "request_id"
       ],
-      "effects": []
+      "effects": [],
+      "timeout": "bounded_by_identical_pinned_run_config"
     },
     {
       "index": 2,
@@ -209,7 +215,8 @@
       ],
       "effects": [
         "declared_operation_effects_only"
-      ]
+      ],
+      "timeout": "bounded_by_identical_pinned_run_config"
     },
     {
       "index": 6,
@@ -229,7 +236,8 @@
       "effects": [
         "exactly_one_final_audit_record"
       ],
-      "must_commit_before_response": true
+      "must_commit_before_response": true,
+      "timeout": "bounded_by_identical_pinned_run_config"
     },
     {
       "index": 7,
@@ -463,9 +471,10 @@
       "state_transitions": [],
       "cancellation": "cancel_read_then_final_audit_if_process_alive",
       "timeout": {
-        "handler_deadline_ms": 1000,
-        "status": 504,
-        "audit_final_outcome": true
+        "deadline_source": "pinned_run_config_same_for_both_candidates",
+        "on_deadline": "cancel_work_then_write_single_final_audit_if_process_alive",
+        "response_status": 504,
+        "audit_failure_status": 500
       },
       "crash_restart": [
         "before_audit_commit_no_success_response",
@@ -517,8 +526,10 @@
       "state_transitions": [],
       "cancellation": "cancel_read_then_final_audit_if_process_alive",
       "timeout": {
-        "handler_deadline_ms": 1000,
-        "status": 504
+        "deadline_source": "pinned_run_config_same_for_both_candidates",
+        "on_deadline": "cancel_work_then_write_single_final_audit_if_process_alive",
+        "response_status": 504,
+        "audit_failure_status": 500
       },
       "crash_restart": [
         "before_audit_commit_no_success_response",
@@ -583,9 +594,10 @@
       ],
       "cancellation": "rollback_before_commit; committed_result_replayed_by_same_idempotency_key",
       "timeout": {
-        "handler_deadline_ms": 1000,
-        "status": 504,
-        "rollback_before_commit": true
+        "deadline_source": "pinned_run_config_same_for_both_candidates",
+        "on_deadline": "cancel_work_then_write_single_final_audit_if_process_alive",
+        "response_status": 504,
+        "audit_failure_status": 500
       },
       "crash_restart": [
         "before_commit_no_item_or_audit",
@@ -649,8 +661,10 @@
       "state_transitions": [],
       "cancellation": "cancel_plan_then_final_audit_if_process_alive",
       "timeout": {
-        "handler_deadline_ms": 1000,
-        "status": 504
+        "deadline_source": "pinned_run_config_same_for_both_candidates",
+        "on_deadline": "cancel_work_then_write_single_final_audit_if_process_alive",
+        "response_status": 504,
+        "audit_failure_status": 500
       },
       "crash_restart": [
         "after_audit_commit_audit_remains_durable"
@@ -708,9 +722,10 @@
       ],
       "cancellation": "rollback_before_commit; committed_job_survives_client_disconnect",
       "timeout": {
-        "handler_deadline_ms": 1000,
-        "status": 504,
-        "rollback_before_commit": true
+        "deadline_source": "pinned_run_config_same_for_both_candidates",
+        "on_deadline": "cancel_work_then_write_single_final_audit_if_process_alive",
+        "response_status": 504,
+        "audit_failure_status": 500
       },
       "crash_restart": [
         "before_commit_no_partial_state",
@@ -760,8 +775,10 @@
       "state_transitions": [],
       "cancellation": "cancel_read_then_final_audit_if_process_alive",
       "timeout": {
-        "handler_deadline_ms": 1000,
-        "status": 504
+        "deadline_source": "pinned_run_config_same_for_both_candidates",
+        "on_deadline": "cancel_work_then_write_single_final_audit_if_process_alive",
+        "response_status": 504,
+        "audit_failure_status": 500
       },
       "crash_restart": [
         "after_audit_commit_audit_remains_durable"
@@ -814,8 +831,10 @@
       ],
       "cancellation": "client_disconnect_does_not_revert_committed_cancellation",
       "timeout": {
-        "handler_deadline_ms": 1000,
-        "status": 504
+        "deadline_source": "pinned_run_config_same_for_both_candidates",
+        "on_deadline": "cancel_work_then_write_single_final_audit_if_process_alive",
+        "response_status": 504,
+        "audit_failure_status": 500
       },
       "crash_restart": [
         "committed_cancellation_state_remains_durable"
@@ -863,11 +882,12 @@
       "after_audit_commit": "never_write_second_audit"
     },
     "timeouts": {
-      "request_read_ms": 5000,
-      "handler_ms": 1000,
-      "audit_commit_ms": 1000,
+      "request_read_deadline": "pinned_run_config_same_for_both_candidates",
+      "handler_deadline": "pinned_run_config_same_for_both_candidates",
+      "audit_commit_deadline": "pinned_run_config_same_for_both_candidates",
       "handler_timeout_status": 504,
-      "audit_timeout_status": 500
+      "audit_timeout_status": 500,
+      "numeric_deadlines_must_not_be_invented_or_differ_between_candidates": true
     },
     "crash_points": [
       {
