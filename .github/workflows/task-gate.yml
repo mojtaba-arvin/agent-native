@@ -146,7 +146,7 @@ jobs:
               } catch (error) {
                 acceptanceExists = false;
               }
-            }            } else if (researchMatch) {
+            } else if (researchMatch) {
               const issueNumber = Number(researchMatch[1]);
               try {
                 const { data: issue } = await github.rest.issues.get({
