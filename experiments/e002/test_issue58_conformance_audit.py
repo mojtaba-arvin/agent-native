@@ -25,6 +25,12 @@ class Issue58ConformanceAuditTests(unittest.TestCase):
         self.assertIn("issue #209", self.lower)
         self.assertIn("no performance result", self.lower)
 
+    def test_different_hash_race_coverage_is_candidate_level_and_pending(self):
+        self.assertIn("32-way same-key/different-payload race tests", self.lower)
+        self.assertIn("31 conflict outcomes", self.lower)
+        self.assertIn("exact-head layer 1 ci is pending", self.lower)
+        self.assertIn("four-way gate remains blocked", self.lower)
+
     def test_cgroup_cpu_accounting_boundary_is_explicit(self):
         self.assertIn("cgroup-v2", self.lower)
         self.assertIn("/proc", self.text)
