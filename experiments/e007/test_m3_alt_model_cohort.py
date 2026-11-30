@@ -112,5 +112,8 @@ class AlternativeModelCohortTests(unittest.TestCase):
                                {"details": {"quantization_level": "Q8_0"}})
 
 
+from test_m3_alt_model_cohort_hardening import AlternativeModelLockHardeningTests
+
+
 if __name__ == "__main__":
     unittest.main()
