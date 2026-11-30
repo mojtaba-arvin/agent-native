@@ -99,3 +99,10 @@ The branch's CI workflow contains Go and Rust PostgreSQL adapter tests, Python S
 ### Updated gate decision
 
 Go and Rust have meaningful single-candidate PostgreSQL adapter evidence in source and tests, but their normal E-002 HTTP paths are still toy handlers rather than the shared authenticated lifecycle. Their conformance is not fully proven for the differing-hash race and publish-before-ack crash cases above. WASI P2 and BEAM have no durable adapter. The four-way gate therefore remains **blocked**, and no E-002 performance comparison is authorized.
+
+
+## 2026-11-30 follow-up — concurrent different-hash race
+
+PR #452 adds 32-way same-key/different-payload race tests to both the Go and Rust PostgreSQL adapters. Each test requires exactly one created admission, 31 conflict outcomes, one durable job/outbox/idempotency record, and 32 durable audit records (including every losing conflict attempt). The Go test uses a synchronized start gate; the Rust test uses 32 independent PostgreSQL adapter connections.
+
+This is candidate-level race coverage only. Exact-head Layer 1 CI is pending; this section is not a pass claim. It does not establish authenticated HTTP tenant isolation, cross-candidate trace parity, WASI P2/BEAM adapter conformance, publish-before-ack crash recovery, or controlled performance. The four-way gate remains blocked.
