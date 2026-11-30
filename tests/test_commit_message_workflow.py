@@ -20,6 +20,9 @@ class CommitMessageWorkflowContractTests(unittest.TestCase):
         self.assertIn("github.paginate(github.rest.pulls.listCommits", workflow)
         self.assertIn("current.head.sha !== pr.head.sha", workflow)
         self.assertIn("commits[commits.length - 1].sha !== pr.head.sha", workflow)
+        self.assertIn("core.setFailed('PR head changed after this event", workflow)
+        self.assertIn("core.setFailed('GitHub returned no PR commits", workflow)
+        self.assertIn("core.setFailed('Complete PR commit enumeration", workflow)
         self.assertIn("pull-requests: read", workflow)
         self.assertIn("persist-credentials: false", workflow)
 
