@@ -15,6 +15,12 @@ class CommitMessageWorkflowContractTests(unittest.TestCase):
         self.assertIn("    if: always()", workflow)
         self.assertIn("needs.commit-message.result != 'success'", workflow)
 
+    def test_validator_checks_out_current_trusted_base_branch_not_stale_event_sha(self):
+        workflow = (ROOT / ".github" / "workflows" / "task-gate.yml").read_text(encoding="utf-8")
+        commit_job = workflow.split("  gate:", 1)[0]
+        self.assertIn("ref: ${{ github.event.pull_request.base.ref }}", commit_job)
+        self.assertNotIn("ref: ${{ github.event.pull_request.base.sha }}", commit_job)
+
     def test_ci_uses_paginated_read_only_commit_metadata_and_exact_event_head(self):
         workflow = (ROOT / ".github" / "workflows" / "task-gate.yml").read_text(encoding="utf-8")
         self.assertIn("github.paginate(github.rest.pulls.listCommits", workflow)
