@@ -12,7 +12,7 @@ The repository records T11 delivery in three merged implementation PRs:
 - [PR #161](https://github.com/mojtaba-arvin/agent-native/pull/161) corrected the acceptance assertion to the production `ServiceRuntime.dispatch` API (head `d6d9dce57bbb5911599a0b19368f6e91e6aa1e65`; merge `3cb2c579e219b085274615f29431e0951d82c60f`).
 - [PR #162](https://github.com/mojtaba-arvin/agent-native/pull/162) delivered the PostgreSQL-backed service host/resource adapter and Catalog/Inventory parity tests (exact tested head `909541f249c87778c3616a0a3c4ef5f81ef63eda`; protected-base merge `0c63e073813b1356d643bb75510525b5e3bf80d2`).
 
-The [T11 completion record on Issue #115](https://github.com/mojtaba-arvin/agent-native/issues/115#issuecomment-248?plain=1) records Layer 0 and Layer 1 success, including the disposable-PostgreSQL adapter invocation and cross-engine parity. PR #162's own description confirms its PostgreSQL tests were included in that Layer 1 invocation. These are historical repository records, not newly executed evidence; no historical run is relabeled as a current production test.
+The [T11 completion record on Issue #115](https://github.com/mojtaba-arvin/agent-native/issues/115#issuecomment-7041493928) records Layer 0 and Layer 1 success, including the disposable-PostgreSQL adapter invocation and cross-engine parity. PR #162's own description confirms its PostgreSQL tests were included in that Layer 1 invocation. These are historical repository records, not newly executed evidence; no historical run is relabeled as a current production test.
 
 ## Source map for the implementation claims
 
