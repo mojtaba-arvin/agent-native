@@ -361,5 +361,151 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
             ))
 
 
+    def test_restart_recovers_only_allowlisted_revision_without_duplicate_audit(self):
+        with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
+            root = Path(temporary) / "sandbox"
+            first = SandboxApplyCoordinator(root)
+            gateway, change_set_id = self._ready_gateway(first)
+            applied = self._call(
+                gateway, "service.apply", {"change_set_id": change_set_id}, "apply-before-restart"
+            )
+            self.assertTrue(applied["ok"])
+            revision = first.applied_revision
+            self.assertEqual(len([
+                event for event in first.audit_sink.list_events()
+                if event["operation"] == "service.apply"
+            ]), 1)
+
+            recovered = SandboxApplyCoordinator(root)
+            self.assertEqual(recovered.applied_revision, revision)
+            self.assertTrue(recovered._applied_result["recovered"])
+            runtime_result = recovered.runtime.dispatch(
+                "GET",
+                "/items/by-normalized-name/BLUE-LAMP",
+                {},
+                recovered.identity,
+                request_id="recovered-runtime-smoke",
+            )
+            self.assertEqual(runtime_result.status_code, 200)
+
+            replay_gateway, replay_change_set_id = self._ready_gateway(recovered)
+            self.assertEqual(replay_change_set_id, change_set_id)
+            # The E-005 Gateway has no persisted applied-change-set state; only the
+            # separate E-010 coordinator can recover this one allowlisted revision.
+            self.assertEqual(replay_gateway.interface.applied_change_sets, {})
+            replay = self._call(
+                replay_gateway, "service.apply",
+                {"change_set_id": replay_change_set_id}, "recovered-replay",
+            )
+            self.assertTrue(replay["ok"])
+            self.assertTrue(replay["result"]["replayed"])
+            self.assertTrue(replay["result"]["recovered"])
+            self.assertEqual(len([
+                event for event in recovered.audit_sink.list_events()
+                if event["operation"] == "service.apply"
+            ]), 1)
+
+    def test_restart_recovery_smoke_failure_fails_closed(self):
+        with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
+            root = Path(temporary) / "sandbox"
+            first = SandboxApplyCoordinator(root)
+            gateway, change_set_id = self._ready_gateway(first)
+            applied = self._call(
+                gateway, "service.apply", {"change_set_id": change_set_id}, "recovery-smoke-failure"
+            )
+            self.assertTrue(applied["ok"])
+
+            class FailedRuntime:
+                def dispatch(self, *args, **kwargs):
+                    return type("Response", (), {"status_code": 503, "body": {}})()
+
+            original_build = SandboxApplyCoordinator._build_runtime
+
+            def failed_recovery_build(instance, ir, *, audit_sink=None):
+                if audit_sink is False:
+                    return FailedRuntime()
+                return original_build(instance, ir, audit_sink=audit_sink)
+
+            SandboxApplyCoordinator._build_runtime = failed_recovery_build
+            try:
+                with self.assertRaisesRegex(ValueError, "sandbox_apply_recovery_smoke_failed"):
+                    SandboxApplyCoordinator(root)
+            finally:
+                SandboxApplyCoordinator._build_runtime = original_build
+
+    def test_restart_rejects_legacy_or_unbound_apply_audit(self):
+        with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
+            root = Path(temporary) / "sandbox"
+            coordinator = SandboxApplyCoordinator(root)
+            coordinator.audit_sink({
+                "principal_id": "demo-agent",
+                "tenant_id": "demo-tenant",
+                "operation": "service.apply",
+                "resource": "catalog",
+                "requested_effects": ["service.apply"],
+                "decision": "allow",
+                "reason_code": "ISOLATED_SANDBOX_APPLY",
+                "request_id": "legacy-unbound-apply",
+                "timestamp": coordinator.now,
+            })
+            with self.assertRaisesRegex(ValueError, "sandbox_apply_recovery_ambiguous"):
+                SandboxApplyCoordinator(root)
+
+    def test_rejects_symlink_sandbox_root(self):
+        with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
+            target = Path(temporary) / "target"
+            target.mkdir(mode=0o700)
+            link = Path(temporary) / "sandbox-link"
+            link.symlink_to(target, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "sandbox_root_must_not_be_symlink"):
+                SandboxApplyCoordinator(link)
+
+    def test_rejects_group_or_world_accessible_sandbox_root(self):
+        with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
+            root = Path(temporary) / "permissive"
+            root.mkdir(mode=0o700)
+            import os
+            os.chmod(root, 0o755)
+            with self.assertRaisesRegex(ValueError, "sandbox_root_permissions_must_be_private"):
+                SandboxApplyCoordinator(root)
+
+
+
+    def test_lost_apply_ack_keeps_gateway_state_in_memory_only(self):
+        with tempfile.TemporaryDirectory(prefix="agent-native-e010-") as temporary:
+            root = Path(temporary) / "sandbox"
+            coordinator = SandboxApplyCoordinator(root)
+            gateway, change_set_id = self._ready_gateway(coordinator)
+            original_apply = coordinator.apply
+
+            def commit_then_lose_ack(proposal, context):
+                original_apply(proposal, context)
+                raise RuntimeError("simulated_lost_apply_ack")
+
+            gateway.interface.apply_callback = commit_then_lose_ack
+            lost_ack = self._call(
+                gateway, "service.apply",
+                {"change_set_id": change_set_id}, "apply-lost-ack",
+            )
+            self.assertFalse(lost_ack["ok"])
+            self.assertEqual(gateway.interface.applied_change_sets, {})
+            self.assertEqual(gateway.interface.services["catalog"], coordinator.initial_ir)
+
+            revision = coordinator.applied_revision
+            self.assertIsNotNone(revision)
+            self.assertEqual(len([
+                event for event in coordinator.audit_sink.list_events()
+                if event["operation"] == "service.apply"
+            ]), 1)
+
+            recovered = SandboxApplyCoordinator(root)
+            self.assertEqual(recovered.applied_revision, revision)
+            replay_gateway, replay_change_set_id = self._ready_gateway(recovered)
+            self.assertEqual(replay_change_set_id, change_set_id)
+            # E-005's in-memory adapter does not persist its own apply receipt.
+            # Only the separate E-010 coordinator recovers the allowlisted revision.
+            self.assertEqual(replay_gateway.interface.applied_change_sets, {})
+
+
 if __name__ == "__main__":
     unittest.main()
