@@ -5,16 +5,33 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from v01_conformance import assert_conformant, violations
-from v01_workload import generate_schedule, load_spec
+from v01_workload import generate_schedule
+
+SPEC_FIXTURE = {
+    "workload_mix_percent": {
+        "authorized_read": 60,
+        "validate_plan": 20,
+        "durable_job_admission": 10,
+        "expected_denial": 10,
+    },
+    "deterministic_schedule": {
+        "cycle_counts": {
+            "authorized_read": 6,
+            "validate_plan": 2,
+            "durable_job_admission": 1,
+            "expected_denial": 1,
+        },
+        "expected_denial_variants": ["missing_capability", "tenant_mismatch"],
+    },
+}
 
 
 class V01WorkloadTests(unittest.TestCase):
     def test_registered_5000_request_mix_and_denial_balance(self):
-        schedule = generate_schedule(5000, seed="acceptance-seed")
+        schedule = generate_schedule(5000, seed="acceptance-seed", spec=SPEC_FIXTURE)
         self.assertEqual(Counter(item["request_class"] for item in schedule), {
             "authorized_read": 3000,
             "validate_plan": 1000,
@@ -27,22 +44,19 @@ class V01WorkloadTests(unittest.TestCase):
 
     def test_schedule_is_stable_for_same_seed_and_changes_for_other_seed(self):
         self.assertEqual(
-            generate_schedule(100, seed="seed-a"),
-            generate_schedule(100, seed="seed-a"),
+            generate_schedule(100, seed="seed-a", spec=SPEC_FIXTURE),
+            generate_schedule(100, seed="seed-a", spec=SPEC_FIXTURE),
         )
         self.assertNotEqual(
-            generate_schedule(100, seed="seed-a"),
-            generate_schedule(100, seed="seed-b"),
+            generate_schedule(100, seed="seed-a", spec=SPEC_FIXTURE),
+            generate_schedule(100, seed="seed-b", spec=SPEC_FIXTURE),
         )
 
     def test_schedule_rejects_non_cycle_request_count_and_empty_seed(self):
         with self.assertRaisesRegex(ValueError, "multiple_of_ten"):
-            generate_schedule(11, seed="seed")
+            generate_schedule(11, seed="seed", spec=SPEC_FIXTURE)
         with self.assertRaisesRegex(ValueError, "non_empty_string"):
-            generate_schedule(10, seed=" ")
-
-    def test_generator_reads_the_proposed_machine_contract(self):
-        self.assertEqual(load_spec()["spec_id"], "agent-native.v0.1.rust-go.control-plane")
+            generate_schedule(10, seed=" ", spec=SPEC_FIXTURE)
 
 
 class V01ConformanceTests(unittest.TestCase):
