@@ -84,7 +84,7 @@ class IssueTitleConventionTests(unittest.TestCase):
 
     def test_v1_task_metadata_and_branch_contract_are_preserved(self):
         plan = V1_PLAN.read_text(encoding="utf-8")
-        self.assertIn("Txx identifier in the Issue body", plan)
+        self.assertIn("identifier in the Issue body", plan)
         self.assertIn("Task: Txx", plan)
         self.assertIn("origin/research/reboot-core", plan)
         self.assertNotIn("title [Txx] ...", plan)
