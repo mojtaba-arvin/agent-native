@@ -76,6 +76,7 @@ def selected_suites(paths: list[str] | None) -> list[Suite]:
     return [suite for suite in SUITES if suite.name in selected]
 
 PRECHECKS = {
+    "e012-framework-baselines": ((sys.executable, "-m", "py_compile", "experiments/e012/conformance.py", "experiments/e012/test_conformance.py", "experiments/e012/test_registry.py"),),
     "e002-python": ((sys.executable, "-m", "py_compile",
         "experiments/e002/conformance.py", "experiments/e002/benchmark.py",
         "experiments/e002/run_matrix.py", "experiments/e002/measure_artifacts.py"),),
