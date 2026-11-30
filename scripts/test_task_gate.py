@@ -425,6 +425,16 @@ class TaskGateTests(unittest.TestCase):
         context["research_issue"]["labels"] = ["kind:research", "blocked"]
         self.assert_fails(context, "labeled blocked")
 
+    def test_native_source_and_script_test_paths_satisfy_research_test_requirement(self):
+        for path in (
+            "experiments/e002/go/storage/conformance_test.go",
+            "experiments/e002/rust/src/storage.rs",
+            "scripts/test_task_gate.py",
+            "experiments/e002/beam/lib/agent_native_e002_beam/server.ex",
+        ):
+            with self.subTest(path=path):
+                self.assert_passes(make_research_context(["research/a.md", path]))
+
     def test_research_issue_requires_goal_and_acceptance_sections(self):
         context = make_research_context(["research/a.md"])
         context["research_issue"]["has_acceptance"] = False
