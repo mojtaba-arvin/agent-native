@@ -255,15 +255,9 @@ def provider_chat(
         if len(raw) > MAX_PROVIDER_BYTES:
             raise ProviderExchangeError("provider_response_too_large", capture)
         if response.status != 200:
-            detail = None
-            try:
-                error_payload = strict_json(raw)
-                if isinstance(error_payload, dict) and isinstance(error_payload.get("error"), str):
-                    detail = " ".join(error_payload["error"].split())[:240]
-            except (ValueError, TypeError):
-                detail = None
-            suffix = f":{detail}" if detail else ""
-            raise ProviderExchangeError(f"provider_http_{response.status}{suffix}", capture)
+            # Keep provider text in the separately redacted body capture only.
+            # Do not copy arbitrary server error strings into run.json or logs.
+            raise ProviderExchangeError(f"provider_http_{response.status}", capture)
         try:
             result = strict_json(raw)
         except (AgentRunError, ValueError, TypeError, UnicodeDecodeError) as error:
