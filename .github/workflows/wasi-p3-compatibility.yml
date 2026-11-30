@@ -50,7 +50,7 @@ jobs:
           test -n "$wasmtime_bin"
           chmod +x "$wasmtime_bin"
           version_output="$("$wasmtime_bin" --version)"
-          printf '%s\\n' "$version_output"
+          echo "$version_output"
           [[ "$version_output" == *"50.0.2"* ]]
           echo "WASMTIME_BIN=$wasmtime_bin" >> "$GITHUB_ENV"
       - name: Build stable Rust WASI P3 command component
@@ -62,5 +62,5 @@ jobs:
         run: |
           set -euo pipefail
           output="$("$WASMTIME_BIN" run target/wasm32-wasip3/release/agent-native-e002-wasi-p3.wasm)"
-          printf '%s\\n' "$output"
+          echo "$output"
           test "$output" = "agent-native-e002-wasi-p3:component-ok"
