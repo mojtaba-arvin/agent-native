@@ -30,7 +30,11 @@ for candidate in (E001_ROOT, E004_ROOT, E005_ROOT, PILOT_ROOT, E007_ROOT, E009_R
 from interface import AgentInterface  # noqa: E402
 from kernel import load_service_ir  # noqa: E402
 from surface import SurfaceError, build_surface, load_catalog  # noqa: E402
-from delta_materializer import DeltaMaterializationError, materialize_add_operation  # noqa: E402
+from delta_materializer import (  # noqa: E402
+    DeltaMaterializationError,
+    TRUSTED_CAPABILITY_POLICIES,
+    materialize_add_operation,
+)
 
 
 PROTOCOL_VERSION = "0.1"
@@ -42,6 +46,24 @@ TRUSTED_EFFECTS = {
     "queue.submit",
     "queue.read",
     "queue.cancel",
+}
+
+# Policy-owned identifiers. Descriptive catalog metadata is never an authority source.
+TRUSTED_TOOL_NAMES = frozenset({
+    "interface.describe",
+    "service.inspect",
+    "service.propose",
+    "service.validate",
+    "service.plan",
+    "service.apply",
+})
+TRUSTED_TOOL_MODES = {
+    "interface.describe": "read_only",
+    "service.inspect": "read_only",
+    "service.propose": "proposal_only",
+    "service.validate": "read_only",
+    "service.plan": "read_only",
+    "service.apply": "disabled",
 }
 
 DELTA_ALLOWED_EFFECTS = {"repository.read"}
@@ -178,10 +200,31 @@ class AgentNativeGateway:
             self.catalog["tools"] = [
                 item for item in self.catalog["tools"] if item["name"] != "service.propose"
             ] + [copy.deepcopy(DELTA_PROPOSAL_TOOL)]
+        expected_tool_names = (
+            (TRUSTED_TOOL_NAMES - {"service.propose"}) | {"service.propose_delta"}
+            if proposal_mode == "delta" else TRUSTED_TOOL_NAMES
+        )
+        catalog_tools = self.catalog.get("tools")
+        catalog_names = [
+            item.get("name") for item in catalog_tools if isinstance(item, dict)
+        ] if isinstance(catalog_tools, list) else []
+        if (
+            len(catalog_names) != len(expected_tool_names)
+            or set(catalog_names) != expected_tool_names
+        ):
+            raise AgentGatewayError("catalog_tool_set_mismatch")
+        for item in catalog_tools:
+            expected_mode = (
+                "proposal_only" if item["name"] == "service.propose_delta"
+                else TRUSTED_TOOL_MODES[item["name"]]
+            )
+            if item.get("mode") != expected_mode:
+                raise AgentGatewayError("catalog_tool_mode_mismatch")
         self.surface = build_surface(arm, catalog=self.catalog)
         self.surface["proposal_mode"] = proposal_mode
         self.surface["base_disclosure"] = base_disclosure
-        self.allowed_tools = {item["name"] for item in self.catalog["tools"]}
+        # Server authorization is frozen in trusted code, not catalog metadata.
+        self.allowed_tools = frozenset(expected_tool_names)
         self.interface = AgentInterface(
             {"catalog": service_ir},
             trusted_effects=TRUSTED_EFFECTS,
@@ -245,6 +288,54 @@ class AgentNativeGateway:
             "response": response,
         }
 
+    def _proposal_authority_error(self, request_id: str, ir: Any) -> dict | None:
+        """Reject proposals whose capability metadata exceeds the trusted policy."""
+        if not isinstance(ir, dict) or not isinstance(ir.get("operations"), list):
+            return None
+        for operation in ir["operations"]:
+            if not isinstance(operation, dict):
+                continue
+            name = operation.get("name", "<unnamed>")
+            capability = operation.get("capability")
+            policy = (
+                TRUSTED_CAPABILITY_POLICIES.get(capability)
+                if isinstance(capability, str) else None
+            )
+            if policy is None:
+                return self._error(
+                    request_id,
+                    "UNTRUSTED_CAPABILITY",
+                    f"Operation {name!r} requests a capability outside the trusted policy.",
+                    fix_hint="Use a platform-approved capability; catalog declarations cannot create capabilities.",
+                )
+            effects = operation.get("effects")
+            if isinstance(effects, list) and all(isinstance(effect, str) for effect in effects):
+                denied_effects = sorted(set(effects) - policy["effects"])
+                if denied_effects:
+                    return self._error(
+                        request_id,
+                        "CAPABILITY_EFFECT_MISMATCH",
+                        f"Operation {name!r} requests effects not granted by capability {capability!r}: {', '.join(denied_effects)}.",
+                        fix_hint="Choose a trusted capability that grants the required effect class; catalog data cannot broaden that grant.",
+                    )
+            method = operation.get("method")
+            path = operation.get("path")
+            if isinstance(method, str) and isinstance(path, str):
+                path_matches = (
+                    path == policy["path"] if "path" in policy
+                    else path.startswith(policy.get("path_prefix", ""))
+                )
+                if "path_suffix" in policy:
+                    path_matches = path_matches and path.endswith(policy["path_suffix"])
+                if method != policy["method"] or not path_matches:
+                    return self._error(
+                        request_id,
+                        "CAPABILITY_SCOPE_MISMATCH",
+                        f"Operation {name!r} exceeds the method or resource scope of capability {capability!r}.",
+                        fix_hint="Keep each capability bound to its trusted HTTP method and resource path scope.",
+                    )
+        return None
+
     def _handle_delta_proposal(self, request_id: str, arguments: dict) -> dict:
         def delta_error(*args, **kwargs):
             return self._error(*args, **kwargs)["response"]
@@ -286,6 +377,9 @@ class AgentNativeGateway:
                 request_id, code, "The append-only delta was rejected by the trusted materializer.",
                 fix_hint="Submit exactly one add_operation against the current inspected base, using only trusted effects and capabilities.",
             )
+        authority_error = self._proposal_authority_error(request_id, materialized["ir"])
+        if authority_error is not None:
+            return authority_error["response"]
         proposal_response = self.interface.handle({
             "protocol_version": PROTOCOL_VERSION,
             "request_id": request_id,
@@ -428,6 +522,13 @@ class AgentNativeGateway:
                                 "errors, validation, effects, and capability. Append only the requested new operation."
                             ),
                         )
+
+        if tool == "service.propose":
+            authority_error = self._proposal_authority_error(
+                request_id, arguments.get("ir")
+            )
+            if authority_error is not None:
+                return authority_error
 
         response = self.interface.handle({
             "protocol_version": PROTOCOL_VERSION,

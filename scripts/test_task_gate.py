@@ -356,6 +356,25 @@ class TaskGateTests(unittest.TestCase):
             "frozen legacy state",
         )
 
+    def test_t16_acceptance_followup_exception_is_issue_and_path_scoped(self):
+        context = make_research_context([
+            "acceptance/T16.sh",
+            "experiments/e002/t16/release_discovery.py",
+            "experiments/e002/t16/tests/test_release_discovery.py",
+        ])
+        context["body"] = "Research issue: #324"
+        context["research_issue"]["number"] = 324
+        self.assert_passes(context)
+
+        wrong_issue = copy.deepcopy(context)
+        wrong_issue["body"] = "Research issue: #325"
+        wrong_issue["research_issue"]["number"] = 325
+        self.assert_fails(wrong_issue, "may not change: acceptance/T16.sh")
+
+        wrong_path = copy.deepcopy(context)
+        wrong_path["files"][0] = "acceptance/T17.sh"
+        self.assert_fails(wrong_path, "may not change: acceptance/T17.sh")
+
     def test_paused_state_blocks_research_issue_prs(self):
         self.assert_fails(make_research_context(["experiments/a.py"], paused=True), "paused")
 
