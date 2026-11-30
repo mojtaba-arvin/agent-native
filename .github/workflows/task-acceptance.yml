@@ -165,36 +165,7 @@ jobs:
 
           if [[ "$ACCEPTANCE_MODE" == "research-ci" ]]; then
             set +e
-            python3 - "$CONTEXT_FILE" <<'PY'
-          import json
-          import subprocess
-          import sys
-          from pathlib import Path
-
-          context = json.load(open(sys.argv[1], encoding="utf-8"))
-          paths = context.get("changed_paths", [])
-          is_test = lambda path: (
-              path.startswith("tests/")
-              or "/tests/" in path
-              or Path(path).name.startswith("test_")
-              or path.endswith(("_test.py", "_test.go"))
-          )
-          roots = sorted({
-              str(Path(path).parent)
-              for path in paths
-              if is_test(path) and Path(path).is_file()
-          })
-          if not roots:
-              raise SystemExit("No changed test files are present at the PR head.")
-          result = 0
-          for root in roots:
-              completed = subprocess.run([
-                  sys.executable, "-m", "unittest", "discover",
-                  "-s", root, "-p", "test*.py", "-v"
-              ], check=False)
-              result = max(result, completed.returncode)
-          raise SystemExit(result)
-          PY
+            python3 scripts/run_research_test_suites.py "$CONTEXT_FILE"
             script_status=$?
             set -e
             python3 scripts/task_acceptance.py --mode "$ACCEPTANCE_MODE" --exit-code "$script_status"
