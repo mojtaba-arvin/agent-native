@@ -6,7 +6,7 @@ import unittest
 
 AUDIT = (
     Path(__file__).resolve().parents[1]
-    / "docs"
+    / "research"
     / "T11_PRODUCTION_CORE_READINESS_AUDIT.md"
 )
 
