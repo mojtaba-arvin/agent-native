@@ -44,6 +44,7 @@ SUITES = (
     Suite("agent-native-package", (sys.executable, "scripts/package_install_smoke.py"), ("src/agent_native/**", "tests/**", "pyproject.toml", "scripts/package_install_smoke.py", "services/**", "schemas/service-manifest-v1.schema.json", "schemas/service-manifest-v2.schema.json", "src/agent_native/handlers.py")),
 )
 DEPENDENCIES = {
+    "experiments/e002/decision-matrix.md": {"project-control"},
     "experiments/e001/": {"e001-prototype", "pilot-protocol"},
     "experiments/e004/": {"e004-security", "e009-kernel"},
     "experiments/e005/": {"e005-interface", "pilot-protocol"},
