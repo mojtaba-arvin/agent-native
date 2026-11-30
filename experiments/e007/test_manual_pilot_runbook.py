@@ -9,7 +9,11 @@ class ManualPilotRunbookStatusTests(unittest.TestCase):
         self.assertIn("run 46186628502", content)
         self.assertIn("15281728768", content)
         self.assertIn("aborted before D and B", content)
-        self.assertIn("Do not dispatch another unchanged A–D cohort yet", content)
+        self.assertIn("Diagnostic prerequisites completed", content)
+        self.assertIn("pull/434", content)
+        self.assertIn("pull/450", content)
+        self.assertIn("Next eligible action", content)
+        self.assertIn("workflow_dispatch", content)
         self.assertIn("service.apply", content)
         self.assertNotIn("it has not been run", content)
 
