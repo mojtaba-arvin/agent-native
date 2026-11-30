@@ -54,6 +54,7 @@ jobs:
     outputs:
       extended: ${{ steps.detect.outputs.extended }}
       t09: ${{ steps.detect.outputs.t09 }}
+      p3: ${{ steps.detect.outputs.p3 }}
     steps:
       - id: detect
         uses: actions/github-script@v7
@@ -61,12 +62,17 @@ jobs:
           script: |
             const { owner, repo } = context.repo;
             core.setOutput('t09', 'false');
+            core.setOutput('p3', 'false');
             const isT09Measurement = (path) =>
               path === 'experiments/e002/controlled_host_matrix.py' ||
               path === 'experiments/e002/test_controlled_host_matrix.py' ||
               path === 'experiments/e002/T09-evidence.md' ||
               path.startsWith('experiments/e002/loadgen/') ||
               path.startsWith('experiments/e002/controlled-host/');
+            const isP3Compatibility = (path) =>
+              path.startsWith('experiments/e002/wasi-p3/') ||
+              path === 'experiments/e002/README.md' ||
+              path === '.github/workflows/wasi-p3-compatibility.yml';
             const needsExtended = (path) =>
               path === '.github/workflows/ci.yml' ||
               path === '.github/workflows/task-acceptance.yml' ||
@@ -130,10 +136,12 @@ jobs:
                 return;
               }
               core.setOutput('t09', String(paths.some(isT09Measurement)));
+              core.setOutput('p3', String(paths.some(isP3Compatibility)));
               core.setOutput('extended', String(paths.some(needsExtended)));
             } catch (error) {
               core.warning('Could not classify extended-check impact; failing safe by running Layer 1: ' + error.message);
               core.setOutput('extended', 'true');
+              core.setOutput('p3', 'true');
             }
 
   fast:
@@ -700,3 +708,48 @@ jobs:
             experiments/e002/wasi-p2/Cargo.lock
           if-no-files-found: error
           retention-days: 14
+
+  wasi-p3-compatibility:
+    concurrency:
+      group: wasi-p3-compatibility-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: false
+    name: Rust 1.100 stable + Wasmtime 50.0.1
+    needs: [changes]
+    if: needs.changes.outputs.p3 == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          targets: wasm32-wasip3
+
+      - name: Install and verify pinned Wasmtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/wasmtime-v50.0.1-x86_64-linux.tar.xz"
+          curl --fail --location --silent --show-error \
+            https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.1/wasmtime-v50.0.1-x86_64-linux.tar.xz \
+            --output "$archive"
+          echo "685466455dd42a14774a86c36c8f2e45cbb9bd6d92a850139315df60a75498a5  $archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/wasmtime"
+          tar -xJf "$archive" -C "$RUNNER_TEMP/wasmtime"
+          wasmtime_bin="$(find "$RUNNER_TEMP/wasmtime" -type f -name wasmtime -perm -111 -print -quit)"
+          test -n "$wasmtime_bin"
+          "$wasmtime_bin" --version | grep -Fx "wasmtime 50.0.1"
+          echo "WASMTIME_BIN=$wasmtime_bin" >> "$GITHUB_ENV"
+
+      - name: Build stable Rust WASI P3 component
+        working-directory: experiments/e002/wasi-p3
+        run: cargo +1.100.0 build --locked --release --target wasm32-wasip3
+
+      - name: Execute component with pinned Wasmtime
+        working-directory: experiments/e002/wasi-p3
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$("$WASMTIME_BIN" run target/wasm32-wasip3/release/agent-native-e002-wasi-p3.wasm)"
+          printf '%s\\n' "$output"
+          test "$output" = "agent-native-e002-wasi-p3-ok"
