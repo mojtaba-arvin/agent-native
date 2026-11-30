@@ -17,7 +17,7 @@ class WasiP3CompatibilityProbeTests(unittest.TestCase):
 
     def test_ci_compiles_and_executes_the_preview3_component(self):
         self.assertIn("cargo +1.100.1 build --locked --release --target wasm32-wasip3", WORKFLOW)
-        self.assertIn("wasmtime run target/wasm32-wasip3/release/agent_native_e002_wasi_p3.wasm", WORKFLOW)
+        self.assertIn('"$WASMTIME_BIN" run target/wasm32-wasip3/release/agent_native_e002_wasi_p3.wasm', WORKFLOW)
         self.assertIn("agent-native-e002-wasi-p3:component-ok", WORKFLOW)
 
     def test_research_boundary_does_not_claim_production_http_readiness(self):
