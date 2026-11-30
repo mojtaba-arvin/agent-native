@@ -230,5 +230,10 @@ Each helper invocation defaults to a fresh UTC-timestamped directory under `expe
 
 If the branch-push publication run needs to be retried manually, open the repository Actions tab, select **T16 immutable benchmark image**, choose **Run workflow**, and select `task/T16-controlled-host-slo`. The workflow-dispatch path performs the same build, publish, attestation, and image-lock steps; PR-triggered runs deliberately do not publish packages.
 
+
+## WASI Preview 3 compatibility boundary
+
+WASI Preview 3 is tracked separately from the current E-002 four-candidate matrix. A path-scoped workflow builds a dependency-free command component with Rust 1.100.1 and executes it using checksum-pinned Wasmtime 50.0.2. This is a compile/execute feasibility probe only; it does not establish HTTP host compatibility, semantic parity, isolation, or production readiness. The P3 HTTP host API remains experimental and incomplete. See the [Issue #451 decision record](../../research/issue-451-wasi-preview3-compatibility.md).
+
 ## Runtime comparison readiness (2026-11-30)
 The current four-candidate transport probes, pinned toolchains, historical ten-run diagnostics, and remaining semantic-equivalence gates are summarized in the [Issue #8 runtime comparison readiness audit](runtime-comparison-readiness-audit-2026-11-30.md). The audit preserves historical raw evidence, makes no new performance claim, and keeps runtime selection at none. Do not rerun the toy HTTP matrix as a substitute for the common cancellation, admission, streaming, shutdown, and fault-injection contract.
