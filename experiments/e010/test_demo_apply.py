@@ -178,6 +178,8 @@ class SandboxApplyEndToEndTests(unittest.TestCase):
             events = coordinator.audit_sink.list_events()
             apply_index = next(i for i, event in enumerate(events) if event["operation"] == "service.apply")
             route_index = next(i for i, event in enumerate(events) if event["operation"] == "get_item_by_normalized_name")
+            # Candidate smoke uses audit_sink=False; no durable runtime event precedes apply.
+            self.assertEqual(apply_index, 0, "service.apply must be the first durable runtime event")
             self.assertLess(apply_index, route_index)
             self.assertEqual(events[apply_index]["decision"], "allow")
 
