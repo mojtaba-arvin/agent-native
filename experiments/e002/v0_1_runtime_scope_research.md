@@ -13,6 +13,7 @@ Which runtime implementations are eligible for the v0.1 service-runtime decision
 - T02's registered workload is the authenticated control plane with 60% authorized reads, 20% validate/plan, 10% durable job admission, and 10% expected denial.
 - T02's registered host envelope and hard gates remain authoritative. Its weighted decision rule requires complete comparable evidence, a five-point margin, paired 95% bootstrap interval excluding zero, and no reversal under ±20% weight sensitivity.
 - `docs/V1_PLAN.md` places WASI and BEAM out of scope until v0.1 ships.
+- Issue #8 is the broader four-substrate exploration and is deferred from the v0.1 T02 decision.
 - E-002 Issue #58 retains a broader four-candidate durable-adapter/conformance contract. That work is not the same decision as the v0.1 Rust/Go runtime selection.
 - T32/#209 has an exhausted attempt budget and is not reusable. The fresh v0.1 workload successor is #483; the T02 cohort is #484.
 
