@@ -100,16 +100,12 @@ class T10RuntimeDecisionEvidenceTests(unittest.TestCase):
 
     def test_report_and_matrix_link_to_canonical_and_retained_evidence(self):
         report_targets = markdown_targets(REPORT)
-        matrix_targets = markdown_targets(MATRIX)
         self.assertIn("../DECISIONS.json", report_targets)
         self.assertIn("T10_RUNTIME_DECISION.md", report_targets)
         self.assertIn("../experiments/e002/T09-evidence.md", report_targets)
         self.assertIn(WORKFLOW_URL, report_targets)
         self.assertIn(ARTIFACT_URL, report_targets)
-        self.assertIn("../../docs/T10_RUNTIME_DECISION.md", matrix_targets)
-        self.assertIn("../../docs/issue-114-t10-runtime-decision.md", matrix_targets)
-        self.assertIn(WORKFLOW_URL, matrix_targets)
-        self.assertIn(ARTIFACT_URL, matrix_targets)
+        # The preregistered matrix is immutable; cross-references belong in the audit report.
         for source in (REPORT, MATRIX):
             assert_local_markdown_links_resolve(self, source)
 
