@@ -68,15 +68,14 @@ class ProviderExchangeError(AgentRunError):
 def _redact_provider_bytes(raw: bytes) -> bytes:
     """Redact common credential forms before persisting diagnostic response bytes."""
     patterns = (
-        (rb"(?i)(authorization\\s*[:=]\\s*bearer\\s+)[^\\s\\\"',}]+", rb"\\1<redacted>"),
-        (rb"(?i)(\\\"(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|secret)\\\"\\s*:\\s*\\\")[^\\\"]*", rb"\\1<redacted>"),
-        (rb"(?i)(\\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret)\\s*[=:]\\s*)[^\\s&,;]+", rb"\\1<redacted>"),
+        (rb'(?i)(authorization\\s*[:=]\\s*bearer\\s+)[^\\s,;]+', rb'\\1<redacted>'),
+        (rb'(?i)("(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|secret)"\\s*:\\s*")[^"]*"', rb'\\1<redacted>"'),
+        (rb'(?i)((?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret)\\s*[=:]\\s*)[^\\s&,;]+', rb'\\1<redacted>'),
     )
     result = raw
     for pattern, replacement in patterns:
         result = re.sub(pattern, replacement, result)
     return result
-
 
 def _provider_response_capture(
     raw: bytes, status: int | None, headers: Any = None
