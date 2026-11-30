@@ -212,6 +212,7 @@ jobs:
             --candidates "/repo/$CANDIDATES" --model-dir /models --details-dir /details \
             --output /out/bootstrap-observation.json --source-sha "$GITHUB_SHA" \
             --run-id "$GITHUB_RUN_ID" --observed-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --runner-info /out/runner-info.json \
             --ollama-version "$(cat "$OUTPUT_DIR/ollama-version.txt")"
 
       - name: Verify a fresh model pull in a separate offline run
