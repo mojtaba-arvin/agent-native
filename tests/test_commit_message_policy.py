@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -8,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from scripts.check_commit_message import validate_message, validate_payload
+from scripts.install_commit_hook import install_hook
 
 
 def record(sha: str, message: str, authored_at: str) -> dict:
@@ -108,6 +112,63 @@ class CommitMessageValidationTests(unittest.TestCase):
         payload["commits"][0]["authored_at"] = None
         errors, _, _ = validate_payload(payload)
         self.assertTrue(errors)
+
+    def test_native_hook_installs_idempotently_and_rejects_existing_hooks(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "scripts").mkdir()
+            shutil.copy(ROOT / "scripts" / "commit-msg-hook.sh", root / "scripts" / "commit-msg-hook.sh")
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+
+            code, destination, message = install_hook(root)
+            self.assertEqual(code, 0)
+            self.assertEqual(message, "installed")
+            self.assertTrue(destination.exists())
+            self.assertEqual(destination.stat().st_mode & 0o777, 0o755)
+
+            code, destination, message = install_hook(root)
+            self.assertEqual((code, message), (0, "already installed"))
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "scripts").mkdir()
+            shutil.copy(ROOT / "scripts" / "commit-msg-hook.sh", root / "scripts" / "commit-msg-hook.sh")
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            hooks = root / ".git" / "hooks"
+            hooks.mkdir(exist_ok=True)
+            destination = hooks / "commit-msg"
+            destination.write_text("# existing team hook\\n", encoding="utf-8")
+
+            code, returned, message = install_hook(root)
+            self.assertEqual(code, 1)
+            self.assertEqual(returned, destination)
+            self.assertIn("will not be overwritten", message)
+            self.assertEqual(destination.read_text(encoding="utf-8"), "# existing team hook\\n")
+
+    def test_native_hook_blocks_invalid_message_and_accepts_valid_message(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "scripts").mkdir()
+            shutil.copy(ROOT / "scripts" / "commit-msg-hook.sh", root / "scripts" / "commit-msg-hook.sh")
+            shutil.copy(ROOT / "scripts" / "check_commit_message.py", root / "scripts" / "check_commit_message.py")
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.name", "Test User"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.invalid"], cwd=root, check=True)
+            code, _, _ = install_hook(root)
+            self.assertEqual(code, 0)
+
+            invalid = subprocess.run(
+                ["git", "commit", "--allow-empty", "-m", "WIP"],
+                cwd=root, capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(invalid.returncode, 0)
+            self.assertIn("must match", invalid.stdout + invalid.stderr)
+
+            valid = subprocess.run(
+                ["git", "commit", "--allow-empty", "-m", "feat(test): add valid hook probe"],
+                cwd=root, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(valid.returncode, 0, valid.stdout + valid.stderr)
 
     def test_payload_fails_closed_on_incomplete_pagination_or_head_mismatch(self):
         payload = {
