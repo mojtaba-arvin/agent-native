@@ -11,7 +11,7 @@ class OrchestrationAdapterDesignTests(unittest.TestCase):
         self.assertIn("same authenticated Agent Native HTTP control plane", DESIGN)
         self.assertIn("principal resolution", DESIGN)
         self.assertIn("default-deny capabilities", DESIGN)
-        self.assertIn("single durable final audit", DESIGN)
+        self.assertIn("single final request audit record", DESIGN)
 
     def test_temporal_side_effects_are_activities_and_retries_are_idempotent(self):
         self.assertIn("Activities are the only boundary for network effects", DESIGN)
