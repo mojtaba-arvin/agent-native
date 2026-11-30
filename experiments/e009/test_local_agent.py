@@ -1157,7 +1157,7 @@ class LocalAgentRunnerTests(unittest.TestCase):
 
     @patch("local_agent.HTTPConnection")
     def test_provider_does_not_dispatch_if_serialization_consumes_deadline(self, connection):
-        with patch("local_agent.time.monotonic", side_effect=[10.0, 20.0]):
+        with patch("local_agent._remaining_provider_budget", return_value=0.0):
             with patch("local_agent.canonical_json", return_value=b"{}"):
                 with self.assertRaisesRegex(AgentRunError, "provider_deadline_exceeded"):
                     provider_chat(("127.0.0.1", 11434), {}, deadline=20.0)
