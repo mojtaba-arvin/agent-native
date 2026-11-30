@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import base64
 import copy
+import hashlib
 import json
 import os
 import stat
@@ -1107,6 +1109,93 @@ class LocalAgentRunnerTests(unittest.TestCase):
         self.assertEqual(first["operation_inspections"], self.inspected_operations)
         self.assertEqual(first["tool_sequence"], tool_sequence)
         self.assertEqual(first["recent_tool_outcomes"], outcomes)
+
+    def test_provider_response_capture_redacts_hashes_and_caps_body(self):
+        raw = b'{"error":"bad","authorization":"Bearer secret-value","api_key":"top-secret"}'
+        capture = local_agent._provider_response_capture(raw, 500, {"content-type": "application/json"})
+        saved = base64.b64decode(capture["response_body_base64"])
+        self.assertEqual(capture["response_body_sha256"], hashlib.sha256(raw).hexdigest())
+        self.assertTrue(capture["response_body_redacted"])
+        self.assertIn(b"<redacted>", saved)
+        self.assertNotIn(b"secret-value", saved)
+        self.assertNotIn(b"top-secret", saved)
+        self.assertEqual(capture["http_status"], 500)
+        self.assertEqual(capture["response_headers"]["content-type"], "application/json")
+
+        oversized = local_agent._provider_response_capture(b"x" * (local_agent.MAX_PROVIDER_CAPTURE_BYTES + 10), 200)
+        self.assertTrue(oversized["response_body_truncated"])
+        self.assertEqual(oversized["captured_body_bytes"], local_agent.MAX_PROVIDER_CAPTURE_BYTES)
+        self.assertEqual(len(base64.b64decode(oversized["response_body_base64"])), local_agent.MAX_PROVIDER_CAPTURE_BYTES)
+
+    def test_provider_http_error_exposes_bounded_redacted_response_capture(self):
+        class ErrorHandler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers["Content-Length"])
+                self.rfile.read(length)
+                body = b'{"error":"runner failed","token":"private-token"}'
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):
+                return
+
+        server = HTTPServer(("127.0.0.1", 0), ErrorHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with self.assertRaises(AgentRunError) as caught:
+                provider_chat(("127.0.0.1", server.server_port), {}, timeout=2)
+            self.assertIsInstance(caught.exception, local_agent.ProviderExchangeError)
+            capture = caught.exception.capture
+            saved = base64.b64decode(capture["response_body_base64"])
+            self.assertEqual(capture["http_status"], 500)
+            self.assertIn(b"runner failed", saved)
+            self.assertNotIn(b"private-token", saved)
+            self.assertTrue(capture["response_body_redacted"])
+            self.assertEqual(capture["response_body_bytes"], len(b'{"error":"runner failed","token":"private-token"}'))
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+    def test_provider_malformed_success_response_retains_raw_diagnostic_bytes(self):
+        class MalformedHandler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers["Content-Length"])
+                self.rfile.read(length)
+                body = b'{"message":'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):
+                return
+
+        server = HTTPServer(("127.0.0.1", 0), MalformedHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with self.assertRaisesRegex(local_agent.ProviderExchangeError, "provider_response_invalid_json") as caught:
+                provider_chat(("127.0.0.1", server.server_port), {}, timeout=2)
+            capture = caught.exception.capture
+            self.assertEqual(capture["http_status"], 200)
+            self.assertEqual(
+                base64.b64decode(capture["response_body_base64"]),
+                b'{"message":',
+            )
+            self.assertEqual(
+                capture["response_body_sha256"],
+                hashlib.sha256(b'{"message":').hexdigest(),
+            )
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
 
     def test_provider_http_error_preserves_bounded_server_diagnostic(self):
         class ErrorHandler(BaseHTTPRequestHandler):
