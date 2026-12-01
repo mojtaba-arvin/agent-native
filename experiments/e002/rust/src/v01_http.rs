@@ -13,8 +13,9 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::v01::{
-    process_request, Authorizer, DurableStore, PrincipalResolver, RawRequest,
-    RequestHandler, RequestValidator, Response as LifecycleResponse,
+    process_request, Authorizer, DurableStore, IdempotencyCommit, IdempotencyScope,
+    LifecycleCommit, PrincipalResolver, RawRequest, RequestHandler, RequestValidator,
+    Response as LifecycleResponse,
     MAX_REQUEST_BODY_BYTES,
 };
 
@@ -33,6 +34,7 @@ struct Route {
     template: &'static str,
     capability: &'static str,
     path_parameters: BTreeMap<String, String>,
+    idempotency_operation: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,28 +48,28 @@ fn path_route(path: &str) -> Option<Route> {
 
     // Exact paths are checked before parameterized paths to avoid treating
     // "rebuild" or "by-name" as an item identifier.
-    let (method, template, capability) = match path {
-        "/items" => ("POST", "/items", "items.create"),
-        "/control/validate-plan" => ("POST", "/control/validate-plan", "contracts.plan"),
-        "/items/rebuild" => ("POST", "/items/rebuild", "jobs.submit"),
+    let (method, template, capability, idempotency_operation) = match path {
+        "/items" => ("POST", "/items", "items.create", Some("items.create")),
+        "/control/validate-plan" => ("POST", "/control/validate-plan", "contracts.plan", None),
+        "/items/rebuild" => ("POST", "/items/rebuild", "jobs.submit", Some("jobs.submit")),
         _ => {
             let segments: Vec<&str> = path.split('/').collect();
             match segments.as_slice() {
                 ["", "items", "by-name", name] if !name.is_empty() => {
                     params.insert("name".to_owned(), (*name).to_owned());
-                    ("GET", "/items/by-name/{name}", "items.read")
+                    ("GET", "/items/by-name/{name}", "items.read", None)
                 }
                 ["", "items", id] if !id.is_empty() => {
                     params.insert("id".to_owned(), (*id).to_owned());
-                    ("GET", "/items/{id}", "items.read")
+                    ("GET", "/items/{id}", "items.read", None)
                 }
                 ["", "jobs", id] if !id.is_empty() => {
                     params.insert("id".to_owned(), (*id).to_owned());
-                    ("GET", "/jobs/{id}", "jobs.read")
+                    ("GET", "/jobs/{id}", "jobs.read", None)
                 }
                 ["", "jobs", id, "cancel"] if !id.is_empty() => {
                     params.insert("id".to_owned(), (*id).to_owned());
-                    ("POST", "/jobs/{id}/cancel", "jobs.cancel")
+                    ("POST", "/jobs/{id}/cancel", "jobs.cancel", Some("jobs.cancel"))
                 }
                 _ => return None,
             }
@@ -79,6 +81,7 @@ fn path_route(path: &str) -> Option<Route> {
         template,
         capability,
         path_parameters: params,
+        idempotency_operation,
     })
 }
 
@@ -309,6 +312,8 @@ pub async fn handle(
         headers,
         path_parameters: route.path_parameters,
         body,
+        idempotency_operation: route.idempotency_operation.map(str::to_owned),
+        idempotency_key: headers.get("idempotency-key").cloned(),
     };
     let result = process_request(
         raw,
@@ -420,6 +425,23 @@ mod tests {
         async fn commit_final(&self, record: &FinalAuditRecord, _effect: Option<&DurableEffect>) -> Result<String, ()> {
             self.records.lock().unwrap().push(record.clone());
             Ok("2026-12-01T00:00:00Z".to_owned())
+        }
+
+        async fn execute_idempotent(
+            &self,
+            _scope: &IdempotencyScope,
+            _replay_record: &FinalAuditRecord,
+            _conflict_record: &FinalAuditRecord,
+            execute: Box<dyn FnOnce() -> Result<LifecycleCommit, ()> + Send + '_>,
+        ) -> Result<IdempotencyCommit, ()> {
+            let committed = execute()?;
+            self.records.lock().unwrap().push(committed.record.clone());
+            Ok(IdempotencyCommit::Executed {
+                status: committed.status,
+                body: committed.body,
+                state: committed.record.state,
+                committed_at: "2026-12-01T00:00:00Z".to_owned(),
+            })
         }
     }
 
