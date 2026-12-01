@@ -1394,6 +1394,28 @@ impl V01PostgresStore {
         Ok(outcomes)
     }
 
+    #[cfg(test)]
+    pub async fn job_state_for_testing(
+        &self,
+        tenant_id: &str,
+        job_id: &str,
+    ) -> StorageResult<Option<String>> {
+        validate_text(tenant_id, "tenant_id")?;
+        Uuid::parse_str(job_id).map_err(|_| invalid("job_id_invalid"))?;
+        let adapter = self.next_adapter();
+        let client = adapter.client.lock().await;
+        let row = client
+            .query_opt(
+                &format!(
+                    "SELECT state FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&tenant_id, &job_id],
+            )
+            .await?;
+        Ok(row.map(|row| row.get(0)))
+    }
+
     pub async fn counts(&self) -> StorageResult<V01StorageCounts> {
         let adapter = self.next_adapter();
         let client = adapter.client.lock().await;
