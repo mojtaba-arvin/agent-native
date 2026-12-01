@@ -441,7 +441,8 @@ impl PostgresAdapter {
 
         let mut client = self.client.lock().await;
         let tx = client.transaction().await?;
-        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on")
+            .await?;
         let target = tx
             .query_opt(
                 &format!(
