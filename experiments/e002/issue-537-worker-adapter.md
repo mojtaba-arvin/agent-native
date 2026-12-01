@@ -9,7 +9,7 @@ The adapter accepts a bearer credential only. It resolves the signed principal t
 
 ## Stop lifecycle
 
-The adapter claims tenant-scoped jobs.stop outbox events with a lease/fencing token. It resolves an execution handle using the exact tenant, target job ID, and cancellation generation. It requests stop, waits for terminal confirmation, renews the lease while waiting, and only then submits the stop event UUID as the stable acknowledgement UUID. Because one stop event has one terminal acknowledgement, retries after a lost response and worker restart reuse the same acknowledgement identity.
+The adapter claims tenant-scoped jobs.stop outbox events with a lease/fencing token. It resolves an execution handle using the exact tenant, target job ID, and cancellation generation. It makes bounded, idempotent stop requests while renewing the lease, waits for terminal confirmation, and only then submits the stop event UUID as the stable acknowledgement UUID. Because one stop event has one terminal acknowledgement, retries after a lost response and worker restart reuse the same acknowledgement identity.
 
 A missing handle, executor error, timeout, lost lease, stale generation, or worker shutdown does not produce an acknowledgement. The command remains reclaimable after lease expiry. The storage transaction owns the final job transition, audit record, unique acknowledgement, and outbox delivery.
 
