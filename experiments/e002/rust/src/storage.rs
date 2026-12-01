@@ -3543,4 +3543,269 @@ mod tests {
         }
         Ok(())
     }
+
+    #[tokio::test]
+    async fn v01_worker_stop_ack_is_tenant_scoped_atomic_and_idempotent() -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let store =
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_worker_stop_ack", 1).await?;
+        store.reset_for_testing().await?;
+        let now = 10_000_i64;
+        let (target_id, _, _) =
+            insert_cancellation_fixture(&store, "tenant-a", Some("running"), now).await?;
+        let cancellation = store
+            .consume_cancellation_commands("cancel-worker", 10, 30_000, now + 1)
+            .await?;
+        assert_eq!(cancellation.len(), 1);
+        assert_eq!(cancellation[0]["target_state"], "cancellation_requested");
+        assert_eq!(
+            store.job_state_for_testing("tenant-a", &target_id).await?,
+            Some("cancellation_requested".to_owned())
+        );
+
+        let events = store
+            .claim_worker_stop_commands("worker-a", 10, 30_000, now + 2)
+            .await?;
+        assert_eq!(events.len(), 1);
+        let event = events.into_iter().next().unwrap();
+        assert_eq!(event.operation_id, "jobs.stop");
+        let generation = event.payload["payload"]["cancellation_generation"]
+            .as_i64()
+            .unwrap();
+        assert_eq!(generation, 1);
+        assert_eq!(event.payload["payload"]["job_id"], target_id);
+        let ack_id = Uuid::new_v4().to_string();
+        let accepted = store
+            .acknowledge_worker_stop(
+                &event.event_id,
+                "tenant-a",
+                &target_id,
+                generation,
+                "worker-a",
+                event.lease_token,
+                &ack_id,
+                now + 3,
+            )
+            .await?;
+        assert_eq!(accepted["result"], "acknowledged");
+        assert_eq!(accepted["target_state"], "cancelled");
+        assert_eq!(accepted["replayed"], false);
+
+        let replay = store
+            .acknowledge_worker_stop(
+                &event.event_id,
+                "tenant-a",
+                &target_id,
+                generation,
+                "worker-a",
+                event.lease_token,
+                &ack_id,
+                now + 4,
+            )
+            .await?;
+        assert_eq!(replay["result"], "acknowledged");
+        assert_eq!(replay["replayed"], true);
+        assert_eq!(
+            store.job_state_for_testing("tenant-a", &target_id).await?,
+            Some("cancelled".to_owned())
+        );
+        let counts = store.counts().await?;
+        assert_eq!((counts.audit, counts.worker_stop_acks), (2, 1));
+
+        let adapter = store.adapters[0].as_ref();
+        let client = adapter.client.lock().await;
+        let outbox = client
+            .query_one(
+                &format!(
+                    "SELECT delivered_at,lease_owner FROM {} WHERE event_id=$1::text::uuid",
+                    adapter.table("e002_outbox")
+                ),
+                &[&event.event_id],
+            )
+            .await?;
+        let delivered_at: Option<i64> = outbox.get(0);
+        let lease_owner: Option<String> = outbox.get(1);
+        assert!(delivered_at.is_some());
+        assert!(lease_owner.is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn v01_worker_stop_ack_rejects_stale_tenant_and_job_without_mutation(
+    ) -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let store =
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_worker_stop_reject", 1).await?;
+        store.reset_for_testing().await?;
+        let now = 20_000_i64;
+        let (target_id, _, _) =
+            insert_cancellation_fixture(&store, "tenant-a", Some("running"), now).await?;
+        store
+            .consume_cancellation_commands("cancel-worker", 10, 30_000, now + 1)
+            .await?;
+        let event = store
+            .claim_worker_stop_commands("worker-a", 10, 30_000, now + 2)
+            .await?
+            .into_iter()
+            .next()
+            .unwrap();
+        let generation = event.payload["payload"]["cancellation_generation"]
+            .as_i64()
+            .unwrap();
+
+        assert!(store
+            .acknowledge_worker_stop(
+                &event.event_id,
+                "tenant-b",
+                &target_id,
+                generation,
+                "worker-a",
+                event.lease_token,
+                &Uuid::new_v4().to_string(),
+                now + 3,
+            )
+            .await
+            .is_err());
+        assert!(store
+            .acknowledge_worker_stop(
+                &event.event_id,
+                "tenant-a",
+                &Uuid::new_v4().to_string(),
+                generation,
+                "worker-a",
+                event.lease_token,
+                &Uuid::new_v4().to_string(),
+                now + 4,
+            )
+            .await
+            .is_err());
+
+        let adapter = store.adapters[0].as_ref();
+        let client = adapter.client.lock().await;
+        client
+            .execute(
+                &format!(
+                    "UPDATE {} SET cancellation_generation=$1 WHERE tenant_id=$2 AND job_id=$3::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&(generation + 1), &"tenant-a", &target_id],
+            )
+            .await?;
+        drop(client);
+        assert!(store
+            .acknowledge_worker_stop(
+                &event.event_id,
+                "tenant-a",
+                &target_id,
+                generation,
+                "worker-a",
+                event.lease_token,
+                &Uuid::new_v4().to_string(),
+                now + 5,
+            )
+            .await
+            .is_err());
+
+        assert_eq!(
+            store.job_state_for_testing("tenant-a", &target_id).await?,
+            Some("cancellation_requested".to_owned())
+        );
+        let counts = store.counts().await?;
+        assert_eq!((counts.audit, counts.worker_stop_acks), (1, 0));
+        let client = adapter.client.lock().await;
+        let delivered: Option<i64> = client
+            .query_one(
+                &format!(
+                    "SELECT delivered_at FROM {} WHERE event_id=$1::text::uuid",
+                    adapter.table("e002_outbox")
+                ),
+                &[&event.event_id],
+            )
+            .await?
+            .get(0);
+        assert!(delivered.is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn v01_worker_stop_ack_crash_rolls_back_and_retries_after_lease_expiry(
+    ) -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let schema = "e002_v01_worker_stop_restart";
+        let failing = V01PostgresStore::connect_with_fault_hook(&dsn, schema, |stage| {
+            stage == "after_worker_stop_state"
+        })
+        .await?;
+        failing.reset_for_testing().await?;
+        let now = 30_000_i64;
+        let (target_id, _, _) =
+            insert_cancellation_fixture(&failing, "tenant-a", Some("running"), now).await?;
+        failing
+            .consume_cancellation_commands("cancel-worker", 10, 30_000, now + 1)
+            .await?;
+        let first = failing
+            .claim_worker_stop_commands("worker-a", 10, 30_000, now + 2)
+            .await?
+            .into_iter()
+            .next()
+            .unwrap();
+        let generation = first.payload["payload"]["cancellation_generation"]
+            .as_i64()
+            .unwrap();
+        assert!(failing
+            .acknowledge_worker_stop(
+                &first.event_id,
+                "tenant-a",
+                &target_id,
+                generation,
+                "worker-a",
+                first.lease_token,
+                &Uuid::new_v4().to_string(),
+                now + 3,
+            )
+            .await
+            .is_err());
+        assert_eq!(
+            failing.job_state_for_testing("tenant-a", &target_id).await?,
+            Some("cancellation_requested".to_owned())
+        );
+        let rolled_back = failing.counts().await?;
+        assert_eq!((rolled_back.audit, rolled_back.worker_stop_acks), (1, 0));
+
+        let restarted = V01PostgresStore::connect_with_schema(&dsn, schema, 1).await?;
+        let second = restarted
+            .claim_worker_stop_commands("worker-b", 10, 30_000, now + 31_003)
+            .await?
+            .into_iter()
+            .next()
+            .unwrap();
+        assert_eq!(second.event_id, first.event_id);
+        assert!(second.lease_token > first.lease_token);
+        let ack_id = Uuid::new_v4().to_string();
+        let accepted = restarted
+            .acknowledge_worker_stop(
+                &second.event_id,
+                "tenant-a",
+                &target_id,
+                generation,
+                "worker-b",
+                second.lease_token,
+                &ack_id,
+                now + 31_004,
+            )
+            .await?;
+        assert_eq!(accepted["target_state"], "cancelled");
+        assert_eq!(
+            restarted.job_state_for_testing("tenant-a", &target_id).await?,
+            Some("cancelled".to_owned())
+        );
+        let final_counts = restarted.counts().await?;
+        assert_eq!((final_counts.audit, final_counts.worker_stop_acks), (2, 1));
+        Ok(())
+    }
+
+
 }
