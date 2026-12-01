@@ -17,9 +17,12 @@ except ImportError:
 
 if psycopg is not None:
     from postgres_reference_adapter import PostgresReferenceAdapter
-from lifecycle_evidence import record as record_lifecycle_evidence
+    from lifecycle_evidence import record as record_lifecycle_evidence
 else:
     PostgresReferenceAdapter = None
+
+    def record_lifecycle_evidence(*args, **kwargs):
+        return None
 
 
 @unittest.skipUnless(
