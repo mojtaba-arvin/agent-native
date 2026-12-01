@@ -1,12 +1,27 @@
 //! Rust-native PostgreSQL adapter for the shared E-002 durable storage contract.
 //! Direct parameterized SQL only; no shelling out to psql or T16-specific routines.
 
+use async_trait::async_trait;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{error::Error, io, sync::Arc};
+use std::{
+    env,
+    error::Error,
+    io,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
+    time::{SystemTime, UNIX_EPOCH},
+};
 use tokio::sync::Mutex;
 use tokio_postgres::{Client, NoTls, Row, Transaction};
 use uuid::Uuid;
+
+use crate::v01::{
+    DurableEffect, DurableStore, FinalAuditRecord, IdempotencyCommit, IdempotencyScope,
+    LifecycleCommit, ResourceAuthorization,
+};
 
 pub const CANONICALIZATION_VERSION: &str = "json-sort-keys-compact-utf8-v1";
 pub type StorageResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
@@ -191,18 +206,20 @@ impl PostgresAdapter {
         let audit = self.table("e002_audit");
         let consumed = self.table("e002_consumed_events");
         let effects = self.table("e002_consumer_effects");
+        let v01_results = self.table("e002_v01_idempotency_results");
         let trigger_fn = format!(
             "{}.{}",
             quote_identifier(&self.schema),
             quote_identifier("reject_audit_mutation")
         );
         let statements = vec![
-            format!("CREATE TABLE IF NOT EXISTS {jobs} (job_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, payload_json TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('queued','completed','failed')), created_at BIGINT NOT NULL)"),
+            format!("CREATE TABLE IF NOT EXISTS {jobs} (job_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, payload_json TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('queued','running','completed','failed','cancelled','cancellation_requested')), created_at BIGINT NOT NULL)"),
             format!("CREATE TABLE IF NOT EXISTS {idem} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, job_id UUID NOT NULL REFERENCES {jobs}(job_id), outcome_json TEXT NOT NULL, PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {reservations} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {outbox} (event_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, job_id UUID NOT NULL UNIQUE REFERENCES {jobs}(job_id), payload_json TEXT NOT NULL, created_at BIGINT NOT NULL, lease_owner TEXT, lease_token BIGINT NOT NULL DEFAULT 0, lease_until BIGINT, delivered_at BIGINT)"),
             format!("CREATE TABLE IF NOT EXISTS {audit} (sequence BIGSERIAL PRIMARY KEY, event_id UUID NOT NULL UNIQUE, request_id TEXT NOT NULL, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, decision TEXT NOT NULL CHECK(decision IN ('allow','deny')), reason_code TEXT NOT NULL, outcome_json TEXT NOT NULL, created_at BIGINT NOT NULL)"),
             format!("CREATE TABLE IF NOT EXISTS {} (sequence BIGSERIAL PRIMARY KEY, schema_version SMALLINT NOT NULL DEFAULT 1 CHECK(schema_version = 1), request_id UUID NOT NULL UNIQUE, principal_id TEXT NULL, tenant_id TEXT NULL, route TEXT NULL, method TEXT NULL, authz_decision TEXT NOT NULL CHECK(authz_decision IN ('allow','deny','error','not_evaluated')), authz_reason_code TEXT NULL, validation_result TEXT NOT NULL CHECK(validation_result IN ('pass','fail','skipped')), validation_error_code TEXT NULL, admission_outcome TEXT NOT NULL CHECK(admission_outcome IN ('admitted','replayed','rejected_parse','rejected_principal','rejected_authz','rejected_validation','rejected_idempotency_conflict')), execution_outcome TEXT NOT NULL CHECK(execution_outcome IN ('not_executed','completed','failed')), execution_error_code TEXT NULL, http_status INTEGER NOT NULL CHECK(http_status BETWEEN 100 AND 599), audit_written_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp())", self.table("e002_v01_audit")),
+            format!("CREATE TABLE IF NOT EXISTS {v01_results} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, response_status INTEGER NOT NULL CHECK(response_status BETWEEN 100 AND 599), response_body_json TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {consumed} (consumer TEXT NOT NULL, event_id UUID NOT NULL REFERENCES {outbox}(event_id), consumed_at BIGINT NOT NULL, PRIMARY KEY(consumer,event_id))"),
             format!("CREATE TABLE IF NOT EXISTS {effects} (consumer TEXT NOT NULL, event_id UUID NOT NULL, effect_json TEXT NOT NULL, PRIMARY KEY(consumer,event_id), FOREIGN KEY(consumer,event_id) REFERENCES {consumed}(consumer,event_id))"),
             format!("CREATE OR REPLACE FUNCTION {trigger_fn}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'audit_append_only'; END; $$"),
@@ -210,6 +227,13 @@ impl PostgresAdapter {
         for statement in statements {
             tx.batch_execute(&statement).await?;
         }
+        // Evolve the original job-state check for durable cancellation transitions.
+        tx.batch_execute(&format!(
+            "ALTER TABLE {jobs} DROP CONSTRAINT IF EXISTS e002_jobs_state_check; ALTER TABLE {jobs} ADD CONSTRAINT e002_jobs_state_check CHECK(state IN ('queued','running','completed','failed','cancelled','cancellation_requested'))"
+        )).await?;
+        tx.batch_execute(&format!(
+            "CREATE INDEX IF NOT EXISTS e002_outbox_cancel_claim_idx ON {outbox} (operation_id, delivered_at, lease_until, created_at)"
+        )).await?;
         // Backfill reservations for records created before the explicit
         // reservation table existed. Both tables remain transactionally aligned.
         tx.execute(
@@ -367,6 +391,258 @@ impl PostgresAdapter {
             )
             .await?;
         Ok(row.get(0))
+    }
+
+    async fn commit_v01_final(
+        &self,
+        record: &FinalAuditRecord,
+        effect: Option<&DurableEffect>,
+    ) -> StorageResult<String> {
+        if effect.is_some() {
+            return Err(invalid(
+                "durable_job_effect_requires_idempotency_reservation",
+            ));
+        }
+        let event = v01_audit_event(record);
+        let mut client = self.client.lock().await;
+        let tx = client.transaction().await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on")
+            .await?;
+        self.insert_v01_audit_tx(&tx, &event).await?;
+        let committed_at: String = tx
+            .query_one("SELECT clock_timestamp()::text", &[])
+            .await?
+            .get(0);
+        tx.commit().await?;
+        Ok(committed_at)
+    }
+
+    async fn execute_v01_idempotent(
+        &self,
+        scope: &IdempotencyScope,
+        replay_record: &FinalAuditRecord,
+        conflict_record: &FinalAuditRecord,
+        execute: Box<dyn FnOnce() -> Result<LifecycleCommit, ()> + Send + 'static>,
+    ) -> StorageResult<IdempotencyCommit> {
+        validate_text(&scope.tenant_id, "tenant_id")?;
+        validate_text(&scope.operation_id, "operation_id")?;
+        validate_text(&scope.key, "idempotency_key")?;
+        if scope.request_hash.len() != 64
+            || !scope
+                .request_hash
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err(invalid("invalid_idempotency_request_hash"));
+        }
+
+        let reservations = self.table("e002_idempotency_reservations");
+        let results = self.table("e002_v01_idempotency_results");
+        let mut client = self.client.lock().await;
+        let tx = client.transaction().await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on")
+            .await?;
+        let reserved = tx
+            .execute(
+                &format!(
+                    "INSERT INTO {reservations} (tenant_id,operation_id,idempotency_key,request_hash) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING"
+                ),
+                &[&scope.tenant_id, &scope.operation_id, &scope.key, &scope.request_hash],
+            )
+            .await?;
+
+        if reserved == 0 {
+            let row = tx
+                .query_opt(
+                    &format!(
+                        "SELECT request_hash,response_status,response_body_json FROM {results} WHERE tenant_id=$1 AND operation_id=$2 AND idempotency_key=$3"
+                    ),
+                    &[&scope.tenant_id, &scope.operation_id, &scope.key],
+                )
+                .await?
+                .ok_or_else(|| invalid("idempotency_reservation_without_v01_result"))?;
+            let prior_hash: String = row.get(0);
+            let prior_status: i32 = row.get(1);
+            let prior_body: String = row.get(2);
+            let committed_at: String = tx
+                .query_one("SELECT clock_timestamp()::text", &[])
+                .await?
+                .get(0);
+            if prior_hash == scope.request_hash {
+                let mut record = replay_record.clone();
+                record.http_status = u16::try_from(prior_status)
+                    .map_err(|_| invalid("stored_idempotency_status_invalid"))?;
+                let state = record.state.clone();
+                let body: Value = serde_json::from_str(&prior_body)?;
+                self.insert_v01_audit_tx(&tx, &v01_audit_event(&record))
+                    .await?;
+                tx.commit().await?;
+                return Ok(IdempotencyCommit::Replayed {
+                    status: record.http_status,
+                    body,
+                    state,
+                    committed_at,
+                });
+            }
+
+            let record = conflict_record.clone();
+            let state = record.state.clone();
+            self.insert_v01_audit_tx(&tx, &v01_audit_event(&record))
+                .await?;
+            tx.commit().await?;
+            return Ok(IdempotencyCommit::Conflict {
+                state,
+                committed_at,
+            });
+        }
+
+        self.fault("after_reservation")?;
+        let committed = execute().map_err(|_| invalid("v01_handler_execution_failed"))?;
+        if committed.status < 100
+            || committed.status > 599
+            || committed.record.http_status != committed.status
+            || committed.record.state.tenant_id.as_deref() != Some(scope.tenant_id.as_str())
+        {
+            return Err(invalid("v01_lifecycle_commit_scope_or_status_mismatch"));
+        }
+
+        let mut response_body = committed.body.clone();
+        if let Some(effect) = committed.effect.as_ref() {
+            match effect {
+                DurableEffect::JobAdmission {
+                    tenant_id,
+                    operation_id,
+                    idempotency_key,
+                    payload,
+                } => {
+                    if tenant_id != &scope.tenant_id
+                        || operation_id != &scope.operation_id
+                        || idempotency_key != &scope.key
+                    {
+                        return Err(invalid("v01_job_effect_idempotency_scope_mismatch"));
+                    }
+                    let payload_json = encode_json(payload)?;
+                    let outbox_payload = json!({
+                        "topic": operation_id,
+                        "payload": payload,
+                    });
+                    let outbox_json = encode_json(&outbox_payload)?;
+                    let job_id = Uuid::new_v4().to_string();
+                    let event_id = Uuid::new_v4().to_string();
+                    let now = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map_err(|_| invalid("system_clock_before_epoch"))?
+                        .as_millis() as i64;
+                    tx.execute(
+                        &format!(
+                            "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,$2,$3,$4,'queued',$5)",
+                            self.table("e002_jobs")
+                        ),
+                        &[&job_id, &scope.tenant_id, &scope.operation_id, &payload_json, &now],
+                    )
+                    .await?;
+                    self.fault("after_job")?;
+                    tx.execute(
+                        &format!(
+                            "INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,$2,$3,$4::text::uuid,$5,$6)",
+                            self.table("e002_outbox")
+                        ),
+                        &[&event_id, &scope.tenant_id, &scope.operation_id, &job_id, &outbox_json, &now],
+                    )
+                    .await?;
+                    self.fault("after_outbox")?;
+                    let outcome_json =
+                        encode_json(&json!({"job_id":job_id.clone(),"state":"queued"}))?;
+                    tx.execute(
+                        &format!(
+                            "INSERT INTO {} (tenant_id,operation_id,idempotency_key,request_hash,job_id,outcome_json) VALUES ($1,$2,$3,$4,$5::text::uuid,$6)",
+                            self.table("e002_idempotency_records")
+                        ),
+                        &[&scope.tenant_id, &scope.operation_id, &scope.key, &scope.request_hash, &job_id, &outcome_json],
+                    )
+                    .await?;
+                    self.fault("after_idempotency")?;
+                    if let Some(data) = response_body.get_mut("data").and_then(Value::as_object_mut)
+                    {
+                        data.insert("job_id".to_owned(), Value::String(job_id));
+                        data.insert("state".to_owned(), Value::String("queued".to_owned()));
+                    }
+                }
+            }
+        }
+
+        let response_body_json = encode_json(&response_body)?;
+        tx.execute(
+            &format!(
+                "INSERT INTO {results} (tenant_id,operation_id,idempotency_key,request_hash,response_status,response_body_json) VALUES ($1,$2,$3,$4,$5,$6)"
+            ),
+            &[
+                &scope.tenant_id,
+                &scope.operation_id,
+                &scope.key,
+                &scope.request_hash,
+                &(committed.status as i32),
+                &response_body_json,
+            ],
+        )
+        .await?;
+        self.insert_v01_audit_tx(&tx, &v01_audit_event(&committed.record))
+            .await?;
+        self.fault("after_v01_audit")?;
+        let committed_at: String = tx
+            .query_one("SELECT clock_timestamp()::text", &[])
+            .await?
+            .get(0);
+        let state = committed.record.state.clone();
+        let status = committed.status;
+        let body = response_body;
+        tx.commit().await?;
+        self.fault("after_commit")?;
+        Ok(IdempotencyCommit::Executed {
+            status,
+            body,
+            state,
+            committed_at,
+        })
+    }
+
+    async fn authorize_v01_resource(
+        &self,
+        tenant_id: &str,
+        route: &str,
+        path_parameters: &std::collections::BTreeMap<String, String>,
+    ) -> StorageResult<ResourceAuthorization> {
+        if route != "/jobs/{id}" && route != "/jobs/{id}/cancel" {
+            return Ok(ResourceAuthorization::NotApplicable);
+        }
+        validate_text(tenant_id, "tenant_id")?;
+        let Some(job_id) = path_parameters.get("id") else {
+            return Ok(ResourceAuthorization::NotFound);
+        };
+        let Ok(_parsed_id) = Uuid::parse_str(job_id) else {
+            return Ok(ResourceAuthorization::NotFound);
+        };
+        let client = self.client.lock().await;
+        let row = client
+            .query_opt(
+                &format!(
+                    "SELECT tenant_id FROM {} WHERE job_id=$1::text::uuid",
+                    self.table("e002_jobs")
+                ),
+                &[job_id],
+            )
+            .await?;
+        match row {
+            None => Ok(ResourceAuthorization::NotFound),
+            Some(row) => {
+                let owner: String = row.get(0);
+                if owner == tenant_id {
+                    Ok(ResourceAuthorization::Owned)
+                } else {
+                    Ok(ResourceAuthorization::TenantMismatch)
+                }
+            }
+        }
     }
 
     pub async fn append_v01_audit(&self, event: V01AuditEvent) -> StorageResult<i64> {
@@ -666,6 +942,226 @@ impl PostgresAdapter {
         tx.commit().await?;
         Ok(result)
     }
+    async fn claim_cancellation_outbox(
+        &self,
+        consumer: &str,
+        limit: i64,
+        lease_millis: i64,
+        now_millis: i64,
+    ) -> StorageResult<Vec<OutboxEvent>> {
+        validate_text(consumer, "consumer")?;
+        if !(1..=1000).contains(&limit) || lease_millis < 1 || now_millis < 0 {
+            return Err(invalid("invalid_cancellation_outbox_claim"));
+        }
+        let lease_until = now_millis
+            .checked_add(lease_millis)
+            .ok_or_else(|| invalid("cancellation_lease_overflow"))?;
+        let mut client = self.client.lock().await;
+        let tx = client.transaction().await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on")
+            .await?;
+        let select = format!(
+            "SELECT event_id::text FROM {} WHERE operation_id='jobs.cancel' AND delivered_at IS NULL AND (lease_until IS NULL OR lease_until <= $1) ORDER BY created_at,event_id LIMIT $2 FOR UPDATE SKIP LOCKED",
+            self.table("e002_outbox")
+        );
+        let ids: Vec<String> = tx
+            .query(&select, &[&now_millis, &limit])
+            .await?
+            .iter()
+            .map(|row| row.get(0))
+            .collect();
+        let update = format!(
+            "UPDATE {} SET lease_owner=$1,lease_token=lease_token+1,lease_until=$2 WHERE event_id=$3::text::uuid AND delivered_at IS NULL",
+            self.table("e002_outbox")
+        );
+        let read = format!(
+            "SELECT event_id::text,tenant_id,operation_id,job_id::text,payload_json,created_at,lease_owner,lease_token,lease_until,delivered_at FROM {} WHERE event_id=$1::text::uuid",
+            self.table("e002_outbox")
+        );
+        let mut events = Vec::with_capacity(ids.len());
+        for id in ids {
+            tx.execute(&update, &[&consumer, &lease_until, &id]).await?;
+            events.push(Self::outbox_from_row(&tx.query_one(&read, &[&id]).await?)?);
+        }
+        tx.commit().await?;
+        Ok(events)
+    }
+
+    async fn apply_cancellation_event(
+        &self,
+        event: &OutboxEvent,
+        consumer: &str,
+        now_millis: i64,
+    ) -> StorageResult<Value> {
+        if event.operation_id != "jobs.cancel" {
+            return Err(invalid("unexpected_cancellation_operation"));
+        }
+        let target_job_id = event
+            .payload
+            .get("payload")
+            .and_then(|payload| payload.get("job_id"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| invalid("cancellation_target_job_id_missing"))?;
+        Uuid::parse_str(target_job_id)
+            .map_err(|_| invalid("cancellation_target_job_id_invalid"))?;
+        let mut client = self.client.lock().await;
+        let tx = client.transaction().await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
+
+        let consumed = tx.execute(
+            &format!(
+                "INSERT INTO {} (consumer,event_id,consumed_at) VALUES ($1,$2::text::uuid,$3) ON CONFLICT (consumer,event_id) DO NOTHING",
+                self.table("e002_consumed_events")
+            ),
+            &[&consumer, &event.event_id, &now_millis],
+        ).await?;
+        if consumed == 0 {
+            let previous: String = tx
+                .query_one(
+                    &format!(
+                        "SELECT effect_json FROM {} WHERE consumer=$1 AND event_id=$2::text::uuid",
+                        self.table("e002_consumer_effects")
+                    ),
+                    &[&consumer, &event.event_id],
+                )
+                .await?
+                .get(0);
+            let acked = tx.execute(
+                &format!(
+                    "UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE event_id=$2::text::uuid AND lease_owner=$3 AND lease_token=$4 AND lease_until>$1 AND delivered_at IS NULL",
+                    self.table("e002_outbox")
+                ),
+                &[&now_millis, &event.event_id, &consumer, &event.lease_token],
+            ).await?;
+            if acked != 1 {
+                return Err(invalid("cancellation_outbox_lease_lost_before_ack"));
+            }
+            tx.commit().await?;
+            return Ok(serde_json::from_str(&previous)?);
+        }
+
+        let target = tx
+            .query_opt(
+                &format!(
+                    "SELECT state FROM {} WHERE job_id=$1::text::uuid AND tenant_id=$2 FOR UPDATE",
+                    self.table("e002_jobs")
+                ),
+                &[&target_job_id, &event.tenant_id],
+            )
+            .await?;
+        let (target_state, http_status, admission_outcome, validation_error, execution_outcome) =
+            match target {
+                None => (
+                    None,
+                    404,
+                    "rejected_validation",
+                    Some("JOB_NOT_FOUND"),
+                    "not_executed",
+                ),
+                Some(row) => {
+                    let current: String = row.get(0);
+                    match current.as_str() {
+                        "queued" => {
+                            tx.execute(
+                                &format!("UPDATE {} SET state='cancelled' WHERE job_id=$1::text::uuid AND tenant_id=$2", self.table("e002_jobs")),
+                                &[&target_job_id, &event.tenant_id],
+                            ).await?;
+                            self.fault("after_cancellation_state")?;
+                            (
+                                Some("cancelled".to_owned()),
+                                200,
+                                "admitted",
+                                None,
+                                "completed",
+                            )
+                        }
+                        "running" => {
+                            tx.execute(
+                                &format!("UPDATE {} SET state='cancellation_requested' WHERE job_id=$1::text::uuid AND tenant_id=$2", self.table("e002_jobs")),
+                                &[&target_job_id, &event.tenant_id],
+                            ).await?;
+                            self.fault("after_cancellation_state")?;
+                            (
+                                Some("cancellation_requested".to_owned()),
+                                202,
+                                "admitted",
+                                None,
+                                "completed",
+                            )
+                        }
+                        "cancellation_requested" => {
+                            (Some(current), 202, "admitted", None, "completed")
+                        }
+                        "completed" | "failed" | "cancelled" => {
+                            (Some(current), 409, "admitted", None, "completed")
+                        }
+                        _ => return Err(invalid("unsupported_cancellation_target_state")),
+                    }
+                }
+            };
+        let effect = json!({
+            "event_id": event.event_id,
+            "command_job_id": event.job_id,
+            "target_job_id": target_job_id,
+            "tenant_id": event.tenant_id,
+            "target_state": target_state,
+            "http_status": http_status,
+            "result": if http_status == 404 { "not_found" } else if http_status == 409 { "terminal_conflict" } else { "applied" }
+        });
+        let audit = V01AuditEvent {
+            request_id: Uuid::new_v4().to_string(),
+            principal_id: Some("system:cancellation-consumer".to_owned()),
+            tenant_id: Some(event.tenant_id.clone()),
+            route: Some("/jobs/{id}/cancel".to_owned()),
+            method: Some("POST".to_owned()),
+            authz_decision: "allow".to_owned(),
+            authz_reason_code: Some("CANCELLATION_CONSUMER".to_owned()),
+            validation_result: if validation_error.is_some() {
+                "fail"
+            } else {
+                "pass"
+            }
+            .to_owned(),
+            validation_error_code: validation_error.map(str::to_owned),
+            admission_outcome: admission_outcome.to_owned(),
+            execution_outcome: execution_outcome.to_owned(),
+            execution_error_code: None,
+            http_status,
+        };
+        self.insert_v01_audit_tx(&tx, &audit).await?;
+        self.fault("after_cancellation_audit")?;
+        tx.execute(
+            &format!(
+                "INSERT INTO {} (consumer,event_id,effect_json) VALUES ($1,$2::text::uuid,$3)",
+                self.table("e002_consumer_effects")
+            ),
+            &[&consumer, &event.event_id, &encode_json(&effect)?],
+        )
+        .await?;
+        self.fault("after_cancellation_effect")?;
+        tx.execute(
+            &format!(
+                "UPDATE {} SET state='completed' WHERE job_id=$1::text::uuid AND tenant_id=$2",
+                self.table("e002_jobs")
+            ),
+            &[&event.job_id, &event.tenant_id],
+        )
+        .await?;
+        self.fault("before_cancellation_ack")?;
+        let acked = tx.execute(
+            &format!(
+                "UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE event_id=$2::text::uuid AND lease_owner=$3 AND lease_token=$4 AND lease_until>$1 AND delivered_at IS NULL",
+                self.table("e002_outbox")
+            ),
+            &[&now_millis, &event.event_id, &consumer, &event.lease_token],
+        ).await?;
+        if acked != 1 {
+            return Err(invalid("cancellation_outbox_lease_lost_before_ack"));
+        }
+        tx.commit().await?;
+        Ok(effect)
+    }
+
     pub async fn ack_outbox(
         &self,
         event_id: &str,
@@ -777,6 +1273,207 @@ impl PostgresAdapter {
     }
 }
 
+fn v01_audit_event(record: &FinalAuditRecord) -> V01AuditEvent {
+    V01AuditEvent {
+        request_id: record.state.request_id.clone(),
+        principal_id: record.state.principal_id.clone(),
+        tenant_id: record.state.tenant_id.clone(),
+        route: record.state.route.clone(),
+        method: record.state.method.clone(),
+        authz_decision: record.state.authz_decision.to_owned(),
+        authz_reason_code: record.authz_reason_code.clone(),
+        validation_result: record.state.validation_result.to_owned(),
+        validation_error_code: record.validation_error_code.clone(),
+        admission_outcome: record.state.admission_outcome.to_owned(),
+        execution_outcome: record.state.execution_outcome.to_owned(),
+        execution_error_code: record.execution_error_code.clone(),
+        http_status: record.http_status as i32,
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct V01StorageCounts {
+    pub jobs: i64,
+    pub outbox: i64,
+    pub idempotency_records: i64,
+    pub idempotency_reservations: i64,
+    pub idempotency_results: i64,
+    pub audit: i64,
+    pub consumed_events: i64,
+    pub consumer_effects: i64,
+}
+
+pub struct V01PostgresStore {
+    adapters: Vec<Arc<PostgresAdapter>>,
+    cursor: AtomicUsize,
+}
+
+impl V01PostgresStore {
+    pub async fn connect_from_env() -> StorageResult<Self> {
+        let dsn = env::var("AGENT_NATIVE_E002_POSTGRES_DSN")
+            .map_err(|_| invalid("AGENT_NATIVE_E002_POSTGRES_DSN is required"))?;
+        let pool_size = env::var("AGENT_NATIVE_V01_POSTGRES_POOL_SIZE")
+            .ok()
+            .map(|value| value.parse::<usize>())
+            .transpose()
+            .map_err(|_| invalid("invalid_v01_postgres_pool_size"))?
+            .unwrap_or(16);
+        Self::connect_with_schema(&dsn, "e002_v01", pool_size).await
+    }
+
+    pub async fn connect_with_schema(
+        dsn: &str,
+        schema: &str,
+        pool_size: usize,
+    ) -> StorageResult<Self> {
+        if !(1..=64).contains(&pool_size) {
+            return Err(invalid("v01_postgres_pool_size_out_of_range"));
+        }
+        let mut adapters = Vec::with_capacity(pool_size);
+        for _ in 0..pool_size {
+            adapters.push(Arc::new(
+                PostgresAdapter::connect_with_schema(dsn, schema).await?,
+            ));
+        }
+        Ok(Self {
+            adapters,
+            cursor: AtomicUsize::new(0),
+        })
+    }
+
+    pub async fn connect_with_fault_hook<F>(dsn: &str, schema: &str, hook: F) -> StorageResult<Self>
+    where
+        F: Fn(&str) -> bool + Send + Sync + 'static,
+    {
+        let adapter = PostgresAdapter::connect_with_fault_hook(dsn, schema, hook).await?;
+        Ok(Self {
+            adapters: vec![Arc::new(adapter)],
+            cursor: AtomicUsize::new(0),
+        })
+    }
+
+    fn next_adapter(&self) -> &PostgresAdapter {
+        let index = self.cursor.fetch_add(1, Ordering::Relaxed) % self.adapters.len();
+        self.adapters[index].as_ref()
+    }
+
+    pub fn pool_size(&self) -> usize {
+        self.adapters.len()
+    }
+
+    pub async fn consume_cancellation_commands(
+        &self,
+        consumer: &str,
+        limit: i64,
+        lease_millis: i64,
+        now_millis: i64,
+    ) -> StorageResult<Vec<Value>> {
+        validate_text(consumer, "consumer")?;
+        if !(1..=1000).contains(&limit) {
+            return Err(invalid("invalid_cancellation_batch_limit"));
+        }
+        let mut outcomes = Vec::new();
+        for adapter in &self.adapters {
+            let remaining = limit - outcomes.len() as i64;
+            if remaining <= 0 {
+                break;
+            }
+            let events = adapter
+                .claim_cancellation_outbox(consumer, remaining, lease_millis, now_millis)
+                .await?;
+            for event in events {
+                outcomes.push(
+                    adapter
+                        .apply_cancellation_event(&event, consumer, now_millis)
+                        .await?,
+                );
+            }
+        }
+        Ok(outcomes)
+    }
+
+    pub async fn counts(&self) -> StorageResult<V01StorageCounts> {
+        let adapter = self.next_adapter();
+        let client = adapter.client.lock().await;
+        let count = |name: &str| format!("SELECT COUNT(*) FROM {}", adapter.table(name));
+        Ok(V01StorageCounts {
+            jobs: client.query_one(&count("e002_jobs"), &[]).await?.get(0),
+            outbox: client.query_one(&count("e002_outbox"), &[]).await?.get(0),
+            idempotency_records: client
+                .query_one(&count("e002_idempotency_records"), &[])
+                .await?
+                .get(0),
+            idempotency_reservations: client
+                .query_one(&count("e002_idempotency_reservations"), &[])
+                .await?
+                .get(0),
+            idempotency_results: client
+                .query_one(&count("e002_v01_idempotency_results"), &[])
+                .await?
+                .get(0),
+            audit: client
+                .query_one(&count("e002_v01_audit"), &[])
+                .await?
+                .get(0),
+            consumed_events: client
+                .query_one(&count("e002_consumed_events"), &[])
+                .await?
+                .get(0),
+            consumer_effects: client
+                .query_one(&count("e002_consumer_effects"), &[])
+                .await?
+                .get(0),
+        })
+    }
+
+    #[cfg(test)]
+    pub async fn reset_for_testing(&self) -> StorageResult<()> {
+        for adapter in &self.adapters {
+            adapter.reset_for_testing().await?;
+        }
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl DurableStore for V01PostgresStore {
+    async fn commit_final(
+        &self,
+        record: &FinalAuditRecord,
+        effect: Option<&DurableEffect>,
+    ) -> Result<String, ()> {
+        self.next_adapter()
+            .commit_v01_final(record, effect)
+            .await
+            .map_err(|_| ())
+    }
+
+    async fn execute_idempotent(
+        &self,
+        scope: &IdempotencyScope,
+        replay_record: &FinalAuditRecord,
+        conflict_record: &FinalAuditRecord,
+        execute: Box<dyn FnOnce() -> Result<LifecycleCommit, ()> + Send + 'static>,
+    ) -> Result<IdempotencyCommit, ()> {
+        self.next_adapter()
+            .execute_v01_idempotent(scope, replay_record, conflict_record, execute)
+            .await
+            .map_err(|_| ())
+    }
+
+    async fn authorize_resource(
+        &self,
+        tenant_id: &str,
+        route: &str,
+        path_parameters: &std::collections::BTreeMap<String, String>,
+    ) -> Result<ResourceAuthorization, ()> {
+        self.next_adapter()
+            .authorize_v01_resource(tenant_id, route, path_parameters)
+            .await
+            .map_err(|_| ())
+    }
+}
+
 fn invalid(message: impl Into<String>) -> Box<dyn Error + Send + Sync> {
     Box::new(io::Error::new(io::ErrorKind::InvalidInput, message.into()))
 }
@@ -820,6 +1517,7 @@ fn canonical_hash(value: &Value) -> StorageResult<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::v01::RequestState;
     use std::{
         process::Command,
         sync::atomic::{AtomicBool, Ordering},
@@ -835,6 +1533,53 @@ mod tests {
         }
         Ok(adapter)
     }
+    async fn insert_cancellation_fixture(
+        store: &V01PostgresStore,
+        tenant_id: &str,
+        target_state: Option<&str>,
+        now: i64,
+    ) -> StorageResult<(String, String, String)> {
+        let adapter = store.adapters[0].as_ref();
+        let target_id = Uuid::new_v4().to_string();
+        let command_id = Uuid::new_v4().to_string();
+        let event_id = Uuid::new_v4().to_string();
+        let mut client = adapter.client.lock().await;
+        let tx = client.transaction().await?;
+        if let Some(state) = target_state {
+            tx.execute(
+                &format!(
+                    "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,$2,'jobs.submit','{{}}',$3,$4)",
+                    adapter.table("e002_jobs")
+                ),
+                &[&target_id, &tenant_id, &state, &now],
+            )
+            .await?;
+        }
+        let command_payload = encode_json(&json!({"job_id":target_id}))?;
+        let outbox_payload = encode_json(&json!({
+            "topic":"jobs.cancel",
+            "payload":{"job_id":target_id}
+        }))?;
+        tx.execute(
+            &format!(
+                "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,$2,'jobs.cancel',$3,'queued',$4)",
+                adapter.table("e002_jobs")
+            ),
+            &[&command_id, &tenant_id, &command_payload, &now],
+        )
+        .await?;
+        tx.execute(
+            &format!(
+                "INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,$2,'jobs.cancel',$3::text::uuid,$4,$5)",
+                adapter.table("e002_outbox")
+            ),
+            &[&event_id, &tenant_id, &command_id, &outbox_payload, &now],
+        )
+        .await?;
+        tx.commit().await?;
+        Ok((target_id, command_id, event_id))
+    }
+
     fn request(id: &str, tenant: &str, operation: &str, key: &str, name: &str) -> AdmissionRequest {
         AdmissionRequest {
             tenant_id: tenant.into(),
@@ -1364,6 +2109,645 @@ mod tests {
         let c = a.recover().await?;
         assert_eq!((c.jobs, c.outbox, c.idempotency, c.audit), (1, 1, 1, 1));
         assert_eq!(a.read_job(id).await?.unwrap().payload["name"], "desk");
+        Ok(())
+    }
+
+    fn v01_scope() -> IdempotencyScope {
+        IdempotencyScope {
+            tenant_id: "tenant-a".to_owned(),
+            operation_id: "items.create".to_owned(),
+            key: "v01-key-1".to_owned(),
+            request_hash: "a".repeat(64),
+        }
+    }
+
+    fn v01_record(
+        request_id: &str,
+        admission_outcome: &'static str,
+        execution_outcome: &'static str,
+        http_status: u16,
+    ) -> FinalAuditRecord {
+        FinalAuditRecord {
+            state: RequestState {
+                request_id: request_id.to_owned(),
+                principal_id: Some("principal-a".to_owned()),
+                tenant_id: Some("tenant-a".to_owned()),
+                route: Some("/items".to_owned()),
+                method: Some("POST".to_owned()),
+                authz_decision: "allow",
+                validation_result: "pass",
+                admission_outcome,
+                execution_outcome,
+                audit_written_at: None,
+            },
+            authz_reason_code: Some("AUTHORIZED".to_owned()),
+            validation_error_code: None,
+            execution_error_code: None,
+            http_status,
+        }
+    }
+
+    fn v01_lifecycle_commit() -> LifecycleCommit {
+        LifecycleCommit {
+            status: 202,
+            body: json!({"data":{"accepted":true,"operation":"items.create"}}),
+            record: v01_record(
+                "00000000-0000-4000-8000-000000000001",
+                "admitted",
+                "completed",
+                202,
+            ),
+            effect: Some(DurableEffect::JobAdmission {
+                tenant_id: "tenant-a".to_owned(),
+                operation_id: "items.create".to_owned(),
+                idempotency_key: "v01-key-1".to_owned(),
+                payload: json!({"name":"lamp"}),
+            }),
+        }
+    }
+
+    fn v01_replay_record() -> FinalAuditRecord {
+        v01_record(
+            "00000000-0000-4000-8000-000000000002",
+            "replayed",
+            "not_executed",
+            200,
+        )
+    }
+
+    fn v01_conflict_record() -> FinalAuditRecord {
+        v01_record(
+            "00000000-0000-4000-8000-000000000003",
+            "rejected_idempotency_conflict",
+            "not_executed",
+            409,
+        )
+    }
+
+    fn postgres_dsn() -> StorageResult<String> {
+        std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN")
+            .map_err(|_| invalid("AGENT_NATIVE_E002_POSTGRES_DSN is required"))
+    }
+
+    #[tokio::test]
+    async fn v01_postgres_reservation_replay_conflict_and_job_effect_are_atomic(
+    ) -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let store =
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_lifecycle_test", 4).await?;
+        store.reset_for_testing().await?;
+        let calls = Arc::new(AtomicUsize::new(0));
+        let scope = v01_scope();
+        let replay_record = v01_replay_record();
+        let conflict_record = v01_conflict_record();
+
+        let calls_first = Arc::clone(&calls);
+        let first = store
+            .execute_idempotent(
+                &scope,
+                &replay_record,
+                &conflict_record,
+                Box::new(move || {
+                    calls_first.fetch_add(1, Ordering::SeqCst);
+                    Ok(v01_lifecycle_commit())
+                }),
+            )
+            .await
+            .unwrap();
+        let calls_replay = Arc::clone(&calls);
+        let replay = store
+            .execute_idempotent(
+                &scope,
+                &replay_record,
+                &conflict_record,
+                Box::new(move || {
+                    calls_replay.fetch_add(1, Ordering::SeqCst);
+                    Ok(v01_lifecycle_commit())
+                }),
+            )
+            .await
+            .unwrap();
+
+        let mut conflict_scope = scope.clone();
+        conflict_scope.request_hash = "b".repeat(64);
+        let calls_conflict = Arc::clone(&calls);
+        let conflict = store
+            .execute_idempotent(
+                &conflict_scope,
+                &replay_record,
+                &conflict_record,
+                Box::new(move || {
+                    calls_conflict.fetch_add(1, Ordering::SeqCst);
+                    Ok(v01_lifecycle_commit())
+                }),
+            )
+            .await
+            .unwrap();
+
+        match first {
+            IdempotencyCommit::Executed { status, body, .. } => {
+                assert_eq!(status, 202);
+                assert_eq!(body["data"]["state"], "queued");
+                assert!(body["data"]["job_id"].as_str().is_some());
+            }
+            other => panic!("expected executed owner, got {other:?}"),
+        }
+        match replay {
+            IdempotencyCommit::Replayed {
+                status,
+                body,
+                state,
+                ..
+            } => {
+                assert_eq!(status, 202);
+                assert_eq!(body["data"]["state"], "queued");
+                assert_eq!(state.admission_outcome, "replayed");
+                assert_eq!(state.execution_outcome, "not_executed");
+            }
+            other => panic!("expected replay, got {other:?}"),
+        }
+        match conflict {
+            IdempotencyCommit::Conflict { state, .. } => {
+                assert_eq!(state.admission_outcome, "rejected_idempotency_conflict");
+            }
+            other => panic!("expected conflict, got {other:?}"),
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            store.counts().await?,
+            V01StorageCounts {
+                jobs: 1,
+                outbox: 1,
+                idempotency_records: 1,
+                idempotency_reservations: 1,
+                idempotency_results: 1,
+                audit: 3,
+                consumed_events: 0,
+                consumer_effects: 0,
+            }
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn v01_postgres_resource_guard_distinguishes_owner_from_tenant_mismatch(
+    ) -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let store = V01PostgresStore::connect_with_schema(&dsn, "e002_v01_tenant_guard", 2).await?;
+        store.reset_for_testing().await?;
+        let result = store
+            .execute_idempotent(
+                &v01_scope(),
+                &v01_replay_record(),
+                &v01_conflict_record(),
+                Box::new(|| Ok(v01_lifecycle_commit())),
+            )
+            .await
+            .unwrap();
+        let job_id = match result {
+            IdempotencyCommit::Executed { body, .. } => {
+                body["data"]["job_id"].as_str().unwrap().to_owned()
+            }
+            other => panic!("expected job admission, got {other:?}"),
+        };
+        let mut path = std::collections::BTreeMap::new();
+        path.insert("id".to_owned(), job_id);
+        assert_eq!(
+            store
+                .authorize_resource("tenant-a", "/jobs/{id}/cancel", &path)
+                .await
+                .unwrap(),
+            ResourceAuthorization::Owned
+        );
+        assert_eq!(
+            store
+                .authorize_resource("tenant-b", "/jobs/{id}/cancel", &path)
+                .await
+                .unwrap(),
+            ResourceAuthorization::TenantMismatch
+        );
+        let mut missing = std::collections::BTreeMap::new();
+        missing.insert("id".to_owned(), Uuid::new_v4().to_string());
+        assert_eq!(
+            store
+                .authorize_resource("tenant-a", "/jobs/{id}", &missing)
+                .await
+                .unwrap(),
+            ResourceAuthorization::NotFound
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn v01_postgres_rolls_back_reservation_job_outbox_idempotency_and_audit_at_each_fault(
+    ) -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        for (index, fault_point) in [
+            "after_reservation",
+            "after_job",
+            "after_outbox",
+            "after_idempotency",
+            "after_v01_audit",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let schema = format!("e002_v01_fault_{index}");
+            let target = (*fault_point).to_owned();
+            let store = V01PostgresStore::connect_with_fault_hook(&dsn, &schema, move |stage| {
+                stage == target.as_str()
+            })
+            .await?;
+            store.reset_for_testing().await?;
+            let calls = Arc::new(AtomicUsize::new(0));
+            let calls_for_handler = Arc::clone(&calls);
+            let result = store
+                .execute_idempotent(
+                    &v01_scope(),
+                    &v01_replay_record(),
+                    &v01_conflict_record(),
+                    Box::new(move || {
+                        calls_for_handler.fetch_add(1, Ordering::SeqCst);
+                        Ok(v01_lifecycle_commit())
+                    }),
+                )
+                .await;
+            assert!(result.is_err(), "fault point {fault_point} must fail");
+            assert_eq!(
+                store.counts().await?,
+                V01StorageCounts::default(),
+                "all durable records must roll back at {fault_point}"
+            );
+            if *fault_point == "after_reservation" {
+                assert_eq!(calls.load(Ordering::SeqCst), 0);
+            } else {
+                assert_eq!(calls.load(Ordering::SeqCst), 1);
+            }
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn v01_postgres_crash_after_commit_replays_without_reexecuting_handler(
+    ) -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let store =
+            V01PostgresStore::connect_with_fault_hook(&dsn, "e002_v01_after_commit", |stage| {
+                stage == "after_commit"
+            })
+            .await?;
+        store.reset_for_testing().await?;
+        let calls = Arc::new(AtomicUsize::new(0));
+        let calls_for_handler = Arc::clone(&calls);
+        assert!(store
+            .execute_idempotent(
+                &v01_scope(),
+                &v01_replay_record(),
+                &v01_conflict_record(),
+                Box::new(move || {
+                    calls_for_handler.fetch_add(1, Ordering::SeqCst);
+                    Ok(v01_lifecycle_commit())
+                }),
+            )
+            .await
+            .is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(store.counts().await?.jobs, 1);
+
+        // Re-open without the crash hook to simulate a process restart.
+        let reopened =
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_after_commit", 2).await?;
+        let replay = reopened
+            .execute_idempotent(
+                &v01_scope(),
+                &v01_replay_record(),
+                &v01_conflict_record(),
+                Box::new(|| panic!("committed request must not execute handler again")),
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            replay,
+            IdempotencyCommit::Replayed { status: 202, .. }
+        ));
+        assert_eq!(reopened.counts().await?.audit, 2);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn v01_postgres_concurrent_duplicate_requests_invoke_one_handler() -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let store =
+            Arc::new(V01PostgresStore::connect_with_schema(&dsn, "e002_v01_concurrent", 16).await?);
+        store.reset_for_testing().await?;
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mut tasks = Vec::new();
+        for index in 0..32 {
+            let store = Arc::clone(&store);
+            let calls = Arc::clone(&calls);
+            tasks.push(tokio::spawn(async move {
+                let request_id = format!("00000000-0000-4000-8000-{index:012x}");
+                let mut commit = v01_lifecycle_commit();
+                commit.record.state.request_id = request_id;
+                let mut replay_record = v01_replay_record();
+                replay_record.state.request_id = format!("00000000-0000-4000-8001-{index:012x}");
+                store
+                    .execute_idempotent(
+                        &v01_scope(),
+                        &replay_record,
+                        &v01_conflict_record(),
+                        Box::new(move || {
+                            calls.fetch_add(1, Ordering::SeqCst);
+                            Ok(commit)
+                        }),
+                    )
+                    .await
+            }));
+        }
+        let mut executed = 0;
+        let mut replayed = 0;
+        for task in tasks {
+            match task
+                .await
+                .map_err(|error| invalid(error.to_string()))?
+                .map_err(|_| invalid("v01 idempotency task failed"))?
+            {
+                IdempotencyCommit::Executed { .. } => executed += 1,
+                IdempotencyCommit::Replayed { .. } => replayed += 1,
+                IdempotencyCommit::Conflict { .. } => return Err(invalid("unexpected conflict")),
+            }
+        }
+        assert_eq!((executed, replayed), (1, 31));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        let counts = store.counts().await?;
+        assert_eq!(
+            (
+                counts.jobs,
+                counts.outbox,
+                counts.idempotency_records,
+                counts.audit
+            ),
+            (1, 1, 1, 32)
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn v01_cancellation_consumer_commits_state_audit_effect_and_ack_together(
+    ) -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let store =
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_cancel_atomic", 1).await?;
+        store.reset_for_testing().await?;
+        let now = 1_000_i64;
+        let (target_id, command_id, event_id) =
+            insert_cancellation_fixture(&store, "tenant-a", Some("queued"), now).await?;
+
+        let results = store
+            .consume_cancellation_commands("cancel-worker", 10, 30_000, now + 1)
+            .await?;
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0]["target_state"], "cancelled");
+        assert_eq!(results[0]["http_status"], 200);
+
+        let adapter = store.adapters[0].as_ref();
+        let client = adapter.client.lock().await;
+        let target_state: String = client
+            .query_one(
+                &format!(
+                    "SELECT state FROM {} WHERE job_id=$1::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&target_id],
+            )
+            .await?
+            .get(0);
+        let command_state: String = client
+            .query_one(
+                &format!(
+                    "SELECT state FROM {} WHERE job_id=$1::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&command_id],
+            )
+            .await?
+            .get(0);
+        let outbox_row = client
+            .query_one(
+                &format!(
+                    "SELECT delivered_at,lease_owner FROM {} WHERE event_id=$1::text::uuid",
+                    adapter.table("e002_outbox")
+                ),
+                &[&event_id],
+            )
+            .await?;
+        let delivered_at: Option<i64> = outbox_row.get(0);
+        let lease_owner: Option<String> = outbox_row.get(1);
+        assert_eq!(target_state, "cancelled");
+        assert_eq!(command_state, "completed");
+        assert!(delivered_at.is_some());
+        assert!(lease_owner.is_none());
+        drop(client);
+
+        let counts = store.counts().await?;
+        assert_eq!(
+            (
+                counts.audit,
+                counts.consumed_events,
+                counts.consumer_effects
+            ),
+            (1, 1, 1)
+        );
+        assert!(store
+            .consume_cancellation_commands("cancel-worker", 10, 30_000, now + 40_000)
+            .await?
+            .is_empty());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn v01_cancellation_consumer_returns_stable_running_terminal_and_missing_results(
+    ) -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let store =
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_cancel_outcomes", 1).await?;
+        store.reset_for_testing().await?;
+        let now = 2_000_i64;
+        let (running_id, _, _) =
+            insert_cancellation_fixture(&store, "tenant-a", Some("running"), now).await?;
+        let (terminal_id, _, _) =
+            insert_cancellation_fixture(&store, "tenant-a", Some("completed"), now + 1).await?;
+        let (missing_id, _, _) =
+            insert_cancellation_fixture(&store, "tenant-a", None, now + 2).await?;
+
+        let results = store
+            .consume_cancellation_commands("cancel-worker", 10, 30_000, now + 3)
+            .await?;
+        assert_eq!(results.len(), 3);
+        let by_target: std::collections::BTreeMap<String, Value> = results
+            .into_iter()
+            .map(|result| (result["target_job_id"].as_str().unwrap().to_owned(), result))
+            .collect();
+        assert_eq!(
+            by_target[&running_id]["target_state"],
+            "cancellation_requested"
+        );
+        assert_eq!(by_target[&running_id]["http_status"], 202);
+        assert_eq!(by_target[&terminal_id]["target_state"], "completed");
+        assert_eq!(by_target[&terminal_id]["http_status"], 409);
+        assert_eq!(by_target[&missing_id]["target_state"], Value::Null);
+        assert_eq!(by_target[&missing_id]["http_status"], 404);
+        let counts = store.counts().await?;
+        assert_eq!(
+            (
+                counts.audit,
+                counts.consumed_events,
+                counts.consumer_effects
+            ),
+            (3, 3, 3)
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn v01_cancellation_consumer_crash_before_ack_rolls_back_and_retries_after_restart(
+    ) -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let schema = "e002_v01_cancel_restart";
+        let failing = V01PostgresStore::connect_with_fault_hook(&dsn, schema, |stage| {
+            stage == "after_cancellation_audit"
+        })
+        .await?;
+        failing.reset_for_testing().await?;
+        let now = 3_000_i64;
+        let (target_id, _, event_id) =
+            insert_cancellation_fixture(&failing, "tenant-a", Some("queued"), now).await?;
+        assert!(failing
+            .consume_cancellation_commands("cancel-worker", 10, 30_000, now + 1)
+            .await
+            .is_err());
+
+        let adapter = failing.adapters[0].as_ref();
+        let client = adapter.client.lock().await;
+        let target_state: String = client
+            .query_one(
+                &format!(
+                    "SELECT state FROM {} WHERE job_id=$1::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&target_id],
+            )
+            .await?
+            .get(0);
+        let outbox_row = client
+            .query_one(
+                &format!(
+                    "SELECT delivered_at FROM {} WHERE event_id=$1::text::uuid",
+                    adapter.table("e002_outbox")
+                ),
+                &[&event_id],
+            )
+            .await?;
+        let delivered_at: Option<i64> = outbox_row.get(0);
+        assert_eq!(target_state, "queued");
+        assert!(delivered_at.is_none());
+        drop(client);
+        let failed_counts = failing.counts().await?;
+        assert_eq!(
+            (
+                failed_counts.audit,
+                failed_counts.consumed_events,
+                failed_counts.consumer_effects
+            ),
+            (0, 0, 0)
+        );
+
+        let restarted = V01PostgresStore::connect_with_schema(&dsn, schema, 1).await?;
+        let retried = restarted
+            .consume_cancellation_commands("cancel-worker", 10, 30_000, now + 31_002)
+            .await?;
+        assert_eq!(retried.len(), 1);
+        assert_eq!(retried[0]["target_state"], "cancelled");
+        let final_counts = restarted.counts().await?;
+        assert_eq!(
+            (
+                final_counts.audit,
+                final_counts.consumed_events,
+                final_counts.consumer_effects
+            ),
+            (1, 1, 1)
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn v01_postgres_audit_ddl_matches_registered_schema_field_by_field() -> StorageResult<()>
+    {
+        let _guard = TEST_LOCK.lock().await;
+        let adapter = open(true).await?;
+        let spec: Value =
+            serde_json::from_str(include_str!("../../v01-rust-go-control-plane.json"))?;
+        let required = spec["audit_record_schema"]["required_fields"]
+            .as_object()
+            .ok_or_else(|| invalid("registered_audit_required_fields_missing"))?;
+        let client = adapter.client.lock().await;
+        let rows = client
+            .query(
+                "SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2",
+                &[&SCHEMA, &"e002_v01_audit"],
+            )
+            .await?;
+        let actual: std::collections::BTreeMap<String, (String, String)> = rows
+            .into_iter()
+            .map(|row| {
+                (
+                    row.get::<_, String>(0),
+                    (row.get::<_, String>(1), row.get::<_, String>(2)),
+                )
+            })
+            .collect();
+
+        let mut compared = 0usize;
+        for (field, contract_type) in required {
+            let (sql_type, nullable) = if contract_type.is_array() {
+                ("text", "NO")
+            } else {
+                match contract_type.as_str() {
+                    Some("uuid") => ("uuid", "NO"),
+                    Some("string_or_null")
+                    | Some("canonical_route_template_or_null")
+                    | Some("http_method_or_null")
+                    | Some("stable_code_or_null") => ("text", "YES"),
+                    Some("integer") => ("integer", "NO"),
+                    Some("rfc3339_utc_timestamp") => ("timestamp with time zone", "NO"),
+                    _ => {
+                        return Err(invalid(format!(
+                            "unmapped_registered_audit_type:{field}:{contract_type}"
+                        )))
+                    }
+                }
+            };
+            let (actual_type, actual_nullable) = actual
+                .get(field)
+                .ok_or_else(|| invalid(format!("postgres_audit_column_missing:{field}")))?;
+            if actual_type != sql_type || actual_nullable != nullable {
+                return Err(invalid(format!(
+                    "postgres_audit_column_mismatch:{field}:expected={sql_type}/{nullable}:actual={actual_type}/{actual_nullable}"
+                )));
+            }
+            compared += 1;
+        }
+        if compared != required.len() {
+            return Err(invalid("postgres_audit_schema_comparison_incomplete"));
+        }
         Ok(())
     }
 }
