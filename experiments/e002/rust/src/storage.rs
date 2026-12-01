@@ -504,7 +504,7 @@ impl PostgresAdapter {
         committed_record.state.execution_outcome = "completed";
         self.insert_v01_audit_tx(&tx, &v01_audit_event(&committed_record))
             .await?;
-        self.fault("after_v01_audit")?;
+        self.fault("after_cancellation_audit")?;
         let committed_at: String = tx
             .query_one("SELECT clock_timestamp()::text", &[])
             .await?
