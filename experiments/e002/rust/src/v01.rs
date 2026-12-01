@@ -464,6 +464,159 @@ pub async fn process_request(
     };
 
     state.admission_outcome = "admitted";
+
+    if let Some(operation_id) = request.idempotency_operation.clone() {
+        let Some(key) = request.idempotency_key.as_deref() else {
+            state.admission_outcome = "rejected_validation";
+            state.validation_result = "fail";
+            validation_error = Some("IDEMPOTENCY_KEY_REQUIRED".to_owned());
+            response_status = 400;
+            response_body = serde_json::json!({"error":{"code":"IDEMPOTENCY_KEY_REQUIRED"}});
+            return finalize(state, stages, authz_reason, validation_error, execution_error,
+                response_status, response_body, effect, store).await;
+        };
+        if !valid_idempotency_key(key) {
+            state.admission_outcome = "rejected_validation";
+            state.validation_result = "fail";
+            validation_error = Some("IDEMPOTENCY_KEY_INVALID".to_owned());
+            response_status = 400;
+            response_body = serde_json::json!({"error":{"code":"IDEMPOTENCY_KEY_INVALID"}});
+            return finalize(state, stages, authz_reason, validation_error, execution_error,
+                response_status, response_body, effect, store).await;
+        }
+        let request_hash = match idempotency_digest(
+            &request.method,
+            &request.route,
+            &request.path_parameters,
+            &validated,
+        ) {
+            Ok(value) => value,
+            Err(()) => {
+                response_status = 500;
+                response_body = serde_json::json!({"error":{"code":"REQUEST_DIGEST_UNAVAILABLE"}});
+                return finalize(state, stages, authz_reason, validation_error, execution_error,
+                    response_status, response_body, effect, store).await;
+            }
+        };
+        let scope = IdempotencyScope {
+            tenant_id: principal.tenant_id.clone(),
+            operation_id,
+            key: key.to_owned(),
+            request_hash,
+        };
+        stages.push("idempotency_reservation_if_required");
+
+        let mut replay_state = state.clone();
+        replay_state.admission_outcome = "replayed";
+        replay_state.execution_outcome = "not_executed";
+        let replay_record = FinalAuditRecord {
+            state: replay_state,
+            authz_reason_code: authz_reason.clone(),
+            validation_error_code: None,
+            execution_error_code: None,
+            http_status: 200,
+        };
+
+        let mut conflict_state = state.clone();
+        conflict_state.admission_outcome = "rejected_idempotency_conflict";
+        conflict_state.execution_outcome = "not_executed";
+        let conflict_record = FinalAuditRecord {
+            state: conflict_state,
+            authz_reason_code: authz_reason.clone(),
+            validation_error_code: None,
+            execution_error_code: None,
+            http_status: 409,
+        };
+
+        let route = request.route.clone();
+        let path_parameters = request.path_parameters.clone();
+        let owner_state = state.clone();
+        let owner_authz_reason = authz_reason.clone();
+        let owner_stages = stages.clone();
+        let execute = Box::new(move || {
+            let mut committed_state = owner_state;
+            committed_state.admission_outcome = "admitted";
+            committed_state.execution_outcome = "not_executed";
+            let mut status = 500;
+            let mut body = serde_json::json!({"error":{"code":"HANDLER_FAILED"}});
+            let mut durable_effect = None;
+            let mut execution_error = None;
+            match handler.execute(&route, &path_parameters, &principal, validated) {
+                Ok(result) => {
+                    committed_state.execution_outcome = "completed";
+                    status = result.status;
+                    body = serde_json::json!({"data":result.data});
+                    durable_effect = result.durable_effect;
+                }
+                Err(code) => {
+                    committed_state.execution_outcome = "failed";
+                    execution_error = Some(code.to_owned());
+                    status = 500;
+                    body = serde_json::json!({"error":{"code":code}});
+                }
+            }
+            let _ = owner_stages;
+            let record = FinalAuditRecord {
+                state: committed_state,
+                authz_reason_code: owner_authz_reason,
+                validation_error_code: None,
+                execution_error_code: execution_error,
+                http_status: status,
+            };
+            Ok(LifecycleCommit {
+                status,
+                body,
+                record,
+                effect: durable_effect,
+            })
+        });
+
+        return match store
+            .execute_idempotent(&scope, &replay_record, &conflict_record, execute)
+            .await
+        {
+            Ok(IdempotencyCommit::Executed { status, mut body, mut state, committed_at }) => {
+                stages.push("handler_execution_if_reservation_owner");
+                stages.push("single_durable_audit");
+                state.audit_written_at = Some(committed_at);
+                stages.push("response");
+                body["request_id"] = Value::String(state.request_id.clone());
+                Response { status, body, state, stage_events: stages }
+            }
+            Ok(IdempotencyCommit::Replayed { status, mut body, mut state, committed_at }) => {
+                stages.push("single_durable_audit");
+                state.admission_outcome = "replayed";
+                state.execution_outcome = "not_executed";
+                state.audit_written_at = Some(committed_at);
+                stages.push("response");
+                body["request_id"] = Value::String(state.request_id.clone());
+                Response { status, body, state, stage_events: stages }
+            }
+            Ok(IdempotencyCommit::Conflict { mut state, committed_at }) => {
+                stages.push("single_durable_audit");
+                state.admission_outcome = "rejected_idempotency_conflict";
+                state.execution_outcome = "not_executed";
+                state.audit_written_at = Some(committed_at);
+                stages.push("response");
+                let body = serde_json::json!({
+                    "error":{"code":"IDEMPOTENCY_PAYLOAD_CONFLICT"},
+                    "request_id":state.request_id
+                });
+                Response { status: 409, body, state, stage_events: stages }
+            }
+            Err(()) => {
+                state.execution_outcome = "failed";
+                state.audit_written_at = None;
+                Response {
+                    status: 500,
+                    body: serde_json::json!({"error":{"code":"AUDIT_UNAVAILABLE"}}),
+                    state,
+                    stage_events: stages,
+                }
+            }
+        };
+    }
+
     stages.push("handler_execution");
     match handler.execute(&request.route, &request.path_parameters, &principal, validated) {
         Ok(result) => {
