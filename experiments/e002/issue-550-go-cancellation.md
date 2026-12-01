@@ -18,7 +18,7 @@ The job row is locked before the generation is advanced. A running job transitio
 
 ## Transaction boundaries
 
-Cancellation request commits the job transition, stop event, idempotency result, and final audit in one PostgreSQL transaction with synchronous commit. Acknowledgement commits the unique ack, generation-checked job terminal transition, final audit, and stop-outbox delivery in one transaction. Fault hooks cover each write boundary and the pre-commit boundary.
+Cancellation request commits the job transition, stop event, idempotency result, and final audit in one PostgreSQL transaction with synchronous commit. Acknowledgement rejects any outcome without termination_confirmed=true, then commits the unique ack, generation-checked job terminal transition, final audit, and stop-outbox delivery in one transaction. Fault hooks cover each write boundary, the pre-commit boundary, and ambiguous post-commit responses.
 
 ## Lease and fencing rules
 
@@ -26,6 +26,6 @@ Claims use FOR UPDATE SKIP LOCKED; only expired/unleased events are eligible. Ea
 
 ## Verification
 
-PostgreSQL integration tests cover same-key replay, reuse of an active generation, concurrent claimers, expired-lease reclaim, stale token rejection, stale generation rejection, duplicate acknowledgement idempotency, conflicting acknowledgement rejection, and injected rollback at each cancellation/acknowledgement transaction boundary.
+PostgreSQL integration tests cover same-key replay, reuse of an active generation, concurrent claimers, expired-lease reclaim, stale token rejection, stale generation rejection, duplicate acknowledgement idempotency, conflicting acknowledgement rejection, explicit termination-confirmation enforcement, injected rollback at each cancellation/acknowledgement transaction boundary, and idempotent retry after an ambiguous post-commit response.
 
 This slice does not implement HTTP route wiring (#548) or execution-handle integration (#537), and makes no benchmark or runtime-selection claim.
