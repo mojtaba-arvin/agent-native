@@ -551,7 +551,9 @@ impl PostgresAdapter {
                             &[&item_id, &scope.tenant_id, &name, &description, &now],
                         )
                         .await?;
-                        if let Some(data) = response_body.get_mut("data").and_then(Value::as_object_mut) {
+                        if let Some(data) =
+                            response_body.get_mut("data").and_then(Value::as_object_mut)
+                        {
                             data.insert("item_id".to_owned(), Value::String(item_id));
                         }
                     }
@@ -688,21 +690,30 @@ impl PostgresAdapter {
         let client = self.client.lock().await;
         match route {
             "/items/{id}" => {
-                let Some(item_id) = path_parameters.get("id") else { return Ok(None); };
-                let Ok(_parsed_id) = Uuid::parse_str(item_id) else { return Ok(None); };
+                let Some(item_id) = path_parameters.get("id") else {
+                    return Ok(None);
+                };
+                let Ok(_parsed_id) = Uuid::parse_str(item_id) else {
+                    return Ok(None);
+                };
                 let row = client.query_opt(
                     &format!("SELECT item_id::text,name,description,created_at FROM {} WHERE tenant_id=$1 AND item_id=$2::text::uuid", self.table("e002_v01_items")),
                     &[&tenant_id, &item_id],
                 ).await?;
-                row.map(|row| Ok(json!({
-                    "id": row.get::<_, String>(0),
-                    "name": row.get::<_, String>(1),
-                    "description": row.get::<_, Option<String>>(2),
-                    "created_at": row.get::<_, i64>(3)
-                }))).transpose()
+                row.map(|row| {
+                    Ok(json!({
+                        "id": row.get::<_, String>(0),
+                        "name": row.get::<_, String>(1),
+                        "description": row.get::<_, Option<String>>(2),
+                        "created_at": row.get::<_, i64>(3)
+                    }))
+                })
+                .transpose()
             }
             "/items/by-name/{name}" => {
-                let Some(name) = path_parameters.get("name") else { return Ok(None); };
+                let Some(name) = path_parameters.get("name") else {
+                    return Ok(None);
+                };
                 let row = client.query_opt(
                     &format!("SELECT item_id::text,name,description,created_at FROM {} WHERE tenant_id=$1 AND name=$2 ORDER BY created_at,item_id LIMIT 1", self.table("e002_v01_items")),
                     &[&tenant_id, &name],
@@ -715,8 +726,12 @@ impl PostgresAdapter {
                 }))).transpose()
             }
             "/jobs/{id}" => {
-                let Some(job_id) = path_parameters.get("id") else { return Ok(None); };
-                let Ok(_parsed_id) = Uuid::parse_str(job_id) else { return Ok(None); };
+                let Some(job_id) = path_parameters.get("id") else {
+                    return Ok(None);
+                };
+                let Ok(_parsed_id) = Uuid::parse_str(job_id) else {
+                    return Ok(None);
+                };
                 let row = client.query_opt(
                     &format!("SELECT job_id::text,operation_id,state,payload_json,created_at FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid", self.table("e002_jobs")),
                     &[&tenant_id, &job_id],
@@ -730,7 +745,8 @@ impl PostgresAdapter {
                         "payload": serde_json::from_str::<Value>(&payload)?,
                         "created_at": row.get::<_, i64>(4)
                     }))
-                }).transpose()
+                })
+                .transpose()
             }
             _ => Ok(None),
         }
@@ -1236,7 +1252,10 @@ impl V01PostgresStore {
         let client = adapter.client.lock().await;
         let count = |name: &str| format!("SELECT COUNT(*) FROM {}", adapter.table(name));
         Ok(V01StorageCounts {
-            items: client.query_one(&count("e002_v01_items"), &[]).await?.get(0),
+            items: client
+                .query_one(&count("e002_v01_items"), &[])
+                .await?
+                .get(0),
             jobs: client.query_one(&count("e002_jobs"), &[]).await?.get(0),
             outbox: client.query_one(&count("e002_outbox"), &[]).await?.get(0),
             idempotency_records: client
@@ -2080,6 +2099,7 @@ mod tests {
                 idempotency_reservations: 1,
                 idempotency_results: 1,
                 audit: 3,
+                items: 0,
             }
         );
         Ok(())
