@@ -2103,7 +2103,7 @@ mod tests {
                 idempotency_reservations: 1,
                 idempotency_results: 1,
                 audit: 3,
-                items: 0,
+                items: 1,
             }
         );
         Ok(())
