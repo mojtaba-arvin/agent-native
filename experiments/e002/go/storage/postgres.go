@@ -1073,6 +1073,7 @@ func (adapter *PostgresAdapter) Recover(ctx context.Context) (RecoveryCounts, er
 		{"e002_v01_cancellation_idempotency", &counts.CancellationKeys},
 		{"e002_idempotency_reservations", &counts.IdempotencyReservations},
 		{"e002_v01_idempotency_results", &counts.IdempotencyResults},
+		{"e002_v01_item_idempotency", &counts.ItemIdempotency},
 	}
 	for _, table := range tables {
 		if err := adapter.db.QueryRowContext(ctx,
