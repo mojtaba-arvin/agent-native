@@ -214,6 +214,7 @@ impl PostgresAdapter {
         );
         let statements = vec![
             format!("CREATE TABLE IF NOT EXISTS {jobs} (job_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, payload_json TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('queued','completed','failed')), created_at BIGINT NOT NULL)"),
+            format!("CREATE TABLE IF NOT EXISTS {} (item_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT NULL, created_at BIGINT NOT NULL)", self.table("e002_v01_items")),
             format!("CREATE TABLE IF NOT EXISTS {idem} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, job_id UUID NOT NULL REFERENCES {jobs}(job_id), outcome_json TEXT NOT NULL, PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {reservations} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {outbox} (event_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, job_id UUID NOT NULL UNIQUE REFERENCES {jobs}(job_id), payload_json TEXT NOT NULL, created_at BIGINT NOT NULL, lease_owner TEXT, lease_token BIGINT NOT NULL DEFAULT 0, lease_until BIGINT, delivered_at BIGINT)"),
@@ -535,6 +536,25 @@ impl PostgresAdapter {
                     )
                     .await?;
                     self.fault("after_job")?;
+                    if operation_id == "items.create" {
+                        let item_id = Uuid::new_v4().to_string();
+                        let name = payload
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .ok_or_else(|| invalid("item_name_missing_from_durable_effect"))?;
+                        let description = payload.get("description").and_then(Value::as_str);
+                        tx.execute(
+                            &format!(
+                                "INSERT INTO {} (item_id,tenant_id,name,description,created_at) VALUES ($1::text::uuid,$2,$3,$4,$5)",
+                                self.table("e002_v01_items")
+                            ),
+                            &[&item_id, &scope.tenant_id, &name, &description, &now],
+                        )
+                        .await?;
+                        if let Some(data) = response_body.get_mut("data").and_then(Value::as_object_mut) {
+                            data.insert("item_id".to_owned(), Value::String(item_id));
+                        }
+                    }
                     tx.execute(
                         &format!(
                             "INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,$2,$3,$4::text::uuid,$5,$6)",
@@ -605,26 +625,46 @@ impl PostgresAdapter {
         route: &str,
         path_parameters: &std::collections::BTreeMap<String, String>,
     ) -> StorageResult<ResourceAuthorization> {
-        if route != "/jobs/{id}" && route != "/jobs/{id}/cancel" {
+        let is_job = route == "/jobs/{id}" || route == "/jobs/{id}/cancel";
+        let is_item_id = route == "/items/{id}";
+        let is_item_name = route == "/items/by-name/{name}";
+        if !is_job && !is_item_id && !is_item_name {
             return Ok(ResourceAuthorization::NotApplicable);
         }
         validate_text(tenant_id, "tenant_id")?;
-        let Some(job_id) = path_parameters.get("id") else {
-            return Ok(ResourceAuthorization::NotFound);
-        };
-        let Ok(_parsed_id) = Uuid::parse_str(job_id) else {
-            return Ok(ResourceAuthorization::NotFound);
-        };
         let client = self.client.lock().await;
-        let row = client
-            .query_opt(
-                &format!(
-                    "SELECT tenant_id FROM {} WHERE job_id=$1::text::uuid",
-                    self.table("e002_jobs")
-                ),
-                &[job_id],
-            )
-            .await?;
+        let row = if is_item_name {
+            let Some(name) = path_parameters.get("name") else {
+                return Ok(ResourceAuthorization::NotFound);
+            };
+            client
+                .query_opt(
+                    &format!(
+                        "SELECT tenant_id FROM {} WHERE name=$1 ORDER BY (tenant_id=$2) DESC, created_at, item_id LIMIT 1",
+                        self.table("e002_v01_items")
+                    ),
+                    &[name, &tenant_id],
+                )
+                .await?
+        } else {
+            let Some(resource_id) = path_parameters.get("id") else {
+                return Ok(ResourceAuthorization::NotFound);
+            };
+            let Ok(_parsed_id) = Uuid::parse_str(resource_id) else {
+                return Ok(ResourceAuthorization::NotFound);
+            };
+            let (table, column) = if is_job {
+                (self.table("e002_jobs"), "job_id")
+            } else {
+                (self.table("e002_v01_items"), "item_id")
+            };
+            client
+                .query_opt(
+                    &format!("SELECT tenant_id FROM {table} WHERE {column}=$1::text::uuid"),
+                    &[resource_id],
+                )
+                .await?
+        };
         match row {
             None => Ok(ResourceAuthorization::NotFound),
             Some(row) => {
@@ -635,6 +675,64 @@ impl PostgresAdapter {
                     Ok(ResourceAuthorization::TenantMismatch)
                 }
             }
+        }
+    }
+
+    async fn read_v01_resource(
+        &self,
+        tenant_id: &str,
+        route: &str,
+        path_parameters: &std::collections::BTreeMap<String, String>,
+    ) -> StorageResult<Option<Value>> {
+        validate_text(tenant_id, "tenant_id")?;
+        let client = self.client.lock().await;
+        match route {
+            "/items/{id}" => {
+                let Some(item_id) = path_parameters.get("id") else { return Ok(None); };
+                let Ok(_parsed_id) = Uuid::parse_str(item_id) else { return Ok(None); };
+                let row = client.query_opt(
+                    &format!("SELECT item_id::text,name,description,created_at FROM {} WHERE tenant_id=$1 AND item_id=$2::text::uuid", self.table("e002_v01_items")),
+                    &[&tenant_id, &item_id],
+                ).await?;
+                row.map(|row| Ok(json!({
+                    "id": row.get::<_, String>(0),
+                    "name": row.get::<_, String>(1),
+                    "description": row.get::<_, Option<String>>(2),
+                    "created_at": row.get::<_, i64>(3)
+                }))).transpose()
+            }
+            "/items/by-name/{name}" => {
+                let Some(name) = path_parameters.get("name") else { return Ok(None); };
+                let row = client.query_opt(
+                    &format!("SELECT item_id::text,name,description,created_at FROM {} WHERE tenant_id=$1 AND name=$2 ORDER BY created_at,item_id LIMIT 1", self.table("e002_v01_items")),
+                    &[&tenant_id, &name],
+                ).await?;
+                row.map(|row| Ok(json!({
+                    "id": row.get::<_, String>(0),
+                    "name": row.get::<_, String>(1),
+                    "description": row.get::<_, Option<String>>(2),
+                    "created_at": row.get::<_, i64>(3)
+                }))).transpose()
+            }
+            "/jobs/{id}" => {
+                let Some(job_id) = path_parameters.get("id") else { return Ok(None); };
+                let Ok(_parsed_id) = Uuid::parse_str(job_id) else { return Ok(None); };
+                let row = client.query_opt(
+                    &format!("SELECT job_id::text,operation_id,state,payload_json,created_at FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid", self.table("e002_jobs")),
+                    &[&tenant_id, &job_id],
+                ).await?;
+                row.map(|row| {
+                    let payload: String = row.get(3);
+                    Ok(json!({
+                        "id": row.get::<_, String>(0),
+                        "operation": row.get::<_, String>(1),
+                        "state": row.get::<_, String>(2),
+                        "payload": serde_json::from_str::<Value>(&payload)?,
+                        "created_at": row.get::<_, i64>(4)
+                    }))
+                }).transpose()
+            }
+            _ => Ok(None),
         }
     }
 
@@ -1201,6 +1299,18 @@ impl DurableStore for V01PostgresStore {
     ) -> Result<ResourceAuthorization, ()> {
         self.next_adapter()
             .authorize_v01_resource(tenant_id, route, path_parameters)
+            .await
+            .map_err(|_| ())
+    }
+
+    async fn read_resource(
+        &self,
+        tenant_id: &str,
+        route: &str,
+        path_parameters: &std::collections::BTreeMap<String, String>,
+    ) -> Result<Option<Value>, ()> {
+        self.next_adapter()
+            .read_v01_resource(tenant_id, route, path_parameters)
             .await
             .map_err(|_| ())
     }
