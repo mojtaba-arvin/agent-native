@@ -1241,7 +1241,7 @@ impl PostgresAdapter {
             .map(|row| row.get(0))
             .collect();
         let update = format!(
-            "UPDATE {} SET lease_owner=$1,lease_token=lease_token+1,lease_until=$2 WHERE event_id=$3::text::uuid AND tenant_id=$4 AND delivered_at IS NULL",
+            "UPDATE {} SET lease_owner=$1,lease_token=lease_token+1,lease_until=$2 WHERE event_id=$3::text::uuid AND delivered_at IS NULL",
             self.table("e002_outbox")
         );
         let read = format!(
@@ -1552,7 +1552,7 @@ impl PostgresAdapter {
             .map(|row| row.get(0))
             .collect();
         let update = format!(
-            "UPDATE {} SET lease_owner=$1,lease_token=lease_token+1,lease_until=$2 WHERE event_id=$3::text::uuid AND delivered_at IS NULL",
+            "UPDATE {} SET lease_owner=$1,lease_token=lease_token+1,lease_until=$2 WHERE event_id=$3::text::uuid AND tenant_id=$4 AND delivered_at IS NULL",
             self.table("e002_outbox")
         );
         let read = format!(
