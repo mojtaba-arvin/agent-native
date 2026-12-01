@@ -213,7 +213,7 @@ impl PostgresAdapter {
             quote_identifier("reject_audit_mutation")
         );
         let statements = vec![
-            format!("CREATE TABLE IF NOT EXISTS {jobs} (job_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, payload_json TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('queued','completed','failed')), created_at BIGINT NOT NULL)"),
+            format!("CREATE TABLE IF NOT EXISTS {jobs} (job_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, payload_json TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('queued','running','completed','failed','cancelled','cancellation_requested')), created_at BIGINT NOT NULL)"),
             format!("CREATE TABLE IF NOT EXISTS {idem} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, job_id UUID NOT NULL REFERENCES {jobs}(job_id), outcome_json TEXT NOT NULL, PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {reservations} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {outbox} (event_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, job_id UUID NOT NULL UNIQUE REFERENCES {jobs}(job_id), payload_json TEXT NOT NULL, created_at BIGINT NOT NULL, lease_owner TEXT, lease_token BIGINT NOT NULL DEFAULT 0, lease_until BIGINT, delivered_at BIGINT)"),
@@ -227,6 +227,13 @@ impl PostgresAdapter {
         for statement in statements {
             tx.batch_execute(&statement).await?;
         }
+        // Evolve the original job-state check for durable cancellation transitions.
+        tx.batch_execute(&format!(
+            "ALTER TABLE {jobs} DROP CONSTRAINT IF EXISTS e002_jobs_state_check; ALTER TABLE {jobs} ADD CONSTRAINT e002_jobs_state_check CHECK(state IN ('queued','running','completed','failed','cancelled','cancellation_requested'))"
+        )).await?;
+        tx.batch_execute(&format!(
+            "CREATE INDEX IF NOT EXISTS e002_outbox_cancel_claim_idx ON {outbox} (operation_id, delivered_at, lease_until, created_at)"
+        )).await?;
         // Backfill reservations for records created before the explicit
         // reservation table existed. Both tables remain transactionally aligned.
         tx.execute(
@@ -935,6 +942,194 @@ impl PostgresAdapter {
         tx.commit().await?;
         Ok(result)
     }
+    async fn claim_cancellation_outbox(
+        &self,
+        consumer: &str,
+        limit: i64,
+        lease_millis: i64,
+        now_millis: i64,
+    ) -> StorageResult<Vec<OutboxEvent>> {
+        validate_text(consumer, "consumer")?;
+        if !(1..=1000).contains(&limit) || lease_millis < 1 || now_millis < 0 {
+            return Err(invalid("invalid_cancellation_outbox_claim"));
+        }
+        let lease_until = now_millis
+            .checked_add(lease_millis)
+            .ok_or_else(|| invalid("cancellation_lease_overflow"))?;
+        let mut client = self.client.lock().await;
+        let tx = client.transaction().await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
+        let select = format!(
+            "SELECT event_id::text FROM {} WHERE operation_id='jobs.cancel' AND delivered_at IS NULL AND (lease_until IS NULL OR lease_until <= $1) ORDER BY created_at,event_id LIMIT $2 FOR UPDATE SKIP LOCKED",
+            self.table("e002_outbox")
+        );
+        let ids: Vec<String> = tx
+            .query(&select, &[&now_millis, &limit])
+            .await?
+            .iter()
+            .map(|row| row.get(0))
+            .collect();
+        let update = format!(
+            "UPDATE {} SET lease_owner=$1,lease_token=lease_token+1,lease_until=$2 WHERE event_id=$3::text::uuid AND delivered_at IS NULL",
+            self.table("e002_outbox")
+        );
+        let read = format!(
+            "SELECT event_id::text,tenant_id,operation_id,job_id::text,payload_json,created_at,lease_owner,lease_token,lease_until,delivered_at FROM {} WHERE event_id=$1::text::uuid",
+            self.table("e002_outbox")
+        );
+        let mut events = Vec::with_capacity(ids.len());
+        for id in ids {
+            tx.execute(&update, &[&consumer, &lease_until, &id]).await?;
+            events.push(Self::outbox_from_row(&tx.query_one(&read, &[&id]).await?)?);
+        }
+        tx.commit().await?;
+        Ok(events)
+    }
+
+    async fn apply_cancellation_event(
+        &self,
+        event: &OutboxEvent,
+        consumer: &str,
+        now_millis: i64,
+    ) -> StorageResult<Value> {
+        if event.operation_id != "jobs.cancel" {
+            return Err(invalid("unexpected_cancellation_operation"));
+        }
+        let target_job_id = event.payload
+            .get("payload")
+            .and_then(|payload| payload.get("job_id"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| invalid("cancellation_target_job_id_missing"))?;
+        Uuid::parse_str(target_job_id)
+            .map_err(|_| invalid("cancellation_target_job_id_invalid"))?;
+        let mut client = self.client.lock().await;
+        let tx = client.transaction().await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
+
+        let consumed = tx.execute(
+            &format!(
+                "INSERT INTO {} (consumer,event_id,consumed_at) VALUES ($1,$2::text::uuid,$3) ON CONFLICT (consumer,event_id) DO NOTHING",
+                self.table("e002_consumed_events")
+            ),
+            &[&consumer, &event.event_id, &now_millis],
+        ).await?;
+        if consumed == 0 {
+            let previous: String = tx.query_one(
+                &format!(
+                    "SELECT effect_json FROM {} WHERE consumer=$1 AND event_id=$2::text::uuid",
+                    self.table("e002_consumer_effects")
+                ),
+                &[&consumer, &event.event_id],
+            ).await?.get(0);
+            let acked = tx.execute(
+                &format!(
+                    "UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE event_id=$2::text::uuid AND lease_owner=$3 AND lease_token=$4 AND lease_until>$1 AND delivered_at IS NULL",
+                    self.table("e002_outbox")
+                ),
+                &[&now_millis, &event.event_id, &consumer, &event.lease_token],
+            ).await?;
+            if acked != 1 {
+                return Err(invalid("cancellation_outbox_lease_lost_before_ack"));
+            }
+            tx.commit().await?;
+            return Ok(serde_json::from_str(&previous)?);
+        }
+
+        let target = tx.query_opt(
+            &format!(
+                "SELECT state FROM {} WHERE job_id=$1::text::uuid AND tenant_id=$2 FOR UPDATE",
+                self.table("e002_jobs")
+            ),
+            &[&target_job_id, &event.tenant_id],
+        ).await?;
+        let (target_state, http_status, admission_outcome, validation_error, execution_outcome) =
+            match target {
+                None => (None, 404, "rejected_validation", Some("JOB_NOT_FOUND"), "not_executed"),
+                Some(row) => {
+                    let current: String = row.get(0);
+                    match current.as_str() {
+                        "queued" => {
+                            tx.execute(
+                                &format!("UPDATE {} SET state='cancelled' WHERE job_id=$1::text::uuid AND tenant_id=$2", self.table("e002_jobs")),
+                                &[&target_job_id, &event.tenant_id],
+                            ).await?;
+                            self.fault("after_cancellation_state")?;
+                            (Some("cancelled".to_owned()), 200, "admitted", None, "completed")
+                        }
+                        "running" => {
+                            tx.execute(
+                                &format!("UPDATE {} SET state='cancellation_requested' WHERE job_id=$1::text::uuid AND tenant_id=$2", self.table("e002_jobs")),
+                                &[&target_job_id, &event.tenant_id],
+                            ).await?;
+                            self.fault("after_cancellation_state")?;
+                            (Some("cancellation_requested".to_owned()), 202, "admitted", None, "completed")
+                        }
+                        "cancellation_requested" => {
+                            (Some(current), 202, "admitted", None, "completed")
+                        }
+                        "completed" | "failed" | "cancelled" => {
+                            (Some(current), 409, "admitted", None, "completed")
+                        }
+                        _ => return Err(invalid("unsupported_cancellation_target_state")),
+                    }
+                }
+            };
+        let effect = json!({
+            "event_id": event.event_id,
+            "command_job_id": event.job_id,
+            "target_job_id": target_job_id,
+            "tenant_id": event.tenant_id,
+            "target_state": target_state,
+            "http_status": http_status,
+            "result": if http_status == 404 { "not_found" } else if http_status == 409 { "terminal_conflict" } else { "applied" }
+        });
+        let audit = V01AuditEvent {
+            request_id: Uuid::new_v4().to_string(),
+            principal_id: Some("system:cancellation-consumer".to_owned()),
+            tenant_id: Some(event.tenant_id.clone()),
+            route: Some("/jobs/{id}/cancel".to_owned()),
+            method: Some("POST".to_owned()),
+            authz_decision: "allow".to_owned(),
+            authz_reason_code: Some("CANCELLATION_CONSUMER".to_owned()),
+            validation_result: if validation_error.is_some() { "fail" } else { "pass" }.to_owned(),
+            validation_error_code: validation_error.map(str::to_owned),
+            admission_outcome: admission_outcome.to_owned(),
+            execution_outcome: execution_outcome.to_owned(),
+            execution_error_code: None,
+            http_status,
+        };
+        self.insert_v01_audit_tx(&tx, &audit).await?;
+        self.fault("after_cancellation_audit")?;
+        tx.execute(
+            &format!(
+                "INSERT INTO {} (consumer,event_id,effect_json) VALUES ($1,$2::text::uuid,$3)",
+                self.table("e002_consumer_effects")
+            ),
+            &[&consumer, &event.event_id, &encode_json(&effect)?],
+        ).await?;
+        self.fault("after_cancellation_effect")?;
+        tx.execute(
+            &format!(
+                "UPDATE {} SET state='completed' WHERE job_id=$1::text::uuid AND tenant_id=$2",
+                self.table("e002_jobs")
+            ),
+            &[&event.job_id, &event.tenant_id],
+        ).await?;
+        self.fault("before_cancellation_ack")?;
+        let acked = tx.execute(
+            &format!(
+                "UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE event_id=$2::text::uuid AND lease_owner=$3 AND lease_token=$4 AND lease_until>$1 AND delivered_at IS NULL",
+                self.table("e002_outbox")
+            ),
+            &[&now_millis, &event.event_id, &consumer, &event.lease_token],
+        ).await?;
+        if acked != 1 {
+            return Err(invalid("cancellation_outbox_lease_lost_before_ack"));
+        }
+        tx.commit().await?;
+        Ok(effect)
+    }
+
     pub async fn ack_outbox(
         &self,
         event_id: &str,
@@ -1130,6 +1325,37 @@ impl V01PostgresStore {
 
     pub fn pool_size(&self) -> usize {
         self.adapters.len()
+    }
+
+    pub async fn consume_cancellation_commands(
+        &self,
+        consumer: &str,
+        limit: i64,
+        lease_millis: i64,
+        now_millis: i64,
+    ) -> StorageResult<Vec<Value>> {
+        validate_text(consumer, "consumer")?;
+        if !(1..=1000).contains(&limit) {
+            return Err(invalid("invalid_cancellation_batch_limit"));
+        }
+        let mut outcomes = Vec::new();
+        for adapter in &self.adapters {
+            let remaining = limit - outcomes.len() as i64;
+            if remaining <= 0 {
+                break;
+            }
+            let events = adapter
+                .claim_cancellation_outbox(consumer, remaining, lease_millis, now_millis)
+                .await?;
+            for event in events {
+                outcomes.push(
+                    adapter
+                        .apply_cancellation_event(&event, consumer, now_millis)
+                        .await?,
+                );
+            }
+        }
+        Ok(outcomes)
     }
 
     pub async fn counts(&self) -> StorageResult<V01StorageCounts> {
