@@ -3725,6 +3725,7 @@ mod tests {
         let store =
             V01PostgresStore::connect_with_schema(&dsn, "e002_v01_worker_stop_ack", 2).await?;
         store.reset_for_testing().await?;
+        let mut trace = lifecycle_trace(&store, "v01_worker_stop_ack_is_tenant_scoped_atomic_and_idempotent", "e002_v01_worker_stop_ack").await?;
         let now = 10_000_i64;
         let (target_id, _, _) =
             insert_cancellation_fixture(&store, "tenant-a", Some("running"), now).await?;
@@ -3744,6 +3745,15 @@ mod tests {
         assert_eq!(events.len(), 1);
         let event = events.into_iter().next().unwrap();
         assert_eq!(event.operation_id, "jobs.stop");
+        trace.record("worker_stop_claimed", json!({
+            "tenant_id": event.tenant_id,
+            "event_id": event.event_id,
+            "command_job_id": event.job_id,
+            "target_job_id": event.payload["payload"]["job_id"],
+            "cancellation_generation": event.payload["payload"]["cancellation_generation"],
+            "lease_owner": event.lease_owner,
+            "lease_token": event.lease_token,
+        }));
         let generation = event.payload["payload"]["cancellation_generation"]
             .as_i64()
             .unwrap();
@@ -3837,6 +3847,27 @@ mod tests {
         assert_eq!(reason.as_deref(), Some("WORKER_STOP_ACKNOWLEDGED"));
         assert_eq!(execution, "completed");
         assert_eq!(status, 200);
+        trace.record("worker_stop_ack_committed", json!({
+            "tenant_id": "tenant-a",
+            "target_job_id": target_id,
+            "event_id": event.event_id,
+            "acknowledgement_id": ack_id,
+            "cancellation_generation": generation,
+            "worker_id": "worker-a",
+            "lease_token": event.lease_token,
+            "concurrent_replay_flags": replay_flags,
+            "target_state": "cancelled",
+            "outbox_delivered": delivered_at.is_some(),
+            "command_state": command_state,
+            "audit_principal": principal,
+            "audit_tenant": audit_tenant,
+            "audit_reason": reason,
+            "audit_execution": execution,
+            "audit_http_status": status,
+            "audit_count": counts.audit,
+            "worker_stop_ack_count": counts.worker_stop_acks,
+        }));
+        trace.flush().expect("write worker stop acknowledgement evidence");
         Ok(())
     }
 
