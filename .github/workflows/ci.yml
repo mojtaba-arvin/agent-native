@@ -308,6 +308,8 @@ jobs:
         env:
           # Public test-only key: production deployments must supply their own secret.
           AGENT_NATIVE_TOKEN_HMAC_KEY_HEX: "3031323334353637383961626364656630313233343536373839616263646566"
+          E002_LIFECYCLE_EVIDENCE_DIR: ${{ runner.temp }}/e002-lifecycle-evidence
+          E002_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           cargo test --locked
           cargo build --locked --release
@@ -329,11 +331,61 @@ jobs:
           python ../conformance.py --command "mix run -e AgentNativeE002Beam.Server.main()" --cwd .
         working-directory: experiments/e002/beam
       - name: E-002 PostgreSQL storage and cross-engine parity
+        if: always()
+        env:
+          E002_LIFECYCLE_EVIDENCE_DIR: ${{ runner.temp }}/e002-lifecycle-evidence
+          E002_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           python -m unittest discover -s research/t11_audit_tests -p 'test*.py' -v
           python -m pip install "psycopg[binary]==3.2.9"
           python -m unittest discover -s experiments/e002 -p "test_postgres_reference_adapter.py" -v
           python -m unittest discover -s experiments/e002 -p "test_cross_engine_trace_parity.py" -v
+          PYTHONPATH="src:experiments/e002${PYTHONPATH:+:$PYTHONPATH}" python -m unittest tests.test_production_core_postgres -v
+      - name: Finalize E-002 lifecycle evidence manifest
+        if: always()
+        env:
+          E002_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python experiments/e002/lifecycle_evidence.py manifest \
+            --directory "$RUNNER_TEMP/e002-lifecycle-evidence" \
+            --source-sha "$E002_SOURCE_SHA" \
+            --run-id "$GITHUB_RUN_ID" \
+            --workflow "$GITHUB_WORKFLOW" \
+            --event-name "$GITHUB_EVENT_NAME" \
+            --test-command "cargo test --locked; python -m unittest discover -s experiments/e002 -p test_postgres_reference_adapter.py; python -m unittest discover -s experiments/e002 -p test_cross_engine_trace_parity.py; python -m unittest tests.test_production_core_postgres" \
+            --require-test v01_postgres_reservation_replay_conflict_and_job_effect_are_atomic \
+            --require-test v01_postgres_rolls_back_reservation_job_outbox_idempotency_and_audit_at_each_fault \
+            --require-test v01_postgres_crash_after_commit_replays_without_reexecuting_handler \
+            --require-test v01_cancellation_consumer_returns_stable_running_terminal_and_missing_results \
+            --require-test v01_cancellation_consumer_never_mutates_a_cross_tenant_target \
+            --require-test v01_cancellation_consumer_crash_before_ack_rolls_back_and_retries_after_restart \
+            --require-test v01_worker_stop_ack_is_tenant_scoped_atomic_and_idempotent \
+            --require-test v01_worker_stop_ack_rejects_stale_tenant_and_job_without_mutation \
+            --require-test v01_worker_stop_ack_crash_rolls_back_and_retries_after_lease_expiry \
+            --require-test test_atomic_admission_and_engine_durability_metadata \
+            --require-test test_failure_after_each_precommit_write_rolls_back_all_records \
+            --require-test test_sigkill_after_commit_before_response_reconciles \
+            --require-test test_same_key_replay_conflict_and_tenant_operation_scope \
+            --require-test test_outbox_lease_expiry_fences_stale_acknowledgement \
+            --require-test test_process_crash_after_commit_reconciles_identically_on_both_engines \
+            --require-test test_precommit_faults_have_identical_atomic_rollback_on_both_engines \
+            --require-test test_identical_generated_traces_have_identical_sqlite_and_postgres_outcomes \
+            --require-test test_canonical_request_hashes_match_across_engines \
+            --require-test test_append_audit_sequence_is_monotonic_after_reopen_on_both_engines \
+            --require-test test_catalog_postgres_matches_reference_trace \
+            --require-test test_inventory_postgres_matches_reference_trace \
+            --require-test test_mutation_commits_data_audit_and_outbox_atomically \
+            --require-test test_mutation_failure_rolls_back_data_audit_and_outbox \
+            --require-test test_sigkill_after_commit_before_response_reconciles \
+            --require-test test_ir_derived_minimum_rejects_negative_inventory_mutations
+      - name: Upload E-002 lifecycle evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e002-lifecycle-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/e002-lifecycle-evidence
+          if-no-files-found: warn
+          retention-days: 30
       - name: E-009 cgroup-v2 capacity smoke
         run: |
           python experiments/e009/performance_smoke.py \
