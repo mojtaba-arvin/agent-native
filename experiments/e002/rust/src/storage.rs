@@ -215,7 +215,7 @@ impl PostgresAdapter {
         );
         let statements = vec![
             format!("CREATE TABLE IF NOT EXISTS {jobs} (job_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, payload_json TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('queued','running','completed','failed','cancelled','cancellation_requested')), created_at BIGINT NOT NULL)"),
-            format!("CREATE TABLE IF NOT EXISTS {} (item_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT NULL, created_at BIGINT NOT NULL)", self.table("e002_v01_items")),
+            format!("CREATE TABLE IF NOT EXISTS {} (item_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, created_at BIGINT NOT NULL)", self.table("e002_v01_items")),
             format!("CREATE INDEX IF NOT EXISTS e002_v01_items_tenant_name_idx ON {} (tenant_id,name,created_at,item_id)", self.table("e002_v01_items")),
             format!("CREATE TABLE IF NOT EXISTS {idem} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, job_id UUID NOT NULL REFERENCES {jobs}(job_id), outcome_json TEXT NOT NULL, PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {reservations} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
@@ -527,7 +527,6 @@ impl PostgresAdapter {
                         .get("name")
                         .and_then(Value::as_str)
                         .ok_or_else(|| invalid("item_name_missing_from_durable_effect"))?;
-                    let description = payload.get("description").and_then(Value::as_str);
                     let item_id = Uuid::new_v4().to_string();
                     let now = SystemTime::now()
                         .duration_since(UNIX_EPOCH)
@@ -535,10 +534,10 @@ impl PostgresAdapter {
                         .as_millis() as i64;
                     tx.execute(
                         &format!(
-                            "INSERT INTO {} (item_id,tenant_id,name,description,created_at) VALUES ($1::text::uuid,$2,$3,$4,$5)",
+                            "INSERT INTO {} (item_id,tenant_id,name,created_at) VALUES ($1::text::uuid,$2,$3,$4)",
                             self.table("e002_v01_items")
                         ),
-                        &[&item_id, &scope.tenant_id, &name, &description, &now],
+                        &[&item_id, &scope.tenant_id, &name, &now],
                     )
                     .await?;
                     if let Some(data) = response_body.get_mut("data").and_then(Value::as_object_mut)
@@ -723,15 +722,13 @@ impl PostgresAdapter {
                     return Ok(None);
                 };
                 let row = client.query_opt(
-                    &format!("SELECT item_id::text,name,description,created_at FROM {} WHERE tenant_id=$1 AND item_id=$2::text::uuid", self.table("e002_v01_items")),
+                    &format!("SELECT item_id::text,name FROM {} WHERE tenant_id=$1 AND item_id=$2::text::uuid", self.table("e002_v01_items")),
                     &[&tenant_id, &item_id],
                 ).await?;
                 row.map(|row| {
                     Ok(json!({
                         "id": row.get::<_, String>(0),
                         "name": row.get::<_, String>(1),
-                        "description": row.get::<_, Option<String>>(2),
-                        "created_at": row.get::<_, i64>(3)
                     }))
                 })
                 .transpose()
@@ -741,15 +738,13 @@ impl PostgresAdapter {
                     return Ok(None);
                 };
                 let row = client.query_opt(
-                    &format!("SELECT item_id::text,name,description,created_at FROM {} WHERE tenant_id=$1 AND name=$2 ORDER BY created_at,item_id LIMIT 1", self.table("e002_v01_items")),
+                    &format!("SELECT item_id::text,name FROM {} WHERE tenant_id=$1 AND name=$2 ORDER BY created_at,item_id LIMIT 1", self.table("e002_v01_items")),
                     &[&tenant_id, &name],
                 ).await?;
                 row.map(|row| {
                     Ok(json!({
                         "id": row.get::<_, String>(0),
                         "name": row.get::<_, String>(1),
-                        "description": row.get::<_, Option<String>>(2),
-                        "created_at": row.get::<_, i64>(3)
                     }))
                 })
                 .transpose()
