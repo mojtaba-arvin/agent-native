@@ -2106,10 +2106,7 @@ impl V01PostgresStore {
     pub async fn server_version_for_testing(&self) -> StorageResult<String> {
         let adapter = self.next_adapter();
         let client = adapter.client.lock().await;
-        let version: String = client
-            .query_one("SHOW server_version", &[])
-            .await?
-            .get(0);
+        let version: String = client.query_one("SHOW server_version", &[]).await?.get(0);
         Ok(version)
     }
 
@@ -2962,7 +2959,12 @@ mod tests {
         let store =
             V01PostgresStore::connect_with_schema(&dsn, "e002_v01_lifecycle_test", 4).await?;
         store.reset_for_testing().await?;
-        let mut trace = lifecycle_trace(&store, "v01_postgres_reservation_replay_conflict_and_job_effect_are_atomic", "e002_v01_lifecycle_test").await?;
+        let mut trace = lifecycle_trace(
+            &store,
+            "v01_postgres_reservation_replay_conflict_and_job_effect_are_atomic",
+            "e002_v01_lifecycle_test",
+        )
+        .await?;
         let calls = Arc::new(AtomicUsize::new(0));
         let scope = v01_scope();
         let replay_record = v01_replay_record();
@@ -3016,11 +3018,14 @@ mod tests {
                 assert_eq!(status, 202);
                 assert_eq!(body["data"]["state"], "queued");
                 assert!(body["data"]["id"].as_str().is_some());
-                trace.record("first_commit", json!({
-                    "http_status": status,
-                    "job_id": body["data"]["id"],
-                    "job_state": body["data"]["state"],
-                }));
+                trace.record(
+                    "first_commit",
+                    json!({
+                        "http_status": status,
+                        "job_id": body["data"]["id"],
+                        "job_state": body["data"]["state"],
+                    }),
+                );
             }
             other => panic!("expected executed owner, got {other:?}"),
         }
@@ -3035,22 +3040,28 @@ mod tests {
                 assert_eq!(body["data"]["state"], "queued");
                 assert_eq!(state.admission_outcome, "replayed");
                 assert_eq!(state.execution_outcome, "not_executed");
-                trace.record("idempotency_replay", json!({
-                    "http_status": status,
-                    "admission_outcome": state.admission_outcome,
-                    "execution_outcome": state.execution_outcome,
-                    "job_id": body["data"]["id"],
-                }));
+                trace.record(
+                    "idempotency_replay",
+                    json!({
+                        "http_status": status,
+                        "admission_outcome": state.admission_outcome,
+                        "execution_outcome": state.execution_outcome,
+                        "job_id": body["data"]["id"],
+                    }),
+                );
             }
             other => panic!("expected replay, got {other:?}"),
         }
         match conflict {
             IdempotencyCommit::Conflict { state, .. } => {
                 assert_eq!(state.admission_outcome, "rejected_idempotency_conflict");
-                trace.record("idempotency_conflict", json!({
-                    "admission_outcome": state.admission_outcome,
-                    "handler_calls": calls.load(Ordering::SeqCst),
-                }));
+                trace.record(
+                    "idempotency_conflict",
+                    json!({
+                        "admission_outcome": state.admission_outcome,
+                        "handler_calls": calls.load(Ordering::SeqCst),
+                    }),
+                );
             }
             other => panic!("expected conflict, got {other:?}"),
         }
@@ -3071,13 +3082,16 @@ mod tests {
                 worker_stop_acks: 0,
             }
         );
-        trace.record("durable_snapshot", json!({
-            "handler_calls": calls.load(Ordering::SeqCst),
-            "jobs": counts.jobs,
-            "outbox": counts.outbox,
-            "idempotency_records": counts.idempotency_records,
-            "audit": counts.audit,
-        }));
+        trace.record(
+            "durable_snapshot",
+            json!({
+                "handler_calls": calls.load(Ordering::SeqCst),
+                "jobs": counts.jobs,
+                "outbox": counts.outbox,
+                "idempotency_records": counts.idempotency_records,
+                "audit": counts.audit,
+            }),
+        );
         trace.flush().expect("write PostgreSQL lifecycle evidence");
         Ok(())
     }
@@ -3175,15 +3189,18 @@ mod tests {
                 V01StorageCounts::default(),
                 "all durable records must roll back at {fault_point}"
             );
-            trace.record("precommit_rollback", json!({
-                "fault_point": fault_point,
-                "handler_calls": calls.load(Ordering::SeqCst),
-                "jobs": counts.jobs,
-                "outbox": counts.outbox,
-                "idempotency_records": counts.idempotency_records,
-                "audit": counts.audit,
-                "rolled_back": true,
-            }));
+            trace.record(
+                "precommit_rollback",
+                json!({
+                    "fault_point": fault_point,
+                    "handler_calls": calls.load(Ordering::SeqCst),
+                    "jobs": counts.jobs,
+                    "outbox": counts.outbox,
+                    "idempotency_records": counts.idempotency_records,
+                    "audit": counts.audit,
+                    "rolled_back": true,
+                }),
+            );
             trace.flush().expect("write PostgreSQL rollback evidence");
             if *fault_point == "after_reservation" {
                 assert_eq!(calls.load(Ordering::SeqCst), 0);
@@ -3205,7 +3222,12 @@ mod tests {
             })
             .await?;
         store.reset_for_testing().await?;
-        let mut trace = lifecycle_trace(&store, "v01_postgres_crash_after_commit_replays_without_reexecuting_handler", "e002_v01_after_commit").await?;
+        let mut trace = lifecycle_trace(
+            &store,
+            "v01_postgres_crash_after_commit_replays_without_reexecuting_handler",
+            "e002_v01_after_commit",
+        )
+        .await?;
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_for_handler = Arc::clone(&calls);
         assert!(store
@@ -3223,13 +3245,16 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         let committed_counts = store.counts().await?;
         assert_eq!(committed_counts.jobs, 1);
-        trace.record("commit_before_response_crash", json!({
-            "handler_calls": calls.load(Ordering::SeqCst),
-            "jobs": committed_counts.jobs,
-            "audit": committed_counts.audit,
-            "outbox": committed_counts.outbox,
-            "response_observed": false,
-        }));
+        trace.record(
+            "commit_before_response_crash",
+            json!({
+                "handler_calls": calls.load(Ordering::SeqCst),
+                "jobs": committed_counts.jobs,
+                "audit": committed_counts.audit,
+                "outbox": committed_counts.outbox,
+                "response_observed": false,
+            }),
+        );
 
         // Re-open without the crash hook to simulate a process restart.
         let reopened =
@@ -3243,21 +3268,23 @@ mod tests {
             )
             .await
             .unwrap();
-        let replayed = matches!(
-            replay,
-            IdempotencyCommit::Replayed { status: 202, .. }
-        );
+        let replayed = matches!(replay, IdempotencyCommit::Replayed { status: 202, .. });
         assert!(replayed);
         let recovered_counts = reopened.counts().await?;
         assert_eq!(recovered_counts.audit, 2);
-        trace.record("replay_after_restart", json!({
-            "replayed": replayed,
-            "handler_calls": calls.load(Ordering::SeqCst),
-            "jobs": recovered_counts.jobs,
-            "audit": recovered_counts.audit,
-            "outbox": recovered_counts.outbox,
-        }));
-        trace.flush().expect("write PostgreSQL crash recovery evidence");
+        trace.record(
+            "replay_after_restart",
+            json!({
+                "replayed": replayed,
+                "handler_calls": calls.load(Ordering::SeqCst),
+                "jobs": recovered_counts.jobs,
+                "audit": recovered_counts.audit,
+                "outbox": recovered_counts.outbox,
+            }),
+        );
+        trace
+            .flush()
+            .expect("write PostgreSQL crash recovery evidence");
         Ok(())
     }
 
@@ -3403,7 +3430,12 @@ mod tests {
         let store =
             V01PostgresStore::connect_with_schema(&dsn, "e002_v01_cancel_outcomes", 1).await?;
         store.reset_for_testing().await?;
-        let mut trace = lifecycle_trace(&store, "v01_cancellation_consumer_returns_stable_running_terminal_and_missing_results", "e002_v01_cancel_outcomes").await?;
+        let mut trace = lifecycle_trace(
+            &store,
+            "v01_cancellation_consumer_returns_stable_running_terminal_and_missing_results",
+            "e002_v01_cancel_outcomes",
+        )
+        .await?;
         let now = 2_000_i64;
         let (running_id, _, _) =
             insert_cancellation_fixture(&store, "tenant-a", Some("running"), now).await?;
@@ -3475,7 +3507,12 @@ mod tests {
             V01PostgresStore::connect_with_schema(&dsn, "e002_v01_cancel_tenant_isolation", 1)
                 .await?;
         store.reset_for_testing().await?;
-        let mut trace = lifecycle_trace(&store, "v01_cancellation_consumer_never_mutates_a_cross_tenant_target", "e002_v01_cancel_tenant_isolation").await?;
+        let mut trace = lifecycle_trace(
+            &store,
+            "v01_cancellation_consumer_never_mutates_a_cross_tenant_target",
+            "e002_v01_cancel_tenant_isolation",
+        )
+        .await?;
         let adapter = store.adapters[0].as_ref();
         let target_id = Uuid::new_v4().to_string();
         let command_id = Uuid::new_v4().to_string();
@@ -3534,16 +3571,19 @@ mod tests {
             ),
             (1, 1, 1)
         );
-        trace.record("cross_tenant_denial", json!({
-            "command_tenant": "tenant-a",
-            "target_tenant": "tenant-b",
-            "target_job_id": target_id,
-            "http_status": outcomes[0]["http_status"],
-            "target_state_after": "queued",
-            "audit": counts.audit,
-            "consumed_events": counts.consumed_events,
-            "consumer_effects": counts.consumer_effects,
-        }));
+        trace.record(
+            "cross_tenant_denial",
+            json!({
+                "command_tenant": "tenant-a",
+                "target_tenant": "tenant-b",
+                "target_job_id": target_id,
+                "http_status": outcomes[0]["http_status"],
+                "target_state_after": "queued",
+                "audit": counts.audit,
+                "consumed_events": counts.consumed_events,
+                "consumer_effects": counts.consumer_effects,
+            }),
+        );
         trace.flush().expect("write cross-tenant denial evidence");
         Ok(())
     }
@@ -3559,7 +3599,12 @@ mod tests {
         })
         .await?;
         failing.reset_for_testing().await?;
-        let mut trace = lifecycle_trace(&failing, "v01_cancellation_consumer_crash_before_ack_rolls_back_and_retries_after_restart", schema).await?;
+        let mut trace = lifecycle_trace(
+            &failing,
+            "v01_cancellation_consumer_crash_before_ack_rolls_back_and_retries_after_restart",
+            schema,
+        )
+        .await?;
         let now = 3_000_i64;
         let (target_id, _, event_id) =
             insert_cancellation_fixture(&failing, "tenant-a", Some("running"), now).await?;
@@ -3602,15 +3647,18 @@ mod tests {
             ),
             (0, 0, 0)
         );
-        trace.record("consumer_crash_rollback", json!({
-            "target_job_id": target_id,
-            "target_state_after_failure": target_state,
-            "cancel_event_id": event_id,
-            "outbox_delivered": delivered_at.is_some(),
-            "audit": failed_counts.audit,
-            "consumed_events": failed_counts.consumed_events,
-            "consumer_effects": failed_counts.consumer_effects,
-        }));
+        trace.record(
+            "consumer_crash_rollback",
+            json!({
+                "target_job_id": target_id,
+                "target_state_after_failure": target_state,
+                "cancel_event_id": event_id,
+                "outbox_delivered": delivered_at.is_some(),
+                "audit": failed_counts.audit,
+                "consumed_events": failed_counts.consumed_events,
+                "consumer_effects": failed_counts.consumer_effects,
+            }),
+        );
 
         let restarted = V01PostgresStore::connect_with_schema(&dsn, schema, 1).await?;
         let retried = restarted
@@ -3725,7 +3773,12 @@ mod tests {
         let store =
             V01PostgresStore::connect_with_schema(&dsn, "e002_v01_worker_stop_ack", 2).await?;
         store.reset_for_testing().await?;
-        let mut trace = lifecycle_trace(&store, "v01_worker_stop_ack_is_tenant_scoped_atomic_and_idempotent", "e002_v01_worker_stop_ack").await?;
+        let mut trace = lifecycle_trace(
+            &store,
+            "v01_worker_stop_ack_is_tenant_scoped_atomic_and_idempotent",
+            "e002_v01_worker_stop_ack",
+        )
+        .await?;
         let now = 10_000_i64;
         let (target_id, _, _) =
             insert_cancellation_fixture(&store, "tenant-a", Some("running"), now).await?;
@@ -3745,15 +3798,18 @@ mod tests {
         assert_eq!(events.len(), 1);
         let event = events.into_iter().next().unwrap();
         assert_eq!(event.operation_id, "jobs.stop");
-        trace.record("worker_stop_claimed", json!({
-            "tenant_id": event.tenant_id,
-            "event_id": event.event_id,
-            "command_job_id": event.job_id,
-            "target_job_id": event.payload["payload"]["job_id"],
-            "cancellation_generation": event.payload["payload"]["cancellation_generation"],
-            "lease_owner": event.lease_owner,
-            "lease_token": event.lease_token,
-        }));
+        trace.record(
+            "worker_stop_claimed",
+            json!({
+                "tenant_id": event.tenant_id,
+                "event_id": event.event_id,
+                "command_job_id": event.job_id,
+                "target_job_id": event.payload["payload"]["job_id"],
+                "cancellation_generation": event.payload["payload"]["cancellation_generation"],
+                "lease_owner": event.lease_owner,
+                "lease_token": event.lease_token,
+            }),
+        );
         let generation = event.payload["payload"]["cancellation_generation"]
             .as_i64()
             .unwrap();
@@ -3847,27 +3903,32 @@ mod tests {
         assert_eq!(reason.as_deref(), Some("WORKER_STOP_ACKNOWLEDGED"));
         assert_eq!(execution, "completed");
         assert_eq!(status, 200);
-        trace.record("worker_stop_ack_committed", json!({
-            "tenant_id": "tenant-a",
-            "target_job_id": target_id,
-            "event_id": event.event_id,
-            "acknowledgement_id": ack_id,
-            "cancellation_generation": generation,
-            "worker_id": "worker-a",
-            "lease_token": event.lease_token,
-            "concurrent_replay_flags": replay_flags,
-            "target_state": "cancelled",
-            "outbox_delivered": delivered_at.is_some(),
-            "command_state": command_state,
-            "audit_principal": principal,
-            "audit_tenant": audit_tenant,
-            "audit_reason": reason,
-            "audit_execution": execution,
-            "audit_http_status": status,
-            "audit_count": counts.audit,
-            "worker_stop_ack_count": counts.worker_stop_acks,
-        }));
-        trace.flush().expect("write worker stop acknowledgement evidence");
+        trace.record(
+            "worker_stop_ack_committed",
+            json!({
+                "tenant_id": "tenant-a",
+                "target_job_id": target_id,
+                "event_id": event.event_id,
+                "acknowledgement_id": ack_id,
+                "cancellation_generation": generation,
+                "worker_id": "worker-a",
+                "lease_token": event.lease_token,
+                "concurrent_replay_flags": replay_flags,
+                "target_state": "cancelled",
+                "outbox_delivered": delivered_at.is_some(),
+                "command_state": command_state,
+                "audit_principal": principal,
+                "audit_tenant": audit_tenant,
+                "audit_reason": reason,
+                "audit_execution": execution,
+                "audit_http_status": status,
+                "audit_count": counts.audit,
+                "worker_stop_ack_count": counts.worker_stop_acks,
+            }),
+        );
+        trace
+            .flush()
+            .expect("write worker stop acknowledgement evidence");
         Ok(())
     }
 
@@ -3879,7 +3940,12 @@ mod tests {
         let store =
             V01PostgresStore::connect_with_schema(&dsn, "e002_v01_worker_stop_reject", 1).await?;
         store.reset_for_testing().await?;
-        let mut trace = lifecycle_trace(&store, "v01_worker_stop_ack_rejects_stale_tenant_and_job_without_mutation", "e002_v01_worker_stop_reject").await?;
+        let mut trace = lifecycle_trace(
+            &store,
+            "v01_worker_stop_ack_rejects_stale_tenant_and_job_without_mutation",
+            "e002_v01_worker_stop_reject",
+        )
+        .await?;
         let now = 20_000_i64;
         let (target_id, _, _) =
             insert_cancellation_fixture(&store, "tenant-a", Some("running"), now).await?;
@@ -4003,20 +4069,23 @@ mod tests {
             .await?
             .get(0);
         assert!(delivered.is_none());
-        trace.record("worker_stop_ack_rejections", json!({
-            "tenant_b_claim_count": other_tenant_events.len(),
-            "tenant_mismatch_rejected": true,
-            "wrong_job_rejected": true,
-            "stale_generation_rejected": true,
-            "expired_lease_rejected": true,
-            "target_job_id": target_id,
-            "target_state_after": "cancellation_requested",
-            "other_job_id": other_job_id,
-            "other_job_state_after": "running",
-            "outbox_delivered": delivered.is_some(),
-            "audit_count": counts.audit,
-            "worker_stop_ack_count": counts.worker_stop_acks,
-        }));
+        trace.record(
+            "worker_stop_ack_rejections",
+            json!({
+                "tenant_b_claim_count": other_tenant_events.len(),
+                "tenant_mismatch_rejected": true,
+                "wrong_job_rejected": true,
+                "stale_generation_rejected": true,
+                "expired_lease_rejected": true,
+                "target_job_id": target_id,
+                "target_state_after": "cancellation_requested",
+                "other_job_id": other_job_id,
+                "other_job_state_after": "running",
+                "outbox_delivered": delivered.is_some(),
+                "audit_count": counts.audit,
+                "worker_stop_ack_count": counts.worker_stop_acks,
+            }),
+        );
         trace.flush().expect("write worker stop rejection evidence");
         Ok(())
     }
@@ -4032,7 +4101,12 @@ mod tests {
         })
         .await?;
         failing.reset_for_testing().await?;
-        let mut trace = lifecycle_trace(&failing, "v01_worker_stop_ack_crash_rolls_back_and_retries_after_lease_expiry", schema).await?;
+        let mut trace = lifecycle_trace(
+            &failing,
+            "v01_worker_stop_ack_crash_rolls_back_and_retries_after_lease_expiry",
+            schema,
+        )
+        .await?;
         let now = 30_000_i64;
         let (target_id, _, _) =
             insert_cancellation_fixture(&failing, "tenant-a", Some("running"), now).await?;
@@ -4093,18 +4167,21 @@ mod tests {
             .await?
             .get(0);
         assert_eq!(command_state, "queued");
-        trace.record("worker_ack_crash_rollback", json!({
-            "event_id": first.event_id,
-            "target_job_id": target_id,
-            "cancellation_generation": generation,
-            "old_worker_id": "worker-a",
-            "old_lease_token": first.lease_token,
-            "target_state_after_failure": "cancellation_requested",
-            "outbox_delivered": delivered.is_some(),
-            "stop_command_state": command_state,
-            "audit_count": rolled_back.audit,
-            "ack_count": rolled_back.worker_stop_acks,
-        }));
+        trace.record(
+            "worker_ack_crash_rollback",
+            json!({
+                "event_id": first.event_id,
+                "target_job_id": target_id,
+                "cancellation_generation": generation,
+                "old_worker_id": "worker-a",
+                "old_lease_token": first.lease_token,
+                "target_state_after_failure": "cancellation_requested",
+                "outbox_delivered": delivered.is_some(),
+                "stop_command_state": command_state,
+                "audit_count": rolled_back.audit,
+                "ack_count": rolled_back.worker_stop_acks,
+            }),
+        );
         drop(client);
 
         let restarted = V01PostgresStore::connect_with_schema(&dsn, schema, 1).await?;
@@ -4129,13 +4206,16 @@ mod tests {
             )
             .await
             .is_err());
-        trace.record("worker_stop_lease_reclaimed", json!({
-            "event_id": second.event_id,
-            "old_lease_token": first.lease_token,
-            "new_lease_token": second.lease_token,
-            "new_worker_id": "worker-b",
-            "old_lease_rejected": true,
-        }));
+        trace.record(
+            "worker_stop_lease_reclaimed",
+            json!({
+                "event_id": second.event_id,
+                "old_lease_token": first.lease_token,
+                "new_lease_token": second.lease_token,
+                "new_worker_id": "worker-b",
+                "old_lease_rejected": true,
+            }),
+        );
         let ack_id = Uuid::new_v4().to_string();
         let accepted = restarted
             .acknowledge_worker_stop(
@@ -4158,17 +4238,20 @@ mod tests {
         );
         let final_counts = restarted.counts().await?;
         assert_eq!((final_counts.audit, final_counts.worker_stop_acks), (2, 1));
-        trace.record("worker_stop_ack_after_restart", json!({
-            "event_id": second.event_id,
-            "acknowledgement_id": ack_id,
-            "target_job_id": target_id,
-            "cancellation_generation": generation,
-            "worker_id": "worker-b",
-            "lease_token": second.lease_token,
-            "target_state": "cancelled",
-            "audit_count": final_counts.audit,
-            "worker_stop_ack_count": final_counts.worker_stop_acks,
-        }));
+        trace.record(
+            "worker_stop_ack_after_restart",
+            json!({
+                "event_id": second.event_id,
+                "acknowledgement_id": ack_id,
+                "target_job_id": target_id,
+                "cancellation_generation": generation,
+                "worker_id": "worker-b",
+                "lease_token": second.lease_token,
+                "target_state": "cancelled",
+                "audit_count": final_counts.audit,
+                "worker_stop_ack_count": final_counts.worker_stop_acks,
+            }),
+        );
         trace.flush().expect("write worker stop restart evidence");
         Ok(())
     }

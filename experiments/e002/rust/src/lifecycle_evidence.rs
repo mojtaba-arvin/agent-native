@@ -21,11 +21,7 @@ pub(crate) struct LifecycleEvidence {
 }
 
 impl LifecycleEvidence {
-    pub(crate) fn new(
-        test_name: &str,
-        schema_name: &str,
-        postgres_version: String,
-    ) -> Self {
+    pub(crate) fn new(test_name: &str, schema_name: &str, postgres_version: String) -> Self {
         Self {
             directory: env::var_os("E002_LIFECYCLE_EVIDENCE_DIR").map(PathBuf::from),
             test_name: test_name.to_owned(),
