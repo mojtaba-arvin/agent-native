@@ -3697,6 +3697,19 @@ mod tests {
         let generation = event.payload["payload"]["cancellation_generation"]
             .as_i64()
             .unwrap();
+        let other_job_id = Uuid::new_v4().to_string();
+        let adapter = store.adapters[0].as_ref();
+        let client = adapter.client.lock().await;
+        client
+            .execute(
+                &format!(
+                    "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,'tenant-a','jobs.submit','{{}}','running',$2)",
+                    adapter.table("e002_jobs")
+                ),
+                &[&other_job_id, &now],
+            )
+            .await?;
+        drop(client);
 
         assert!(store
             .acknowledge_worker_stop(
@@ -3715,7 +3728,7 @@ mod tests {
             .acknowledge_worker_stop(
                 &event.event_id,
                 "tenant-a",
-                &Uuid::new_v4().to_string(),
+                &other_job_id,
                 generation,
                 "worker-a",
                 event.lease_token,
@@ -3767,6 +3780,10 @@ mod tests {
         assert_eq!(
             store.job_state_for_testing("tenant-a", &target_id).await?,
             Some("cancellation_requested".to_owned())
+        );
+        assert_eq!(
+            store.job_state_for_testing("tenant-a", &other_job_id).await?,
+            Some("running".to_owned())
         );
         let counts = store.counts().await?;
         assert_eq!((counts.audit, counts.worker_stop_acks), (1, 0));
