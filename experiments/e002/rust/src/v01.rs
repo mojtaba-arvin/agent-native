@@ -526,11 +526,11 @@ mod tests {
         assert_eq!(store.records.lock().unwrap().len(), 1);
     }
 
-    #[test]
-    fn authorization_allow_validation_failure_is_a_valid_rejected_state() {
+    #[tokio::test]
+    async fn authorization_allow_validation_failure_is_a_valid_rejected_state() {
         let store = Store::default();
         let response = process_request(req(br#"{"name":""}"#), &Resolver(Some(principal())),
-            &Policy(Authorization::Allow), &Validator(Err("INVALID_INPUT")), &handler(), &store);
+            &Policy(Authorization::Allow), &Validator(Err("INVALID_INPUT")), &handler(), &store).await;
         assert_eq!(response.status, 400);
         assert_eq!(response.state.authz_decision, "allow");
         assert_eq!(response.state.validation_result, "fail");
@@ -538,30 +538,30 @@ mod tests {
         assert_eq!(response.state.execution_outcome, "not_executed");
     }
 
-    #[test]
-    fn missing_principal_never_evaluates_authorization_or_validation() {
+    #[tokio::test]
+    async fn missing_principal_never_evaluates_authorization_or_validation() {
         let store = Store::default();
         let response = process_request(req(br#"{"name":"x"}"#), &Resolver(None),
-            &Policy(Authorization::Allow), &Validator(Ok(Value::Null)), &handler(), &store);
+            &Policy(Authorization::Allow), &Validator(Ok(Value::Null)), &handler(), &store).await;
         assert_eq!(response.status, 401);
         assert_eq!(response.state.authz_decision, "not_evaluated");
         assert_eq!(response.state.validation_result, "skipped");
         assert_eq!(response.state.admission_outcome, "rejected_principal");
     }
 
-    #[test]
-    fn parse_failure_is_audited_once_without_identity_or_validation() {
+    #[tokio::test]
+    async fn parse_failure_is_audited_once_without_identity_or_validation() {
         let store = Store::default();
         let response = process_request(req(br#"{"name":"x","name":"y"}"#), &Resolver(Some(principal())),
-            &Policy(Authorization::Allow), &Validator(Ok(Value::Null)), &handler(), &store);
+            &Policy(Authorization::Allow), &Validator(Ok(Value::Null)), &handler(), &store).await;
         assert_eq!(response.status, 400);
         assert_eq!(response.state.admission_outcome, "rejected_parse");
         assert_eq!(store.records.lock().unwrap().len(), 1);
         assert_eq!(response.state.validation_result, "skipped");
     }
 
-    #[test]
-    fn durable_effect_is_submitted_with_the_single_final_audit() {
+    #[tokio::test]
+    async fn durable_effect_is_submitted_with_the_single_final_audit() {
         let store = Store::default();
         let effect = DurableEffect::JobAdmission {
             tenant_id: "tenant-1".to_owned(),
@@ -576,19 +576,19 @@ mod tests {
         }));
         let response = process_request(req(br#"{"name":"x"}"#), &Resolver(Some(principal())),
             &Policy(Authorization::Allow), &Validator(Ok(serde_json::json!({"name":"x"}))),
-            &handler, &store);
+            &handler, &store).await;
         assert_eq!(response.status, 202);
         assert_eq!(store.records.lock().unwrap().len(), 1);
         assert_eq!(store.effects.lock().unwrap()[0], Some(effect));
         assert_eq!(response.stage_events.last(), Some(&"response"));
     }
 
-    #[test]
-    fn audit_failure_never_returns_success_or_sets_audit_timestamp() {
+    #[tokio::test]
+    async fn audit_failure_never_returns_success_or_sets_audit_timestamp() {
         let store = Store { fail:true, ..Store::default() };
         let response = process_request(req(br#"{"name":"x"}"#), &Resolver(Some(principal())),
             &Policy(Authorization::Allow), &Validator(Ok(serde_json::json!({"name":"x"}))),
-            &handler(), &store);
+            &handler(), &store).await;
         assert_eq!(response.status, 500);
         assert_eq!(response.body["error"]["code"], "AUDIT_UNAVAILABLE");
         assert_eq!(response.state.audit_written_at, None);
