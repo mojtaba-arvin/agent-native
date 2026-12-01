@@ -223,6 +223,7 @@ jobs:
                       "docker", "run", "--detach", "--name", name, "--network=host",
                       "--memory=1g",
                       "--env", "T16_SIGNING_KEY=" + os.environ["T16_SIGNING_KEY"],
+                      "--env", "AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=" + os.environ["T16_SIGNING_KEY"],
                       "--env", "T16_PSQL_DSN=" + os.environ["T16_PSQL_DSN"],
                       image, candidate,
                   ], timeout=60)
