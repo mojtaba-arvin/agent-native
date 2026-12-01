@@ -618,7 +618,7 @@ mod tests {
             handler: Arc::new(CountingHandler(Arc::clone(&calls))),
             store: Arc::new(TestStore::default()),
         });
-        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 3600;
         let token = signed_test_bearer(expiry, "items.create");
 
         let (first_status, first_raw) = request_status_with(
@@ -771,7 +771,12 @@ mod tests {
         assert_eq!(created.0, 202, "{}", created.1);
         let created_body: Value =
             serde_json::from_str(created.1.split("\r\n\r\n").last().unwrap()).unwrap();
-        let job_id = created_body["data"].get("id").or_else(|| created_body["data"].get("job_id")).and_then(Value::as_str).unwrap().to_owned();
+        let job_id = created_body["data"]
+            .get("id")
+            .or_else(|| created_body["data"].get("job_id"))
+            .and_then(Value::as_str)
+            .unwrap()
+            .to_owned();
 
         let cancel_token = signed_test_bearer_for(
             expiry, "jobs.cancel", "principal-a", "tenant-a", "/jobs",
@@ -782,7 +787,7 @@ mod tests {
         ).await;
         assert_eq!(cancelled.0, 200, "{}", cancelled.1);
         let cancelled_body: Value =
-            serde_json::from_str(cancelled.1.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
+            serde_json::from_str(cancelled.1.split("\r\n\r\n").last().unwrap()).unwrap();
         assert_eq!(cancelled_body["data"]["id"], job_id);
         assert_eq!(cancelled_body["data"]["state"], "cancelled");
 
