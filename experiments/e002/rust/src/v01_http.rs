@@ -412,6 +412,8 @@ mod tests {
         RequestValidator, DurableStore,
     };
     use crate::v01_identity::HmacBearerPrincipalResolver;
+    use crate::storage::V01PostgresStore;
+    use crate::v01_product::{V01CapabilityAuthorizer, V01CommandHandler, V01RequestValidator};
 
     const TEST_KEY: &[u8] = b"0123456789abcdef0123456789abcdef";
 
@@ -648,6 +650,68 @@ mod tests {
         let conflict_body: Value = serde_json::from_str(conflict_raw.split("\r\n\r\n").last().unwrap()).unwrap();
         assert_eq!(conflict_body["error"]["code"], "IDEMPOTENCY_PAYLOAD_CONFLICT");
         assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn http_tenant_mismatch_returns_403_before_cancel_handler() {
+        let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").unwrap();
+        let store = Arc::new(
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_http_tenant_guard", 4)
+                .await
+                .unwrap(),
+        );
+        store.reset_for_testing().await.unwrap();
+        let dependencies = Arc::new(V01HttpDependencies {
+            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+            authorizer: Arc::new(V01CapabilityAuthorizer),
+            validator: Arc::new(V01RequestValidator),
+            handler: Arc::new(V01CommandHandler),
+            store: store.clone(),
+        });
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
+        let tenant_b_token = signed_test_bearer_for(
+            expiry,
+            "items.create",
+            "principal-b",
+            "tenant-b",
+            "/items",
+        );
+        let (create_status, create_raw) = request_status_to(
+            Arc::clone(&dependencies),
+            "POST",
+            "/items",
+            Some(&tenant_b_token),
+            Some("tenant-b-create-1"),
+            r#"{"name":"lamp"}"#,
+        ).await;
+        assert_eq!(create_status, 202, "{create_raw}");
+        let create_body: Value = serde_json::from_str(create_raw.split("\r\n\r\n").last().unwrap()).unwrap();
+        let job_id = create_body["data"]["job_id"].as_str().unwrap();
+
+        let tenant_a_token = signed_test_bearer_for(
+            expiry,
+            "jobs.cancel",
+            "principal-a",
+            "tenant-a",
+            "/jobs",
+        );
+        let path = format!("/jobs/{job_id}/cancel");
+        let (cancel_status, cancel_raw) = request_status_to(
+            dependencies,
+            "POST",
+            &path,
+            Some(&tenant_a_token),
+            Some("tenant-a-cancel-1"),
+            "{}",
+        ).await;
+        assert_eq!(cancel_status, 403, "{cancel_raw}");
+        let cancel_body: Value = serde_json::from_str(cancel_raw.split("\r\n\r\n").last().unwrap()).unwrap();
+        assert_eq!(cancel_body["error"]["code"], "TENANT_MISMATCH");
+
+        let counts = store.counts().await.unwrap();
+        assert_eq!((counts.jobs, counts.outbox, counts.idempotency_records), (1, 1, 1));
+        assert_eq!((counts.idempotency_reservations, counts.idempotency_results), (1, 1));
+        assert_eq!(counts.audit, 2);
     }
 
     #[tokio::test]
