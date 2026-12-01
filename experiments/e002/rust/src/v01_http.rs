@@ -288,7 +288,16 @@ pub async fn handle(
         // The lifecycle core records this as one bounded parse rejection.
         b"{".to_vec()
     };
-    let headers = normalized.unwrap_or_default();
+    let mut headers = normalized.unwrap_or_default();
+    // A malformed Authorization scheme/header is a malformed HTTP request
+    // (400). A syntactically valid Bearer credential with a missing, invalid,
+    // or expired signature reaches the resolver and is unauthenticated (401).
+    let malformed_authorization = headers.get("authorization")
+        .is_some_and(|value| !value.starts_with("Bearer ") || value.len() <= "Bearer ".len());
+    if malformed_authorization {
+        headers.remove("authorization");
+    }
+    let body = if malformed_authorization { b"{".to_vec() } else { body };
     let raw = RawRequest {
         method: parts.method.to_string(),
         route: route.template.to_owned(),
@@ -360,6 +369,138 @@ mod tests {
         assert!(!transport_body_is_valid(&Method::POST, &headers, None, 2));
         headers.insert(header::TRANSFER_ENCODING, "chunked".parse().unwrap());
         assert!(!transport_body_is_valid(&Method::POST, &headers, Some(2), 2));
+    }
+
+    use std::{convert::Infallible, sync::Mutex, time::{SystemTime, UNIX_EPOCH}};
+    use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpListener};
+    use hyper::{server::conn::http1, service::service_fn};
+    use hyper_util::rt::TokioIo;
+    use crate::v01::{
+        Authorization, DurableEffect, FinalAuditRecord, HandlerResult,
+        Principal, RequestValidator, DurableStore,
+    };
+    use crate::v01_identity::HmacBearerPrincipalResolver;
+
+    const TEST_KEY: &[u8] = b"0123456789abcdef0123456789abcdef";
+
+    struct TestAuthorizer;
+    impl Authorizer for TestAuthorizer {
+        fn authorize(&self, principal: &Principal, _route: &str, capability: &str) -> Authorization {
+            if principal.grants.iter().any(|grant| grant.capability == capability) {
+                Authorization::Allow
+            } else {
+                Authorization::Deny
+            }
+        }
+    }
+
+    struct TestValidator;
+    impl RequestValidator for TestValidator {
+        fn validate(&self, _route: &str, _params: &BTreeMap<String, String>, input: &Value) -> Result<Value, &'static str> {
+            Ok(input.clone())
+        }
+    }
+
+    struct TestHandler;
+    impl RequestHandler for TestHandler {
+        fn execute(&self, _route: &str, _params: &BTreeMap<String, String>, _principal: &Principal, input: Value) -> Result<HandlerResult, &'static str> {
+            Ok(HandlerResult { data: input, status: 201, durable_effect: None })
+        }
+    }
+
+    #[derive(Default)]
+    struct TestStore { records: Mutex<Vec<FinalAuditRecord>> }
+    impl DurableStore for TestStore {
+        fn commit_final(&self, record: &FinalAuditRecord, _effect: Option<&DurableEffect>) -> Result<String, ()> {
+            self.records.lock().unwrap().push(record.clone());
+            Ok("2026-12-01T00:00:00Z".to_owned())
+        }
+    }
+
+    fn signed_test_bearer(expiry: i64, capability: &str) -> String {
+        #[repr(C)]
+        struct EvpMd { _private: [u8; 0] }
+        #[link(name = "crypto")]
+        extern "C" {
+            fn EVP_sha256() -> *const EvpMd;
+            fn HMAC(evp_md: *const EvpMd, key: *const u8, key_len: i32,
+                data: *const u8, data_len: usize, output: *mut u8,
+                output_len: *mut u32) -> *mut u8;
+        }
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
+        let payload = format!("AN-CAP-V1|agent-native|agent-native-api|{}|{}|principal-a|tenant-a|{}~/items~-~0", now - 1, expiry, capability);
+        let mut digest = [0u8; 32];
+        let mut length = 0u32;
+        let result = unsafe { HMAC(EVP_sha256(), TEST_KEY.as_ptr(), TEST_KEY.len() as i32,
+            payload.as_ptr(), payload.len(), digest.as_mut_ptr(), &mut length) };
+        assert!(!result.is_null());
+        assert_eq!(length, 32);
+        let signature = digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        format!("Bearer {payload}.{signature}")
+    }
+
+    async fn request_status(authorization: Option<&str>) -> (u16, String) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let dependencies = Arc::new(V01HttpDependencies {
+            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+            authorizer: Arc::new(TestAuthorizer),
+            validator: Arc::new(TestValidator),
+            handler: Arc::new(TestHandler),
+            store: Arc::new(TestStore::default()),
+        });
+        let server_dependencies = Arc::clone(&dependencies);
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let service = service_fn(move |request| {
+                let dependencies = Arc::clone(&server_dependencies);
+                async move { Ok::<_, Infallible>(handle(request, dependencies).await) }
+            });
+            http1::Builder::new().serve_connection(TokioIo::new(stream), service).await.unwrap();
+        });
+        let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+        let auth = authorization.map(|value| format!("Authorization: {value}\r\n")).unwrap_or_default();
+        let request = format!("POST /items HTTP/1.1\r\nHost: localhost\r\n{auth}Content-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}");
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut response = Vec::new();
+        stream.read_to_end(&mut response).await.unwrap();
+        server.await.unwrap();
+        let response = String::from_utf8_lossy(&response).to_string();
+        let status = response.lines().next().unwrap().split_whitespace().nth(1).unwrap().parse().unwrap();
+        (status, response)
+    }
+
+    #[tokio::test]
+    async fn malformed_authorization_header_returns_http_400() {
+        let (status, _) = request_status(Some("Basic abc")).await;
+        assert_eq!(status, 400);
+    }
+
+    #[tokio::test]
+    async fn unsigned_tampered_and_expired_bearer_tokens_return_http_401() {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
+        let unsigned = format!("Bearer AN-CAP-V1|agent-native|agent-native-api|{}|{}|principal-a|tenant-a|items.create~/items~-~0", now - 1, now + 60);
+        let (status, _) = request_status(Some(&unsigned)).await;
+        assert_eq!(status, 401);
+
+        let mut tampered = signed_test_bearer(now + 60, "items.create");
+        tampered.push('0');
+        let (status, _) = request_status(Some(&tampered)).await;
+        assert_eq!(status, 401);
+
+        let expired = signed_test_bearer(now - 1, "items.create");
+        let (status, _) = request_status(Some(&expired)).await;
+        assert_eq!(status, 401);
+    }
+
+    #[tokio::test]
+    async fn valid_bearer_without_required_capability_returns_http_403() {
+        let token = signed_test_bearer(
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60,
+            "items.read",
+        );
+        let (status, _) = request_status(Some(&token)).await;
+        assert_eq!(status, 403);
     }
 
     #[test]
