@@ -31,7 +31,7 @@ class PostgresReferenceAdapterTests(unittest.TestCase):
         self.dsn = os.environ["AGENT_NATIVE_E002_POSTGRES_DSN"]
         self.adapter = PostgresReferenceAdapter(self.dsn)
         self.adapter.reset()
-        self.test_name = self.id().rsplit(".", 1)[-1]
+        self.test_name = "reference." + self.id().rsplit(".", 1)[-1]
         self.metadata = self.adapter.metadata()
         self.postgres_version = self.metadata["engine_version"]
         self.record("test_started", {"fixture": "e002-postgres-reference-adapter"})
