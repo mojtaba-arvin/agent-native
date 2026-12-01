@@ -20,7 +20,7 @@ Rust and Python tests write separate per-test JSONL files. The cancellation-cons
 
 ## Trust and interpretation
 
-- Test IDs and tenant names are deterministic synthetic fixtures, not customer data.
+- Test IDs and tenant names are synthetic fixtures, not customer data.
 - DSNs, passwords, bearer credentials, HMAC keys, and authorization headers are never emitted. The Python writer redacts sensitive-key fields; Rust writers only serialize explicitly selected fixture and lifecycle fields.
 - A rollback trace records the observed zero/unchanged durable state after the injected failure. A retry trace records the actual persisted result after restart.
 - These artifacts are operational lifecycle evidence only. They are not benchmark scores, runtime-selection evidence, or proof of exactly-once external side effects.
