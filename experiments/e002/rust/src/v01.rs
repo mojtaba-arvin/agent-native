@@ -337,14 +337,14 @@ pub async fn process_request(
             response_status = 401;
             response_body = serde_json::json!({"error":{"code":"UNAUTHENTICATED"}});
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store);
+                response_status, response_body, effect, store).await;
         }
         Err(()) => {
             state.admission_outcome = "rejected_principal";
             response_status = 503;
             response_body = serde_json::json!({"error":{"code":"IDENTITY_UNAVAILABLE"}});
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store);
+                response_status, response_body, effect, store).await;
         }
     };
     state.principal_id = Some(principal.principal_id.clone());
@@ -363,7 +363,7 @@ pub async fn process_request(
             response_status = 403;
             response_body = serde_json::json!({"error":{"code":"FORBIDDEN"}});
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store);
+                response_status, response_body, effect, store).await;
         }
         Authorization::Error => {
             state.authz_decision = "error";
@@ -372,7 +372,7 @@ pub async fn process_request(
             response_status = 503;
             response_body = serde_json::json!({"error":{"code":"AUTHORIZATION_UNAVAILABLE"}});
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store);
+                response_status, response_body, effect, store).await;
         }
     }
 
@@ -389,7 +389,7 @@ pub async fn process_request(
             response_status = 400;
             response_body = serde_json::json!({"error":{"code":code}});
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store);
+                response_status, response_body, effect, store).await;
         }
     };
 
@@ -514,7 +514,7 @@ mod tests {
     }
 
     #[tokio::test]
-    fn authz_deny_skips_validation_and_commits_one_final_audit() {
+    async fn authz_deny_skips_validation_and_commits_one_final_audit() {
         let store = Store::default();
         let response = process_request(req(br#"{"name":"x"}"#), &Resolver(Some(principal())),
             &Policy(Authorization::Deny), &Validator(Ok(Value::Null)), &handler(), &store).await;
