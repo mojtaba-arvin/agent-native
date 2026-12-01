@@ -463,7 +463,8 @@ impl PostgresAdapter {
             // acknowledge it after the exact execution handle is terminal.
             "running" => (
                 "cancellation_requested",
-                current_generation.checked_add(1)
+                current_generation
+                    .checked_add(1)
                     .ok_or_else(|| invalid("cancellation_generation_overflow"))?,
                 "jobs.stop",
             ),
@@ -473,7 +474,7 @@ impl PostgresAdapter {
                 if current_generation < 1 {
                     return Err(invalid("cancellation_generation_missing"));
                 }
-                ("cancellation_requested", current_generation, ""),
+                ("cancellation_requested", current_generation, "")
             }
             "completed" | "failed" | "cancelled" => {
                 (current_state.as_str(), current_generation, "")
@@ -488,7 +489,14 @@ impl PostgresAdapter {
                         "UPDATE {} SET state=$1,cancellation_generation=$2 WHERE tenant_id=$3 AND job_id=$4::text::uuid AND state=$5 AND cancellation_generation=$6",
                         self.table("e002_jobs")
                     ),
-                    &[&next_state, &next_generation, &tenant_id, &target_job_id, &current_state, &current_generation],
+                    &[
+                        &next_state,
+                        &next_generation,
+                        &tenant_id,
+                        &target_job_id,
+                        &current_state,
+                        &current_generation,
+                    ],
                 )
                 .await?;
             if updated != 1 {
@@ -534,7 +542,14 @@ impl PostgresAdapter {
                     "INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,$2,$3,$4::text::uuid,$5,$6)",
                     self.table("e002_outbox")
                 ),
-                &[&event_id, &tenant_id, &command_kind, &command_job_id, &outbox_payload, &now],
+                &[
+                    &event_id,
+                    &tenant_id,
+                    &command_kind,
+                    &command_job_id,
+                    &outbox_payload,
+                    &now,
+                ],
             )
             .await?;
             self.fault("after_cancellation_outbox")?;
@@ -543,7 +558,8 @@ impl PostgresAdapter {
         let mut committed_record = record.clone();
         committed_record.http_status = 200;
         committed_record.state.execution_outcome = "completed";
-        self.insert_v01_audit_tx(&tx, &v01_audit_event(&committed_record)).await?;
+        self.insert_v01_audit_tx(&tx, &v01_audit_event(&committed_record))
+            .await?;
         self.fault("after_cancellation_audit")?;
         let committed_at: String = tx
             .query_one("SELECT clock_timestamp()::text", &[])
