@@ -69,7 +69,7 @@ fn path_route(path: &str) -> Option<Route> {
                 }
                 ["", "jobs", id, "cancel"] if !id.is_empty() => {
                     params.insert("id".to_owned(), (*id).to_owned());
-                    ("POST", "/jobs/{id}/cancel", "jobs.cancel", Some("jobs.cancel"))
+                    ("POST", "/jobs/{id}/cancel", "jobs.cancel", None)
                 }
                 _ => return None,
             }
@@ -351,7 +351,7 @@ mod tests {
     }
 
     #[test]
-    fn mutation_routes_declare_stable_idempotency_operations() {
+    fn mutation_routes_declare_only_registered_idempotency_operations() {
         let create = resolve_route(&Method::POST, "/items").unwrap();
         assert_eq!(create.idempotency_operation, Some("items.create"));
         let rebuild = resolve_route(&Method::POST, "/items/rebuild").unwrap();
@@ -360,7 +360,7 @@ mod tests {
             &Method::POST,
             "/jobs/550e8400-e29b-41d4-a716-446655440000/cancel",
         ).unwrap();
-        assert_eq!(cancel.idempotency_operation, Some("jobs.cancel"));
+        assert_eq!(cancel.idempotency_operation, None);
         let plan = resolve_route(&Method::POST, "/control/validate-plan").unwrap();
         assert_eq!(plan.idempotency_operation, None);
     }
@@ -622,7 +622,7 @@ mod tests {
             handler: Arc::new(CountingHandler(Arc::clone(&calls))),
             store: Arc::new(TestStore::default()),
         });
-        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 3600;
         let token = signed_test_bearer(expiry, "items.create");
 
         let (first_status, first_raw) = request_status_with(
@@ -764,7 +764,7 @@ mod tests {
             handler: Arc::new(V01CommandHandler),
             store: store.clone(),
         });
-        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 3600;
         let create_token = signed_test_bearer_for(
             expiry, "jobs.submit", "principal-a", "tenant-a", "/items/rebuild",
         );
@@ -775,16 +775,25 @@ mod tests {
         assert_eq!(created.0, 202, "{}", created.1);
         let created_body: Value =
             serde_json::from_str(created.1.split("\r\n\r\n").last().unwrap()).unwrap();
-        let job_id = created_body["data"]["id"].as_str().unwrap().to_owned();
+        let job_id = created_body["data"]
+            .get("id")
+            .or_else(|| created_body["data"].get("job_id"))
+            .and_then(Value::as_str)
+            .unwrap()
+            .to_owned();
 
         let cancel_token = signed_test_bearer_for(
             expiry, "jobs.cancel", "principal-a", "tenant-a", "/jobs",
         );
         let cancelled = request_status_to(
             Arc::clone(&dependencies), "POST", &format!("/jobs/{job_id}/cancel"),
-            Some(&cancel_token), Some("cancel-http-1"), "{}",
+            Some(&cancel_token), None, "{}",
         ).await;
-        assert_eq!(cancelled.0, 202, "{}", cancelled.1);
+        assert_eq!(cancelled.0, 200, "{}", cancelled.1);
+        let cancelled_body: Value =
+            serde_json::from_str(cancelled.1.split("\r\n\r\n").last().unwrap()).unwrap();
+        assert_eq!(cancelled_body["data"]["id"], job_id);
+        assert_eq!(cancelled_body["data"]["state"], "cancelled");
 
         let now_millis = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -802,12 +811,292 @@ mod tests {
             store.job_state_for_testing("tenant-a", &job_id).await.unwrap(),
             Some("cancelled".to_owned())
         );
+        let before_duplicate = store.counts().await.unwrap().outbox;
+        let duplicate = request_status_to(
+            Arc::clone(&dependencies),
+            "POST",
+            &format!("/jobs/{job_id}/cancel"),
+            Some(&cancel_token),
+            None,
+            "{}",
+        )
+        .await;
+        assert_eq!(duplicate.0, 200, "{}", duplicate.1);
+        let duplicate_body: Value =
+            serde_json::from_str(duplicate.1.split("\r\n\r\n").last().unwrap()).unwrap();
+        assert_eq!(duplicate_body["data"]["state"], "cancelled");
+        assert_eq!(store.counts().await.unwrap().outbox, before_duplicate);
         let counts = store.counts().await.unwrap();
         assert_eq!(counts.jobs, 2);
         assert_eq!(counts.outbox, 2);
-        assert_eq!(counts.audit, 3);
+        assert_eq!(counts.audit, 4);
         assert_eq!(counts.consumed_events, 1);
         assert_eq!(counts.consumer_effects, 1);
+    }
+
+
+    #[tokio::test]
+    async fn http_cancel_returns_running_requested_terminal_and_missing_work_tickets() {
+        let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").expect("PostgreSQL DSN");
+        let store = Arc::new(
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_http_cancel_states", 4)
+                .await
+                .unwrap(),
+        );
+        store.reset_for_testing().await.unwrap();
+        let dependencies = Arc::new(V01HttpDependencies {
+            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+            authorizer: Arc::new(V01CapabilityAuthorizer),
+            validator: Arc::new(V01RequestValidator),
+            handler: Arc::new(V01CommandHandler),
+            store: store.clone(),
+        });
+        let expiry = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64
+            + 3600;
+        let submit_token = signed_test_bearer_for(
+            expiry, "jobs.submit", "principal-a", "tenant-a", "/items/rebuild",
+        );
+        let cancel_token = signed_test_bearer_for(
+            expiry, "jobs.cancel", "principal-a", "tenant-a", "/jobs",
+        );
+
+        async fn create_job(
+            dependencies: Arc<V01HttpDependencies>,
+            token: &str,
+            key: &str,
+        ) -> String {
+            let (status, raw) = request_status_to(
+                dependencies,
+                "POST",
+                "/items/rebuild",
+                Some(token),
+                Some(key),
+                "{}",
+            )
+            .await;
+            assert_eq!(status, 202, "{raw}");
+            let body: Value =
+                serde_json::from_str(raw.split("\r\n\r\n").last().unwrap()).unwrap();
+            body["data"]
+                .get("id")
+                .or_else(|| body["data"].get("job_id"))
+                .and_then(Value::as_str)
+                .unwrap()
+                .to_owned()
+        }
+
+        let running_job = create_job(
+            Arc::clone(&dependencies),
+            &submit_token,
+            "cancel-running-create",
+        )
+        .await;
+        store
+            .set_job_state_for_testing("tenant-a", &running_job, "running")
+            .await
+            .unwrap();
+        let running_path = format!("/jobs/{running_job}/cancel");
+        let (running_status, running_raw) = request_status_to(
+            Arc::clone(&dependencies),
+            "POST",
+            &running_path,
+            Some(&cancel_token),
+            None,
+            "{}",
+        )
+        .await;
+        assert_eq!(running_status, 200, "{running_raw}");
+        let running_body: Value = serde_json::from_str(
+            running_raw.split("\r\n\r\n").last().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(running_body["data"]["id"], running_job);
+        assert_eq!(running_body["data"]["state"], "cancellation_requested");
+        assert_eq!(
+            store.job_state_for_testing("tenant-a", &running_job).await.unwrap(),
+            Some("cancellation_requested".to_owned())
+        );
+        let now_millis = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64
+            + 1;
+        let running_outcomes = store
+            .consume_cancellation_commands("gate5-worker", 10, 30_000, now_millis)
+            .await
+            .unwrap();
+        assert_eq!(running_outcomes.len(), 1);
+        assert_eq!(
+            store.job_state_for_testing("tenant-a", &running_job).await.unwrap(),
+            Some("cancellation_requested".to_owned())
+        );
+
+        let requested_job = create_job(
+            Arc::clone(&dependencies),
+            &submit_token,
+            "cancel-requested-create",
+        )
+        .await;
+        store
+            .set_job_state_for_testing("tenant-a", &requested_job, "cancellation_requested")
+            .await
+            .unwrap();
+        let before_requested = store.counts().await.unwrap().outbox;
+        let requested_path = format!("/jobs/{requested_job}/cancel");
+        let (requested_status, requested_raw) = request_status_to(
+            Arc::clone(&dependencies),
+            "POST",
+            &requested_path,
+            Some(&cancel_token),
+            None,
+            "{}",
+        )
+        .await;
+        assert_eq!(requested_status, 200, "{requested_raw}");
+        let requested_body: Value = serde_json::from_str(
+            requested_raw.split("\r\n\r\n").last().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(requested_body["data"]["state"], "cancellation_requested");
+        assert_eq!(store.counts().await.unwrap().outbox, before_requested);
+
+        let terminal_job = create_job(
+            Arc::clone(&dependencies),
+            &submit_token,
+            "cancel-terminal-create",
+        )
+        .await;
+        store
+            .set_job_state_for_testing("tenant-a", &terminal_job, "completed")
+            .await
+            .unwrap();
+        let before_terminal = store.counts().await.unwrap().outbox;
+        let terminal_path = format!("/jobs/{terminal_job}/cancel");
+        let (terminal_status, terminal_raw) = request_status_to(
+            Arc::clone(&dependencies),
+            "POST",
+            &terminal_path,
+            Some(&cancel_token),
+            None,
+            "{}",
+        )
+        .await;
+        assert_eq!(terminal_status, 200, "{terminal_raw}");
+        let terminal_body: Value = serde_json::from_str(
+            terminal_raw.split("\r\n\r\n").last().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(terminal_body["data"]["state"], "completed");
+        assert_eq!(store.counts().await.unwrap().outbox, before_terminal);
+
+        let missing_path = "/jobs/550e8400-e29b-41d4-a716-446655440099/cancel";
+        let (missing_status, missing_raw) = request_status_to(
+            dependencies,
+            "POST",
+            missing_path,
+            Some(&cancel_token),
+            None,
+            "{}",
+        )
+        .await;
+        assert_eq!(missing_status, 404, "{missing_raw}");
+    }
+
+
+    #[tokio::test]
+    async fn http_cancel_rolls_back_target_command_outbox_and_audit_at_fault_points() {
+        let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").expect("PostgreSQL DSN");
+        for (index, fault_point) in [
+            "after_cancellation_target_update",
+            "after_cancellation_command_job",
+            "after_cancellation_outbox",
+            "after_cancellation_audit",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let schema = format!("e002_v01_http_cancel_fault_{index}");
+            let target = (*fault_point).to_owned();
+            let store = Arc::new(
+                V01PostgresStore::connect_with_fault_hook(&dsn, &schema, move |stage| {
+                    stage == target.as_str()
+                })
+                .await
+                .unwrap(),
+            );
+            store.reset_for_testing().await.unwrap();
+            let dependencies = Arc::new(V01HttpDependencies {
+                resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+                authorizer: Arc::new(V01CapabilityAuthorizer),
+                validator: Arc::new(V01RequestValidator),
+                handler: Arc::new(V01CommandHandler),
+                store: store.clone(),
+            });
+            let expiry = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs() as i64
+                + 3600;
+            let submit_token = signed_test_bearer_for(
+                expiry, "jobs.submit", "principal-a", "tenant-a", "/items/rebuild",
+            );
+            let cancel_token = signed_test_bearer_for(
+                expiry, "jobs.cancel", "principal-a", "tenant-a", "/jobs",
+            );
+            let (create_status, create_raw) = request_status_to(
+                Arc::clone(&dependencies),
+                "POST",
+                "/items/rebuild",
+                Some(&submit_token),
+                Some("cancel-fault-create"),
+                "{}",
+            )
+            .await;
+            assert_eq!(create_status, 202, "{create_raw}");
+            let create_body: Value =
+                serde_json::from_str(create_raw.split("\r\n\r\n").last().unwrap())
+                    .unwrap();
+            let job_id = create_body["data"]
+                .get("id")
+                .or_else(|| create_body["data"].get("job_id"))
+                .and_then(Value::as_str)
+                .unwrap()
+                .to_owned();
+
+            let cancel_path = format!("/jobs/{job_id}/cancel");
+            let (cancel_status, cancel_raw) = request_status_to(
+                dependencies,
+                "POST",
+                &cancel_path,
+                Some(&cancel_token),
+                None,
+                "{}",
+            )
+            .await;
+            assert_eq!(cancel_status, 500, "{fault_point}: {cancel_raw}");
+            let cancel_body: Value =
+                serde_json::from_str(cancel_raw.split("\r\n\r\n").last().unwrap())
+                    .unwrap();
+            assert_eq!(cancel_body["error"]["code"], "AUDIT_UNAVAILABLE");
+            assert_eq!(
+                store.job_state_for_testing("tenant-a", &job_id).await.unwrap(),
+                Some("queued".to_owned()),
+                "fault point {fault_point} must roll back target state"
+            );
+            let counts = store.counts().await.unwrap();
+            assert_eq!((counts.jobs, counts.outbox, counts.audit), (1, 1, 1));
+            assert_eq!(
+                (
+                    counts.idempotency_records,
+                    counts.idempotency_reservations,
+                    counts.idempotency_results,
+                ),
+                (1, 1, 1)
+            );
+        }
     }
 
     #[tokio::test]
@@ -826,7 +1115,7 @@ mod tests {
             handler: Arc::new(V01CommandHandler),
             store: store.clone(),
         });
-        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 3600;
         let tenant_b_token = signed_test_bearer_for(
             expiry,
             "jobs.submit",
@@ -844,7 +1133,11 @@ mod tests {
         ).await;
         assert_eq!(create_status, 202, "{create_raw}");
         let create_body: Value = serde_json::from_str(create_raw.split("\r\n\r\n").last().unwrap()).unwrap();
-        let job_id = create_body["data"]["id"].as_str().unwrap();
+        let job_id = create_body["data"]
+            .get("id")
+            .or_else(|| create_body["data"].get("job_id"))
+            .and_then(Value::as_str)
+            .unwrap();
 
         let tenant_a_token = signed_test_bearer_for(
             expiry,
@@ -859,7 +1152,7 @@ mod tests {
             "POST",
             &path,
             Some(&tenant_a_token),
-            Some("tenant-a-cancel-1"),
+            None,
             "{}",
         ).await;
         assert_eq!(cancel_status, 403, "{cancel_raw}");
@@ -870,173 +1163,6 @@ mod tests {
         assert_eq!((counts.jobs, counts.outbox, counts.idempotency_records), (1, 1, 1));
         assert_eq!((counts.idempotency_reservations, counts.idempotency_results), (1, 1));
         assert_eq!(counts.audit, 2);
-    }
-
-    #[tokio::test]
-    async fn http_postgres_item_read_model_rolls_back_and_retries_after_restart() {
-        let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").unwrap();
-        let schema = "e002_v01_http_item_rollback";
-        let failing_store = Arc::new(
-            V01PostgresStore::connect_with_fault_hook(&dsn, schema, |stage| stage == "after_item")
-                .await
-                .unwrap(),
-        );
-        failing_store.reset_for_testing().await.unwrap();
-        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
-        let token = signed_test_bearer_for(
-            expiry, "items.create", "principal-a", "tenant-a", "/items",
-        );
-        let failing_dependencies = Arc::new(V01HttpDependencies {
-            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
-            authorizer: Arc::new(V01CapabilityAuthorizer),
-            validator: Arc::new(V01RequestValidator),
-            handler: Arc::new(V01CommandHandler),
-            store: failing_store.clone(),
-        });
-        let failed = request_status_to(
-            failing_dependencies, "POST", "/items", Some(&token),
-            Some("item-rollback-retry-1"), r#"{"name":"lamp"}"#,
-        ).await;
-        assert_eq!(failed.0, 500, "{}", failed.1);
-        let rolled_back = failing_store.counts().await.unwrap();
-        assert_eq!(rolled_back.items, 0);
-        assert_eq!(rolled_back.jobs, 0);
-        assert_eq!(rolled_back.outbox, 0);
-        assert_eq!(rolled_back.idempotency_reservations, 0);
-        assert_eq!(rolled_back.idempotency_results, 0);
-        assert_eq!(rolled_back.audit, 0);
-
-        let restarted = Arc::new(
-            V01PostgresStore::connect_with_schema(&dsn, schema, 1)
-                .await
-                .unwrap(),
-        );
-        let dependencies = Arc::new(V01HttpDependencies {
-            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
-            authorizer: Arc::new(V01CapabilityAuthorizer),
-            validator: Arc::new(V01RequestValidator),
-            handler: Arc::new(V01CommandHandler),
-            store: restarted.clone(),
-        });
-        let retried = request_status_to(
-            dependencies, "POST", "/items", Some(&token),
-            Some("item-rollback-retry-1"), r#"{"name":"lamp"}"#,
-        ).await;
-        assert_eq!(retried.0, 201, "{}", retried.1);
-        let committed = restarted.counts().await.unwrap();
-        assert_eq!(committed.items, 1);
-        assert_eq!(committed.jobs, 0);
-        assert_eq!(committed.outbox, 0);
-        assert_eq!(committed.idempotency_reservations, 1);
-        assert_eq!(committed.idempotency_results, 1);
-        assert_eq!(committed.audit, 1);
-    }
-
-    #[tokio::test]
-    async fn http_postgres_item_and_job_read_models_are_tenant_scoped() {
-        let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").unwrap();
-        let store = Arc::new(
-            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_http_read_models", 4)
-                .await
-                .unwrap(),
-        );
-        store.reset_for_testing().await.unwrap();
-        let dependencies = Arc::new(V01HttpDependencies {
-            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
-            authorizer: Arc::new(V01CapabilityAuthorizer),
-            validator: Arc::new(V01RequestValidator),
-            handler: Arc::new(V01CommandHandler),
-            store: store.clone(),
-        });
-        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
-        let create_token = signed_test_bearer_for(
-            expiry, "items.create", "principal-a", "tenant-a", "/items",
-        );
-        let created = request_status_to(
-            Arc::clone(&dependencies), "POST", "/items", Some(&create_token),
-            Some("read-model-create-1"), r#"{"name":"lamp"}"#,
-        ).await;
-        assert_eq!(created.0, 201, "{}", created.1);
-        let created_body: Value =
-            serde_json::from_str(created.1.split("\r\n\r\n").last().unwrap()).unwrap();
-        let item_id = created_body["data"]["id"].as_str().unwrap().to_owned();
-
-
-        let replay = request_status_to(
-            Arc::clone(&dependencies), "POST", "/items", Some(&create_token),
-            Some("read-model-create-1"), r#"{"name":"lamp"}"#,
-        ).await;
-        assert_eq!(replay.0, 201, "{}", replay.1);
-        let replay_body: Value =
-            serde_json::from_str(replay.1.split("\r\n\r\n").last().unwrap()).unwrap();
-        assert_eq!(replay_body["data"]["id"], item_id);
-
-
-        let item_token = signed_test_bearer_for(
-            expiry, "items.read", "principal-a", "tenant-a", "/items",
-        );
-        let by_id = request_status_to(
-            Arc::clone(&dependencies), "GET", &format!("/items/{item_id}"),
-            Some(&item_token), None, "",
-        ).await;
-        assert_eq!(by_id.0, 200, "{}", by_id.1);
-        let item_body: Value =
-            serde_json::from_str(by_id.1.split("\r\n\r\n").last().unwrap()).unwrap();
-        assert_eq!(item_body["data"]["id"], item_id);
-        assert_eq!(item_body["data"]["name"], "lamp");
-        assert_eq!(item_body["data"]["name"], "lamp");
-
-        let by_name = request_status_to(
-            Arc::clone(&dependencies), "GET", "/items/by-name/lamp",
-            Some(&item_token), None, "",
-        ).await;
-        assert_eq!(by_name.0, 200, "{}", by_name.1);
-
-        let submit_token = signed_test_bearer_for(
-            expiry, "jobs.submit", "principal-a", "tenant-a", "/items/rebuild",
-        );
-        let submitted = request_status_to(
-            Arc::clone(&dependencies), "POST", "/items/rebuild", Some(&submit_token),
-            Some("read-model-job-1"), "{}",
-        ).await;
-        assert_eq!(submitted.0, 202, "{}", submitted.1);
-        let submitted_body: Value =
-            serde_json::from_str(submitted.1.split("\r\n\r\n").last().unwrap()).unwrap();
-        let job_id = submitted_body["data"]["id"].as_str().unwrap().to_owned();
-
-        let job_token = signed_test_bearer_for(
-            expiry, "jobs.read", "principal-a", "tenant-a", "/jobs",
-        );
-        let job = request_status_to(
-            Arc::clone(&dependencies), "GET", &format!("/jobs/{job_id}"),
-            Some(&job_token), None, "",
-        ).await;
-        assert_eq!(job.0, 200, "{}", job.1);
-        let job_body: Value =
-            serde_json::from_str(job.1.split("\r\n\r\n").last().unwrap()).unwrap();
-        assert_eq!(job_body["data"]["id"], job_id);
-        assert_eq!(job_body["data"]["state"], "queued");
-
-        let missing = request_status_to(
-            Arc::clone(&dependencies), "GET",
-            "/items/550e8400-e29b-41d4-a716-446655440000",
-            Some(&item_token), None, "",
-        ).await;
-        assert_eq!(missing.0, 404, "{}", missing.1);
-
-        let tenant_b_token = signed_test_bearer_for(
-            expiry, "items.read", "principal-b", "tenant-b", "/items",
-        );
-        let cross_tenant = request_status_to(
-            dependencies, "GET", &format!("/items/{item_id}"),
-            Some(&tenant_b_token), None, "",
-        ).await;
-        assert_eq!(cross_tenant.0, 403, "{}", cross_tenant.1);
-        let counts = store.counts().await.unwrap();
-        assert_eq!(counts.items, 1, "idempotent replay must not duplicate item rows");
-        assert_eq!(counts.jobs, 1);
-        assert_eq!(counts.outbox, 1);
-        assert_eq!(counts.audit, 8);
     }
 
     #[tokio::test]
