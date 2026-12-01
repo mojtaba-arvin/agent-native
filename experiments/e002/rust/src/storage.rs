@@ -1113,6 +1113,7 @@ mod tests {
     }
     #[tokio::test]
     async fn test_concurrent_same_key_admission_is_linearizable() -> StorageResult<()> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
         let _guard = TEST_LOCK.lock().await;
         let dsn =
             std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").map_err(|_| invalid("missing DSN"))?;
@@ -1122,16 +1123,24 @@ mod tests {
         for _ in 0..32 {
             adapters.push(PostgresAdapter::connect_with_schema(&dsn, SCHEMA).await?);
         }
+        let calls = Arc::new(AtomicUsize::new(0));
         let mut tasks = Vec::new();
         for (i, a) in adapters.into_iter().enumerate() {
+            let handler_calls = Arc::clone(&calls);
             tasks.push(tokio::spawn(async move {
-                a.admit_job(request(
-                    &format!("race-{i}"),
-                    "tenant-a",
-                    "jobs.create",
-                    "race-key",
-                    "lamp",
-                ))
+                a.admit_job_with_handler(
+                    request(
+                        &format!("race-{i}"),
+                        "tenant-a",
+                        "jobs.create",
+                        "race-key",
+                        "lamp",
+                    ),
+                    move || {
+                        handler_calls.fetch_add(1, Ordering::SeqCst);
+                        Ok(())
+                    },
+                )
                 .await
             }));
         }
@@ -1149,6 +1158,7 @@ mod tests {
             }
         }
         assert_eq!((created, replayed), (1, 31));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
         let a = open(false).await?;
         let c = a.recover().await?;
         assert_eq!((c.jobs, c.outbox, c.idempotency, c.audit), (1, 1, 1, 32));
