@@ -20,6 +20,9 @@ from agent_native import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "experiments" / "e002"))
+from lifecycle_evidence import record as record_lifecycle_evidence
+
 DSN = os.environ.get("AGENT_NATIVE_E002_POSTGRES_DSN")
 
 
@@ -40,9 +43,35 @@ class ProductionCorePostgresTests(unittest.TestCase):
             clock=lambda: 100,
             audit_sink=self.repository,
         )
+        self.test_name = "production." + self.id().rsplit(".", 1)[-1]
+        with self.repository._connect() as connection:
+            self.postgres_version = connection.execute("SHOW server_version").fetchone()[0]
+        self.record("test_started", {"fixture": "production-core-postgres"})
+
+    def record(self, stage: str, details: dict) -> None:
+        record_lifecycle_evidence(
+            self.test_name,
+            self.schema,
+            self.postgres_version,
+            stage,
+            details,
+        )
 
     def tearDown(self) -> None:
         if hasattr(self, "repository"):
+            try:
+                counts = self.repository.counts()
+                outcome = getattr(self, "_outcome", None)
+                failed = outcome is not None and not outcome.success
+                self.record("test_finished", {
+                    "status": "failed" if failed else "passed",
+                    "counts": counts,
+                })
+            except Exception as error:
+                self.record("test_finished", {
+                    "status": "teardown_error",
+                    "error_type": type(error).__name__,
+                })
             _psycopg, sql, _row = self.repository._driver()
             with self.repository._connect() as connection:
                 connection.execute(
@@ -141,6 +170,17 @@ class ProductionCorePostgresTests(unittest.TestCase):
                 ("cross-tenant-read", 404),
             ],
         )
+        self.record("catalog_item_read_and_replay_lifecycle", {
+            "item_id": item["id"],
+            "create_status": created.status_code,
+            "replay_status": replay.status_code,
+            "conflict_status": mismatched_replay.status_code,
+            "duplicate_name_status": duplicate_name.status_code,
+            "read_by_id_status": by_id.status_code,
+            "read_by_name_status": by_name.status_code,
+            "cross_tenant_read_status": other_tenant.status_code,
+            "trace": trace,
+        })
 
     def test_inventory_postgres_matches_reference_trace(self) -> None:
         identity = self._inventory_identity()
@@ -202,6 +242,10 @@ class ProductionCorePostgresTests(unittest.TestCase):
                 ("list-after-delete", 200),
             ],
         )
+        self.record("inventory_read_write_lifecycle", {
+            "trace": trace,
+            "final_stock_rows": self.repository.read("stock", "LAMP-001", tenant_id="tenant-a"),
+        })
 
     def test_unknown_route_and_method_fail_closed(self) -> None:
         self.assertEqual(self.host.service_ids, ("catalog", "inventory"))
@@ -287,10 +331,16 @@ class ProductionCorePostgresTests(unittest.TestCase):
         self.assertEqual(event["event_type"], "items.created")
         self.assertEqual(event["request_id"], "atomic-request-001")
         self.assertEqual(event["payload_json"]["data"], response.body["data"])
-        self.assertEqual(
-            self.repository.read("items", response.body["data"]["id"], tenant_id="tenant-a"),
-            response.body["data"],
-        )
+        item_read = self.repository.read("items", response.body["data"]["id"], tenant_id="tenant-a")
+        self.assertEqual(item_read, response.body["data"])
+        self.record("mutation_data_audit_outbox_commit", {
+            "status": response.status_code,
+            "item_id": response.body["data"]["id"],
+            "counts": self.repository.counts(),
+            "audit_operation": self.repository.audit_events(tenant_id="tenant-a")[0]["operation"],
+            "outbox_event_type": event["event_type"],
+            "item_read_matches_commit": item_read == response.body["data"],
+        })
 
     def test_mutation_failure_rolls_back_data_audit_and_outbox(self) -> None:
         def fail_after_audit(stage):
@@ -309,11 +359,19 @@ class ProductionCorePostgresTests(unittest.TestCase):
         self.assertEqual(self.repository.counts(), {
             "audit_log": 0, "outbox": 0, "idempotency_keys": 0,
         })
-        self.assertIsNone(
-            self.repository.read_by_field("items", "name", "Must roll back", tenant_id="tenant-a")
+        item_after_failure = self.repository.read_by_field(
+            "items", "name", "Must roll back", tenant_id="tenant-a"
         )
+        self.assertIsNone(item_after_failure)
+        self.record("mutation_rollback_after_audit_fault", {
+            "status": response.status_code,
+            "fault_point": "after_audit",
+            "counts": self.repository.counts(),
+            "item_absent_after_rollback": item_after_failure is None,
+        })
 
     def test_sigkill_after_commit_before_response_reconciles(self) -> None:
+        marker_observed = False
         with tempfile.TemporaryDirectory() as directory:
             marker = Path(directory) / "committed.marker"
             child = r"""
@@ -369,6 +427,7 @@ host.dispatch(
                 self.fail("child did not reach post-commit pause: " + stdout + stderr)
             process.send_signal(signal.SIGKILL)
             return_code = process.wait(timeout=10)
+            marker_observed = marker.exists()
             self.assertEqual(return_code, -signal.SIGKILL)
 
         retry = self.host.dispatch(
@@ -379,8 +438,16 @@ host.dispatch(
         )
         self.assertEqual(retry.status_code, 201)
         self.assertEqual(retry.body["data"]["name"], "SIGKILL lamp")
-        self.assertEqual(self.repository.counts(), {
+        counts = self.repository.counts()
+        self.assertEqual(counts, {
             "audit_log": 2, "outbox": 1, "idempotency_keys": 1,
+        })
+        self.record("sigkill_after_commit_and_retry", {
+            "child_return_code": return_code,
+            "commit_marker_observed": marker_observed,
+            "retry_status": retry.status_code,
+            "item_id": retry.body["data"]["id"],
+            "counts_after_retry": counts,
         })
 
 
@@ -410,7 +477,15 @@ host.dispatch(
             self.repository.read("stock", "VALID-001", tenant_id="tenant-a")["quantity"],
             12,
         )
-        self.assertEqual(len(self.repository.outbox_events(tenant_id="tenant-a")), 1)
+        outbox_count = len(self.repository.outbox_events(tenant_id="tenant-a"))
+        self.assertEqual(outbox_count, 1)
+        self.record("inventory_minimum_rejection", {
+            "invalid_create_status": invalid_create.status_code,
+            "valid_create_status": created.status_code,
+            "invalid_update_status": invalid_update.status_code,
+            "quantity_after_rejected_update": self.repository.read("stock", "VALID-001", tenant_id="tenant-a")["quantity"],
+            "outbox_count": outbox_count,
+        })
 
 
 if __name__ == "__main__":
