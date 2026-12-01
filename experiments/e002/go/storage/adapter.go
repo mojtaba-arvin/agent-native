@@ -77,6 +77,27 @@ type ItemCreateRequest struct {
 	AuditEvent AuditEvent
 }
 
+type IdempotentItemCreateRequest struct {
+	TenantID       string
+	Name           string
+	IdempotencyKey string
+	AuditEvent     AuditEvent
+}
+
+type ItemCreateResult struct {
+	Item           *Item
+	ResponseStatus int
+	ResponseBody   map[string]any
+	Replayed       bool
+	AuditSequence  int64
+}
+
+type V01StoredHTTPResult struct {
+	RequestHash string
+	Status      int
+	Body        map[string]any
+}
+
 type ResourceReadResult struct {
 	Status        string `json:"status"`
 	Item          *Item  `json:"item,omitempty"`
@@ -102,6 +123,9 @@ type RecoveryCounts struct {
 	StopCommands    int64 `json:"stop_commands"`
 	StopAcks        int64 `json:"stop_acks"`
 	CancellationKeys int64 `json:"cancellation_keys"`
+	IdempotencyReservations int64 `json:"idempotency_reservations"`
+	IdempotencyResults int64 `json:"idempotency_results"`
+	ItemIdempotency     int64 `json:"item_idempotency"`
 	Outbox          int64 `json:"outbox"`
 	Idempotency     int64 `json:"idempotency"`
 	Audit           int64 `json:"audit"`
@@ -124,6 +148,7 @@ type Adapter interface {
 	AppendAudit(context.Context, AuditEvent) (int64, error)
 	AdmitJob(context.Context, AdmissionRequest) (AdmissionResult, error)
 	CreateItem(context.Context, ItemCreateRequest) (*Item, int64, error)
+	CreateItemIdempotent(context.Context, IdempotentItemCreateRequest) (*Item, int64, error)
 	LookupIdempotency(context.Context, string, string, string) (*IdempotencyRecord, error)
 	ReadJob(context.Context, string) (*Job, error)
 	ReadItemForTenant(context.Context, string, string, AuditEvent) (ResourceReadResult, error)
