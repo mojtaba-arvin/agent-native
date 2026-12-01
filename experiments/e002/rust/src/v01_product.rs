@@ -102,12 +102,12 @@ impl RequestValidator for V01RequestValidator {
                 only_fields(fields, &[])?;
             }
             "/control/validate-plan" => {
-                only_fields(fields, &["operation", "resource_id"])?;
-                let operation = required_text(fields, "operation", 64)?;
-                if !matches!(operation, "items.create" | "jobs.submit" | "jobs.cancel") {
+                only_fields(fields, &["operation_name", "base_revision"])?;
+                let operation_name = required_text(fields, "operation_name", 64)?;
+                if !matches!(operation_name, "items.create" | "jobs.submit" | "jobs.cancel") {
                     return Err("operation_not_allowlisted");
                 }
-                required_text(fields, "resource_id", 128)?;
+                required_text(fields, "base_revision", 128)?;
             }
             "/jobs/{id}/cancel" => {
                 only_fields(fields, &[])?;
@@ -187,17 +187,27 @@ impl RequestHandler for V01CommandHandler {
                 "jobs.cancel",
                 json!({"job_id":path_parameters.get("id").ok_or("job_id_required")?}),
             ),
-            "/control/validate-plan" => Ok(HandlerResult {
-                data: json!({
-                    "valid":true,
-                    "operation":input["operation"],
-                    "resource_id":input["resource_id"],
-                    "would_mutate":false,
-                    "would_deploy":false
-                }),
-                status: 200,
-                durable_effect: None,
-            }),
+            "/control/validate-plan" => {
+                let operation_name = input
+                    .get("operation_name")
+                    .and_then(Value::as_str)
+                    .ok_or("invalid_operation_name")?;
+                let base_revision = input
+                    .get("base_revision")
+                    .and_then(Value::as_str)
+                    .ok_or("invalid_base_revision")?;
+                Ok(HandlerResult {
+                    data: json!({
+                        "valid": true,
+                        "will_mutate": true,
+                        "will_deploy": false,
+                        "operation": operation_name,
+                        "revision": base_revision,
+                    }),
+                    status: 200,
+                    durable_effect: None,
+                })
+            },
             // These query routes are deliberately fail-closed until the
             // asynchronous PostgreSQL read-model adapter is implemented.
             "/items/{id}" | "/items/by-name/{name}" | "/jobs/{id}" => Ok(HandlerResult {
