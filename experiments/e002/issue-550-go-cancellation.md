@@ -1,4 +1,4 @@
- # Go v0.1 durable cancellation storage slice
+# Go v0.1 durable cancellation storage slice
 
 **Research issue:** #550  
 **Implementation PR:** #554
