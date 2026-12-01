@@ -3475,6 +3475,7 @@ mod tests {
             V01PostgresStore::connect_with_schema(&dsn, "e002_v01_cancel_tenant_isolation", 1)
                 .await?;
         store.reset_for_testing().await?;
+        let mut trace = lifecycle_trace(&store, "v01_cancellation_consumer_never_mutates_a_cross_tenant_target", "e002_v01_cancel_tenant_isolation").await?;
         let adapter = store.adapters[0].as_ref();
         let target_id = Uuid::new_v4().to_string();
         let command_id = Uuid::new_v4().to_string();
@@ -3533,6 +3534,17 @@ mod tests {
             ),
             (1, 1, 1)
         );
+        trace.record("cross_tenant_denial", json!({
+            "command_tenant": "tenant-a",
+            "target_tenant": "tenant-b",
+            "target_job_id": target_id,
+            "http_status": outcomes[0]["http_status"],
+            "target_state_after": "queued",
+            "audit": counts.audit,
+            "consumed_events": counts.consumed_events,
+            "consumer_effects": counts.consumer_effects,
+        }));
+        trace.flush().expect("write cross-tenant denial evidence");
         Ok(())
     }
 
