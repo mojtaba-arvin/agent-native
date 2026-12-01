@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -69,7 +70,7 @@ func TestV01PostgresHTTPContractIsTenantScopedAuditedAndIdempotent(t *testing.T)
 	tenantAToken := v01IntegrationToken(t, key, "principal-a", "tenant-a")
 	tenantBToken := v01IntegrationToken(t, key, "principal-b", "tenant-b")
 
-	before, err := service.store.Recover(t.Context())
+	before, err := service.store.Recover(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,17 +80,18 @@ func TestV01PostgresHTTPContractIsTenantScopedAuditedAndIdempotent(t *testing.T)
 	if createItem.Code != http.StatusCreated {
 		t.Fatalf("create item status=%d body=%s", createItem.Code, createItem.Body.String())
 	}
-	itemID := createItem.BodyData["data"]["id"].(string)
-	if createItem.BodyData["data"]["name"] != itemName {
-		t.Fatalf("created item name mismatch: %#v", createItem.BodyData["data"])
+	createItemData := v01Data(t, createItem.BodyData)
+	itemID := createItemData["id"].(string)
+	if createItemData["name"] != itemName {
+		t.Fatalf("created item name mismatch: %#v", createItemData)
 	}
 	replayedItem := v01HTTPResponse(t, v01HTTPRequest(handler, http.MethodPost, "/items", fmt.Sprintf(`{"name":%q}`, itemName), tenantAToken, itemKey))
-	if replayedItem.Code != http.StatusCreated || replayedItem.BodyData["data"]["id"] != itemID {
+	if replayedItem.Code != http.StatusCreated || v01Data(t, replayedItem.BodyData)["id"] != itemID {
 		t.Fatalf("item replay did not return original item: status=%d body=%#v", replayedItem.Code, replayedItem.BodyData)
 	}
 
 	readItem := v01HTTPResponse(t, v01HTTPRequest(handler, http.MethodGet, "/items/"+itemID, "", tenantAToken, ""))
-	if readItem.Code != http.StatusOK || readItem.BodyData["data"]["name"] != itemName {
+	if readItem.Code != http.StatusOK || v01Data(t, readItem.BodyData)["name"] != itemName {
 		t.Fatalf("tenant item read failed: status=%d body=%#v", readItem.Code, readItem.BodyData)
 	}
 	deniedItem := v01HTTPResponse(t, v01HTTPRequest(handler, http.MethodGet, "/items/"+itemID, "", tenantBToken, ""))
@@ -102,22 +104,22 @@ func TestV01PostgresHTTPContractIsTenantScopedAuditedAndIdempotent(t *testing.T)
 	if createJob.Code != http.StatusAccepted {
 		t.Fatalf("job admission status=%d body=%s", createJob.Code, createJob.Body.String())
 	}
-	jobID := createJob.BodyData["data"]["id"].(string)
+	jobID := v01Data(t, createJob.BodyData)["id"].(string)
 	replayedJob := v01HTTPResponse(t, v01HTTPRequest(handler, http.MethodPost, "/items/rebuild", "{}", tenantAToken, jobKey))
-	if replayedJob.Code != http.StatusAccepted || replayedJob.BodyData["data"]["id"] != jobID {
+	if replayedJob.Code != http.StatusAccepted || v01Data(t, replayedJob.BodyData)["id"] != jobID {
 		t.Fatalf("job replay did not return original job: status=%d body=%#v", replayedJob.Code, replayedJob.BodyData)
 	}
 	readJob := v01HTTPResponse(t, v01HTTPRequest(handler, http.MethodGet, "/jobs/"+jobID, "", tenantAToken, ""))
-	if readJob.Code != http.StatusOK || readJob.BodyData["data"]["id"] != jobID {
+	if readJob.Code != http.StatusOK || v01Data(t, readJob.BodyData)["id"] != jobID {
 		t.Fatalf("tenant job read failed: status=%d body=%#v", readJob.Code, readJob.BodyData)
 	}
 	cancelJob := v01HTTPResponse(t, v01HTTPRequest(handler, http.MethodPost, "/jobs/"+jobID+"/cancel", "{}", tenantAToken, ""))
-	if cancelJob.Code != http.StatusOK || cancelJob.BodyData["data"]["id"] != jobID {
+	if cancelJob.Code != http.StatusOK || v01Data(t, cancelJob.BodyData)["id"] != jobID {
 		t.Fatalf("durable cancellation request failed: status=%d body=%#v", cancelJob.Code, cancelJob.BodyData)
 	}
 
 	plan := v01HTTPResponse(t, v01HTTPRequest(handler, http.MethodPost, "/control/validate-plan", `{"operation_name":"items.create","base_revision":"main"}`, tenantAToken, ""))
-	if plan.Code != http.StatusOK || plan.BodyData["data"]["valid"] != true {
+	if plan.Code != http.StatusOK || v01Data(t, plan.BodyData)["valid"] != true {
 		t.Fatalf("validate-plan contract failed: status=%d body=%#v", plan.Code, plan.BodyData)
 	}
 	after, err := service.store.Recover(t.Context())
@@ -144,6 +146,15 @@ func v01HTTPResponse(t *testing.T, recorder *httptest.ResponseRecorder) v01HTTPD
 		t.Fatalf("response did not expose a request ID: headers=%v body=%#v", recorder.Header(), body)
 	}
 	return v01HTTPDecoded{ResponseRecorder: recorder, BodyData: body}
+}
+
+func v01Data(t *testing.T, body map[string]any) map[string]any {
+	t.Helper()
+	data, ok := body["data"].(map[string]any)
+	if !ok {
+		t.Fatalf("response data is not an object: %#v", body)
+	}
+	return data
 }
 
 func mustV01RequestID(t *testing.T) string {
