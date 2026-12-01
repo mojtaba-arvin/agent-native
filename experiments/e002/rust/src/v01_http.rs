@@ -516,6 +516,16 @@ mod tests {
     }
 
     fn signed_test_bearer(expiry: i64, capability: &str) -> String {
+        signed_test_bearer_for(expiry, capability, "principal-a", "tenant-a", "/items")
+    }
+
+    fn signed_test_bearer_for(
+        expiry: i64,
+        capability: &str,
+        principal_id: &str,
+        tenant_id: &str,
+        resource_prefix: &str,
+    ) -> String {
         #[repr(C)]
         struct EvpMd { _private: [u8; 0] }
         #[link(name = "crypto")]
@@ -526,7 +536,10 @@ mod tests {
                 output_len: *mut u32) -> *mut u8;
         }
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
-        let payload = format!("AN-CAP-V1|agent-native|agent-native-api|{}|{}|principal-a|tenant-a|{}~/items~-~0", now - 1, expiry, capability);
+        let payload = format!(
+            "AN-CAP-V1|agent-native|agent-native-api|{}|{}|{}|{}|{}~{}~-~0",
+            now - 1, expiry, principal_id, tenant_id, capability, resource_prefix
+        );
         let mut digest = [0u8; 32];
         let mut length = 0u32;
         let result = unsafe { HMAC(EVP_sha256(), TEST_KEY.as_ptr(), TEST_KEY.len() as i32,
@@ -537,8 +550,10 @@ mod tests {
         format!("Bearer {payload}.{signature}")
     }
 
-    async fn request_status_with(
+    async fn request_status_to(
         dependencies: Arc<V01HttpDependencies>,
+        method: &str,
+        path: &str,
         authorization: Option<&str>,
         idempotency_key: Option<&str>,
         body: &str,
@@ -569,6 +584,15 @@ mod tests {
         let response = String::from_utf8_lossy(&response).to_string();
         let status = response.lines().next().unwrap().split_whitespace().nth(1).unwrap().parse().unwrap();
         (status, response)
+    }
+
+    async fn request_status_with(
+        dependencies: Arc<V01HttpDependencies>,
+        authorization: Option<&str>,
+        idempotency_key: Option<&str>,
+        body: &str,
+    ) -> (u16, String) {
+        request_status_to(dependencies, "POST", "/items", authorization, idempotency_key, body).await
     }
 
     async fn request_status(authorization: Option<&str>) -> (u16, String) {
