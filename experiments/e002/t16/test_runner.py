@@ -8,7 +8,7 @@ from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from run import aggregate, markdown_report, parse_cpu_list, run_command, run_loadgen_container, verify_candidate_cgroup, verify_image_identity, unexpected_untracked_files, redact_command
+from run import aggregate, markdown_report, parse_cpu_list, run_command, run_loadgen_container, verify_candidate_cgroup, verify_image_identity, unexpected_untracked_files, redact_command, redact_text
 
 
 class T16RunnerUnitTests(unittest.TestCase):
@@ -25,6 +25,33 @@ class T16RunnerUnitTests(unittest.TestCase):
         for secret in ("read-secret", "deny-secret", "signing-secret", "identity-secret", "password@host"):
             self.assertNotIn(secret, rendered)
         self.assertEqual(rendered.count("[REDACTED]"), 5)
+
+    def test_diagnostic_redaction_removes_credentials_from_arbitrary_process_output(self):
+        diagnostic = (
+            "failed with AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=identity-secret "
+            "T16_PSQL_DSN='postgresql://user:password@db.example/app' "
+            "Authorization: Bearer eyJhbGciOiJub25lIn0.signature"
+        )
+        safe = redact_text(diagnostic)
+        for secret in ("identity-secret", "password@db.example", "eyJhbGciOiJub25lIn0.signature"):
+            self.assertNotIn(secret, safe)
+        self.assertIn("[REDACTED]", safe)
+        self.assertIn("[REDACTED_DATABASE_URL]", safe)
+
+    def test_command_failure_diagnostics_redact_secret_values_in_stdout_and_stderr(self):
+        import sys
+        command = [
+            sys.executable, "-c",
+            "import sys; print('AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=stdout-secret'); "
+            "print('postgresql://user:stderr-secret@db/app', file=sys.stderr); raise SystemExit(9)",
+        ]
+        with self.assertRaises(RuntimeError) as caught:
+            run_command(command)
+        message = str(caught.exception)
+        self.assertNotIn("stdout-secret", message)
+        self.assertNotIn("stderr-secret", message)
+        self.assertIn("[REDACTED]", message)
+        self.assertIn("[REDACTED_DATABASE_URL]", message)
 
     def test_untracked_evidence_is_scoped_to_t16_evidence_directory(self):
         untracked = [
