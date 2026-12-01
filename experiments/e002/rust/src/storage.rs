@@ -405,7 +405,10 @@ impl PostgresAdapter {
             Some(DurableEffect::JobCancellation {
                 tenant_id,
                 target_job_id,
-            }) => self.commit_v01_job_cancellation(record, tenant_id, target_job_id).await,
+            }) => {
+                self.commit_v01_job_cancellation(record, tenant_id, target_job_id)
+                    .await
+            }
             _ => {
                 let committed_at = self.commit_v01_final(record, effect).await?;
                 Ok(FinalCommitResult {
@@ -433,7 +436,8 @@ impl PostgresAdapter {
 
         let mut client = self.client.lock().await;
         let tx = client.transaction().await?;
-        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on")
+            .await?;
         let target = tx
             .query_opt(
                 &format!(
@@ -738,7 +742,9 @@ impl PostgresAdapter {
                     }
                 }
                 DurableEffect::JobCancellation { .. } => {
-                    return Err(invalid("job_cancellation_must_not_use_idempotency_reservation"));
+                    return Err(invalid(
+                        "job_cancellation_must_not_use_idempotency_reservation",
+                    ));
                 }
             }
         }
