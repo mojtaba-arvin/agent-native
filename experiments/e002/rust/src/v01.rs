@@ -195,6 +195,34 @@ pub trait DurableStore: Send + Sync {
 }
 
 
+fn valid_idempotency_key(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && value.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'~' | b'-')
+        })
+}
+
+fn idempotency_digest(
+    method: &str,
+    route: &str,
+    path_parameters: &BTreeMap<String, String>,
+    input: &Value,
+) -> Result<String, ()> {
+    let canonical = serde_json::to_vec(&serde_json::json!({
+        "method": method,
+        "route": route,
+        "path_parameters": path_parameters,
+        "input": input,
+    }))
+    .map_err(|_| ())?;
+    let mut digest = Sha256::new();
+    digest.update(b"agent-native-v0.1-idempotency-v1");
+    digest.update([0]);
+    digest.update(canonical);
+    Ok(format!("{:x}", digest.finalize()))
+}
+
 struct ParsedInput(Value);
 
 fn parse_bounded_object(body: &[u8]) -> Result<ParsedInput, &'static str> {
