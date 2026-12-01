@@ -161,6 +161,8 @@ def violations(observation: dict[str, Any]) -> list[str]:
         if acknowledged is False:
             if observation.get("http_status") != 500 or observation.get("response_error_code") != "AUDIT_UNAVAILABLE":
                 errors.append("audit_failure_must_return_only_500_audit_unavailable")
+            if not audit_stage:
+                errors.append("audit_unavailable_response_requires_audit_attempt")
             if state.get("validation_result") == "pass":
                 if state.get("admission_outcome") != "admitted":
                     errors.append("audit_failure_after_validation_must_remain_admitted")
