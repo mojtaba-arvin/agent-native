@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 )
 
 // AuthorizeV01Resource performs the tenant ownership check required before
@@ -81,6 +80,3 @@ func (adapter *PostgresAdapter) AuthorizeV01Resource(
 	}
 }
 
-// Keep fmt referenced in this file's error boundary for stable diagnostic
-// wrapping if the underlying database implementation changes.
-var _ = fmt.Errorf
