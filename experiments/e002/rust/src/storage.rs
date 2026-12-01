@@ -207,6 +207,7 @@ impl PostgresAdapter {
         let audit = self.table("e002_audit");
         let consumed = self.table("e002_consumed_events");
         let effects = self.table("e002_consumer_effects");
+        let worker_stop_acks = self.table("e002_worker_stop_acks");
         let v01_results = self.table("e002_v01_idempotency_results");
         let trigger_fn = format!(
             "{}.{}",
@@ -225,17 +226,24 @@ impl PostgresAdapter {
             format!("CREATE TABLE IF NOT EXISTS {v01_results} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, response_status INTEGER NOT NULL CHECK(response_status BETWEEN 100 AND 599), response_body_json TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {consumed} (consumer TEXT NOT NULL, event_id UUID NOT NULL REFERENCES {outbox}(event_id), consumed_at BIGINT NOT NULL, PRIMARY KEY(consumer,event_id))"),
             format!("CREATE TABLE IF NOT EXISTS {effects} (consumer TEXT NOT NULL, event_id UUID NOT NULL, effect_json TEXT NOT NULL, PRIMARY KEY(consumer,event_id), FOREIGN KEY(consumer,event_id) REFERENCES {consumed}(consumer,event_id))"),
+            format!("CREATE TABLE IF NOT EXISTS {worker_stop_acks} (ack_id UUID PRIMARY KEY, event_id UUID NOT NULL UNIQUE REFERENCES {outbox}(event_id), tenant_id TEXT NOT NULL, job_id UUID NOT NULL REFERENCES {jobs}(job_id), cancellation_generation BIGINT NOT NULL CHECK(cancellation_generation > 0), worker_id TEXT NOT NULL, outcome_json TEXT NOT NULL, acknowledged_at BIGINT NOT NULL, UNIQUE(tenant_id,job_id,cancellation_generation))"),
             format!("CREATE OR REPLACE FUNCTION {trigger_fn}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'audit_append_only'; END; $$"),
         ];
         for statement in statements {
             tx.batch_execute(&statement).await?;
         }
+        tx.batch_execute(&format!(
+            "ALTER TABLE {jobs} ADD COLUMN IF NOT EXISTS cancellation_generation BIGINT NOT NULL DEFAULT 0 CHECK(cancellation_generation >= 0)"
+        )).await?;
         // Evolve the original job-state check for durable cancellation transitions.
         tx.batch_execute(&format!(
             "ALTER TABLE {jobs} DROP CONSTRAINT IF EXISTS e002_jobs_state_check; ALTER TABLE {jobs} ADD CONSTRAINT e002_jobs_state_check CHECK(state IN ('queued','running','completed','failed','cancelled','cancellation_requested'))"
         )).await?;
         tx.batch_execute(&format!(
             "CREATE INDEX IF NOT EXISTS e002_outbox_cancel_claim_idx ON {outbox} (operation_id, delivered_at, lease_until, created_at)"
+        )).await?;
+        tx.batch_execute(&format!(
+            "CREATE INDEX IF NOT EXISTS e002_outbox_worker_stop_claim_idx ON {outbox} (operation_id, delivered_at, lease_until, created_at)"
         )).await?;
         // Backfill reservations for records created before the explicit
         // reservation table existed. Both tables remain transactionally aligned.
@@ -1309,13 +1317,13 @@ impl PostgresAdapter {
         let target = tx
             .query_opt(
                 &format!(
-                    "SELECT state FROM {} WHERE job_id=$1::text::uuid AND tenant_id=$2 FOR UPDATE",
+                    "SELECT state,cancellation_generation FROM {} WHERE job_id=$1::text::uuid AND tenant_id=$2 FOR UPDATE",
                     self.table("e002_jobs")
                 ),
                 &[&target_job_id, &event.tenant_id],
             )
             .await?;
-        let (target_state, http_status, admission_outcome, validation_error, execution_outcome) =
+        let (target_state, http_status, admission_outcome, validation_error, execution_outcome, stop_generation) =
             match target {
                 None => (
                     None,
@@ -1323,28 +1331,27 @@ impl PostgresAdapter {
                     "rejected_validation",
                     Some("JOB_NOT_FOUND"),
                     "not_executed",
+                    None,
                 ),
                 Some(row) => {
                     let current: String = row.get(0);
+                    let current_generation: i64 = row.get(1);
                     match current.as_str() {
-                        "queued" => {
-                            tx.execute(
-                                &format!("UPDATE {} SET state='cancelled' WHERE job_id=$1::text::uuid AND tenant_id=$2", self.table("e002_jobs")),
-                                &[&target_job_id, &event.tenant_id],
-                            ).await?;
-                            self.fault("after_cancellation_state")?;
-                            (
-                                Some("cancelled".to_owned()),
-                                200,
-                                "admitted",
-                                None,
-                                "completed",
-                            )
-                        }
+                        "queued" => (
+                            Some(current),
+                            409,
+                            "admitted",
+                            None,
+                            "not_executed",
+                            None,
+                        )
                         "running" => {
+                            let next_generation = current_generation
+                                .checked_add(1)
+                                .ok_or_else(|| invalid("cancellation_generation_overflow"))?;
                             tx.execute(
-                                &format!("UPDATE {} SET state='cancellation_requested' WHERE job_id=$1::text::uuid AND tenant_id=$2", self.table("e002_jobs")),
-                                &[&target_job_id, &event.tenant_id],
+                                &format!("UPDATE {} SET state='cancellation_requested',cancellation_generation=$3 WHERE job_id=$1::text::uuid AND tenant_id=$2", self.table("e002_jobs")),
+                                &[&target_job_id, &event.tenant_id, &next_generation],
                             ).await?;
                             self.fault("after_cancellation_state")?;
                             (
@@ -1353,21 +1360,91 @@ impl PostgresAdapter {
                                 "admitted",
                                 None,
                                 "completed",
+                                Some(next_generation),
                             )
                         }
                         "cancellation_requested" => {
-                            (Some(current), 202, "admitted", None, "completed")
+                            let generation = if current_generation == 0 {
+                                let next_generation = 1_i64;
+                                tx.execute(
+                                    &format!("UPDATE {} SET cancellation_generation=$3 WHERE job_id=$1::text::uuid AND tenant_id=$2", self.table("e002_jobs")),
+                                    &[&target_job_id, &event.tenant_id, &next_generation],
+                                ).await?;
+                                next_generation
+                            } else {
+                                current_generation
+                            };
+                            (
+                                Some(current),
+                                202,
+                                "admitted",
+                                None,
+                                "completed",
+                                Some(generation),
+                            )
                         }
-                        "cancelled" => (Some(current), 200, "admitted", None, "completed"),
+                        "cancelled" => (Some(current), 200, "admitted", None, "completed", None),
                         "completed" | "failed" => {
-                            (Some(current), 409, "admitted", None, "completed")
+                            (Some(current), 409, "admitted", None, "completed", None)
                         }
                         _ => return Err(invalid("unsupported_cancellation_target_state")),
                     }
                 }
             };
+
+        let mut worker_stop_event_id = None;
+        if let Some(generation) = stop_generation {
+            let existing: Option<String> = tx
+                .query_opt(
+                    &format!(
+                        "SELECT event_id::text FROM {} WHERE operation_id='jobs.stop' AND tenant_id=$1 AND payload_json::jsonb->'payload'->>'job_id'=$2 AND payload_json::jsonb->'payload'->>'cancellation_generation'=$3 ORDER BY created_at,event_id LIMIT 1",
+                        self.table("e002_outbox")
+                    ),
+                    &[&event.tenant_id, &target_job_id, &generation.to_string()],
+                )
+                .await?
+                .map(|row| row.get(0));
+            if let Some(event_id) = existing {
+                worker_stop_event_id = Some(event_id);
+            } else {
+                let command_job_id = Uuid::new_v4().to_string();
+                let stop_event_id = Uuid::new_v4().to_string();
+                let command_payload = json!({
+                    "job_id": target_job_id,
+                    "cancellation_generation": generation,
+                });
+                let command_payload_json = encode_json(&command_payload)?;
+                let outbox_payload = json!({
+                    "topic": "jobs.stop",
+                    "payload": command_payload,
+                });
+                let outbox_payload_json = encode_json(&outbox_payload)?;
+                tx.execute(
+                    &format!(
+                        "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,$2,'jobs.stop',$3,'queued',$4)",
+                        self.table("e002_jobs")
+                    ),
+                    &[&command_job_id, &event.tenant_id, &command_payload_json, &now_millis],
+                )
+                .await?;
+                self.fault("after_worker_stop_command_job")?;
+                tx.execute(
+                    &format!(
+                        "INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,$2,'jobs.stop',$3::text::uuid,$4,$5)",
+                        self.table("e002_outbox")
+                    ),
+                    &[&stop_event_id, &event.tenant_id, &command_job_id, &outbox_payload_json, &now_millis],
+                )
+                .await?;
+                self.fault("after_worker_stop_outbox")?;
+                worker_stop_event_id = Some(stop_event_id);
+            }
+        }
+
         let result = if http_status == 404 {
             "not_found"
+        } else if target_state.as_deref() == Some("queued") {
+            "not_cancelled"
         } else if http_status == 409 {
             "terminal_conflict"
         } else if target_state.as_deref() == Some("cancelled") {
@@ -1382,7 +1459,9 @@ impl PostgresAdapter {
             "tenant_id": event.tenant_id,
             "target_state": target_state,
             "http_status": http_status,
-            "result": result
+            "result": result,
+            "worker_stop_event_id": worker_stop_event_id,
+            "cancellation_generation": stop_generation,
         });
         let audit = V01AuditEvent {
             request_id: Uuid::new_v4().to_string(),
@@ -1436,6 +1515,265 @@ impl PostgresAdapter {
         }
         tx.commit().await?;
         Ok(effect)
+    }
+
+    async fn claim_worker_stop_outbox(
+        &self,
+        worker_id: &str,
+        limit: i64,
+        lease_millis: i64,
+        now_millis: i64,
+    ) -> StorageResult<Vec<OutboxEvent>> {
+        validate_text(worker_id, "worker_id")?;
+        if !(1..=1000).contains(&limit) || lease_millis < 1 || now_millis < 0 {
+            return Err(invalid("invalid_worker_stop_outbox_claim"));
+        }
+        let lease_until = now_millis
+            .checked_add(lease_millis)
+            .ok_or_else(|| invalid("worker_stop_lease_overflow"))?;
+        let mut client = self.client.lock().await;
+        let tx = client.transaction().await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on")
+            .await?;
+        let select = format!(
+            "SELECT event_id::text FROM {} WHERE operation_id='jobs.stop' AND delivered_at IS NULL AND (lease_until IS NULL OR lease_until <= $1) ORDER BY created_at,event_id LIMIT $2 FOR UPDATE SKIP LOCKED",
+            self.table("e002_outbox")
+        );
+        let ids: Vec<String> = tx
+            .query(&select, &[&now_millis, &limit])
+            .await?
+            .iter()
+            .map(|row| row.get(0))
+            .collect();
+        let update = format!(
+            "UPDATE {} SET lease_owner=$1,lease_token=lease_token+1,lease_until=$2 WHERE event_id=$3::text::uuid AND delivered_at IS NULL",
+            self.table("e002_outbox")
+        );
+        let read = format!(
+            "SELECT event_id::text,tenant_id,operation_id,job_id::text,payload_json,created_at,lease_owner,lease_token,lease_until,delivered_at FROM {} WHERE event_id=$1::text::uuid",
+            self.table("e002_outbox")
+        );
+        let mut events = Vec::with_capacity(ids.len());
+        for id in ids {
+            tx.execute(&update, &[&worker_id, &lease_until, &id]).await?;
+            events.push(Self::outbox_from_row(&tx.query_one(&read, &[&id]).await?)?);
+        }
+        tx.commit().await?;
+        Ok(events)
+    }
+
+    async fn acknowledge_worker_stop(
+        &self,
+        event_id: &str,
+        tenant_id: &str,
+        target_job_id: &str,
+        cancellation_generation: i64,
+        worker_id: &str,
+        lease_token: i64,
+        acknowledgement_id: &str,
+        now_millis: i64,
+    ) -> StorageResult<Value> {
+        validate_text(event_id, "worker_stop_event_id")?;
+        validate_text(tenant_id, "tenant_id")?;
+        validate_text(worker_id, "worker_id")?;
+        Uuid::parse_str(event_id).map_err(|_| invalid("worker_stop_event_id_invalid"))?;
+        Uuid::parse_str(target_job_id).map_err(|_| invalid("worker_stop_target_job_id_invalid"))?;
+        Uuid::parse_str(acknowledgement_id)
+            .map_err(|_| invalid("worker_stop_acknowledgement_id_invalid"))?;
+        if cancellation_generation < 1 || lease_token < 1 || now_millis < 0 {
+            return Err(invalid("worker_stop_acknowledgement_fields_invalid"));
+        }
+
+        let mut client = self.client.lock().await;
+        let tx = client.transaction().await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on")
+            .await?;
+
+        let event = tx
+            .query_opt(
+                &format!(
+                    "SELECT tenant_id,operation_id,job_id::text,payload_json,lease_owner,lease_token,lease_until,delivered_at FROM {} WHERE event_id=$1::text::uuid FOR UPDATE",
+                    self.table("e002_outbox")
+                ),
+                &[&event_id],
+            )
+            .await?
+            .ok_or_else(|| invalid("worker_stop_event_not_found"))?;
+        let event_tenant: String = event.get(0);
+        let operation_id: String = event.get(1);
+        let command_job_id: String = event.get(2);
+        let payload_json: String = event.get(3);
+        let lease_owner: Option<String> = event.get(4);
+        let current_lease_token: i64 = event.get(5);
+        let lease_until: Option<i64> = event.get(6);
+        let delivered_at: Option<i64> = event.get(7);
+
+        let existing = tx
+            .query_opt(
+                &format!(
+                    "SELECT event_id::text,tenant_id,job_id::text,cancellation_generation,worker_id,outcome_json FROM {} WHERE ack_id=$1::text::uuid",
+                    self.table("e002_worker_stop_acks")
+                ),
+                &[&acknowledgement_id],
+            )
+            .await?;
+        if let Some(row) = existing {
+            let prior_event: String = row.get(0);
+            let prior_tenant: String = row.get(1);
+            let prior_job: String = row.get(2);
+            let prior_generation: i64 = row.get(3);
+            let prior_worker: String = row.get(4);
+            if prior_event != event_id
+                || prior_tenant != tenant_id
+                || prior_job != target_job_id
+                || prior_generation != cancellation_generation
+                || prior_worker != worker_id
+            {
+                return Err(invalid("worker_stop_acknowledgement_id_conflict"));
+            }
+            let encoded: String = row.get(5);
+            let mut outcome: Value = serde_json::from_str(&encoded)?;
+            outcome["replayed"] = Value::Bool(true);
+            tx.commit().await?;
+            return Ok(outcome);
+        }
+        if operation_id != "jobs.stop" {
+            return Err(invalid("unexpected_worker_stop_operation"));
+        }
+        if event_tenant != tenant_id {
+            return Err(invalid("worker_stop_tenant_mismatch"));
+        }
+        if lease_owner.as_deref() != Some(worker_id)
+            || current_lease_token != lease_token
+            || lease_until.is_none_or(|until| until <= now_millis)
+            || delivered_at.is_some()
+        {
+            return Err(invalid("worker_stop_lease_lost"));
+        }
+
+        let payload: Value = serde_json::from_str(&payload_json)?;
+        let payload_job = payload
+            .get("payload")
+            .and_then(|value| value.get("job_id"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| invalid("worker_stop_payload_job_missing"))?;
+        let payload_generation = payload
+            .get("payload")
+            .and_then(|value| value.get("cancellation_generation"))
+            .and_then(Value::as_i64)
+            .ok_or_else(|| invalid("worker_stop_payload_generation_missing"))?;
+        if payload_job != target_job_id || payload_generation != cancellation_generation {
+            return Err(invalid("worker_stop_target_mismatch"));
+        }
+
+        let target = tx
+            .query_opt(
+                &format!(
+                    "SELECT state,cancellation_generation FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid FOR UPDATE",
+                    self.table("e002_jobs")
+                ),
+                &[&tenant_id, &target_job_id],
+            )
+            .await?
+            .ok_or_else(|| invalid("worker_stop_target_not_found"))?;
+        let state: String = target.get(0);
+        let current_generation: i64 = target.get(1);
+        if state != "cancellation_requested" {
+            return Err(invalid("worker_stop_target_not_cancellation_requested"));
+        }
+        if current_generation != cancellation_generation {
+            return Err(invalid("worker_stop_generation_stale"));
+        }
+
+        let outcome = json!({
+            "event_id": event_id,
+            "acknowledgement_id": acknowledgement_id,
+            "tenant_id": tenant_id,
+            "job_id": target_job_id,
+            "cancellation_generation": cancellation_generation,
+            "worker_id": worker_id,
+            "target_state": "cancelled",
+            "result": "acknowledged",
+            "replayed": false,
+        });
+        tx.execute(
+            &format!(
+                "INSERT INTO {} (ack_id,event_id,tenant_id,job_id,cancellation_generation,worker_id,outcome_json,acknowledged_at) VALUES ($1::text::uuid,$2::text::uuid,$3,$4::text::uuid,$5,$6,$7,$8)",
+                self.table("e002_worker_stop_acks")
+            ),
+            &[
+                &acknowledgement_id,
+                &event_id,
+                &tenant_id,
+                &target_job_id,
+                &cancellation_generation,
+                &worker_id,
+                &encode_json(&outcome)?,
+                &now_millis,
+            ],
+        )
+        .await?;
+        let updated = tx
+            .execute(
+                &format!(
+                    "UPDATE {} SET state='cancelled' WHERE tenant_id=$1 AND job_id=$2::text::uuid AND state='cancellation_requested' AND cancellation_generation=$3",
+                    self.table("e002_jobs")
+                ),
+                &[&tenant_id, &target_job_id, &cancellation_generation],
+            )
+            .await?;
+        if updated != 1 {
+            return Err(invalid("worker_stop_target_state_changed"));
+        }
+        self.fault("after_worker_stop_state")?;
+
+        let audit = V01AuditEvent {
+            request_id: acknowledgement_id.to_owned(),
+            principal_id: Some(format!("worker:{worker_id}")),
+            tenant_id: Some(tenant_id.to_owned()),
+            route: None,
+            method: None,
+            authz_decision: "allow".to_owned(),
+            authz_reason_code: Some("WORKER_STOP_ACKNOWLEDGED".to_owned()),
+            validation_result: "pass".to_owned(),
+            validation_error_code: None,
+            admission_outcome: "admitted".to_owned(),
+            execution_outcome: "completed".to_owned(),
+            execution_error_code: None,
+            http_status: 200,
+        };
+        self.insert_v01_audit_tx(&tx, &audit).await?;
+        self.fault("after_worker_stop_audit")?;
+
+        let command_completed = tx
+            .execute(
+                &format!(
+                    "UPDATE {} SET state='completed' WHERE tenant_id=$1 AND job_id=$2::text::uuid AND operation_id='jobs.stop' AND state='queued'",
+                    self.table("e002_jobs")
+                ),
+                &[&tenant_id, &command_job_id],
+            )
+            .await?;
+        if command_completed != 1 {
+            return Err(invalid("worker_stop_command_job_state_changed"));
+        }
+        self.fault("after_worker_stop_command_completion")?;
+
+        let acked = tx
+            .execute(
+                &format!(
+                    "UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE event_id=$2::text::uuid AND operation_id='jobs.stop' AND lease_owner=$3 AND lease_token=$4 AND lease_until>$1 AND delivered_at IS NULL",
+                    self.table("e002_outbox")
+                ),
+                &[&now_millis, &event_id, &worker_id, &lease_token],
+            )
+            .await?;
+        if acked != 1 {
+            return Err(invalid("worker_stop_outbox_lease_lost_before_ack"));
+        }
+        self.fault("before_worker_stop_outbox_ack")?;
+        tx.commit().await?;
+        Ok(outcome)
     }
 
     pub async fn ack_outbox(
@@ -1521,6 +1859,10 @@ impl PostgresAdapter {
                 .query_one(&count("e002_consumer_effects"), &[])
                 .await?
                 .get(0),
+            worker_stop_acks: client
+                .query_one(&count("e002_worker_stop_acks"), &[])
+                .await?
+                .get(0),
         })
     }
     pub async fn metadata(&self) -> StorageResult<Metadata> {
@@ -1578,6 +1920,7 @@ pub struct V01StorageCounts {
     pub audit: i64,
     pub consumed_events: i64,
     pub consumer_effects: i64,
+    pub worker_stop_acks: i64,
 }
 
 pub struct V01PostgresStore {
@@ -1636,6 +1979,43 @@ impl V01PostgresStore {
 
     pub fn pool_size(&self) -> usize {
         self.adapters.len()
+    }
+
+    pub async fn claim_worker_stop_commands(
+        &self,
+        worker_id: &str,
+        limit: i64,
+        lease_millis: i64,
+        now_millis: i64,
+    ) -> StorageResult<Vec<OutboxEvent>> {
+        self.next_adapter()
+            .claim_worker_stop_outbox(worker_id, limit, lease_millis, now_millis)
+            .await
+    }
+
+    pub async fn acknowledge_worker_stop(
+        &self,
+        event_id: &str,
+        tenant_id: &str,
+        target_job_id: &str,
+        cancellation_generation: i64,
+        worker_id: &str,
+        lease_token: i64,
+        acknowledgement_id: &str,
+        now_millis: i64,
+    ) -> StorageResult<Value> {
+        self.next_adapter()
+            .acknowledge_worker_stop(
+                event_id,
+                tenant_id,
+                target_job_id,
+                cancellation_generation,
+                worker_id,
+                lease_token,
+                acknowledgement_id,
+                now_millis,
+            )
+            .await
     }
 
     pub async fn consume_cancellation_commands(
@@ -1751,6 +2131,10 @@ impl V01PostgresStore {
                 .get(0),
             consumer_effects: client
                 .query_one(&count("e002_consumer_effects"), &[])
+                .await?
+                .get(0),
+            worker_stop_acks: client
+                .query_one(&count("e002_worker_stop_acks"), &[])
                 .await?
                 .get(0),
         })
@@ -2867,8 +3251,9 @@ mod tests {
             .consume_cancellation_commands("cancel-worker", 10, 30_000, now + 1)
             .await?;
         assert_eq!(results.len(), 1);
-        assert_eq!(results[0]["target_state"], "cancelled");
-        assert_eq!(results[0]["http_status"], 200);
+        assert_eq!(results[0]["target_state"], "queued");
+        assert_eq!(results[0]["http_status"], 409);
+        assert_eq!(results[0]["result"], "not_cancelled");
 
         let adapter = store.adapters[0].as_ref();
         let client = adapter.client.lock().await;
@@ -2903,7 +3288,7 @@ mod tests {
             .await?;
         let delivered_at: Option<i64> = outbox_row.get(0);
         let lease_owner: Option<String> = outbox_row.get(1);
-        assert_eq!(target_state, "cancelled");
+        assert_eq!(target_state, "queued");
         assert_eq!(command_state, "completed");
         assert!(delivered_at.is_some());
         assert!(lease_owner.is_none());
@@ -2954,6 +3339,13 @@ mod tests {
             "cancellation_requested"
         );
         assert_eq!(by_target[&running_id]["http_status"], 202);
+        let stop_events = store
+            .claim_worker_stop_commands("stop-worker", 10, 30_000, now + 4)
+            .await?;
+        assert_eq!(stop_events.len(), 1);
+        assert_eq!(stop_events[0].tenant_id, "tenant-a");
+        assert_eq!(stop_events[0].payload["payload"]["job_id"], running_id);
+        assert_eq!(stop_events[0].payload["payload"]["cancellation_generation"], 1);
         assert_eq!(by_target[&terminal_id]["target_state"], "completed");
         assert_eq!(by_target[&terminal_id]["http_status"], 409);
         assert_eq!(by_target[&missing_id]["target_state"], Value::Null);
@@ -3052,7 +3444,7 @@ mod tests {
         failing.reset_for_testing().await?;
         let now = 3_000_i64;
         let (target_id, _, event_id) =
-            insert_cancellation_fixture(&failing, "tenant-a", Some("queued"), now).await?;
+            insert_cancellation_fixture(&failing, "tenant-a", Some("running"), now).await?;
         assert!(failing
             .consume_cancellation_commands("cancel-worker", 10, 30_000, now + 1)
             .await
@@ -3080,7 +3472,7 @@ mod tests {
             )
             .await?;
         let delivered_at: Option<i64> = outbox_row.get(0);
-        assert_eq!(target_state, "queued");
+        assert_eq!(target_state, "running");
         assert!(delivered_at.is_none());
         drop(client);
         let failed_counts = failing.counts().await?;
@@ -3098,7 +3490,17 @@ mod tests {
             .consume_cancellation_commands("cancel-worker", 10, 30_000, now + 31_002)
             .await?;
         assert_eq!(retried.len(), 1);
-        assert_eq!(retried[0]["target_state"], "cancelled");
+        assert_eq!(retried[0]["target_state"], "cancellation_requested");
+        assert_eq!(retried[0]["http_status"], 202);
+        assert_eq!(
+            restarted.job_state_for_testing("tenant-a", &target_id).await?,
+            Some("cancellation_requested".to_owned())
+        );
+        let stop_events = restarted
+            .claim_worker_stop_commands("stop-worker", 10, 30_000, now + 31_003)
+            .await?;
+        assert_eq!(stop_events.len(), 1);
+        assert_eq!(stop_events[0].payload["payload"]["cancellation_generation"], 1);
         let final_counts = restarted.counts().await?;
         assert_eq!(
             (
@@ -3173,4 +3575,359 @@ mod tests {
         }
         Ok(())
     }
+
+    #[tokio::test]
+    async fn v01_worker_stop_ack_is_tenant_scoped_atomic_and_idempotent() -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let store =
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_worker_stop_ack", 2).await?;
+        store.reset_for_testing().await?;
+        let now = 10_000_i64;
+        let (target_id, _, _) =
+            insert_cancellation_fixture(&store, "tenant-a", Some("running"), now).await?;
+        let cancellation = store
+            .consume_cancellation_commands("cancel-worker", 10, 30_000, now + 1)
+            .await?;
+        assert_eq!(cancellation.len(), 1);
+        assert_eq!(cancellation[0]["target_state"], "cancellation_requested");
+        assert_eq!(
+            store.job_state_for_testing("tenant-a", &target_id).await?,
+            Some("cancellation_requested".to_owned())
+        );
+
+        let events = store
+            .claim_worker_stop_commands("worker-a", 10, 30_000, now + 2)
+            .await?;
+        assert_eq!(events.len(), 1);
+        let event = events.into_iter().next().unwrap();
+        assert_eq!(event.operation_id, "jobs.stop");
+        let generation = event.payload["payload"]["cancellation_generation"]
+            .as_i64()
+            .unwrap();
+        assert_eq!(generation, 1);
+        assert_eq!(event.payload["payload"]["job_id"], target_id);
+        let ack_id = Uuid::new_v4().to_string();
+        let ack_call_a = store.acknowledge_worker_stop(
+            &event.event_id,
+            "tenant-a",
+            &target_id,
+            generation,
+            "worker-a",
+            event.lease_token,
+            &ack_id,
+            now + 3,
+        );
+        let ack_call_b = store.acknowledge_worker_stop(
+            &event.event_id,
+            "tenant-a",
+            &target_id,
+            generation,
+            "worker-a",
+            event.lease_token,
+            &ack_id,
+            now + 3,
+        );
+        let (first_result, second_result) = tokio::join!(ack_call_a, ack_call_b);
+        let first = first_result?;
+        let second = second_result?;
+        assert_eq!(first["result"], "acknowledged");
+        assert_eq!(second["result"], "acknowledged");
+        let replay_flags = [
+            first["replayed"].as_bool().unwrap(),
+            second["replayed"].as_bool().unwrap(),
+        ];
+        assert!(replay_flags.contains(&false));
+        assert!(replay_flags.contains(&true));
+        assert_eq!(
+            store.job_state_for_testing("tenant-a", &target_id).await?,
+            Some("cancelled".to_owned())
+        );
+        let counts = store.counts().await?;
+        assert_eq!((counts.audit, counts.worker_stop_acks), (2, 1));
+
+        let adapter = store.adapters[0].as_ref();
+        let client = adapter.client.lock().await;
+        let outbox = client
+            .query_one(
+                &format!(
+                    "SELECT delivered_at,lease_owner FROM {} WHERE event_id=$1::text::uuid",
+                    adapter.table("e002_outbox")
+                ),
+                &[&event.event_id],
+            )
+            .await?;
+        let delivered_at: Option<i64> = outbox.get(0);
+        let lease_owner: Option<String> = outbox.get(1);
+        assert!(delivered_at.is_some());
+        assert!(lease_owner.is_none());
+        let command_state: String = client
+            .query_one(
+                &format!(
+                    "SELECT state FROM {} WHERE job_id=$1::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&event.job_id],
+            )
+            .await?
+            .get(0);
+        assert_eq!(command_state, "completed");
+        let audit = client
+            .query_one(
+                &format!(
+                    "SELECT principal_id,tenant_id,route,method,authz_reason_code,execution_outcome,http_status FROM {} WHERE request_id=$1::text::uuid",
+                    adapter.table("e002_v01_audit")
+                ),
+                &[&ack_id],
+            )
+            .await?;
+        let principal: Option<String> = audit.get(0);
+        let audit_tenant: Option<String> = audit.get(1);
+        let route: Option<String> = audit.get(2);
+        let method: Option<String> = audit.get(3);
+        let reason: Option<String> = audit.get(4);
+        let execution: String = audit.get(5);
+        let status: i32 = audit.get(6);
+        assert_eq!(principal.as_deref(), Some("worker:worker-a"));
+        assert_eq!(audit_tenant.as_deref(), Some("tenant-a"));
+        assert!(route.is_none());
+        assert!(method.is_none());
+        assert_eq!(reason.as_deref(), Some("WORKER_STOP_ACKNOWLEDGED"));
+        assert_eq!(execution, "completed");
+        assert_eq!(status, 200);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn v01_worker_stop_ack_rejects_stale_tenant_and_job_without_mutation(
+    ) -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let store =
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_worker_stop_reject", 1).await?;
+        store.reset_for_testing().await?;
+        let now = 20_000_i64;
+        let (target_id, _, _) =
+            insert_cancellation_fixture(&store, "tenant-a", Some("running"), now).await?;
+        store
+            .consume_cancellation_commands("cancel-worker", 10, 30_000, now + 1)
+            .await?;
+        let event = store
+            .claim_worker_stop_commands("worker-a", 10, 30_000, now + 2)
+            .await?
+            .into_iter()
+            .next()
+            .unwrap();
+        let generation = event.payload["payload"]["cancellation_generation"]
+            .as_i64()
+            .unwrap();
+        let other_job_id = Uuid::new_v4().to_string();
+        let adapter = store.adapters[0].as_ref();
+        let client = adapter.client.lock().await;
+        client
+            .execute(
+                &format!(
+                    "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,'tenant-a','jobs.submit','{{}}','running',$2)",
+                    adapter.table("e002_jobs")
+                ),
+                &[&other_job_id, &now],
+            )
+            .await?;
+        drop(client);
+
+        assert!(store
+            .acknowledge_worker_stop(
+                &event.event_id,
+                "tenant-b",
+                &target_id,
+                generation,
+                "worker-a",
+                event.lease_token,
+                &Uuid::new_v4().to_string(),
+                now + 3,
+            )
+            .await
+            .is_err());
+        assert!(store
+            .acknowledge_worker_stop(
+                &event.event_id,
+                "tenant-a",
+                &other_job_id,
+                generation,
+                "worker-a",
+                event.lease_token,
+                &Uuid::new_v4().to_string(),
+                now + 4,
+            )
+            .await
+            .is_err());
+
+        let adapter = store.adapters[0].as_ref();
+        let client = adapter.client.lock().await;
+        client
+            .execute(
+                &format!(
+                    "UPDATE {} SET cancellation_generation=$1 WHERE tenant_id=$2 AND job_id=$3::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&(generation + 1), &"tenant-a", &target_id],
+            )
+            .await?;
+        drop(client);
+        assert!(store
+            .acknowledge_worker_stop(
+                &event.event_id,
+                "tenant-a",
+                &target_id,
+                generation,
+                "worker-a",
+                event.lease_token,
+                &Uuid::new_v4().to_string(),
+                now + 5,
+            )
+            .await
+            .is_err());
+        assert!(store
+            .acknowledge_worker_stop(
+                &event.event_id,
+                "tenant-a",
+                &target_id,
+                generation,
+                "worker-a",
+                event.lease_token,
+                &Uuid::new_v4().to_string(),
+                now + 30_003,
+            )
+            .await
+            .is_err());
+
+        assert_eq!(
+            store.job_state_for_testing("tenant-a", &target_id).await?,
+            Some("cancellation_requested".to_owned())
+        );
+        assert_eq!(
+            store.job_state_for_testing("tenant-a", &other_job_id).await?,
+            Some("running".to_owned())
+        );
+        let counts = store.counts().await?;
+        assert_eq!((counts.audit, counts.worker_stop_acks), (1, 0));
+        let client = adapter.client.lock().await;
+        let delivered: Option<i64> = client
+            .query_one(
+                &format!(
+                    "SELECT delivered_at FROM {} WHERE event_id=$1::text::uuid",
+                    adapter.table("e002_outbox")
+                ),
+                &[&event.event_id],
+            )
+            .await?
+            .get(0);
+        assert!(delivered.is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn v01_worker_stop_ack_crash_rolls_back_and_retries_after_lease_expiry(
+    ) -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let schema = "e002_v01_worker_stop_restart";
+        let failing = V01PostgresStore::connect_with_fault_hook(&dsn, schema, |stage| {
+            stage == "after_worker_stop_state"
+        })
+        .await?;
+        failing.reset_for_testing().await?;
+        let now = 30_000_i64;
+        let (target_id, _, _) =
+            insert_cancellation_fixture(&failing, "tenant-a", Some("running"), now).await?;
+        failing
+            .consume_cancellation_commands("cancel-worker", 10, 30_000, now + 1)
+            .await?;
+        let first = failing
+            .claim_worker_stop_commands("worker-a", 10, 30_000, now + 2)
+            .await?
+            .into_iter()
+            .next()
+            .unwrap();
+        let generation = first.payload["payload"]["cancellation_generation"]
+            .as_i64()
+            .unwrap();
+        assert!(failing
+            .acknowledge_worker_stop(
+                &first.event_id,
+                "tenant-a",
+                &target_id,
+                generation,
+                "worker-a",
+                first.lease_token,
+                &Uuid::new_v4().to_string(),
+                now + 3,
+            )
+            .await
+            .is_err());
+        assert_eq!(
+            failing.job_state_for_testing("tenant-a", &target_id).await?,
+            Some("cancellation_requested".to_owned())
+        );
+        let rolled_back = failing.counts().await?;
+        assert_eq!((rolled_back.audit, rolled_back.worker_stop_acks), (1, 0));
+        let adapter = failing.adapters[0].as_ref();
+        let client = adapter.client.lock().await;
+        let delivered: Option<i64> = client
+            .query_one(
+                &format!(
+                    "SELECT delivered_at FROM {} WHERE event_id=$1::text::uuid",
+                    adapter.table("e002_outbox")
+                ),
+                &[&first.event_id],
+            )
+            .await?
+            .get(0);
+        assert!(delivered.is_none());
+        let command_state: String = client
+            .query_one(
+                &format!(
+                    "SELECT state FROM {} WHERE job_id=$1::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&first.job_id],
+            )
+            .await?
+            .get(0);
+        assert_eq!(command_state, "queued");
+        drop(client);
+
+        let restarted = V01PostgresStore::connect_with_schema(&dsn, schema, 1).await?;
+        let second = restarted
+            .claim_worker_stop_commands("worker-b", 10, 30_000, now + 31_003)
+            .await?
+            .into_iter()
+            .next()
+            .unwrap();
+        assert_eq!(second.event_id, first.event_id);
+        assert!(second.lease_token > first.lease_token);
+        let ack_id = Uuid::new_v4().to_string();
+        let accepted = restarted
+            .acknowledge_worker_stop(
+                &second.event_id,
+                "tenant-a",
+                &target_id,
+                generation,
+                "worker-b",
+                second.lease_token,
+                &ack_id,
+                now + 31_004,
+            )
+            .await?;
+        assert_eq!(accepted["target_state"], "cancelled");
+        assert_eq!(
+            restarted.job_state_for_testing("tenant-a", &target_id).await?,
+            Some("cancelled".to_owned())
+        );
+        let final_counts = restarted.counts().await?;
+        assert_eq!((final_counts.audit, final_counts.worker_stop_acks), (2, 1));
+        Ok(())
+    }
+
+
 }
