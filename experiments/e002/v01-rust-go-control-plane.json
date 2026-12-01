@@ -1,6 +1,6 @@
 {
   "spec_id": "agent-native.v0.1.rust-go.control-plane",
-  "spec_version": "1.0.0",
+  "spec_version": "1.1.0",
   "status": "proposed",
   "issue": 483,
   "metadata": {
@@ -11,7 +11,9 @@
       "experiments/e009/kernel.py"
     ],
     "decision_refs": [
-      "protocol-owner-decision-2026-11-30-issue-483"
+      "protocol-owner-decision-2026-11-30-issue-483",
+      "protocol-owner-decision-2026-12-01-idempotency-option-a",
+      "protocol-owner-decision-2026-12-01-project-sequence"
     ],
     "semantic_authority": "this_spec",
     "historical_sources_are_non_normative": true
@@ -59,7 +61,8 @@
       "principal_resolution",
       "authorization",
       "validation",
-      "handler_execution",
+      "idempotency_reservation_if_required",
+      "handler_execution_if_reservation_owner",
       "single_durable_audit",
       "response"
     ],
@@ -83,7 +86,9 @@
     },
     "scoring": false,
     "comparison": false,
-    "winner_selection": false
+    "winner_selection": false,
+    "idempotency_contract": "atomic_reservation_and_handler_execution_in_one_transaction",
+    "idempotency_replay_before_handler": true
   },
   "transport": {
     "protocol": "HTTP/1.1",
@@ -201,8 +206,28 @@
     },
     {
       "index": 5,
+      "stage": "idempotency_reservation",
+      "condition": "operation_declares_idempotency_key == true",
+      "inputs": [
+        "authenticated_tenant_id",
+        "operation_id",
+        "idempotency_key",
+        "canonical_request_digest"
+      ],
+      "outputs": [
+        "reservation_owner_or_replay_or_conflict",
+        "stored_result_if_replay"
+      ],
+      "effects": [
+        "insert_unique_idempotency_reservation_on_conflict_do_nothing"
+      ],
+      "transaction": "same_transaction_as_handler_effects_and_final_audit",
+      "timeout": "bounded_by_identical_pinned_run_config"
+    },
+    {
+      "index": 6,
       "stage": "handler_execution",
-      "condition": "validation_result == pass",
+      "condition": "validation_result == pass AND (idempotency_not_required OR reservation_owner == true)",
       "inputs": [
         "typed_inputs",
         "principal_id",
@@ -211,7 +236,8 @@
       ],
       "outputs": [
         "execution_outcome",
-        "handler_result_or_error"
+        "handler_result_or_error",
+        "handler_result_or_error_only_for_reservation_owner"
       ],
       "effects": [
         "declared_operation_effects_only"
@@ -219,7 +245,7 @@
       "timeout": "bounded_by_identical_pinned_run_config"
     },
     {
-      "index": 6,
+      "index": 7,
       "stage": "single_durable_audit",
       "inputs": [
         "final_request_state",
@@ -227,7 +253,8 @@
         "validation_result",
         "admission_outcome",
         "execution_outcome",
-        "http_status"
+        "http_status",
+        "idempotency_outcome"
       ],
       "outputs": [
         "audit_written_at",
@@ -240,7 +267,7 @@
       "timeout": "bounded_by_identical_pinned_run_config"
     },
     {
-      "index": 7,
+      "index": 8,
       "stage": "response",
       "condition": "audit_commit_receipt == committed",
       "inputs": [
@@ -275,7 +302,9 @@
       "rejected_parse",
       "rejected_principal",
       "rejected_authz",
-      "rejected_validation"
+      "rejected_validation",
+      "replayed",
+      "rejected_idempotency_conflict"
     ],
     "execution_outcome": [
       "not_executed",
@@ -291,7 +320,13 @@
     "execution_is_not_executed_unless_validation_passes_and_admission_is_admitted",
     "audit_written_at_is_non_null_only_after_durable_commit",
     "exactly_one_final_audit_record_per_request",
-    "no_intermediate_allow_or_deny_audit_record"
+    "no_intermediate_allow_or_deny_audit_record",
+    "idempotency_reservation_precedes_handler_execution",
+    "handler_executes_only_for_transaction_that_inserted_idempotency_reservation",
+    "idempotency_replay_returns_stored_result_without_handler_execution",
+    "same_key_different_request_digest_returns_409_without_handler_execution",
+    "idempotency_reservation_handler_effects_and_final_audit_commit_atomically",
+    "replay_request_gets_its_own_final_audit_record_without_repeating_business_effects"
   ],
   "audit_record_schema": {
     "schema_version": 1,
@@ -319,7 +354,9 @@
         "rejected_parse",
         "rejected_principal",
         "rejected_authz",
-        "rejected_validation"
+        "rejected_validation",
+        "replayed",
+        "rejected_idempotency_conflict"
       ],
       "execution_outcome": [
         "not_executed",
@@ -330,10 +367,11 @@
       "http_status": "integer",
       "audit_written_at": "rfc3339_utc_timestamp"
     },
-    "write_order": "after_validation_and_handler_outcome_before_http_response",
+    "write_order": "after_validation_and_handler_or_idempotency_replay_outcome_before_http_response",
     "durability": "database_commit_acknowledgement_required",
     "duplicate_records": "forbidden",
     "transactional_job_admission": [
+      "idempotency_reservation",
       "job",
       "outbox_event",
       "idempotency_result",
@@ -353,7 +391,8 @@
         "execution_error_code": "AUDIT_UNAVAILABLE"
       },
       "job_admission_effects": "rollback_entire_transaction"
-    }
+    },
+    "replay_audit": "one_final_audit_for_each_replay_request; no business mutation; no handler execution; replayed admission_outcome"
   },
   "outcomes": [
     {
@@ -426,6 +465,30 @@
       "http_status": 500,
       "error_code": "AUDIT_UNAVAILABLE",
       "audit_written_at": null
+    },
+    {
+      "case": "idempotency_replay",
+      "authz_decision": "allow",
+      "validation_result": "pass",
+      "admission_outcome": "replayed",
+      "execution_outcome": "not_executed",
+      "http_status": "original_operation_success_status",
+      "handler_invocations": 0,
+      "business_mutations": 0,
+      "returned_result": "stored_original_result",
+      "audit": "commit_one_final_audit_for_this_replay_request_before_response"
+    },
+    {
+      "case": "idempotency_key_reused_with_different_request",
+      "authz_decision": "allow",
+      "validation_result": "pass",
+      "admission_outcome": "rejected_idempotency_conflict",
+      "execution_outcome": "not_executed",
+      "http_status": 409,
+      "error_code": "CONFLICT",
+      "handler_invocations": 0,
+      "business_mutations": 0,
+      "audit": "commit_one_final_audit_for_this_request_before_response"
     }
   ],
   "operations": [
@@ -584,15 +647,20 @@
         "AUDIT_UNAVAILABLE": 500
       },
       "side_effect_order": [
-        "validate",
-        "create_item_and_audit_transaction",
+        "begin_transaction",
+        "reserve_idempotency_key_before_handler",
+        "if_replay_return_stored_result_without_handler",
+        "execute_handler_inside_same_transaction",
+        "persist_business_effects_and_final_audit_atomically",
         "commit",
         "respond"
       ],
       "state_transitions": [
-        "absent_to_created"
+        "absent_to_created",
+        "same_key_same_request_replays_stored_result_without_handler_execution",
+        "same_key_different_request_returns_409_without_handler_execution"
       ],
-      "cancellation": "rollback_before_commit; committed_result_replayed_by_same_idempotency_key",
+      "cancellation": "rollback_before_commit_including_idempotency_reservation_and_all_effects; committed_result_replayed_by_same_key",
       "timeout": {
         "deadline_source": "pinned_run_config_same_for_both_candidates",
         "on_deadline": "cancel_work_then_write_single_final_audit_if_process_alive",
@@ -711,16 +779,22 @@
         "AUDIT_UNAVAILABLE": 500
       },
       "side_effect_order": [
-        "insert_job_outbox_idempotency_and_final_audit_in_one_transaction",
+        "begin_transaction",
+        "reserve_idempotency_key_before_handler",
+        "if_replay_return_stored_result_without_handler",
+        "execute_handler_inside_same_transaction",
+        "persist_business_effects_and_final_audit_atomically",
         "commit",
         "respond"
       ],
       "state_transitions": [
         "absent_to_queued",
         "same_key_same_request_replays_original_job",
-        "same_key_different_request_returns_409"
+        "same_key_different_request_returns_409",
+        "same_key_same_request_replays_stored_result_without_handler_execution",
+        "same_key_different_request_returns_409_without_handler_execution"
       ],
-      "cancellation": "rollback_before_commit; committed_job_survives_client_disconnect",
+      "cancellation": "rollback_before_commit_including_idempotency_reservation_and_all_effects; committed_result_replayed_by_same_key",
       "timeout": {
         "deadline_source": "pinned_run_config_same_for_both_candidates",
         "on_deadline": "cancel_work_then_write_single_final_audit_if_process_alive",
@@ -919,7 +993,11 @@
       "no_success_without_audit_commit",
       "no_duplicate_final_audit",
       "job_outbox_idempotency_and_audit_are_atomic",
-      "no_job_execution_before_durable_job_commit"
+      "no_job_execution_before_durable_job_commit",
+      "idempotency_reservation_precedes_handler_execution",
+      "same_key_replay_never_executes_handler",
+      "same_key_different_digest_returns_409_without_handler",
+      "idempotency_reservation_handler_effects_outbox_result_and_final_audit_are_one_transaction"
     ]
   },
   "conformance": {
@@ -945,7 +1023,12 @@
       "job_outbox_idempotency_and_audit_commit_atomically",
       "same_idempotency_key_same_request_replays_original_result",
       "same_idempotency_key_different_request_returns_409",
-      "rust_and_go_have_identical_observable_http_and_durable_state"
+      "rust_and_go_have_identical_observable_http_and_durable_state",
+      "same_key_duplicate_request_does_not_invoke_handler_twice",
+      "idempotency_reservation_is_serialized_across_database_connections",
+      "idempotency_owner_crash_before_commit_rolls_back_reservation_and_effects",
+      "retry_after_commit_before_response_returns_stored_result_without_handler_execution",
+      "replay_request_has_one_final_audit_and_no_business_mutation"
     ],
     "stop_conditions": [
       "any_conformance_failure",
@@ -1004,6 +1087,79 @@
     "issue_480": "not_a_prerequisite",
     "issue_484": "blocked_until_issue_483_is_accepted_and_merged",
     "decision_record_update": "forbidden_until_issue_484_is_complete_and_merged"
+  },
+  "idempotency_execution": {
+    "required_for_operations": [
+      "create_item",
+      "submit_rebuild"
+    ],
+    "key_scope": [
+      "authenticated_tenant_id",
+      "operation_id",
+      "idempotency_key"
+    ],
+    "request_identity": "canonical_request_digest",
+    "reservation": {
+      "transaction": "postgresql_transaction",
+      "statement_semantics": "INSERT idempotency reservation ON CONFLICT DO NOTHING",
+      "unique_constraint": [
+        "authenticated_tenant_id",
+        "operation_id",
+        "idempotency_key"
+      ],
+      "owner": "transaction_that_inserted_the_reservation",
+      "duplicate": "transaction_that_did_not_insert_and_reads_the_committed_row",
+      "concurrency": "unique_constraint_serializes_same-key_requests_across_connections_and_processes",
+      "isolation_requirement": "after_conflict_read_stored_row_in_a_fresh_statement_snapshot"
+    },
+    "owner_path": {
+      "order": [
+        "reserve_key",
+        "execute_handler_callback_inside_same_transaction",
+        "persist_business_effects",
+        "persist_outbox_if_applicable",
+        "persist_stored_result",
+        "persist_one_final_audit",
+        "commit",
+        "respond"
+      ],
+      "handler_invocations": 1,
+      "atomic_commit": [
+        "idempotency_reservation",
+        "business_effects",
+        "outbox_event_if_applicable",
+        "stored_result",
+        "final_audit"
+      ],
+      "handler_effects": "transaction-bound database effects only; no non-transactional external side effects",
+      "rollback": "handler_error_or_any_precommit_failure_rolls_back_reservation_and_all_transactional_effects"
+    },
+    "replay_path": {
+      "order": [
+        "observe_conflict_on_unique_reservation",
+        "read_committed_idempotency_row",
+        "compare_canonical_request_digest",
+        "persist_replay_request_final_audit",
+        "commit",
+        "return_stored_original_result"
+      ],
+      "same_digest": "return_original_result_without_handler_execution_or_business_mutation",
+      "different_digest": "return_409_CONFLICT_without_handler_execution_or_business_mutation; commit_one_final_audit_for_conflict_request",
+      "handler_invocations": 0,
+      "business_mutations": 0,
+      "audit": "one_final_audit_for_each replay or conflict request; no duplicate original audit"
+    },
+    "crash_recovery": {
+      "before_commit": "reservation_and_all_transactional_effects_rollback; waiting_duplicate_may_become_owner",
+      "after_commit_before_response": "stored_result_and_effects_remain_durable; retry_replays_without_handler_execution"
+    },
+    "forbidden_implementations": [
+      "idempotency_lookup_in_a_transaction_that_ends_before_handler_execution",
+      "handler_execution_before_idempotency_reservation",
+      "check_then_act_without_database_serialization",
+      "process_local_lock_as_the_only_same_key_concurrency_control",
+      "non_transactional_external_side_effects_inside_handler_callback"
+    ],
+    "cross_candidate_requirement": "Rust and Go implement identical observable reservation, replay, conflict, rollback, crash-recovery, and audit semantics"
   }
 }
-
