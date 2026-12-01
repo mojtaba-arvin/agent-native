@@ -703,7 +703,7 @@ mod tests {
 
     struct Handler(Result<HandlerResult, &'static str>);
     impl RequestHandler for Handler {
-        fn execute(&self, _: &str, _: &BTreeMap<String, String>, _: &Principal, _: Value) -> Result<HandlerResult, &'static str> { self.0.clone() }
+        fn execute(&self, _: &str, _: &BTreeMap<String, String>, _: &Principal, _: Option<&str>, _: Value) -> Result<HandlerResult, &'static str> { self.0.clone() }
     }
 
     struct CountingHandler(Arc<AtomicUsize>);
