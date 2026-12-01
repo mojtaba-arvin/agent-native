@@ -926,15 +926,34 @@ mod tests {
             .unwrap()
             .as_millis() as i64
             + 1;
-        let running_outcomes = store
-            .consume_cancellation_commands("gate5-worker", 10, 30_000, now_millis)
+        let stop_commands = store
+            .claim_worker_stop_commands("tenant-a", "worker-a", 10, 30_000, now_millis)
             .await
             .unwrap();
-        assert_eq!(running_outcomes.len(), 1);
+        assert_eq!(stop_commands.len(), 1);
+        assert_eq!(stop_commands[0].operation_id, "jobs.stop");
+        assert_eq!(stop_commands[0].payload["payload"]["job_id"], running_job);
+        assert_eq!(stop_commands[0].payload["payload"]["cancellation_generation"], 1);
         assert_eq!(
             store.job_state_for_testing("tenant-a", &running_job).await.unwrap(),
             Some("cancellation_requested".to_owned())
         );
+        let outbox_after_first_cancel = store.counts().await.unwrap().outbox;
+        let (repeat_status, repeat_raw) = request_status_to(
+            Arc::clone(&dependencies),
+            "POST",
+            &running_path,
+            Some(&cancel_token),
+            None,
+            "{}",
+        )
+        .await;
+        assert_eq!(repeat_status, 200, "{repeat_raw}");
+        let repeat_body: Value =
+            serde_json::from_str(repeat_raw.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
+        assert_eq!(repeat_body["data"]["cancellation_generation"], 1);
+        assert_eq!(repeat_body["data"]["state"], "cancellation_requested");
+        assert_eq!(store.counts().await.unwrap().outbox, outbox_after_first_cancel);
 
         let requested_job = create_job(
             Arc::clone(&dependencies),
