@@ -572,7 +572,8 @@ impl PostgresAdapter {
                     )
                     .await?;
                     self.fault("after_idempotency")?;
-                    if let Some(data) = response_body.get_mut("data").and_then(Value::as_object_mut) {
+                    if let Some(data) = response_body.get_mut("data").and_then(Value::as_object_mut)
+                    {
                         data.insert("id".to_owned(), Value::String(item_id));
                         data.insert("job_id".to_owned(), Value::String(job_id));
                         data.insert("state".to_owned(), Value::String("queued".to_owned()));
