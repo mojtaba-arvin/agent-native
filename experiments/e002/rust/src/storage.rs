@@ -715,15 +715,13 @@ impl PostgresAdapter {
                     return Ok(None);
                 };
                 let row = client.query_opt(
-                    &format!("SELECT item_id::text,name,description,created_at FROM {} WHERE tenant_id=$1 AND item_id=$2::text::uuid", self.table("e002_v01_items")),
+                    &format!("SELECT item_id::text,name FROM {} WHERE tenant_id=$1 AND item_id=$2::text::uuid", self.table("e002_v01_items")),
                     &[&tenant_id, &item_id],
                 ).await?;
                 row.map(|row| {
                     Ok(json!({
                         "id": row.get::<_, String>(0),
-                        "name": row.get::<_, String>(1),
-                        "description": row.get::<_, Option<String>>(2),
-                        "created_at": row.get::<_, i64>(3)
+                        "name": row.get::<_, String>(1)
                     }))
                 })
                 .transpose()
@@ -733,7 +731,7 @@ impl PostgresAdapter {
                     return Ok(None);
                 };
                 let row = client.query_opt(
-                    &format!("SELECT item_id::text,name,description,created_at FROM {} WHERE tenant_id=$1 AND name=$2 ORDER BY created_at,item_id LIMIT 1", self.table("e002_v01_items")),
+                    &format!("SELECT item_id::text,name FROM {} WHERE tenant_id=$1 AND name=$2 ORDER BY created_at,item_id LIMIT 1", self.table("e002_v01_items")),
                     &[&tenant_id, &name],
                 ).await?;
                 row.map(|row| {
@@ -754,17 +752,13 @@ impl PostgresAdapter {
                     return Ok(None);
                 };
                 let row = client.query_opt(
-                    &format!("SELECT job_id::text,operation_id,state,payload_json,created_at FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid", self.table("e002_jobs")),
+                    &format!("SELECT job_id::text,state FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid", self.table("e002_jobs")),
                     &[&tenant_id, &job_id],
                 ).await?;
                 row.map(|row| {
-                    let payload: String = row.get(3);
                     Ok(json!({
                         "id": row.get::<_, String>(0),
-                        "operation": row.get::<_, String>(1),
-                        "state": row.get::<_, String>(2),
-                        "payload": serde_json::from_str::<Value>(&payload)?,
-                        "created_at": row.get::<_, i64>(4)
+                        "state": row.get::<_, String>(1)
                     }))
                 })
                 .transpose()
