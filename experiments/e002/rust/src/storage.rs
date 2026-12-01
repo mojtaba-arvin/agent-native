@@ -1188,6 +1188,7 @@ fn canonical_hash(value: &Value) -> StorageResult<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::v01::RequestState;
     use std::{
         process::Command,
         sync::atomic::{AtomicBool, Ordering},
@@ -1982,9 +1983,11 @@ mod tests {
                 let request_id = format!("00000000-0000-4000-8000-{index:012x}");
                 let mut commit = v01_lifecycle_commit();
                 commit.record.state.request_id = request_id;
+                let mut replay_record = v01_replay_record();
+                replay_record.state.request_id = format!("00000000-0000-4000-8001-{index:012x}");
                 store.execute_idempotent(
                     &v01_scope(),
-                    &v01_replay_record(),
+                    &replay_record,
                     &v01_conflict_record(),
                     Box::new(move || {
                         calls.fetch_add(1, Ordering::SeqCst);
