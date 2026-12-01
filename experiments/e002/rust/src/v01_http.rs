@@ -711,7 +711,7 @@ mod tests {
             V01PostgresStore::connect_with_fault_hook(
                 &dsn,
                 "e002_v01_http_rollback",
-                |stage| stage == "after_v01_audit",
+                |stage| stage == "after_cancellation_audit",
             )
             .await
             .unwrap(),
@@ -1009,7 +1009,7 @@ mod tests {
             "after_cancellation_target_update",
             "after_cancellation_command_job",
             "after_cancellation_outbox",
-            "after_v01_audit",
+            "after_cancellation_audit",
         ]
         .iter()
         .enumerate()
