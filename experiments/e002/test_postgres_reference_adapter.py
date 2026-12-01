@@ -17,6 +17,7 @@ except ImportError:
 
 if psycopg is not None:
     from postgres_reference_adapter import PostgresReferenceAdapter
+from lifecycle_evidence import record as record_lifecycle_evidence
 else:
     PostgresReferenceAdapter = None
 
@@ -30,6 +31,34 @@ class PostgresReferenceAdapterTests(unittest.TestCase):
         self.dsn = os.environ["AGENT_NATIVE_E002_POSTGRES_DSN"]
         self.adapter = PostgresReferenceAdapter(self.dsn)
         self.adapter.reset()
+        self.test_name = "reference." + self.id().rsplit(".", 1)[-1]
+        self.metadata = self.adapter.metadata()
+        self.postgres_version = self.metadata["engine_version"]
+        self.record("test_started", {"fixture": "e002-postgres-reference-adapter"})
+
+    def record(self, stage, details):
+        record_lifecycle_evidence(
+            self.test_name,
+            "public",
+            self.postgres_version,
+            stage,
+            details,
+        )
+
+    def tearDown(self):
+        outcome = getattr(self, "_outcome", None)
+        failed = outcome is not None and not outcome.success
+        try:
+            counts = self.adapter.recover()
+        except Exception as error:  # evidence should preserve teardown failures too
+            counts = {"recover_error": type(error).__name__}
+            failed = True
+        self.record("test_finished", {
+            "status": "failed" if failed else "passed",
+            "recovery_counts": counts,
+            "engine": self.metadata["engine"],
+            "engine_version": self.postgres_version,
+        })
 
     def audit(self, request_id, operation="jobs.create"):
         return {"request_id": request_id, "operation_id": operation, "created_at": 100}
@@ -49,7 +78,8 @@ class PostgresReferenceAdapterTests(unittest.TestCase):
         self.assertEqual(self.adapter.read_job(outcome["job_id"])["state"], "queued")
         self.assertIsNotNone(self.adapter.read_outbox_for_job(outcome["job_id"]))
         self.assertEqual(self.adapter.lookup_idempotency("tenant-a", "jobs.create", "key-1")["outcome"], outcome)
-        self.assertEqual(self.adapter.recover(), {
+        counts = self.adapter.recover()
+        self.assertEqual(counts, {
             "e002_jobs": 1, "e002_outbox": 1,
             "e002_idempotency_records": 1, "e002_audit": 1,
         })
@@ -59,6 +89,20 @@ class PostgresReferenceAdapterTests(unittest.TestCase):
         self.assertEqual(metadata["fsync"], "on")
         self.assertEqual(metadata["synchronous_commit"], "on")
         self.assertEqual(metadata["canonicalization_version"], "json-sort-keys-compact-utf8-v1")
+        outbox = self.adapter.read_outbox_for_job(outcome["job_id"])
+        idempotency = self.adapter.lookup_idempotency("tenant-a", "jobs.create", "key-1")
+        self.record("job_admission_and_read", {
+            "admission_status": status,
+            "job_id": outcome["job_id"],
+            "job_state": self.adapter.read_job(outcome["job_id"])["state"],
+            "outbox_event_id": str(outbox["event_id"]),
+            "idempotency_outcome": idempotency["outcome"]["state"],
+            "recovery_counts": counts,
+            "engine": metadata["engine"],
+            "engine_version": metadata["engine_version"],
+            "fsync": metadata["fsync"],
+            "synchronous_commit": metadata["synchronous_commit"],
+        })
 
     def test_failure_after_each_precommit_write_rolls_back_all_records(self):
         for stage in ("after_job", "after_outbox", "after_idempotency", "after_audit"):
@@ -72,9 +116,14 @@ class PostgresReferenceAdapterTests(unittest.TestCase):
                 faulty = PostgresReferenceAdapter(self.dsn, _fault_hook=fail)
                 with self.assertRaisesRegex(OSError, "injected"):
                     self.admit(adapter=faulty, request_id=f"fault-{stage}")
-                self.assertEqual(self.adapter.recover(), {
+                counts = self.adapter.recover()
+                self.assertEqual(counts, {
                     "e002_jobs": 0, "e002_outbox": 0,
                     "e002_idempotency_records": 0, "e002_audit": 0,
+                })
+                self.record("precommit_rollback", {
+                    "fault_point": stage,
+                    "rollback_counts": counts,
                 })
 
     def test_sigkill_after_commit_before_response_reconciles(self):
@@ -98,6 +147,7 @@ adapter.admit_job(
 """
         env = dict(os.environ)
         env["PYTHONPATH"] = str(Path(__file__).parent)
+        marker_observed = False
         with tempfile.TemporaryDirectory() as directory:
             marker = Path(directory) / "committed.marker"
             process = subprocess.Popen(
@@ -114,12 +164,21 @@ adapter.admit_job(
                 self.fail("child did not reach post-commit pause: " + stdout + stderr)
             process.send_signal(signal.SIGKILL)
             self.assertEqual(process.wait(timeout=10), -signal.SIGKILL)
+            marker_observed = marker.exists()
         status, outcome = self.admit(request_id="retry-after-process-crash")
         self.assertEqual(status, "replayed")
         self.assertEqual(outcome["state"], "queued")
-        self.assertEqual(self.adapter.recover(), {
+        counts = self.adapter.recover()
+        self.assertEqual(counts, {
             "e002_jobs": 1, "e002_outbox": 1,
             "e002_idempotency_records": 1, "e002_audit": 2,
+        })
+        self.record("post_commit_process_crash_and_replay", {
+            "child_signal": "SIGKILL",
+            "commit_marker_observed": marker_observed,
+            "retry_status": status,
+            "replayed_state": outcome["state"],
+            "recovery_counts": counts,
         })
 
     def test_same_key_replay_conflict_and_tenant_operation_scope(self):
@@ -134,7 +193,16 @@ adapter.admit_job(
         self.assertEqual(conflict[0], "conflict")
         self.assertEqual(other_tenant[0], "created")
         self.assertEqual(other_operation[0], "created")
-        self.assertEqual(self.adapter.recover()["e002_jobs"], 3)
+        counts = self.adapter.recover()
+        self.assertEqual(counts["e002_jobs"], 3)
+        self.record("same_key_replay_conflict_scope", {
+            "first_status": first[0],
+            "replay_status": replay[0],
+            "conflict_status": conflict[0],
+            "other_tenant_status": other_tenant[0],
+            "other_operation_status": other_operation[0],
+            "job_count": counts["e002_jobs"],
+        })
 
     def test_32_concurrent_same_hash_submissions_have_one_winner(self):
         def submit(index):
@@ -146,7 +214,14 @@ adapter.admit_job(
         self.assertEqual(sum(status == "replayed" for status, _ in results), 31)
         self.assertEqual(len({outcome["job_id"] for _, outcome in results}), 1)
         self.assertEqual(self.adapter.recover()["e002_jobs"], 1)
-        self.assertEqual(self.adapter.recover()["e002_audit"], 32)
+        counts = self.adapter.recover()
+        self.assertEqual(counts["e002_audit"], 32)
+        self.record("concurrent_same_hash", {
+            "created": sum(status == "created" for status, _ in results),
+            "replayed": sum(status == "replayed" for status, _ in results),
+            "distinct_job_ids": len({outcome["job_id"] for _, outcome in results}),
+            "audit_count": counts["e002_audit"],
+        })
 
     def test_32_concurrent_different_hashes_have_one_winner(self):
         def submit(index):
@@ -157,7 +232,13 @@ adapter.admit_job(
         self.assertEqual(sum(status == "created" for status, _ in results), 1)
         self.assertEqual(sum(status == "conflict" for status, _ in results), 31)
         self.assertEqual(self.adapter.recover()["e002_jobs"], 1)
-        self.assertEqual(self.adapter.recover()["e002_audit"], 32)
+        counts = self.adapter.recover()
+        self.assertEqual(counts["e002_audit"], 32)
+        self.record("concurrent_different_hashes", {
+            "created": sum(status == "created" for status, _ in results),
+            "conflicts": sum(status == "conflict" for status, _ in results),
+            "audit_count": counts["e002_audit"],
+        })
 
     def test_audit_storage_outage_fails_closed(self):
         with self.adapter._connect() as db:
@@ -174,10 +255,12 @@ adapter.admit_job(
         try:
             with self.assertRaisesRegex(psycopg.Error, "audit_unavailable"):
                 self.admit()
-            self.assertEqual(self.adapter.recover(), {
+            counts = self.adapter.recover()
+            self.assertEqual(counts, {
                 "e002_jobs": 0, "e002_outbox": 0,
                 "e002_idempotency_records": 0, "e002_audit": 0,
             })
+            self.record("audit_outage_fail_closed", {"rollback_counts": counts})
         finally:
             with self.adapter._connect() as db:
                 db.execute("DROP TRIGGER IF EXISTS e002_reject_audit_insert ON e002_audit")
@@ -217,6 +300,15 @@ adapter.admit_job(
         self.assertEqual(self.adapter.claim_outbox(
             consumer="relay-c", limit=1, lease_seconds=5, now=108
         ), [])
+        self.record("outbox_lease_expiry_and_fencing", {
+            "first_owner": first[0]["lease_owner"],
+            "first_lease_token": first[0]["lease_token"],
+            "second_owner": second[0]["lease_owner"],
+            "second_lease_token": second[0]["lease_token"],
+            "stale_ack_accepted": False,
+            "current_ack_accepted": True,
+            "event_id": str(second[0]["event_id"]),
+        })
 
 
     def test_t06_http_conformance_on_postgres(self):
@@ -263,6 +355,11 @@ adapter.admit_job(
         self.assertIn("Ran 14 tests", output)
         self.assertIn("OK", output)
         self.assertNotIn("skipped=", output)
+        self.record("postgres_http_conformance", {
+            "return_code": completed.returncode,
+            "ran_14_tests": "Ran 14 tests" in output,
+            "all_tests_passed": "OK" in output,
+        })
         if completed.stdout:
             print(completed.stdout, end="")
         if completed.stderr:
