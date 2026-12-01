@@ -886,6 +886,7 @@ mod tests {
         let dsn =
             std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").map_err(|_| invalid("missing DSN"))?;
         for (i, stage) in [
+            "after_reservation",
             "after_job",
             "after_outbox",
             "after_idempotency",
@@ -912,6 +913,12 @@ mod tests {
                 (0, 0, 0, 0),
                 "fault at {stage}"
             );
+            let client = a.client.lock().await;
+            let reservation_count: i64 = client.query_one(
+                &format!("SELECT COUNT(*) FROM {}", a.table("e002_idempotency_reservations")),
+                &[],
+            ).await?.get(0);
+            assert_eq!(reservation_count, 0, "reservation must roll back at {stage}");
         }
         Ok(())
     }
