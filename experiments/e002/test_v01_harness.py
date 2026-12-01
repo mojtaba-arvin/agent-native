@@ -135,6 +135,7 @@ class V01ConformanceTests(unittest.TestCase):
 
     def test_idempotency_replay_skips_handler_but_commits_its_own_audit(self):
         observation = self.valid_observation()
+        observation["state"]["validation_result"] = "pass"
         observation["state"]["admission_outcome"] = "replayed"
         observation["state"]["execution_outcome"] = "not_executed"
         observation["stage_events"] = [
@@ -167,6 +168,7 @@ class V01ConformanceTests(unittest.TestCase):
 
     def test_audit_failure_is_valid_only_without_durable_record_or_response(self):
         observation = self.valid_observation()
+        observation["state"]["validation_result"] = "pass"
         observation["state"]["execution_outcome"] = "failed"
         observation["state"]["audit_written_at"] = None
         observation["stage_events"] = [
@@ -180,6 +182,7 @@ class V01ConformanceTests(unittest.TestCase):
 
     def test_audit_failure_cannot_send_success_response(self):
         observation = self.valid_observation()
+        observation["state"]["validation_result"] = "pass"
         observation["state"]["audit_written_at"] = None
         observation["audit_records"] = []
         observation["audit_commit_acknowledged"] = False
