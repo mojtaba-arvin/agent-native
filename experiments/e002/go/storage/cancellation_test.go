@@ -185,7 +185,9 @@ func TestCancellationPostCommitAmbiguityReplaysCommittedGeneration(t *testing.T)
 	jobID:=runningTestJob(t,adapter,"post-commit-cancel")
 	request:=CancellationRequest{TenantID:"tenant-a",JobID:jobID,IdempotencyKey:"post-commit-key",AuditEvent:AuditEvent{RequestID:"post-commit-request",CreatedAt:900}}
 	if _,err:=adapter.RequestCancellation(ctx,request);!errors.Is(err,injected){t.Fatalf("expected ambiguous post-commit error, got %v",err)}
-	replayed,err:=adapter.RequestCancellation(ctx,request)
+	retry:=request
+	retry.AuditEvent.RequestID="post-commit-retry"
+	replayed,err:=adapter.RequestCancellation(ctx,retry)
 	if err!=nil||!replayed.Replayed||replayed.CancellationGeneration!=1||replayed.StopEventID==""{t.Fatalf("committed request did not replay: %+v %v",replayed,err)}
 	var events int
 	if err:=adapter.db.QueryRowContext(ctx,"SELECT COUNT(*) FROM "+adapter.table("e002_v01_stop_outbox")+" WHERE tenant_id=$1 AND job_id=$2::uuid",request.TenantID,jobID).Scan(&events);err!=nil||events!=1{t.Fatalf("post-commit retry duplicated stop command: events=%d err=%v",events,err)}
