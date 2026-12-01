@@ -2636,6 +2636,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn v01_cancellation_consumer_never_mutates_a_cross_tenant_target() -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let store =
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_cancel_tenant_isolation", 1)
+                .await?;
+        store.reset_for_testing().await?;
+        let adapter = store.adapters[0].as_ref();
+        let target_id = Uuid::new_v4().to_string();
+        let command_id = Uuid::new_v4().to_string();
+        let event_id = Uuid::new_v4().to_string();
+        let now = 4_000_i64;
+        let mut client = adapter.client.lock().await;
+        let tx = client.transaction().await?;
+        tx.execute(
+            &format!(
+                "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,'tenant-b','jobs.submit','{{}}','queued',$2)",
+                adapter.table("e002_jobs")
+            ),
+            &[&target_id, &now],
+        )
+        .await?;
+        let command_payload = encode_json(&json!({"job_id":target_id}))?;
+        let outbox_payload = encode_json(&json!({
+            "topic":"jobs.cancel",
+            "payload":{"job_id":target_id}
+        }))?;
+        tx.execute(
+            &format!(
+                "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,'tenant-a','jobs.cancel',$2,'queued',$3)",
+                adapter.table("e002_jobs")
+            ),
+            &[&command_id, &command_payload, &now],
+        )
+        .await?;
+        tx.execute(
+            &format!(
+                "INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,'tenant-a','jobs.cancel',$2::text::uuid,$3,$4)",
+                adapter.table("e002_outbox")
+            ),
+            &[&event_id, &command_id, &outbox_payload, &now],
+        )
+        .await?;
+        tx.commit().await?;
+        drop(client);
+
+        let outcomes = store
+            .consume_cancellation_commands("tenant-a-worker", 10, 30_000, now + 1)
+            .await?;
+        assert_eq!(outcomes.len(), 1);
+        assert_eq!(outcomes[0]["http_status"], 404);
+        assert_eq!(outcomes[0]["target_state"], Value::Null);
+        assert_eq!(
+            store.job_state_for_testing("tenant-b", &target_id).await?,
+            Some("queued".to_owned())
+        );
+        let counts = store.counts().await?;
+        assert_eq!((counts.audit, counts.consumed_events, counts.consumer_effects), (1, 1, 1));
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn v01_cancellation_consumer_crash_before_ack_rolls_back_and_retries_after_restart(
     ) -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
