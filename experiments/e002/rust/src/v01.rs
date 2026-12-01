@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use async_trait::async_trait;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -139,11 +140,12 @@ pub trait RequestHandler: Send + Sync {
     ) -> Result<HandlerResult, &'static str>;
 }
 
+#[async_trait]
 pub trait DurableStore: Send + Sync {
     /// Atomically persist exactly one final audit record and any supplied
     /// durable effect. For JobAdmission this includes job, outbox,
     /// idempotency result, and audit in the same database transaction.
-    fn commit_final(
+    async fn commit_final(
         &self,
         record: &FinalAuditRecord,
         effect: Option<&DurableEffect>,
@@ -294,7 +296,7 @@ impl<'a> UniqueJsonScanner<'a> {
     }
 }
 
-pub fn process_request(
+pub async fn process_request(
     request: RawRequest,
     resolver: &dyn PrincipalResolver,
     authorizer: &dyn Authorizer,
@@ -323,7 +325,7 @@ pub fn process_request(
             response_body = serde_json::json!({"error":{"code":code}});
             state.admission_outcome = "rejected_parse";
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store);
+                response_status, response_body, effect, store).await;
         }
     };
 
@@ -335,14 +337,14 @@ pub fn process_request(
             response_status = 401;
             response_body = serde_json::json!({"error":{"code":"UNAUTHENTICATED"}});
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store);
+                response_status, response_body, effect, store).await;
         }
         Err(()) => {
             state.admission_outcome = "rejected_principal";
             response_status = 503;
             response_body = serde_json::json!({"error":{"code":"IDENTITY_UNAVAILABLE"}});
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store);
+                response_status, response_body, effect, store).await;
         }
     };
     state.principal_id = Some(principal.principal_id.clone());
@@ -361,7 +363,7 @@ pub fn process_request(
             response_status = 403;
             response_body = serde_json::json!({"error":{"code":"FORBIDDEN"}});
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store);
+                response_status, response_body, effect, store).await;
         }
         Authorization::Error => {
             state.authz_decision = "error";
@@ -370,7 +372,7 @@ pub fn process_request(
             response_status = 503;
             response_body = serde_json::json!({"error":{"code":"AUTHORIZATION_UNAVAILABLE"}});
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store);
+                response_status, response_body, effect, store).await;
         }
     }
 
@@ -387,7 +389,7 @@ pub fn process_request(
             response_status = 400;
             response_body = serde_json::json!({"error":{"code":code}});
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store);
+                response_status, response_body, effect, store).await;
         }
     };
 
@@ -409,10 +411,10 @@ pub fn process_request(
     }
 
     finalize(state, stages, authz_reason, validation_error, execution_error,
-        response_status, response_body, effect, store)
+        response_status, response_body, effect, store).await
 }
 
-fn finalize(
+async fn finalize(
     mut state: RequestState,
     mut stages: Vec<&'static str>,
     authz_reason: Option<String>,
@@ -431,7 +433,7 @@ fn finalize(
         execution_error_code: execution_error.clone(),
         http_status: response_status,
     };
-    let committed_at = match store.commit_final(&record, effect.as_ref()) {
+    let committed_at = match store.commit_final(&record, effect.as_ref()).await {
         Ok(timestamp) => timestamp,
         Err(()) => {
         if state.validation_result == "pass" {
@@ -482,8 +484,9 @@ mod tests {
         effects: Mutex<Vec<Option<DurableEffect>>>,
         fail: bool,
     }
+    #[async_trait]
     impl DurableStore for Store {
-        fn commit_final(&self, record: &FinalAuditRecord, effect: Option<&DurableEffect>) -> Result<String, ()> {
+        async fn commit_final(&self, record: &FinalAuditRecord, effect: Option<&DurableEffect>) -> Result<String, ()> {
             if self.fail { return Err(()); }
             self.records.lock().unwrap().push(record.clone());
             self.effects.lock().unwrap().push(effect.cloned());
@@ -510,11 +513,11 @@ mod tests {
         Handler(Ok(HandlerResult { data: serde_json::json!({"id":"item-1"}), status:201, durable_effect:None }))
     }
 
-    #[test]
-    fn authz_deny_skips_validation_and_commits_one_final_audit() {
+    #[tokio::test]
+    async fn authz_deny_skips_validation_and_commits_one_final_audit() {
         let store = Store::default();
         let response = process_request(req(br#"{"name":"x"}"#), &Resolver(Some(principal())),
-            &Policy(Authorization::Deny), &Validator(Ok(Value::Null)), &handler(), &store);
+            &Policy(Authorization::Deny), &Validator(Ok(Value::Null)), &handler(), &store).await;
         assert_eq!(response.status, 403);
         assert_eq!(response.state.authz_decision, "deny");
         assert_eq!(response.state.validation_result, "skipped");
@@ -523,11 +526,11 @@ mod tests {
         assert_eq!(store.records.lock().unwrap().len(), 1);
     }
 
-    #[test]
-    fn authorization_allow_validation_failure_is_a_valid_rejected_state() {
+    #[tokio::test]
+    async fn authorization_allow_validation_failure_is_a_valid_rejected_state() {
         let store = Store::default();
         let response = process_request(req(br#"{"name":""}"#), &Resolver(Some(principal())),
-            &Policy(Authorization::Allow), &Validator(Err("INVALID_INPUT")), &handler(), &store);
+            &Policy(Authorization::Allow), &Validator(Err("INVALID_INPUT")), &handler(), &store).await;
         assert_eq!(response.status, 400);
         assert_eq!(response.state.authz_decision, "allow");
         assert_eq!(response.state.validation_result, "fail");
@@ -535,30 +538,30 @@ mod tests {
         assert_eq!(response.state.execution_outcome, "not_executed");
     }
 
-    #[test]
-    fn missing_principal_never_evaluates_authorization_or_validation() {
+    #[tokio::test]
+    async fn missing_principal_never_evaluates_authorization_or_validation() {
         let store = Store::default();
         let response = process_request(req(br#"{"name":"x"}"#), &Resolver(None),
-            &Policy(Authorization::Allow), &Validator(Ok(Value::Null)), &handler(), &store);
+            &Policy(Authorization::Allow), &Validator(Ok(Value::Null)), &handler(), &store).await;
         assert_eq!(response.status, 401);
         assert_eq!(response.state.authz_decision, "not_evaluated");
         assert_eq!(response.state.validation_result, "skipped");
         assert_eq!(response.state.admission_outcome, "rejected_principal");
     }
 
-    #[test]
-    fn parse_failure_is_audited_once_without_identity_or_validation() {
+    #[tokio::test]
+    async fn parse_failure_is_audited_once_without_identity_or_validation() {
         let store = Store::default();
         let response = process_request(req(br#"{"name":"x","name":"y"}"#), &Resolver(Some(principal())),
-            &Policy(Authorization::Allow), &Validator(Ok(Value::Null)), &handler(), &store);
+            &Policy(Authorization::Allow), &Validator(Ok(Value::Null)), &handler(), &store).await;
         assert_eq!(response.status, 400);
         assert_eq!(response.state.admission_outcome, "rejected_parse");
         assert_eq!(store.records.lock().unwrap().len(), 1);
         assert_eq!(response.state.validation_result, "skipped");
     }
 
-    #[test]
-    fn durable_effect_is_submitted_with_the_single_final_audit() {
+    #[tokio::test]
+    async fn durable_effect_is_submitted_with_the_single_final_audit() {
         let store = Store::default();
         let effect = DurableEffect::JobAdmission {
             tenant_id: "tenant-1".to_owned(),
@@ -573,19 +576,19 @@ mod tests {
         }));
         let response = process_request(req(br#"{"name":"x"}"#), &Resolver(Some(principal())),
             &Policy(Authorization::Allow), &Validator(Ok(serde_json::json!({"name":"x"}))),
-            &handler, &store);
+            &handler, &store).await;
         assert_eq!(response.status, 202);
         assert_eq!(store.records.lock().unwrap().len(), 1);
         assert_eq!(store.effects.lock().unwrap()[0], Some(effect));
         assert_eq!(response.stage_events.last(), Some(&"response"));
     }
 
-    #[test]
-    fn audit_failure_never_returns_success_or_sets_audit_timestamp() {
+    #[tokio::test]
+    async fn audit_failure_never_returns_success_or_sets_audit_timestamp() {
         let store = Store { fail:true, ..Store::default() };
         let response = process_request(req(br#"{"name":"x"}"#), &Resolver(Some(principal())),
             &Policy(Authorization::Allow), &Validator(Ok(serde_json::json!({"name":"x"}))),
-            &handler(), &store);
+            &handler(), &store).await;
         assert_eq!(response.status, 500);
         assert_eq!(response.body["error"]["code"], "AUDIT_UNAVAILABLE");
         assert_eq!(response.state.audit_written_at, None);

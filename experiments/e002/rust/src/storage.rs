@@ -22,6 +22,24 @@ pub struct AuditEvent {
     pub outcome: Value,
     pub created_at: i64,
 }
+/// Canonical v0.1 final-audit record, separate from the legacy E-002 event.
+#[derive(Debug, Clone)]
+pub struct V01AuditEvent {
+    pub request_id: String,
+    pub principal_id: Option<String>,
+    pub tenant_id: Option<String>,
+    pub route: Option<String>,
+    pub method: Option<String>,
+    pub authz_decision: String,
+    pub authz_reason_code: Option<String>,
+    pub validation_result: String,
+    pub validation_error_code: Option<String>,
+    pub admission_outcome: String,
+    pub execution_outcome: String,
+    pub execution_error_code: Option<String>,
+    pub http_status: i32,
+}
+
 #[derive(Debug, Clone)]
 pub struct AdmissionRequest {
     pub tenant_id: String,
@@ -168,6 +186,7 @@ impl PostgresAdapter {
         .await?;
         let jobs = self.table("e002_jobs");
         let idem = self.table("e002_idempotency_records");
+        let reservations = self.table("e002_idempotency_reservations");
         let outbox = self.table("e002_outbox");
         let audit = self.table("e002_audit");
         let consumed = self.table("e002_consumed_events");
@@ -180,14 +199,45 @@ impl PostgresAdapter {
         let statements = vec![
             format!("CREATE TABLE IF NOT EXISTS {jobs} (job_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, payload_json TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('queued','completed','failed')), created_at BIGINT NOT NULL)"),
             format!("CREATE TABLE IF NOT EXISTS {idem} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, job_id UUID NOT NULL REFERENCES {jobs}(job_id), outcome_json TEXT NOT NULL, PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
+            format!("CREATE TABLE IF NOT EXISTS {reservations} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {outbox} (event_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, job_id UUID NOT NULL UNIQUE REFERENCES {jobs}(job_id), payload_json TEXT NOT NULL, created_at BIGINT NOT NULL, lease_owner TEXT, lease_token BIGINT NOT NULL DEFAULT 0, lease_until BIGINT, delivered_at BIGINT)"),
             format!("CREATE TABLE IF NOT EXISTS {audit} (sequence BIGSERIAL PRIMARY KEY, event_id UUID NOT NULL UNIQUE, request_id TEXT NOT NULL, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, decision TEXT NOT NULL CHECK(decision IN ('allow','deny')), reason_code TEXT NOT NULL, outcome_json TEXT NOT NULL, created_at BIGINT NOT NULL)"),
+            format!("CREATE TABLE IF NOT EXISTS {} (sequence BIGSERIAL PRIMARY KEY, schema_version SMALLINT NOT NULL DEFAULT 1 CHECK(schema_version = 1), request_id UUID NOT NULL UNIQUE, principal_id TEXT NULL, tenant_id TEXT NULL, route TEXT NULL, method TEXT NULL, authz_decision TEXT NOT NULL CHECK(authz_decision IN ('allow','deny','error','not_evaluated')), authz_reason_code TEXT NULL, validation_result TEXT NOT NULL CHECK(validation_result IN ('pass','fail','skipped')), validation_error_code TEXT NULL, admission_outcome TEXT NOT NULL CHECK(admission_outcome IN ('admitted','replayed','rejected_parse','rejected_principal','rejected_authz','rejected_validation','rejected_idempotency_conflict')), execution_outcome TEXT NOT NULL CHECK(execution_outcome IN ('not_executed','completed','failed')), execution_error_code TEXT NULL, http_status INTEGER NOT NULL CHECK(http_status BETWEEN 100 AND 599), audit_written_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp())", self.table("e002_v01_audit")),
             format!("CREATE TABLE IF NOT EXISTS {consumed} (consumer TEXT NOT NULL, event_id UUID NOT NULL REFERENCES {outbox}(event_id), consumed_at BIGINT NOT NULL, PRIMARY KEY(consumer,event_id))"),
             format!("CREATE TABLE IF NOT EXISTS {effects} (consumer TEXT NOT NULL, event_id UUID NOT NULL, effect_json TEXT NOT NULL, PRIMARY KEY(consumer,event_id), FOREIGN KEY(consumer,event_id) REFERENCES {consumed}(consumer,event_id))"),
             format!("CREATE OR REPLACE FUNCTION {trigger_fn}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'audit_append_only'; END; $$"),
         ];
         for statement in statements {
             tx.batch_execute(&statement).await?;
+        }
+        // Backfill reservations for records created before the explicit
+        // reservation table existed. Both tables remain transactionally aligned.
+        tx.execute(
+            &format!("INSERT INTO {reservations} (tenant_id,operation_id,idempotency_key,request_hash) SELECT tenant_id,operation_id,idempotency_key,request_hash FROM {idem} ON CONFLICT DO NOTHING"),
+            &[],
+        ).await?;
+        let v01_audit = self.table("e002_v01_audit");
+        // CREATE TABLE IF NOT EXISTS does not evolve an existing audit table.
+        // Reinstall the canonical admission-outcome constraint transactionally
+        // so upgraded databases accept replay/conflict audit records too.
+        tx.batch_execute(&format!(
+            "ALTER TABLE {v01_audit} DROP CONSTRAINT IF EXISTS e002_v01_audit_admission_outcome_check; ALTER TABLE {v01_audit} ADD CONSTRAINT e002_v01_audit_admission_outcome_check CHECK(admission_outcome IN ('admitted','replayed','rejected_parse','rejected_principal','rejected_authz','rejected_validation','rejected_idempotency_conflict'))"
+        )).await?;
+        let v01_audit_relation = format!(
+            "{}.{}",
+            quote_identifier(&self.schema),
+            quote_identifier("e002_v01_audit")
+        );
+        for (name, ddl) in [
+            ("e002_v01_audit_no_update", format!("CREATE TRIGGER e002_v01_audit_no_update BEFORE UPDATE ON {v01_audit} FOR EACH ROW EXECUTE FUNCTION {trigger_fn}()")),
+            ("e002_v01_audit_no_delete", format!("CREATE TRIGGER e002_v01_audit_no_delete BEFORE DELETE ON {v01_audit} FOR EACH ROW EXECUTE FUNCTION {trigger_fn}()")),
+            ("e002_v01_audit_no_truncate", format!("CREATE TRIGGER e002_v01_audit_no_truncate BEFORE TRUNCATE ON {v01_audit} FOR EACH STATEMENT EXECUTE FUNCTION {trigger_fn}()")),
+        ] {
+            let exists: bool = tx.query_one(
+                "SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname=$1 AND tgrelid=$2::text::regclass AND NOT tgisinternal)",
+                &[&name, &v01_audit_relation],
+            ).await?.get(0);
+            if !exists { tx.batch_execute(&ddl).await?; }
         }
         let audit_relation = format!(
             "{}.{}",
@@ -256,6 +306,79 @@ impl PostgresAdapter {
             .await?;
         Ok(row.get(0))
     }
+    async fn insert_v01_audit_tx(
+        &self,
+        tx: &Transaction<'_>,
+        event: &V01AuditEvent,
+    ) -> StorageResult<i64> {
+        validate_text(&event.request_id, "request_id")?;
+        for (value, field) in [
+            (event.authz_decision.as_str(), "authz_decision"),
+            (event.validation_result.as_str(), "validation_result"),
+            (event.admission_outcome.as_str(), "admission_outcome"),
+            (event.execution_outcome.as_str(), "execution_outcome"),
+        ] {
+            validate_text(value, field)?;
+        }
+        for (value, field) in [
+            (event.principal_id.as_deref(), "principal_id"),
+            (event.tenant_id.as_deref(), "tenant_id"),
+            (event.route.as_deref(), "route"),
+            (event.method.as_deref(), "method"),
+            (event.authz_reason_code.as_deref(), "authz_reason_code"),
+            (
+                event.validation_error_code.as_deref(),
+                "validation_error_code",
+            ),
+            (
+                event.execution_error_code.as_deref(),
+                "execution_error_code",
+            ),
+        ] {
+            if let Some(value) = value {
+                validate_text(value, field)?;
+            }
+        }
+        if event.http_status < 100 || event.http_status > 599 {
+            return Err(invalid("invalid_http_status"));
+        }
+        let sql = format!(
+            "INSERT INTO {} (request_id,principal_id,tenant_id,route,method,authz_decision,authz_reason_code,validation_result,validation_error_code,admission_outcome,execution_outcome,execution_error_code,http_status) VALUES ($1::text::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING sequence",
+            self.table("e002_v01_audit")
+        );
+        let row = tx
+            .query_one(
+                &sql,
+                &[
+                    &event.request_id,
+                    &event.principal_id,
+                    &event.tenant_id,
+                    &event.route,
+                    &event.method,
+                    &event.authz_decision,
+                    &event.authz_reason_code,
+                    &event.validation_result,
+                    &event.validation_error_code,
+                    &event.admission_outcome,
+                    &event.execution_outcome,
+                    &event.execution_error_code,
+                    &event.http_status,
+                ],
+            )
+            .await?;
+        Ok(row.get(0))
+    }
+
+    pub async fn append_v01_audit(&self, event: V01AuditEvent) -> StorageResult<i64> {
+        let mut client = self.client.lock().await;
+        let tx = client.transaction().await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on")
+            .await?;
+        let sequence = self.insert_v01_audit_tx(&tx, &event).await?;
+        tx.commit().await?;
+        Ok(sequence)
+    }
+
     pub async fn append_audit(&self, event: AuditEvent) -> StorageResult<i64> {
         self.fault("before_audit_begin")?;
         let mut client = self.client.lock().await;
@@ -269,6 +392,21 @@ impl PostgresAdapter {
         Ok(sequence)
     }
     pub async fn admit_job(&self, request: AdmissionRequest) -> StorageResult<AdmissionResult> {
+        self.admit_job_with_handler(request, || Ok(())).await
+    }
+
+    /// Run application work only after the unique PostgreSQL reservation
+    /// establishes ownership of this key. The callback runs before durable
+    /// admission writes while the same transaction remains open. Replays and
+    /// digest conflicts never invoke the callback.
+    pub async fn admit_job_with_handler<F>(
+        &self,
+        request: AdmissionRequest,
+        handler: F,
+    ) -> StorageResult<AdmissionResult>
+    where
+        F: FnOnce() -> StorageResult<()>,
+    {
         validate_text(&request.tenant_id, "tenant_id")?;
         validate_text(&request.operation_id, "operation_id")?;
         validate_text(&request.idempotency_key, "idempotency_key")?;
@@ -285,33 +423,43 @@ impl PostgresAdapter {
         let request_hash = canonical_hash(
             &json!({"operation_id":request.operation_id,"payload":request.payload}),
         )?;
-        let scope = serde_json::to_string(&json!([
-            request.tenant_id,
-            request.operation_id,
-            request.idempotency_key
-        ]))?;
         self.fault("before_begin")?;
         let mut client = self.client.lock().await;
         let tx = client.transaction().await?;
         tx.batch_execute("SET LOCAL synchronous_commit = on")
             .await?;
-        tx.query_one(
-            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-            &[&scope],
-        )
-        .await?;
-        let lookup = format!("SELECT request_hash,outcome_json FROM {} WHERE tenant_id=$1 AND operation_id=$2 AND idempotency_key=$3", self.table("e002_idempotency_records"));
-        if let Some(row) = tx
-            .query_opt(
-                &lookup,
+        // The unique reservation is the cross-process linearization point.
+        // A concurrent INSERT for the same key waits for this transaction to
+        // commit or roll back; no process-local lock or check-then-act window
+        // participates in ownership.
+        let reservation_sql = format!(
+            "INSERT INTO {} (tenant_id,operation_id,idempotency_key,request_hash) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING",
+            self.table("e002_idempotency_reservations")
+        );
+        let reserved = tx
+            .execute(
+                &reservation_sql,
                 &[
                     &request.tenant_id,
                     &request.operation_id,
                     &request.idempotency_key,
+                    &request_hash,
                 ],
             )
-            .await?
-        {
+            .await?;
+        if reserved == 0 {
+            let lookup = format!("SELECT request_hash,outcome_json FROM {} WHERE tenant_id=$1 AND operation_id=$2 AND idempotency_key=$3", self.table("e002_idempotency_records"));
+            let row = tx
+                .query_opt(
+                    &lookup,
+                    &[
+                        &request.tenant_id,
+                        &request.operation_id,
+                        &request.idempotency_key,
+                    ],
+                )
+                .await?
+                .ok_or_else(|| invalid("idempotency_reservation_without_result"))?;
             let prior_hash: String = row.get(0);
             let prior_outcome: String = row.get(1);
             let (status, outcome, decision, reason) = if prior_hash == request_hash {
@@ -345,6 +493,11 @@ impl PostgresAdapter {
                 outcome,
             });
         }
+        // Only the transaction that inserted the unique reservation reaches
+        // the callback. Its effects and the result/audit writes below commit
+        // atomically with that reservation.
+        self.fault("after_reservation")?;
+        handler()?;
         let job_id = Uuid::new_v4().to_string();
         let event_id = Uuid::new_v4().to_string();
         let outcome = json!({"job_id":job_id,"state":"queued"});
@@ -771,6 +924,7 @@ mod tests {
         let dsn =
             std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").map_err(|_| invalid("missing DSN"))?;
         for (i, stage) in [
+            "after_reservation",
             "after_job",
             "after_outbox",
             "after_idempotency",
@@ -797,9 +951,57 @@ mod tests {
                 (0, 0, 0, 0),
                 "fault at {stage}"
             );
+            let client = a.client.lock().await;
+            let reservation_count: i64 = client
+                .query_one(
+                    &format!(
+                        "SELECT COUNT(*) FROM {}",
+                        a.table("e002_idempotency_reservations")
+                    ),
+                    &[],
+                )
+                .await?
+                .get(0);
+            assert_eq!(
+                reservation_count, 0,
+                "reservation must roll back at {stage}"
+            );
         }
         Ok(())
     }
+    #[tokio::test]
+    async fn test_idempotency_replay_skips_handler_execution() -> StorageResult<()> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let _guard = TEST_LOCK.lock().await;
+        let a = open(true).await?;
+        let calls = AtomicUsize::new(0);
+        let first = a
+            .admit_job_with_handler(
+                request("first", "tenant-a", "jobs.create", "handler-once", "lamp"),
+                || {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                },
+            )
+            .await?;
+        let replay = a
+            .admit_job_with_handler(
+                request("replay", "tenant-a", "jobs.create", "handler-once", "lamp"),
+                || {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                },
+            )
+            .await?;
+        assert_eq!(first.status, "created");
+        assert_eq!(replay.status, "replayed");
+        assert_eq!(replay.outcome, first.outcome);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        let counts = a.recover().await?;
+        assert_eq!((counts.jobs, counts.outbox, counts.idempotency), (1, 1, 1));
+        Ok(())
+    }
+
     #[tokio::test]
     async fn test_same_key_replay_and_different_hash_conflict() -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
@@ -911,6 +1113,7 @@ mod tests {
     }
     #[tokio::test]
     async fn test_concurrent_same_key_admission_is_linearizable() -> StorageResult<()> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
         let _guard = TEST_LOCK.lock().await;
         let dsn =
             std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").map_err(|_| invalid("missing DSN"))?;
@@ -920,16 +1123,24 @@ mod tests {
         for _ in 0..32 {
             adapters.push(PostgresAdapter::connect_with_schema(&dsn, SCHEMA).await?);
         }
+        let calls = Arc::new(AtomicUsize::new(0));
         let mut tasks = Vec::new();
         for (i, a) in adapters.into_iter().enumerate() {
+            let handler_calls = Arc::clone(&calls);
             tasks.push(tokio::spawn(async move {
-                a.admit_job(request(
-                    &format!("race-{i}"),
-                    "tenant-a",
-                    "jobs.create",
-                    "race-key",
-                    "lamp",
-                ))
+                a.admit_job_with_handler(
+                    request(
+                        &format!("race-{i}"),
+                        "tenant-a",
+                        "jobs.create",
+                        "race-key",
+                        "lamp",
+                    ),
+                    move || {
+                        handler_calls.fetch_add(1, Ordering::SeqCst);
+                        Ok(())
+                    },
+                )
                 .await
             }));
         }
@@ -947,6 +1158,7 @@ mod tests {
             }
         }
         assert_eq!((created, replayed), (1, 31));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
         let a = open(false).await?;
         let c = a.recover().await?;
         assert_eq!((c.jobs, c.outbox, c.idempotency, c.audit), (1, 1, 1, 32));
