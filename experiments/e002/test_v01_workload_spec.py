@@ -105,7 +105,7 @@ class V01WorkloadSpecTests(unittest.TestCase):
         self.assertEqual(replay["business_mutations"], 0)
         self.assertIn("original_result", replay["same_digest"])
         self.assertIn("409_CONFLICT", replay["different_digest"])
-        self.assertIn("without handler execution", replay["different_digest"])
+        self.assertIn("without_handler_execution", replay["different_digest"])
         self.assertIn("replay", replay["audit"])
         outcomes = {item["case"]: item for item in self.spec["outcomes"]}
         self.assertEqual(outcomes["idempotency_replay"]["execution_outcome"], "not_executed")
