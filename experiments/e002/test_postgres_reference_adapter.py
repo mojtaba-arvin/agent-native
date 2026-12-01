@@ -47,10 +47,7 @@ class PostgresReferenceAdapterTests(unittest.TestCase):
 
     def tearDown(self):
         outcome = getattr(self, "_outcome", None)
-        result = getattr(outcome, "result", None)
-        failed = bool(result) and any(
-            test is self for test, _traceback in result.failures + result.errors
-        )
+        failed = outcome is not None and not outcome.success
         try:
             counts = self.adapter.recover()
         except Exception as error:  # evidence should preserve teardown failures too
