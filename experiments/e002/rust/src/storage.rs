@@ -3324,6 +3324,13 @@ mod tests {
             "cancellation_requested"
         );
         assert_eq!(by_target[&running_id]["http_status"], 202);
+        let stop_events = store
+            .claim_worker_stop_commands("stop-worker", 10, 30_000, now + 4)
+            .await?;
+        assert_eq!(stop_events.len(), 1);
+        assert_eq!(stop_events[0].tenant_id, "tenant-a");
+        assert_eq!(stop_events[0].payload["payload"]["job_id"], running_id);
+        assert_eq!(stop_events[0].payload["payload"]["cancellation_generation"], 1);
         assert_eq!(by_target[&terminal_id]["target_state"], "completed");
         assert_eq!(by_target[&terminal_id]["http_status"], 409);
         assert_eq!(by_target[&missing_id]["target_state"], Value::Null);
@@ -3707,6 +3714,19 @@ mod tests {
             )
             .await
             .is_err());
+        assert!(store
+            .acknowledge_worker_stop(
+                &event.event_id,
+                "tenant-a",
+                &target_id,
+                generation,
+                "worker-a",
+                event.lease_token,
+                &Uuid::new_v4().to_string(),
+                now + 30_003,
+            )
+            .await
+            .is_err());
 
         assert_eq!(
             store.job_state_for_testing("tenant-a", &target_id).await?,
@@ -3774,6 +3794,20 @@ mod tests {
         );
         let rolled_back = failing.counts().await?;
         assert_eq!((rolled_back.audit, rolled_back.worker_stop_acks), (1, 0));
+        let adapter = failing.adapters[0].as_ref();
+        let client = adapter.client.lock().await;
+        let delivered: Option<i64> = client
+            .query_one(
+                &format!(
+                    "SELECT delivered_at FROM {} WHERE event_id=$1::text::uuid",
+                    adapter.table("e002_outbox")
+                ),
+                &[&first.event_id],
+            )
+            .await?
+            .get(0);
+        assert!(delivered.is_none());
+        drop(client);
 
         let restarted = V01PostgresStore::connect_with_schema(&dsn, schema, 1).await?;
         let second = restarted
