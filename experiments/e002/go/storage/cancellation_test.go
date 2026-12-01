@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"errors"
-	"fmt"
 	"testing"
 )
 
@@ -120,5 +119,44 @@ func TestCancellationGenerationOverflowAndConflictingAcknowledgement(t *testing.
 	jobID:=runningTestJob(t,adapter,"overflow")
 	if _,err:=adapter.db.ExecContext(ctx,"UPDATE "+adapter.table("e002_jobs")+" SET cancellation_generation=$1 WHERE job_id=$2::uuid",int64(^uint64(0)>>1),jobID);err!=nil{t.Fatal(err)}
 	if _,err:=adapter.RequestCancellation(ctx,CancellationRequest{TenantID:"tenant-a",JobID:jobID,IdempotencyKey:"overflow-key",AuditEvent:AuditEvent{RequestID:"overflow-request",CreatedAt:500}});err==nil{t.Fatal("generation overflow was accepted")}
-	_ = fmt.Sprintf("%s",jobID)
+}
+
+func TestConcurrentStopClaimersCannotOwnSameLiveLease(t *testing.T) {
+	adapter:=openTestAdapter(t,true)
+	ctx:=context.Background()
+	jobID:=runningTestJob(t,adapter,"concurrent-claim")
+	_,err:=adapter.RequestCancellation(ctx,CancellationRequest{TenantID:"tenant-a",JobID:jobID,IdempotencyKey:"concurrent-key",AuditEvent:AuditEvent{RequestID:"concurrent-request",CreatedAt:600}})
+	if err!=nil{t.Fatal(err)}
+	type claimResult struct{ commands []StopCommand; err error }
+	start:=make(chan struct{})
+	results:=make(chan claimResult,2)
+	for _,worker:=range []string{"worker-a","worker-b"}{
+		worker:=worker
+		go func(){<-start;commands,err:=adapter.ClaimStopCommands(ctx,"tenant-a",worker,1,30_000,601);results<-claimResult{commands:commands,err:err}}()
+	}
+	close(start)
+	first,second:=<-results,<-results
+	if first.err!=nil||second.err!=nil{t.Fatalf("concurrent claim error: first=%v second=%v",first.err,second.err)}
+	total:=len(first.commands)+len(second.commands)
+	if total!=1{t.Fatalf("one live command was claimed by %d workers: first=%+v second=%+v",total,first.commands,second.commands)}
+}
+
+func TestStopAcknowledgementRejectsStaleGenerationAndConflictingReplay(t *testing.T) {
+	adapter:=openTestAdapter(t,true)
+	ctx:=context.Background()
+	jobID:=runningTestJob(t,adapter,"stale-generation")
+	request,err:=adapter.RequestCancellation(ctx,CancellationRequest{TenantID:"tenant-a",JobID:jobID,IdempotencyKey:"stale-key",AuditEvent:AuditEvent{RequestID:"stale-request",CreatedAt:700}})
+	if err!=nil{t.Fatal(err)}
+	claimed,err:=adapter.ClaimStopCommands(ctx,"tenant-a","worker-a",1,30_000,701)
+	if err!=nil||len(claimed)!=1{t.Fatalf("claim: %+v %v",claimed,err)}
+	if _,err:=adapter.db.ExecContext(ctx,"UPDATE "+adapter.table("e002_jobs")+" SET cancellation_generation=2 WHERE job_id=$1::uuid",jobID);err!=nil{t.Fatal(err)}
+	ackID,_:=newID()
+	_,err=adapter.AcknowledgeStop(ctx,StopAcknowledgement{AcknowledgementID:ackID,EventID:request.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-a",LeaseToken:claimed[0].LeaseToken,Outcome:map[string]any{"termination_confirmed":true},Now:702})
+	if err==nil{t.Fatal("stale cancellation generation was acknowledged")}
+	if _,err:=adapter.db.ExecContext(ctx,"UPDATE "+adapter.table("e002_jobs")+" SET cancellation_generation=1 WHERE job_id=$1::uuid",jobID);err!=nil{t.Fatal(err)}
+	outcome:=map[string]any{"termination_confirmed":true}
+	_,err=adapter.AcknowledgeStop(ctx,StopAcknowledgement{AcknowledgementID:ackID,EventID:request.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-a",LeaseToken:claimed[0].LeaseToken,Outcome:outcome,Now:703})
+	if err!=nil{t.Fatalf("valid acknowledgement: %v",err)}
+	_,err=adapter.AcknowledgeStop(ctx,StopAcknowledgement{AcknowledgementID:ackID,EventID:request.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-a",LeaseToken:claimed[0].LeaseToken,Outcome:map[string]any{"termination_confirmed":false},Now:704})
+	if !errors.Is(err,ErrConflict){t.Fatalf("conflicting acknowledgement UUID reuse was not rejected: %v",err)}
 }
