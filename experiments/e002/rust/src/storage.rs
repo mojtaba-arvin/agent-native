@@ -3154,6 +3154,7 @@ mod tests {
             })
             .await?;
             store.reset_for_testing().await?;
+            let mut trace = lifecycle_trace(&store, "v01_postgres_rolls_back_reservation_job_outbox_idempotency_and_audit_at_each_fault", &schema).await?;
             let calls = Arc::new(AtomicUsize::new(0));
             let calls_for_handler = Arc::clone(&calls);
             let result = store
@@ -3168,11 +3169,22 @@ mod tests {
                 )
                 .await;
             assert!(result.is_err(), "fault point {fault_point} must fail");
+            let counts = store.counts().await?;
             assert_eq!(
-                store.counts().await?,
+                counts,
                 V01StorageCounts::default(),
                 "all durable records must roll back at {fault_point}"
             );
+            trace.record("precommit_rollback", json!({
+                "fault_point": fault_point,
+                "handler_calls": calls.load(Ordering::SeqCst),
+                "jobs": counts.jobs,
+                "outbox": counts.outbox,
+                "idempotency_records": counts.idempotency_records,
+                "audit": counts.audit,
+                "rolled_back": true,
+            }));
+            trace.flush().expect("write PostgreSQL rollback evidence");
             if *fault_point == "after_reservation" {
                 assert_eq!(calls.load(Ordering::SeqCst), 0);
             } else {
