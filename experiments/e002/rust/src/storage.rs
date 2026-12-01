@@ -317,17 +317,27 @@ impl PostgresAdapter {
             (event.validation_result.as_str(), "validation_result"),
             (event.admission_outcome.as_str(), "admission_outcome"),
             (event.execution_outcome.as_str(), "execution_outcome"),
-        ] { validate_text(value, field)?; }
+        ] {
+            validate_text(value, field)?;
+        }
         for (value, field) in [
             (event.principal_id.as_deref(), "principal_id"),
             (event.tenant_id.as_deref(), "tenant_id"),
             (event.route.as_deref(), "route"),
             (event.method.as_deref(), "method"),
             (event.authz_reason_code.as_deref(), "authz_reason_code"),
-            (event.validation_error_code.as_deref(), "validation_error_code"),
-            (event.execution_error_code.as_deref(), "execution_error_code"),
+            (
+                event.validation_error_code.as_deref(),
+                "validation_error_code",
+            ),
+            (
+                event.execution_error_code.as_deref(),
+                "execution_error_code",
+            ),
         ] {
-            if let Some(value) = value { validate_text(value, field)?; }
+            if let Some(value) = value {
+                validate_text(value, field)?;
+            }
         }
         if event.http_status < 100 || event.http_status > 599 {
             return Err(invalid("invalid_http_status"));
@@ -336,20 +346,34 @@ impl PostgresAdapter {
             "INSERT INTO {} (request_id,principal_id,tenant_id,route,method,authz_decision,authz_reason_code,validation_result,validation_error_code,admission_outcome,execution_outcome,execution_error_code,http_status) VALUES ($1::text::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING sequence",
             self.table("e002_v01_audit")
         );
-        let row = tx.query_one(&sql, &[
-            &event.request_id, &event.principal_id, &event.tenant_id, &event.route,
-            &event.method, &event.authz_decision, &event.authz_reason_code,
-            &event.validation_result, &event.validation_error_code,
-            &event.admission_outcome, &event.execution_outcome,
-            &event.execution_error_code, &event.http_status,
-        ]).await?;
+        let row = tx
+            .query_one(
+                &sql,
+                &[
+                    &event.request_id,
+                    &event.principal_id,
+                    &event.tenant_id,
+                    &event.route,
+                    &event.method,
+                    &event.authz_decision,
+                    &event.authz_reason_code,
+                    &event.validation_result,
+                    &event.validation_error_code,
+                    &event.admission_outcome,
+                    &event.execution_outcome,
+                    &event.execution_error_code,
+                    &event.http_status,
+                ],
+            )
+            .await?;
         Ok(row.get(0))
     }
 
     pub async fn append_v01_audit(&self, event: V01AuditEvent) -> StorageResult<i64> {
         let mut client = self.client.lock().await;
         let tx = client.transaction().await?;
-        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on")
+            .await?;
         let sequence = self.insert_v01_audit_tx(&tx, &event).await?;
         tx.commit().await?;
         Ok(sequence)
@@ -412,16 +436,30 @@ impl PostgresAdapter {
             "INSERT INTO {} (tenant_id,operation_id,idempotency_key,request_hash) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING",
             self.table("e002_idempotency_reservations")
         );
-        let reserved = tx.execute(
-            &reservation_sql,
-            &[&request.tenant_id,&request.operation_id,&request.idempotency_key,&request_hash],
-        ).await?;
+        let reserved = tx
+            .execute(
+                &reservation_sql,
+                &[
+                    &request.tenant_id,
+                    &request.operation_id,
+                    &request.idempotency_key,
+                    &request_hash,
+                ],
+            )
+            .await?;
         if reserved == 0 {
             let lookup = format!("SELECT request_hash,outcome_json FROM {} WHERE tenant_id=$1 AND operation_id=$2 AND idempotency_key=$3", self.table("e002_idempotency_records"));
-            let row = tx.query_opt(
-                &lookup,
-                &[&request.tenant_id,&request.operation_id,&request.idempotency_key],
-            ).await?.ok_or_else(|| invalid("idempotency_reservation_without_result"))?;
+            let row = tx
+                .query_opt(
+                    &lookup,
+                    &[
+                        &request.tenant_id,
+                        &request.operation_id,
+                        &request.idempotency_key,
+                    ],
+                )
+                .await?
+                .ok_or_else(|| invalid("idempotency_reservation_without_result"))?;
             let prior_hash: String = row.get(0);
             let prior_outcome: String = row.get(1);
             let (status, outcome, decision, reason) = if prior_hash == request_hash {
@@ -914,11 +952,20 @@ mod tests {
                 "fault at {stage}"
             );
             let client = a.client.lock().await;
-            let reservation_count: i64 = client.query_one(
-                &format!("SELECT COUNT(*) FROM {}", a.table("e002_idempotency_reservations")),
-                &[],
-            ).await?.get(0);
-            assert_eq!(reservation_count, 0, "reservation must roll back at {stage}");
+            let reservation_count: i64 = client
+                .query_one(
+                    &format!(
+                        "SELECT COUNT(*) FROM {}",
+                        a.table("e002_idempotency_reservations")
+                    ),
+                    &[],
+                )
+                .await?
+                .get(0);
+            assert_eq!(
+                reservation_count, 0,
+                "reservation must roll back at {stage}"
+            );
         }
         Ok(())
     }
@@ -928,20 +975,24 @@ mod tests {
         let _guard = TEST_LOCK.lock().await;
         let a = open(true).await?;
         let calls = AtomicUsize::new(0);
-        let first = a.admit_job_with_handler(
-            request("first", "tenant-a", "jobs.create", "handler-once", "lamp"),
-            || {
-                calls.fetch_add(1, Ordering::SeqCst);
-                Ok(())
-            },
-        ).await?;
-        let replay = a.admit_job_with_handler(
-            request("replay", "tenant-a", "jobs.create", "handler-once", "lamp"),
-            || {
-                calls.fetch_add(1, Ordering::SeqCst);
-                Ok(json!({"accepted":true}))
-            },
-        ).await?;
+        let first = a
+            .admit_job_with_handler(
+                request("first", "tenant-a", "jobs.create", "handler-once", "lamp"),
+                || {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                },
+            )
+            .await?;
+        let replay = a
+            .admit_job_with_handler(
+                request("replay", "tenant-a", "jobs.create", "handler-once", "lamp"),
+                || {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    Ok(json!({"accepted":true}))
+                },
+            )
+            .await?;
         assert_eq!(first.status, "created");
         assert_eq!(replay.status, "replayed");
         assert_eq!(replay.outcome, first.outcome);
