@@ -123,7 +123,7 @@ class V01WorkloadSpecTests(unittest.TestCase):
 
     def test_idempotency_crash_recovery_and_cross_candidate_parity_are_explicit(self):
         contract = self.spec["idempotency_execution"]
-        self.assertIn("rolls_back", contract["crash_recovery"]["before_commit"])
+        self.assertIn("rollback", contract["crash_recovery"]["before_commit"])
         self.assertIn("replays", contract["crash_recovery"]["after_commit_before_response"])
         self.assertIn("Rust and Go", contract["cross_candidate_requirement"])
         self.assertIn(
