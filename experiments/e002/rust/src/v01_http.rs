@@ -938,7 +938,7 @@ mod tests {
         ).await;
         assert_eq!(submitted.0, 202, "{}", submitted.1);
         let submitted_body: Value =
-            serde_json::from_str(submitted.1.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
+            serde_json::from_str(submitted.1.split("\r\n\r\n").last().unwrap()).unwrap();
         let job_id = submitted_body["data"]["id"].as_str().unwrap().to_owned();
 
         let job_token = signed_test_bearer_for(
