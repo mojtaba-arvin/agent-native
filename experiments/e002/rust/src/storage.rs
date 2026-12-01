@@ -3251,8 +3251,9 @@ mod tests {
             .consume_cancellation_commands("cancel-worker", 10, 30_000, now + 1)
             .await?;
         assert_eq!(results.len(), 1);
-        assert_eq!(results[0]["target_state"], "cancelled");
-        assert_eq!(results[0]["http_status"], 200);
+        assert_eq!(results[0]["target_state"], "queued");
+        assert_eq!(results[0]["http_status"], 409);
+        assert_eq!(results[0]["result"], "not_cancelled");
 
         let adapter = store.adapters[0].as_ref();
         let client = adapter.client.lock().await;
@@ -3287,7 +3288,7 @@ mod tests {
             .await?;
         let delivered_at: Option<i64> = outbox_row.get(0);
         let lease_owner: Option<String> = outbox_row.get(1);
-        assert_eq!(target_state, "cancelled");
+        assert_eq!(target_state, "queued");
         assert_eq!(command_state, "completed");
         assert!(delivered_at.is_some());
         assert!(lease_owner.is_none());
