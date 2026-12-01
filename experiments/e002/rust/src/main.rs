@@ -84,11 +84,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Validate the v0.1 identity signing key before opening the listening socket.
     // Missing or malformed credentials are deployment configuration failures,
     // never a reason to start an unauthenticated service.
-    let principal_resolver = Arc::new(
-        HmacBearerPrincipalResolver::from_env()
-            .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error))?,
-    );
-    let store = Arc::new(V01PostgresStore::connect_from_env().await?);
+    let principal_resolver = match HmacBearerPrincipalResolver::from_env() {
+        Ok(resolver) => Arc::new(resolver),
+        Err(error) => {
+            eprintln!("v0.1 identity configuration failed: {error}");
+            return Err(std::io::Error::new(std::io::ErrorKind::Other, error).into());
+        }
+    };
+    eprintln!("v0.1 identity configuration validated");
+    let store = match V01PostgresStore::connect_from_env().await {
+        Ok(store) => Arc::new(store),
+        Err(error) => {
+            eprintln!("v0.1 PostgreSQL store startup failed: {error}");
+            return Err(error.into());
+        }
+    };
+    eprintln!("v0.1 PostgreSQL store connected");
     let v01 = Arc::new(V01HttpDependencies {
         resolver: principal_resolver,
         authorizer: Arc::new(V01CapabilityAuthorizer),
@@ -96,12 +107,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         handler: Arc::new(V01CommandHandler),
         store,
     });
-    let product = ProductConfig::from_env()
-        .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error))?;
+    let product = match ProductConfig::from_env() {
+        Ok(product) => product,
+        Err(error) => {
+            eprintln!("T16 product configuration failed: {error}");
+            return Err(std::io::Error::new(std::io::ErrorKind::Other, error).into());
+        }
+    };
+    eprintln!("T16 product configuration initialized");
     let address: SocketAddr = env::var("AGENT_NATIVE_BIND_ADDR")
         .unwrap_or_else(|_| "0.0.0.0:8080".to_owned())
         .parse()?;
     let listener = TcpListener::bind(address).await?;
+    eprintln!("v0.1 listener ready at {address}");
     let connection_slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     let work_slots = Arc::new(Semaphore::new(MAX_ACTIVE_WORK));
     let mut connections = JoinSet::new();
