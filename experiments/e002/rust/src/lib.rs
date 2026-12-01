@@ -10,6 +10,7 @@ pub mod v01;
 pub mod v01_http;
 pub mod v01_identity;
 pub mod v01_product;
+pub mod worker;
 
 #[cfg(test)]
 pub(crate) mod lifecycle_evidence;
