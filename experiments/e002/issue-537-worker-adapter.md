@@ -1,7 +1,7 @@
 # Authenticated v0.1 worker stop adapter
 
 **Research issue:** #537  
-**Implementation PR:** #555
+**Implementation PR:** #557 (current-base replacement; supersedes closed, unmerged PR #555)
 
 ## Identity and authorization
 
