@@ -547,10 +547,10 @@ mod tests {
             http1::Builder::new().serve_connection(TokioIo::new(stream), service).await.unwrap();
         });
         let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
-        let auth = authorization.map(|value| format!("Authorization: {value}\\r\\n")).unwrap_or_default();
-        let idempotency = idempotency_key.map(|value| format!("Idempotency-Key: {value}\\r\\n")).unwrap_or_default();
+        let auth = authorization.map(|value| format!("Authorization: {value}\r\n")).unwrap_or_default();
+        let idempotency = idempotency_key.map(|value| format!("Idempotency-Key: {value}\r\n")).unwrap_or_default();
         let request = format!(
-            "POST /items HTTP/1.1\\r\\nHost: localhost\\r\\n{auth}{idempotency}Content-Type: application/json\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n{}",
+            "POST /items HTTP/1.1\r\nHost: localhost\r\n{auth}{idempotency}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
             body.len(),
             body,
         );
@@ -601,8 +601,8 @@ mod tests {
         ).await;
         assert_eq!(first_status, 201, "{first_raw}");
         assert_eq!(replay_status, 201, "{replay_raw}");
-        let first_body: Value = serde_json::from_str(first_raw.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
-        let replay_body: Value = serde_json::from_str(replay_raw.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
+        let first_body: Value = serde_json::from_str(first_raw.split("\r\n\r\n").last().unwrap()).unwrap();
+        let replay_body: Value = serde_json::from_str(replay_raw.split("\r\n\r\n").last().unwrap()).unwrap();
         assert_eq!(first_body["data"], replay_body["data"]);
         assert_eq!(calls.load(Ordering::SeqCst), 1);
 
@@ -613,7 +613,7 @@ mod tests {
             r#"{"name":"desk"}"#,
         ).await;
         assert_eq!(conflict_status, 409, "{conflict_raw}");
-        let conflict_body: Value = serde_json::from_str(conflict_raw.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
+        let conflict_body: Value = serde_json::from_str(conflict_raw.split("\r\n\r\n").last().unwrap()).unwrap();
         assert_eq!(conflict_body["error"]["code"], "IDEMPOTENCY_PAYLOAD_CONFLICT");
         assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
