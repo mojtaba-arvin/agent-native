@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -144,5 +145,162 @@ func TestRecoverCommittedState(t *testing.T) {
 	job, err := reopened.ReadJob(ctx, jobID)
 	if err != nil || job == nil || job.Payload["name"] != "desk" {
 		t.Fatalf("recovered job mismatch: job=%+v err=%v", job, err)
+	}
+}
+
+
+func TestV01ItemCreateReadTenantScopeAndAudit(t *testing.T) {
+	adapter := openTestAdapter(t, true)
+	ctx := context.Background()
+	created, createSequence, err := adapter.CreateItem(ctx, ItemCreateRequest{
+		TenantID: "tenant-a",
+		Name: "lamp",
+		AuditEvent: AuditEvent{RequestID: "v01-item-create", CreatedAt: 100},
+	})
+	if err != nil || created == nil || created.ItemID == "" || createSequence < 1 {
+		t.Fatalf("create item: item=%+v sequence=%d err=%v", created, createSequence, err)
+	}
+
+	byID, err := adapter.ReadItemForTenant(ctx, "tenant-a", created.ItemID, AuditEvent{
+		RequestID: "v01-item-read-id", CreatedAt: 101,
+	})
+	if err != nil || byID.Status != "found" || byID.Item == nil || byID.Item.Name != "lamp" {
+		t.Fatalf("read item by id: result=%+v err=%v", byID, err)
+	}
+	byName, err := adapter.ReadItemByNameForTenant(ctx, "tenant-a", "lamp", AuditEvent{
+		RequestID: "v01-item-read-name", CreatedAt: 102,
+	})
+	if err != nil || byName.Status != "found" || byName.Item == nil || byName.Item.ItemID != created.ItemID {
+		t.Fatalf("read item by name: result=%+v err=%v", byName, err)
+	}
+	crossTenantID, err := adapter.ReadItemForTenant(ctx, "tenant-b", created.ItemID, AuditEvent{
+		RequestID: "v01-item-cross-tenant-id", CreatedAt: 103,
+	})
+	if err != nil || crossTenantID.Status != "tenant_mismatch" || crossTenantID.Item != nil {
+		t.Fatalf("cross-tenant item id read leaked data: result=%+v err=%v", crossTenantID, err)
+	}
+	crossTenantName, err := adapter.ReadItemByNameForTenant(ctx, "tenant-b", "lamp", AuditEvent{
+		RequestID: "v01-item-cross-tenant-name", CreatedAt: 104,
+	})
+	if err != nil || crossTenantName.Status != "tenant_mismatch" || crossTenantName.Item != nil {
+		t.Fatalf("cross-tenant item name read leaked data: result=%+v err=%v", crossTenantName, err)
+	}
+	missing, err := adapter.ReadItemForTenant(ctx, "tenant-a", "00000000-0000-4000-8000-000000000001", AuditEvent{
+		RequestID: "v01-item-missing", CreatedAt: 105,
+	})
+	if err != nil || missing.Status != "not_found" || missing.Item != nil {
+		t.Fatalf("missing item result: result=%+v err=%v", missing, err)
+	}
+	malformed, err := adapter.ReadItemForTenant(ctx, "tenant-a", "not-a-uuid", AuditEvent{
+		RequestID: "v01-item-malformed", CreatedAt: 106,
+	})
+	if err != nil || malformed.Status != "not_found" || malformed.Item != nil {
+		t.Fatalf("malformed item id result: result=%+v err=%v", malformed, err)
+	}
+	_, conflictSequence, err := adapter.CreateItem(ctx, ItemCreateRequest{
+		TenantID: "tenant-a",
+		Name: "lamp",
+		AuditEvent: AuditEvent{RequestID: "v01-item-conflict", CreatedAt: 107},
+	})
+	if !errors.Is(err, ErrConflict) || conflictSequence < 1 {
+		t.Fatalf("duplicate tenant/name was not audited as a conflict: sequence=%d err=%v", conflictSequence, err)
+	}
+
+	var itemCount int64
+	if err := adapter.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+adapter.table("e002_v01_items")).Scan(&itemCount); err != nil {
+		t.Fatal(err)
+	}
+	counts, err := adapter.Recover(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if itemCount != 1 || counts.Jobs != 0 || counts.Outbox != 0 || counts.Idempotency != 0 || counts.Audit != 8 {
+		t.Fatalf("reads mutated durable command state or missed audit: items=%d counts=%+v", itemCount, counts)
+	}
+}
+
+func TestV01JobReadIsTenantScopedAndAudited(t *testing.T) {
+	adapter := openTestAdapter(t, true)
+	ctx := context.Background()
+	admitted, err := adapter.AdmitJob(ctx, testAdmission(
+		"v01-job-admit", "tenant-a", "jobs.create", "v01-job-key", "desk",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobID := admitted.Outcome["job_id"].(string)
+
+	owned, err := adapter.ReadJobForTenant(ctx, "tenant-a", jobID, AuditEvent{
+		RequestID: "v01-job-read-owned", CreatedAt: 101,
+	})
+	if err != nil || owned.Status != "found" || owned.Job == nil || owned.Job.JobID != jobID {
+		t.Fatalf("owned job read: result=%+v err=%v", owned, err)
+	}
+	denied, err := adapter.ReadJobForTenant(ctx, "tenant-b", jobID, AuditEvent{
+		RequestID: "v01-job-read-cross-tenant", CreatedAt: 102,
+	})
+	if err != nil || denied.Status != "tenant_mismatch" || denied.Job != nil {
+		t.Fatalf("cross-tenant job read leaked data: result=%+v err=%v", denied, err)
+	}
+	missing, err := adapter.ReadJobForTenant(ctx, "tenant-a", "00000000-0000-4000-8000-000000000002", AuditEvent{
+		RequestID: "v01-job-read-missing", CreatedAt: 103,
+	})
+	if err != nil || missing.Status != "not_found" || missing.Job != nil {
+		t.Fatalf("missing job read: result=%+v err=%v", missing, err)
+	}
+	malformed, err := adapter.ReadJobForTenant(ctx, "tenant-a", "bad-id", AuditEvent{
+		RequestID: "v01-job-read-malformed", CreatedAt: 104,
+	})
+	if err != nil || malformed.Status != "not_found" || malformed.Job != nil {
+		t.Fatalf("malformed job id read: result=%+v err=%v", malformed, err)
+	}
+
+	counts, err := adapter.Recover(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts.Jobs != 1 || counts.Outbox != 1 || counts.Idempotency != 1 || counts.Audit != 5 {
+		t.Fatalf("tenant-scoped reads mutated command state or missed audit: %+v", counts)
+	}
+}
+
+func TestV01ItemAndAuditRollbackAtEveryBoundary(t *testing.T) {
+	stages := []string{
+		"before_v01_item_begin",
+		"before_v01_item_insert",
+		"after_v01_item_insert",
+		"before_v01_item_audit",
+		"after_v01_item_audit",
+		"before_v01_item_commit",
+	}
+	for _, stage := range stages {
+		t.Run(stage, func(t *testing.T) {
+			adapter := openTestAdapter(t, true, withFaultHook(func(actual string) error {
+				if actual == stage {
+					return errors.New("injected_v01_item_failure")
+				}
+				return nil
+			}))
+			_, _, err := adapter.CreateItem(context.Background(), ItemCreateRequest{
+				TenantID: "tenant-a",
+				Name: "faulted-item",
+				AuditEvent: AuditEvent{RequestID: "v01-item-fault-" + stage, CreatedAt: 200},
+			})
+			if err == nil {
+				t.Fatal("expected injected item/audit failure")
+			}
+			var items, audits int64
+			if err := adapter.db.QueryRowContext(context.Background(),
+				"SELECT COUNT(*) FROM "+adapter.table("e002_v01_items")).Scan(&items); err != nil {
+				t.Fatal(err)
+			}
+			if err := adapter.db.QueryRowContext(context.Background(),
+				"SELECT COUNT(*) FROM "+adapter.table("e002_audit")).Scan(&audits); err != nil {
+				t.Fatal(err)
+			}
+			if items != 0 || audits != 0 {
+				t.Fatalf("partial item/audit state survived %s: items=%d audits=%d", stage, items, audits)
+			}
+		})
 	}
 }
