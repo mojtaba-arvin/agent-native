@@ -2,16 +2,20 @@
 """Run Python research tests without misclassifying native Go/Rust tests.
 
 Each test root runs in a fresh interpreter. If the repository has an installable
-src/agent_native package, install it editable (without dependencies) so isolated
-subprocesses can import it, then preload it before unittest discovery adds a test
-directory to sys.path. This prevents a same-named prototype module (for example
-experiments/e001/prototype/agent_native.py) from shadowing the package.
+src/agent_native package, create an isolated venv that inherits preinstalled
+system test tools, install the project editable without runtime dependencies,
+and use that venv for every suite. The package is also preloaded before unittest
+discovery adds a test directory to sys.path, preventing a same-named prototype
+module from shadowing the package.
 """
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
+import tempfile
+import venv
 from pathlib import Path
 
 
@@ -74,39 +78,16 @@ def classify_changed_paths(paths: list[str]) -> tuple[list[str], list[str]]:
     return roots, native
 
 
-def run(context_path: Path, repository_root: Path = Path.cwd()) -> int:
-    repository_root = repository_root.resolve()
-    context = json.loads(context_path.read_text(encoding="utf-8"))
-    roots, native = classify_changed_paths(context.get("changed_paths", []))
-    if native:
-        print("Native-language files are covered by the repository's native build/test workflows:")
-        for value in native:
-            print(f"  {value}")
-
-    package_root = repository_root / "src" / "agent_native"
-    if package_root.is_dir() and (repository_root / "pyproject.toml").is_file():
-        installed = subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "pip",
-                "install",
-                "--disable-pip-version-check",
-                "--no-deps",
-                "-e",
-                str(repository_root),
-            ],
-            check=False,
-            cwd=repository_root,
-        )
-        if installed.returncode:
-            return installed.returncode
-
+def _run_roots(
+    roots: list[str],
+    repository_root: Path,
+    python_executable: str,
+) -> int:
     result = 0
     for root in roots:
         completed = subprocess.run(
             [
-                sys.executable,
+                python_executable,
                 "-c",
                 _BOOTSTRAP,
                 str(repository_root),
@@ -119,6 +100,43 @@ def run(context_path: Path, repository_root: Path = Path.cwd()) -> int:
     if not roots:
         print("No Python test roots; native CI owns the changed language-specific tests.")
     return result
+
+
+def run(context_path: Path, repository_root: Path = Path.cwd()) -> int:
+    repository_root = repository_root.resolve()
+    context = json.loads(context_path.read_text(encoding="utf-8"))
+    roots, native = classify_changed_paths(context.get("changed_paths", []))
+    if native:
+        print("Native-language files are covered by the repository's native build/test workflows:")
+        for value in native:
+            print(f"  {value}")
+
+    package_root = repository_root / "src" / "agent_native"
+    if package_root.is_dir() and (repository_root / "pyproject.toml").is_file():
+        with tempfile.TemporaryDirectory(prefix="agent-native-research-") as environment:
+            venv.EnvBuilder(with_pip=True, system_site_packages=True).create(environment)
+            python_executable = Path(environment) / (
+                "Scripts/python.exe" if os.name == "nt" else "bin/python"
+            )
+            installed = subprocess.run(
+                [
+                    str(python_executable),
+                    "-m",
+                    "pip",
+                    "install",
+                    "--disable-pip-version-check",
+                    "--no-deps",
+                    "-e",
+                    str(repository_root),
+                ],
+                check=False,
+                cwd=repository_root,
+            )
+            if installed.returncode:
+                return installed.returncode
+            return _run_roots(roots, repository_root, str(python_executable))
+
+    return _run_roots(roots, repository_root, sys.executable)
 
 
 def main() -> int:
