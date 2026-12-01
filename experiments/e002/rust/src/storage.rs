@@ -2125,7 +2125,7 @@ impl V01PostgresStore {
             cancellation_generation_total: client
                 .query_one(
                     &format!(
-                        "SELECT COALESCE(SUM(cancellation_generation), 0) FROM {}",
+                        "SELECT COALESCE(SUM(cancellation_generation), 0)::bigint FROM {}",
                         adapter.table("e002_jobs")
                     ),
                     &[],
