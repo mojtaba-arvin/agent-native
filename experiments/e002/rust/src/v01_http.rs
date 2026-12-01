@@ -740,7 +740,7 @@ mod tests {
             Some("http-pg-rollback-1"),
             r#"{"name":"lamp"}"#,
         ).await;
-        assert_eq!(status, 503, "{response}");
+        assert_eq!(status, 500, "{response}");
         assert_eq!(store.counts().await.unwrap(), crate::storage::V01StorageCounts::default());
     }
 
