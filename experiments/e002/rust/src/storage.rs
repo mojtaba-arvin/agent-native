@@ -490,6 +490,7 @@ impl PostgresAdapter {
             return Err(invalid("v01_lifecycle_commit_scope_or_status_mismatch"));
         }
 
+        let mut response_body = committed.body.clone();
         if let Some(effect) = committed.effect.as_ref() {
             match effect {
                 DurableEffect::JobAdmission {
@@ -544,11 +545,15 @@ impl PostgresAdapter {
                     )
                     .await?;
                     self.fault("after_idempotency")?;
+                    if let Some(data) = response_body.get_mut("data").and_then(Value::as_object_mut) {
+                        data.insert("job_id".to_owned(), Value::String(job_id));
+                        data.insert("state".to_owned(), Value::String("queued".to_owned()));
+                    }
                 }
             }
         }
 
-        let response_body_json = encode_json(&committed.body)?;
+        let response_body_json = encode_json(&response_body)?;
         tx.execute(
             &format!(
                 "INSERT INTO {results} (tenant_id,operation_id,idempotency_key,request_hash,response_status,response_body_json) VALUES ($1,$2,$3,$4,$5,$6)"
@@ -572,7 +577,7 @@ impl PostgresAdapter {
             .get(0);
         let state = committed.record.state.clone();
         let status = committed.status;
-        let body = committed.body;
+        let body = response_body;
         tx.commit().await?;
         self.fault("after_commit")?;
         Ok(IdempotencyCommit::Executed {
