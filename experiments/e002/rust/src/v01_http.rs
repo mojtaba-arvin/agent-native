@@ -408,7 +408,7 @@ mod tests {
     use hyper_util::rt::TokioIo;
     use crate::v01::{
         Authorization, DurableEffect, FinalAuditRecord, HandlerResult,
-        IdempotencyCommit, IdempotencyScope, LifecycleCommit, Principal,
+        IdempotencyCommit, IdempotencyScope, LifecycleCommit, Principal, ResourceAuthorization,
         RequestValidator, DurableStore,
     };
     use crate::v01_identity::HmacBearerPrincipalResolver;
@@ -504,6 +504,14 @@ mod tests {
                 state: committed.record.state,
                 committed_at: "2026-12-01T00:00:00Z".to_owned(),
             })
+        }
+        async fn authorize_resource(
+            &self,
+            _tenant_id: &str,
+            _route: &str,
+            _path_parameters: &BTreeMap<String, String>,
+        ) -> Result<ResourceAuthorization, ()> {
+            Ok(ResourceAuthorization::NotApplicable)
         }
     }
 
