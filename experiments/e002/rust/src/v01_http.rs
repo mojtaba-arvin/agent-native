@@ -1039,6 +1039,75 @@ mod tests {
         assert_eq!(counts.audit, 8);
     }
 
+
+    #[tokio::test]
+    async fn http_plan_operation_uses_registered_fields_without_mutation() {
+        let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").expect("PostgreSQL DSN");
+        let store = Arc::new(
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_http_plan_contract", 4)
+                .await
+                .unwrap(),
+        );
+        store.reset_for_testing().await.unwrap();
+        let dependencies = Arc::new(V01HttpDependencies {
+            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+            authorizer: Arc::new(V01CapabilityAuthorizer),
+            validator: Arc::new(V01RequestValidator),
+            handler: Arc::new(V01CommandHandler),
+            store: store.clone(),
+        });
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
+        let token = signed_test_bearer_for(
+            expiry, "contracts.plan", "principal-a", "tenant-a", "/control",
+        );
+
+        let (status, raw) = request_status_to(
+            Arc::clone(&dependencies),
+            "POST",
+            "/control/validate-plan",
+            Some(&token),
+            None,
+            r#"{"operation_name":"items.create","base_revision":"v0.1"}"#,
+        )
+        .await;
+        assert_eq!(status, 200, "{raw}");
+        let body: Value =
+            serde_json::from_str(raw.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
+        assert_eq!(
+            body["data"],
+            json!({
+                "valid": true,
+                "will_mutate": true,
+                "will_deploy": false,
+                "operation": "items.create",
+                "revision": "v0.1",
+            })
+        );
+
+        let (legacy_status, legacy_raw) = request_status_to(
+            dependencies,
+            "POST",
+            "/control/validate-plan",
+            Some(&token),
+            None,
+            r#"{"operation":"items.create","resource_id":"item-1"}"#,
+        )
+        .await;
+        assert_eq!(legacy_status, 400, "{legacy_raw}");
+
+        let counts = store.counts().await.unwrap();
+        assert_eq!((counts.items, counts.jobs, counts.outbox), (0, 0, 0));
+        assert_eq!(
+            (
+                counts.idempotency_records,
+                counts.idempotency_reservations,
+                counts.idempotency_results,
+            ),
+            (0, 0, 0)
+        );
+        assert_eq!(counts.audit, 2);
+    }
+
     #[tokio::test]
     async fn malformed_authorization_header_returns_http_400() {
         let (status, _) = request_status(Some("Basic abc")).await;
