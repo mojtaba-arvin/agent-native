@@ -195,3 +195,79 @@ impl RequestHandler for V01CommandHandler {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    fn principal(expires_at: i64, capability: &str, prefix: &str) -> Principal {
+        Principal {
+            principal_id: "principal-a".to_owned(),
+            tenant_id: "tenant-a".to_owned(),
+            expires_at,
+            grants: vec![CapabilityGrant {
+                capability: capability.to_owned(),
+                resource_prefix: prefix.to_owned(),
+                expires_at: None,
+            }],
+        }
+    }
+
+    #[test]
+    fn capability_authorizer_is_deny_by_default_and_resource_scoped() {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
+        let authorizer = V01CapabilityAuthorizer;
+        let allowed = principal(now + 60, "items.create", "/items");
+        assert_eq!(authorizer.authorize(&allowed, "/items", "items.create"), Authorization::Allow);
+        assert_eq!(authorizer.authorize(&allowed, "/jobs/{id}", "items.create"), Authorization::Deny);
+        assert_eq!(authorizer.authorize(&allowed, "/items", "jobs.submit"), Authorization::Deny);
+        let expired = principal(now - 1, "items.create", "/items");
+        assert_eq!(authorizer.authorize(&expired, "/items", "items.create"), Authorization::Deny);
+    }
+
+    #[test]
+    fn validator_rejects_unknown_or_invalid_mutation_fields() {
+        let validator = V01RequestValidator;
+        let params = BTreeMap::new();
+        assert_eq!(
+            validator.validate("/items", &params, &json!({"name":"lamp"})),
+            Ok(json!({"name":"lamp"}))
+        );
+        assert_eq!(
+            validator.validate("/items", &params, &json!({"name":""})),
+            Err("invalid_text_field")
+        );
+        assert_eq!(
+            validator.validate("/items", &params, &json!({"name":"lamp","admin":true})),
+            Err("unknown_field")
+        );
+    }
+
+    #[test]
+    fn mutation_handler_returns_only_transaction_bound_effect_descriptors() {
+        let handler = V01CommandHandler;
+        let principal = principal(i64::MAX, "items.create", "/items");
+        let result = handler.execute(
+            "/items",
+            &BTreeMap::new(),
+            &principal,
+            Some("request-key"),
+            json!({"name":"lamp"}),
+        ).unwrap();
+        assert_eq!(result.status, 202);
+        match result.durable_effect.unwrap() {
+            DurableEffect::JobAdmission { tenant_id, operation_id, idempotency_key, payload } => {
+                assert_eq!(tenant_id, "tenant-a");
+                assert_eq!(operation_id, "items.create");
+                assert_eq!(idempotency_key, "request-key");
+                assert_eq!(payload, json!({"name":"lamp"}));
+            }
+        }
+        assert_eq!(
+            handler.execute("/items", &BTreeMap::new(), &principal, None, json!({"name":"lamp"})),
+            Err("idempotency_key_required")
+        );
+    }
+}
+
