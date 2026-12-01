@@ -1223,7 +1223,8 @@ impl PostgresAdapter {
                         "cancellation_requested" => {
                             (Some(current), 202, "admitted", None, "completed")
                         }
-                        "completed" | "failed" | "cancelled" => {
+                        "cancelled" => (Some(current), 200, "admitted", None, "completed"),
+                        "completed" | "failed" => {
                             (Some(current), 409, "admitted", None, "completed")
                         }
                         _ => return Err(invalid("unsupported_cancellation_target_state")),
