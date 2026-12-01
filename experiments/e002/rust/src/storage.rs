@@ -2134,7 +2134,7 @@ impl V01PostgresStore {
         tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
         tx.execute(
             &format!(
-                "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at,cancellation_generation) VALUES ($1::text::uuid,$2,'jobs.submit','{}','cancellation_requested',$3,1)",
+                "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at,cancellation_generation) VALUES ($1::text::uuid,$2,'jobs.submit','{{}}','cancellation_requested',$3,1)",
                 adapter.table("e002_jobs")
             ),
             &[&target_job_id, &tenant_id, &now_millis],
