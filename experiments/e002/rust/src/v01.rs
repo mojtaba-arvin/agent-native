@@ -82,6 +82,14 @@ pub enum Authorization {
     Error,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResourceAuthorization {
+    NotApplicable,
+    Owned,
+    NotFound,
+    TenantMismatch,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum DurableEffect {
     JobAdmission {
@@ -199,6 +207,15 @@ pub trait DurableStore: Send + Sync {
         conflict_record: &FinalAuditRecord,
         execute: Box<dyn FnOnce() -> Result<LifecycleCommit, ()> + Send + 'static>,
     ) -> Result<IdempotencyCommit, ()>;
+
+    /// Enforce tenant ownership for resource-addressed routes. NotApplicable
+    /// means the route has no tenant-owned resource lookup in this store.
+    async fn authorize_resource(
+        &self,
+        tenant_id: &str,
+        route: &str,
+        path_parameters: &BTreeMap<String, String>,
+    ) -> Result<ResourceAuthorization, ()>;
 }
 
 
@@ -446,6 +463,40 @@ pub async fn process_request(
             state.authz_decision = "error";
             state.admission_outcome = "rejected_authz";
             authz_reason = Some("AUTHORIZATION_UNAVAILABLE".to_owned());
+            response_status = 503;
+            response_body = serde_json::json!({"error":{"code":"AUTHORIZATION_UNAVAILABLE"}});
+            return finalize(state, stages, authz_reason, validation_error, execution_error,
+                response_status, response_body, effect, store).await;
+        }
+    }
+
+    match store
+        .authorize_resource(&principal.tenant_id, &request.route, &request.path_parameters)
+        .await
+    {
+        Ok(ResourceAuthorization::NotApplicable | ResourceAuthorization::Owned) => {}
+        Ok(ResourceAuthorization::TenantMismatch) => {
+            state.authz_decision = "deny";
+            state.admission_outcome = "rejected_authz";
+            authz_reason = Some("TENANT_MISMATCH".to_owned());
+            response_status = 403;
+            response_body = serde_json::json!({"error":{"code":"TENANT_MISMATCH"}});
+            return finalize(state, stages, authz_reason, validation_error, execution_error,
+                response_status, response_body, effect, store).await;
+        }
+        Ok(ResourceAuthorization::NotFound) => {
+            state.validation_result = "fail";
+            state.admission_outcome = "rejected_validation";
+            validation_error = Some("RESOURCE_NOT_FOUND".to_owned());
+            response_status = 404;
+            response_body = serde_json::json!({"error":{"code":"NOT_FOUND"}});
+            return finalize(state, stages, authz_reason, validation_error, execution_error,
+                response_status, response_body, effect, store).await;
+        }
+        Err(()) => {
+            state.authz_decision = "error";
+            state.admission_outcome = "rejected_authz";
+            authz_reason = Some("RESOURCE_AUTHORIZATION_UNAVAILABLE".to_owned());
             response_status = 503;
             response_body = serde_json::json!({"error":{"code":"AUTHORIZATION_UNAVAILABLE"}});
             return finalize(state, stages, authz_reason, validation_error, execution_error,
