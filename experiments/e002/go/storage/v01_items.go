@@ -149,8 +149,10 @@ func (adapter *PostgresAdapter) CreateItemIdempotent(ctx context.Context, reques
 	if err := tx.Commit(); err != nil {
 		return nil, 0, err
 	}
-	if err := adapter.callFaultHook("after_item_create_commit"); err != nil {
-		return nil, sequence, err
+	if adapter.faultHook != nil {
+		if err := adapter.faultHook("after_item_create_commit"); err != nil {
+			return nil, sequence, err
+		}
 	}
 	return item, sequence, nil
 }
