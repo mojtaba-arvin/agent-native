@@ -160,3 +160,53 @@ func TestStopAcknowledgementRejectsStaleGenerationAndConflictingReplay(t *testin
 	_,err=adapter.AcknowledgeStop(ctx,StopAcknowledgement{AcknowledgementID:ackID,EventID:request.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-a",LeaseToken:claimed[0].LeaseToken,Outcome:map[string]any{"termination_confirmed":false},Now:704})
 	if !errors.Is(err,ErrConflict){t.Fatalf("conflicting acknowledgement UUID reuse was not rejected: %v",err)}
 }
+
+func TestStopAcknowledgementRequiresExplicitTerminationConfirmation(t *testing.T) {
+	adapter:=openTestAdapter(t,true)
+	ctx:=context.Background()
+	jobID:=runningTestJob(t,adapter,"false-confirmation")
+	request,err:=adapter.RequestCancellation(ctx,CancellationRequest{TenantID:"tenant-a",JobID:jobID,IdempotencyKey:"false-confirmation-key",AuditEvent:AuditEvent{RequestID:"false-confirmation-request",CreatedAt:800}})
+	if err!=nil{t.Fatal(err)}
+	claimed,err:=adapter.ClaimStopCommands(ctx,"tenant-a","worker-a",1,30_000,801)
+	if err!=nil||len(claimed)!=1{t.Fatalf("claim: %+v %v",claimed,err)}
+	ackID,_:=newID()
+	_,err=adapter.AcknowledgeStop(ctx,StopAcknowledgement{AcknowledgementID:ackID,EventID:request.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-a",LeaseToken:claimed[0].LeaseToken,Outcome:map[string]any{"termination_confirmed":false},Now:802})
+	if err==nil{t.Fatal("unconfirmed stop was acknowledged")}
+	job,err:=adapter.ReadJob(ctx,jobID)
+	if err!=nil||job==nil||job.State!="cancellation_requested"{t.Fatalf("unconfirmed stop changed job state: job=%+v err=%v",job,err)}
+	counts,err:=adapter.Recover(ctx)
+	if err!=nil||counts.StopAcks!=0{t.Fatalf("unconfirmed stop created durable ack: %+v err=%v",counts,err)}
+}
+
+func TestCancellationPostCommitAmbiguityReplaysCommittedGeneration(t *testing.T) {
+	injected:=errors.New("response lost after durable cancellation commit")
+	adapter:=openTestAdapter(t,true,withFaultHook(func(stage string)error{if stage=="after_cancellation_commit"{return injected};return nil}))
+	ctx:=context.Background()
+	jobID:=runningTestJob(t,adapter,"post-commit-cancel")
+	request:=CancellationRequest{TenantID:"tenant-a",JobID:jobID,IdempotencyKey:"post-commit-key",AuditEvent:AuditEvent{RequestID:"post-commit-request",CreatedAt:900}}
+	if _,err:=adapter.RequestCancellation(ctx,request);!errors.Is(err,injected){t.Fatalf("expected ambiguous post-commit error, got %v",err)}
+	replayed,err:=adapter.RequestCancellation(ctx,request)
+	if err!=nil||!replayed.Replayed||replayed.CancellationGeneration!=1||replayed.StopEventID==""{t.Fatalf("committed request did not replay: %+v %v",replayed,err)}
+	var events int
+	if err:=adapter.db.QueryRowContext(ctx,"SELECT COUNT(*) FROM "+adapter.table("e002_v01_stop_outbox")+" WHERE tenant_id=$1 AND job_id=$2::uuid",request.TenantID,jobID).Scan(&events);err!=nil||events!=1{t.Fatalf("post-commit retry duplicated stop command: events=%d err=%v",events,err)}
+}
+
+func TestAcknowledgementPostCommitAmbiguityReplaysStableUUID(t *testing.T) {
+	injected:=errors.New("response lost after durable acknowledgement commit")
+	adapter:=openTestAdapter(t,true,withFaultHook(func(stage string)error{if stage=="after_stop_ack_commit"{return injected};return nil}))
+	ctx:=context.Background()
+	jobID:=runningTestJob(t,adapter,"post-commit-ack")
+	request,err:=adapter.RequestCancellation(ctx,CancellationRequest{TenantID:"tenant-a",JobID:jobID,IdempotencyKey:"post-commit-ack-key",AuditEvent:AuditEvent{RequestID:"post-commit-ack-request",CreatedAt:1000}})
+	if err!=nil{t.Fatal(err)}
+	claimed,err:=adapter.ClaimStopCommands(ctx,"tenant-a","worker-a",1,30_000,1001)
+	if err!=nil||len(claimed)!=1{t.Fatalf("claim: %+v %v",claimed,err)}
+	ackID,_:=newID()
+	ack:=StopAcknowledgement{AcknowledgementID:ackID,EventID:request.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-a",LeaseToken:claimed[0].LeaseToken,Outcome:map[string]any{"termination_confirmed":true},Now:1002}
+	if _,err:=adapter.AcknowledgeStop(ctx,ack);!errors.Is(err,injected){t.Fatalf("expected ambiguous post-commit error, got %v",err)}
+	outcome,err:=adapter.AcknowledgeStop(ctx,ack)
+	if err!=nil||outcome["termination_confirmed"]!=true{t.Fatalf("stable acknowledgement retry failed: outcome=%v err=%v",outcome,err)}
+	job,err:=adapter.ReadJob(ctx,jobID)
+	if err!=nil||job==nil||job.State!="cancelled"{t.Fatalf("durable terminal state missing: job=%+v err=%v",job,err)}
+	counts,err:=adapter.Recover(ctx)
+	if err!=nil||counts.StopAcks!=1{t.Fatalf("acknowledgement was duplicated or lost: %+v err=%v",counts,err)}
+}
