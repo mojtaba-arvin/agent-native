@@ -215,6 +215,8 @@ impl PostgresAdapter {
         );
         let statements = vec![
             format!("CREATE TABLE IF NOT EXISTS {jobs} (job_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, payload_json TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('queued','running','completed','failed','cancelled','cancellation_requested')), created_at BIGINT NOT NULL)"),
+            format!("CREATE TABLE IF NOT EXISTS {} (item_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT NULL, created_at BIGINT NOT NULL)", self.table("e002_v01_items")),
+            format!("CREATE INDEX IF NOT EXISTS e002_v01_items_tenant_name_idx ON {} (tenant_id,name,created_at,item_id)", self.table("e002_v01_items")),
             format!("CREATE TABLE IF NOT EXISTS {idem} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, job_id UUID NOT NULL REFERENCES {jobs}(job_id), outcome_json TEXT NOT NULL, PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {reservations} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {outbox} (event_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, job_id UUID NOT NULL UNIQUE REFERENCES {jobs}(job_id), payload_json TEXT NOT NULL, created_at BIGINT NOT NULL, lease_owner TEXT, lease_token BIGINT NOT NULL DEFAULT 0, lease_until BIGINT, delivered_at BIGINT)"),
@@ -510,6 +512,43 @@ impl PostgresAdapter {
         let mut response_body = committed.body.clone();
         if let Some(effect) = committed.effect.as_ref() {
             match effect {
+                DurableEffect::ItemCreation {
+                    tenant_id,
+                    idempotency_key,
+                    payload,
+                } => {
+                    if tenant_id != &scope.tenant_id
+                        || idempotency_key != &scope.key
+                        || scope.operation_id != "items.create"
+                    {
+                        return Err(invalid("v01_item_effect_idempotency_scope_mismatch"));
+                    }
+                    let name = payload
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| invalid("item_name_missing_from_durable_effect"))?;
+                    let description = payload.get("description").and_then(Value::as_str);
+                    let item_id = Uuid::new_v4().to_string();
+                    let now = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map_err(|_| invalid("system_clock_before_epoch"))?
+                        .as_millis() as i64;
+                    tx.execute(
+                        &format!(
+                            "INSERT INTO {} (item_id,tenant_id,name,description,created_at) VALUES ($1::text::uuid,$2,$3,$4,$5)",
+                            self.table("e002_v01_items")
+                        ),
+                        &[&item_id, &scope.tenant_id, &name, &description, &now],
+                    )
+                    .await?;
+                    if let Some(data) = response_body.get_mut("data").and_then(Value::as_object_mut)
+                    {
+                        data.insert("id".to_owned(), Value::String(item_id));
+                    } else {
+                        return Err(invalid("item_response_data_missing"));
+                    }
+                    self.fault("after_item")?;
+                }
                 DurableEffect::JobAdmission {
                     tenant_id,
                     operation_id,
@@ -518,6 +557,7 @@ impl PostgresAdapter {
                 } => {
                     if tenant_id != &scope.tenant_id
                         || operation_id != &scope.operation_id
+                        || operation_id != "jobs.submit"
                         || idempotency_key != &scope.key
                     {
                         return Err(invalid("v01_job_effect_idempotency_scope_mismatch"));
@@ -565,7 +605,7 @@ impl PostgresAdapter {
                     self.fault("after_idempotency")?;
                     if let Some(data) = response_body.get_mut("data").and_then(Value::as_object_mut)
                     {
-                        data.insert("job_id".to_owned(), Value::String(job_id));
+                        data.insert("id".to_owned(), Value::String(job_id));
                         data.insert("state".to_owned(), Value::String("queued".to_owned()));
                     }
                 }
@@ -613,26 +653,46 @@ impl PostgresAdapter {
         route: &str,
         path_parameters: &std::collections::BTreeMap<String, String>,
     ) -> StorageResult<ResourceAuthorization> {
-        if route != "/jobs/{id}" && route != "/jobs/{id}/cancel" {
+        let is_job = route == "/jobs/{id}" || route == "/jobs/{id}/cancel";
+        let is_item_id = route == "/items/{id}";
+        let is_item_name = route == "/items/by-name/{name}";
+        if !is_job && !is_item_id && !is_item_name {
             return Ok(ResourceAuthorization::NotApplicable);
         }
         validate_text(tenant_id, "tenant_id")?;
-        let Some(job_id) = path_parameters.get("id") else {
-            return Ok(ResourceAuthorization::NotFound);
-        };
-        let Ok(_parsed_id) = Uuid::parse_str(job_id) else {
-            return Ok(ResourceAuthorization::NotFound);
-        };
         let client = self.client.lock().await;
-        let row = client
-            .query_opt(
-                &format!(
-                    "SELECT tenant_id FROM {} WHERE job_id=$1::text::uuid",
-                    self.table("e002_jobs")
-                ),
-                &[job_id],
-            )
-            .await?;
+        let row = if is_item_name {
+            let Some(name) = path_parameters.get("name") else {
+                return Ok(ResourceAuthorization::NotFound);
+            };
+            client
+                .query_opt(
+                    &format!(
+                        "SELECT tenant_id FROM {} WHERE name=$1 ORDER BY (tenant_id=$2) DESC, created_at, item_id LIMIT 1",
+                        self.table("e002_v01_items")
+                    ),
+                    &[name, &tenant_id],
+                )
+                .await?
+        } else {
+            let Some(resource_id) = path_parameters.get("id") else {
+                return Ok(ResourceAuthorization::NotFound);
+            };
+            let Ok(_parsed_id) = Uuid::parse_str(resource_id) else {
+                return Ok(ResourceAuthorization::NotFound);
+            };
+            let (table, column) = if is_job {
+                (self.table("e002_jobs"), "job_id")
+            } else {
+                (self.table("e002_v01_items"), "item_id")
+            };
+            client
+                .query_opt(
+                    &format!("SELECT tenant_id FROM {table} WHERE {column}=$1::text::uuid"),
+                    &[resource_id],
+                )
+                .await?
+        };
         match row {
             None => Ok(ResourceAuthorization::NotFound),
             Some(row) => {
@@ -643,6 +703,77 @@ impl PostgresAdapter {
                     Ok(ResourceAuthorization::TenantMismatch)
                 }
             }
+        }
+    }
+
+    async fn read_v01_resource(
+        &self,
+        tenant_id: &str,
+        route: &str,
+        path_parameters: &std::collections::BTreeMap<String, String>,
+    ) -> StorageResult<Option<Value>> {
+        validate_text(tenant_id, "tenant_id")?;
+        let client = self.client.lock().await;
+        match route {
+            "/items/{id}" => {
+                let Some(item_id) = path_parameters.get("id") else {
+                    return Ok(None);
+                };
+                let Ok(_parsed_id) = Uuid::parse_str(item_id) else {
+                    return Ok(None);
+                };
+                let row = client.query_opt(
+                    &format!("SELECT item_id::text,name,description,created_at FROM {} WHERE tenant_id=$1 AND item_id=$2::text::uuid", self.table("e002_v01_items")),
+                    &[&tenant_id, &item_id],
+                ).await?;
+                row.map(|row| {
+                    Ok(json!({
+                        "id": row.get::<_, String>(0),
+                        "name": row.get::<_, String>(1),
+                        "description": row.get::<_, Option<String>>(2),
+                        "created_at": row.get::<_, i64>(3)
+                    }))
+                })
+                .transpose()
+            }
+            "/items/by-name/{name}" => {
+                let Some(name) = path_parameters.get("name") else {
+                    return Ok(None);
+                };
+                let row = client.query_opt(
+                    &format!("SELECT item_id::text,name,description,created_at FROM {} WHERE tenant_id=$1 AND name=$2 ORDER BY created_at,item_id LIMIT 1", self.table("e002_v01_items")),
+                    &[&tenant_id, &name],
+                ).await?;
+                row.map(|row| {
+                    Ok(json!({
+                        "id": row.get::<_, String>(0),
+                        "name": row.get::<_, String>(1),
+                        "description": row.get::<_, Option<String>>(2),
+                        "created_at": row.get::<_, i64>(3)
+                    }))
+                })
+                .transpose()
+            }
+            "/jobs/{id}" => {
+                let Some(job_id) = path_parameters.get("id") else {
+                    return Ok(None);
+                };
+                let Ok(_parsed_id) = Uuid::parse_str(job_id) else {
+                    return Ok(None);
+                };
+                let row = client.query_opt(
+                    &format!("SELECT job_id::text,state FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid", self.table("e002_jobs")),
+                    &[&tenant_id, &job_id],
+                ).await?;
+                row.map(|row| {
+                    Ok(json!({
+                        "id": row.get::<_, String>(0),
+                        "state": row.get::<_, String>(1)
+                    }))
+                })
+                .transpose()
+            }
+            _ => Ok(None),
         }
     }
 
@@ -1295,6 +1426,7 @@ fn v01_audit_event(record: &FinalAuditRecord) -> V01AuditEvent {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct V01StorageCounts {
+    pub items: i64,
     pub jobs: i64,
     pub outbox: i64,
     pub idempotency_records: i64,
@@ -1416,6 +1548,10 @@ impl V01PostgresStore {
         let client = adapter.client.lock().await;
         let count = |name: &str| format!("SELECT COUNT(*) FROM {}", adapter.table(name));
         Ok(V01StorageCounts {
+            items: client
+                .query_one(&count("e002_v01_items"), &[])
+                .await?
+                .get(0),
             jobs: client.query_one(&count("e002_jobs"), &[]).await?.get(0),
             outbox: client.query_one(&count("e002_outbox"), &[]).await?.get(0),
             idempotency_records: client
@@ -1488,6 +1624,18 @@ impl DurableStore for V01PostgresStore {
     ) -> Result<ResourceAuthorization, ()> {
         self.next_adapter()
             .authorize_v01_resource(tenant_id, route, path_parameters)
+            .await
+            .map_err(|_| ())
+    }
+
+    async fn read_resource(
+        &self,
+        tenant_id: &str,
+        route: &str,
+        path_parameters: &std::collections::BTreeMap<String, String>,
+    ) -> Result<Option<Value>, ()> {
+        self.next_adapter()
+            .read_v01_resource(tenant_id, route, path_parameters)
             .await
             .map_err(|_| ())
     }
@@ -2134,7 +2282,7 @@ mod tests {
     fn v01_scope() -> IdempotencyScope {
         IdempotencyScope {
             tenant_id: "tenant-a".to_owned(),
-            operation_id: "items.create".to_owned(),
+            operation_id: "jobs.submit".to_owned(),
             key: "v01-key-1".to_owned(),
             request_hash: "a".repeat(64),
         }
@@ -2151,7 +2299,7 @@ mod tests {
                 request_id: request_id.to_owned(),
                 principal_id: Some("principal-a".to_owned()),
                 tenant_id: Some("tenant-a".to_owned()),
-                route: Some("/items".to_owned()),
+                route: Some("/items/rebuild".to_owned()),
                 method: Some("POST".to_owned()),
                 authz_decision: "allow",
                 validation_result: "pass",
@@ -2169,7 +2317,7 @@ mod tests {
     fn v01_lifecycle_commit() -> LifecycleCommit {
         LifecycleCommit {
             status: 202,
-            body: json!({"data":{"accepted":true,"operation":"items.create"}}),
+            body: json!({"data":{"state":"queued"}}),
             record: v01_record(
                 "00000000-0000-4000-8000-000000000001",
                 "admitted",
@@ -2178,7 +2326,7 @@ mod tests {
             ),
             effect: Some(DurableEffect::JobAdmission {
                 tenant_id: "tenant-a".to_owned(),
-                operation_id: "items.create".to_owned(),
+                operation_id: "jobs.submit".to_owned(),
                 idempotency_key: "v01-key-1".to_owned(),
                 payload: json!({"name":"lamp"}),
             }),
@@ -2268,7 +2416,7 @@ mod tests {
             IdempotencyCommit::Executed { status, body, .. } => {
                 assert_eq!(status, 202);
                 assert_eq!(body["data"]["state"], "queued");
-                assert!(body["data"]["job_id"].as_str().is_some());
+                assert!(body["data"]["id"].as_str().is_some());
             }
             other => panic!("expected executed owner, got {other:?}"),
         }
@@ -2302,6 +2450,7 @@ mod tests {
                 idempotency_reservations: 1,
                 idempotency_results: 1,
                 audit: 3,
+                items: 0,
                 consumed_events: 0,
                 consumer_effects: 0,
             }
@@ -2327,7 +2476,7 @@ mod tests {
             .unwrap();
         let job_id = match result {
             IdempotencyCommit::Executed { body, .. } => {
-                body["data"]["job_id"].as_str().unwrap().to_owned()
+                body["data"]["id"].as_str().unwrap().to_owned()
             }
             other => panic!("expected job admission, got {other:?}"),
         };
