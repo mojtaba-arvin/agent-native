@@ -989,7 +989,7 @@ mod tests {
                 request("replay", "tenant-a", "jobs.create", "handler-once", "lamp"),
                 || {
                     calls.fetch_add(1, Ordering::SeqCst);
-                    Ok(json!({"accepted":true}))
+                    Ok(())
                 },
             )
             .await?;
@@ -997,7 +997,7 @@ mod tests {
         assert_eq!(replay.status, "replayed");
         assert_eq!(replay.outcome, first.outcome);
         assert_eq!(calls.load(Ordering::SeqCst), 1);
-        let counts = a.counts().await?;
+        let counts = a.recover().await?;
         assert_eq!((counts.jobs, counts.outbox, counts.idempotency), (1, 1, 1));
         Ok(())
     }
