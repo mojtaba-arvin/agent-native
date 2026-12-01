@@ -371,10 +371,10 @@ impl PostgresAdapter {
         self.admit_job_with_handler(request, || Ok(())).await
     }
 
-    /// Run application work only after the transaction-scoped idempotency
-    /// lock and replay lookup establish ownership of this key. The callback
-    /// runs before durable admission writes while the PostgreSQL transaction
-    /// remains open.
+    /// Run application work only after the unique PostgreSQL reservation
+    /// establishes ownership of this key. The callback runs before durable
+    /// admission writes while the same transaction remains open. Replays and
+    /// digest conflicts never invoke the callback.
     pub async fn admit_job_with_handler<F>(
         &self,
         request: AdmissionRequest,
