@@ -504,9 +504,9 @@ func (adapter *PostgresAdapter) ReadJob(ctx context.Context, jobID string) (*Job
 	var job Job
 	var payloadJSON string
 	err := adapter.db.QueryRowContext(ctx, fmt.Sprintf(`SELECT job_id::text, tenant_id, operation_id,
-		payload_json, state, created_at FROM %s WHERE job_id=$1`, adapter.table("e002_jobs")),
+		payload_json, state, cancellation_generation, created_at FROM %s WHERE job_id=$1`, adapter.table("e002_jobs")),
 		jobID,
-	).Scan(&job.JobID, &job.TenantID, &job.OperationID, &payloadJSON, &job.State, &job.CreatedAt)
+	).Scan(&job.JobID, &job.TenantID, &job.OperationID, &payloadJSON, &job.State, &job.CancellationGeneration, &job.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -1041,6 +1041,9 @@ func (adapter *PostgresAdapter) Recover(ctx context.Context) (RecoveryCounts, er
 		{"e002_audit", &counts.Audit},
 		{"e002_consumed_events", &counts.ConsumedEvents},
 		{"e002_consumer_effects", &counts.ConsumerEffects},
+		{"e002_v01_stop_outbox", &counts.StopCommands},
+		{"e002_v01_stop_acks", &counts.StopAcks},
+		{"e002_v01_cancellation_idempotency", &counts.CancellationKeys},
 	}
 	for _, table := range tables {
 		if err := adapter.db.QueryRowContext(ctx,
