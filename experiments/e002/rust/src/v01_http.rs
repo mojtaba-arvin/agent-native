@@ -897,7 +897,11 @@ mod tests {
             Some(&tenant_b_token), None, "",
         ).await;
         assert_eq!(cross_tenant.0, 403, "{}", cross_tenant.1);
-        assert_eq!(store.counts().await.unwrap().audit, 7);
+        let counts = store.counts().await.unwrap();
+        assert_eq!(counts.items, 1, "idempotent replay must not duplicate item rows");
+        assert_eq!(counts.jobs, 1);
+        assert_eq!(counts.outbox, 1);
+        assert_eq!(counts.audit, 7);
     }
 
     #[tokio::test]
