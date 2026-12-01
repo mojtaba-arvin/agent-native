@@ -808,9 +808,9 @@ func (adapter *PostgresAdapter) ReadJobForTenant(
 				var job Job
 				var payloadJSON string
 				if err := tx.QueryRowContext(ctx, fmt.Sprintf(`SELECT job_id::text, tenant_id, operation_id,
-					payload_json, state, created_at FROM %s WHERE job_id=$1::uuid AND tenant_id=$2`,
+					payload_json, state, cancellation_generation, created_at FROM %s WHERE job_id=$1::uuid AND tenant_id=$2`,
 					adapter.table("e002_jobs")), jobID, tenantID,
-				).Scan(&job.JobID, &job.TenantID, &job.OperationID, &payloadJSON, &job.State, &job.CreatedAt); err != nil {
+				).Scan(&job.JobID, &job.TenantID, &job.OperationID, &payloadJSON, &job.State, &job.CancellationGeneration, &job.CreatedAt); err != nil {
 					return ResourceReadResult{}, err
 				}
 				job.Payload, err = decodeObject(payloadJSON)
@@ -826,6 +826,7 @@ func (adapter *PostgresAdapter) ReadJobForTenant(
 	outcome := map[string]any{"status": result.Status, "job_id": jobID}
 	if result.Job != nil {
 		outcome["state"] = result.Job.State
+		outcome["cancellation_generation"] = result.Job.CancellationGeneration
 	}
 	if err := adapter.fault("before_v01_read_audit"); err != nil {
 		return ResourceReadResult{}, err
