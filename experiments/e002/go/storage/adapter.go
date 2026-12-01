@@ -98,6 +98,9 @@ type OutboxEvent struct {
 
 type RecoveryCounts struct {
 	Jobs            int64 `json:"jobs"`
+	StopCommands    int64 `json:"stop_commands"`
+	StopAcks        int64 `json:"stop_acks"`
+	CancellationKeys int64 `json:"cancellation_keys"`
 	Outbox          int64 `json:"outbox"`
 	Idempotency     int64 `json:"idempotency"`
 	Audit           int64 `json:"audit"`
@@ -129,6 +132,10 @@ type Adapter interface {
 	ClaimOutbox(context.Context, string, int, int64, int64) ([]OutboxEvent, error)
 	AckOutbox(context.Context, string, string, int64, int64) (bool, error)
 	ApplyConsumerEffect(context.Context, string, string, map[string]any, int64) (bool, error)
+	RequestCancellation(context.Context, CancellationRequest) (CancellationResult, error)
+	ClaimStopCommands(context.Context, string, string, int, int64, int64) ([]StopCommand, error)
+	RenewStopCommandLease(context.Context, string, string, string, int64, int64, int64) (bool, error)
+	AcknowledgeStop(context.Context, StopAcknowledgement) (map[string]any, error)
 	Recover(context.Context) (RecoveryCounts, error)
 	Metadata(context.Context) (Metadata, error)
 	Close() error
