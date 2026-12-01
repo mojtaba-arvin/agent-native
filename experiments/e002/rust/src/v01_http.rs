@@ -305,6 +305,7 @@ pub async fn handle(
         headers.remove("authorization");
     }
     let body = if malformed_authorization { b"{".to_vec() } else { body };
+    let idempotency_key = headers.get("idempotency-key").cloned();
     let raw = RawRequest {
         method: parts.method.to_string(),
         route: route.template.to_owned(),
@@ -313,7 +314,7 @@ pub async fn handle(
         path_parameters: route.path_parameters,
         body,
         idempotency_operation: route.idempotency_operation.map(str::to_owned),
-        idempotency_key: headers.get("idempotency-key").cloned(),
+        idempotency_key,
     };
     let result = process_request(
         raw,
