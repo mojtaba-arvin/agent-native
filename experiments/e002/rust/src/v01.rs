@@ -103,6 +103,10 @@ pub enum DurableEffect {
         idempotency_key: String,
         payload: Value,
     },
+    JobCancellation {
+        tenant_id: String,
+        target_job_id: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -145,6 +149,16 @@ pub struct FinalAuditRecord {
     pub validation_error_code: Option<String>,
     pub execution_error_code: Option<String>,
     pub http_status: u16,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FinalCommitResult {
+    pub committed_at: String,
+    pub status: u16,
+    /// Optional store-owned response projection, used when a transaction
+    /// determines the final resource state (for example job cancellation).
+    pub body: Option<Value>,
+    pub state: RequestState,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -199,6 +213,23 @@ pub trait DurableStore: Send + Sync {
         record: &FinalAuditRecord,
         effect: Option<&DurableEffect>,
     ) -> Result<String, ()>;
+
+    /// Commit the final audit/effect and optionally return a transaction-owned
+    /// response projection. Existing stores inherit the status/body/state
+    /// unchanged; stores with state-dependent effects may override it.
+    async fn commit_final_response(
+        &self,
+        record: &FinalAuditRecord,
+        effect: Option<&DurableEffect>,
+    ) -> Result<FinalCommitResult, ()> {
+        let committed_at = self.commit_final(record, effect).await?;
+        Ok(FinalCommitResult {
+            committed_at,
+            status: record.http_status,
+            body: None,
+            state: record.state.clone(),
+        })
+    }
 
     /// Reserve a tenant/operation/key tuple and execute the handler callback
     /// only for the reservation owner. The reservation, callback-produced
@@ -773,19 +804,24 @@ async fn finalize(
         execution_error_code: execution_error.clone(),
         http_status: response_status,
     };
-    let committed_at = match store.commit_final(&record, effect.as_ref()).await {
-        Ok(timestamp) => timestamp,
+    let committed = match store.commit_final_response(&record, effect.as_ref()).await {
+        Ok(result) => result,
         Err(()) => {
-        if state.validation_result == "pass" {
-            state.execution_outcome = "failed";
-        }
-        state.audit_written_at = None;
-        response_status = 500;
-        response_body = serde_json::json!({"error":{"code":"AUDIT_UNAVAILABLE"}});
-        return Response { status: response_status, body: response_body, state, stage_events: stages };
+            if state.validation_result == "pass" {
+                state.execution_outcome = "failed";
+            }
+            state.audit_written_at = None;
+            response_status = 500;
+            response_body = serde_json::json!({"error":{"code":"AUDIT_UNAVAILABLE"}});
+            return Response { status: response_status, body: response_body, state, stage_events: stages };
         }
     };
-    state.audit_written_at = Some(committed_at);
+    state = committed.state;
+    state.audit_written_at = Some(committed.committed_at);
+    response_status = committed.status;
+    if let Some(body) = committed.body {
+        response_body = body;
+    }
     stages.push("response");
     response_body["request_id"] = Value::String(state.request_id.clone());
     Response { status: response_status, body: response_body, state, stage_events: stages }
