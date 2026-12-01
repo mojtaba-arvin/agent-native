@@ -860,7 +860,7 @@ mod tests {
             .await;
             assert_eq!(status, 202, "{raw}");
             let body: Value =
-                serde_json::from_str(raw.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
+                serde_json::from_str(raw.split("\r\n\r\n").last().unwrap()).unwrap();
             body["data"]
                 .get("id")
                 .or_else(|| body["data"].get("job_id"))
@@ -891,7 +891,7 @@ mod tests {
         .await;
         assert_eq!(running_status, 200, "{running_raw}");
         let running_body: Value = serde_json::from_str(
-            running_raw.split("\\r\\n\\r\\n").last().unwrap(),
+            running_raw.split("\r\n\r\n").last().unwrap(),
         )
         .unwrap();
         assert_eq!(running_body["data"]["id"], running_job);
@@ -933,7 +933,7 @@ mod tests {
         .await;
         assert_eq!(requested_status, 200, "{requested_raw}");
         let requested_body: Value = serde_json::from_str(
-            requested_raw.split("\\r\\n\\r\\n").last().unwrap(),
+            requested_raw.split("\r\n\r\n").last().unwrap(),
         )
         .unwrap();
         assert_eq!(requested_body["data"]["state"], "cancellation_requested");
@@ -962,7 +962,7 @@ mod tests {
         .await;
         assert_eq!(terminal_status, 200, "{terminal_raw}");
         let terminal_body: Value = serde_json::from_str(
-            terminal_raw.split("\\r\\n\\r\\n").last().unwrap(),
+            terminal_raw.split("\r\n\r\n").last().unwrap(),
         )
         .unwrap();
         assert_eq!(terminal_body["data"]["state"], "completed");
