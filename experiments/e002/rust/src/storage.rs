@@ -2962,6 +2962,7 @@ mod tests {
         let store =
             V01PostgresStore::connect_with_schema(&dsn, "e002_v01_lifecycle_test", 4).await?;
         store.reset_for_testing().await?;
+        let mut trace = lifecycle_trace(&store, "v01_postgres_reservation_replay_conflict_and_job_effect_are_atomic", "e002_v01_lifecycle_test").await?;
         let calls = Arc::new(AtomicUsize::new(0));
         let scope = v01_scope();
         let replay_record = v01_replay_record();
@@ -3015,6 +3016,11 @@ mod tests {
                 assert_eq!(status, 202);
                 assert_eq!(body["data"]["state"], "queued");
                 assert!(body["data"]["id"].as_str().is_some());
+                trace.record("first_commit", json!({
+                    "http_status": status,
+                    "job_id": body["data"]["id"],
+                    "job_state": body["data"]["state"],
+                }));
             }
             other => panic!("expected executed owner, got {other:?}"),
         }
@@ -3029,18 +3035,29 @@ mod tests {
                 assert_eq!(body["data"]["state"], "queued");
                 assert_eq!(state.admission_outcome, "replayed");
                 assert_eq!(state.execution_outcome, "not_executed");
+                trace.record("idempotency_replay", json!({
+                    "http_status": status,
+                    "admission_outcome": state.admission_outcome,
+                    "execution_outcome": state.execution_outcome,
+                    "job_id": body["data"]["id"],
+                }));
             }
             other => panic!("expected replay, got {other:?}"),
         }
         match conflict {
             IdempotencyCommit::Conflict { state, .. } => {
                 assert_eq!(state.admission_outcome, "rejected_idempotency_conflict");
+                trace.record("idempotency_conflict", json!({
+                    "admission_outcome": state.admission_outcome,
+                    "handler_calls": calls.load(Ordering::SeqCst),
+                }));
             }
             other => panic!("expected conflict, got {other:?}"),
         }
         assert_eq!(calls.load(Ordering::SeqCst), 1);
+        let counts = store.counts().await?;
         assert_eq!(
-            store.counts().await?,
+            counts,
             V01StorageCounts {
                 jobs: 1,
                 outbox: 1,
@@ -3054,6 +3071,14 @@ mod tests {
                 worker_stop_acks: 0,
             }
         );
+        trace.record("durable_snapshot", json!({
+            "handler_calls": calls.load(Ordering::SeqCst),
+            "jobs": counts.jobs,
+            "outbox": counts.outbox,
+            "idempotency_records": counts.idempotency_records,
+            "audit": counts.audit,
+        }));
+        trace.flush().expect("write PostgreSQL lifecycle evidence");
         Ok(())
     }
 
