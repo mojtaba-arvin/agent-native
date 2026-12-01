@@ -2203,17 +2203,22 @@ mod tests {
             .collect();
 
         let mut compared = 0usize;
-        for (field, contract) in required {
-            let (sql_type, nullable) = match field.as_str() {
-                "request_id" => ("uuid", "NO"),
-                "principal_id" | "tenant_id" | "route" | "method"
-                | "authz_reason_code" | "validation_error_code"
-                | "execution_error_code" => ("text", "YES"),
-                "authz_decision" | "validation_result" | "admission_outcome"
-                | "execution_outcome" => ("text", "NO"),
-                "http_status" => ("integer", "NO"),
-                "audit_written_at" => ("timestamp with time zone", "NO"),
-                _ => return Err(invalid(format!("unmapped_registered_audit_field:{field}"))),
+        for (field, contract_type) in required {
+            let (sql_type, nullable) = if contract_type.is_array() {
+                ("text", "NO")
+            } else {
+                match contract_type.as_str() {
+                    Some("uuid") => ("uuid", "NO"),
+                    Some("string_or_null")
+                    | Some("canonical_route_template_or_null")
+                    | Some("http_method_or_null")
+                    | Some("stable_code_or_null") => ("text", "YES"),
+                    Some("integer") => ("integer", "NO"),
+                    Some("rfc3339_utc_timestamp") => ("timestamp with time zone", "NO"),
+                    _ => return Err(invalid(format!(
+                        "unmapped_registered_audit_type:{field}:{contract_type}"
+                    ))),
+                }
             };
             let (actual_type, actual_nullable) = actual
                 .get(field)
@@ -2222,11 +2227,6 @@ mod tests {
                 return Err(invalid(format!(
                     "postgres_audit_column_mismatch:{field}:expected={sql_type}/{nullable}:actual={actual_type}/{actual_nullable}"
                 )));
-            }
-            // Also reject accidental weakening of nullable semantic fields in
-            // the registered contract (the contract values are authoritative).
-            if contract.is_null() {
-                return Err(invalid(format!("registered_audit_field_type_missing:{field}")));
             }
             compared += 1;
         }
