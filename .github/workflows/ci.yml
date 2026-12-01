@@ -376,7 +376,7 @@ jobs:
             --require-test production.test_inventory_postgres_matches_reference_trace \
             --require-test production.test_mutation_commits_data_audit_and_outbox_atomically \
             --require-test production.test_mutation_failure_rolls_back_data_audit_and_outbox \
-            --require-test test_sigkill_after_commit_before_response_reconciles \
+            --require-test production.test_sigkill_after_commit_before_response_reconciles \
             --require-test production.test_ir_derived_minimum_rejects_negative_inventory_mutations
       - name: Upload E-002 lifecycle evidence
         if: always()
