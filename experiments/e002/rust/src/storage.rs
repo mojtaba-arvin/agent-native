@@ -2283,6 +2283,8 @@ mod tests {
                 idempotency_reservations: 1,
                 idempotency_results: 1,
                 audit: 3,
+                consumed_events: 0,
+                consumer_effects: 0,
             }
         );
         Ok(())
