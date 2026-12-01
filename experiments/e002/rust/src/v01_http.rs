@@ -863,8 +863,8 @@ mod tests {
         assert_eq!(retried.0, 201, "{}", retried.1);
         let committed = restarted.counts().await.unwrap();
         assert_eq!(committed.items, 1);
-        assert_eq!(committed.jobs, 1);
-        assert_eq!(committed.outbox, 1);
+        assert_eq!(committed.jobs, 0);
+        assert_eq!(committed.outbox, 0);
         assert_eq!(committed.idempotency_reservations, 1);
         assert_eq!(committed.idempotency_results, 1);
         assert_eq!(committed.audit, 1);
@@ -898,7 +898,7 @@ mod tests {
         let created_body: Value =
             serde_json::from_str(created.1.split("\r\n\r\n").last().unwrap()).unwrap();
         let item_id = created_body["data"]["id"].as_str().unwrap().to_owned();
-        let job_id = created_body["data"]["job_id"].as_str().unwrap().to_owned();
+
         
         let replay = request_status_to(
             Arc::clone(&dependencies), "POST", "/items", Some(&create_token),
@@ -908,7 +908,7 @@ mod tests {
         let replay_body: Value =
             serde_json::from_str(replay.1.split("\r\n\r\n").last().unwrap()).unwrap();
         assert_eq!(replay_body["data"]["id"], item_id);
-        assert_eq!(replay_body["data"]["job_id"], job_id);
+
         
 
         let item_token = signed_test_bearer_for(
@@ -930,6 +930,18 @@ mod tests {
             Some(&item_token), None, "",
         ).await;
         assert_eq!(by_name.0, 200, "{}", by_name.1);
+
+        let submit_token = signed_test_bearer_for(
+            expiry, "jobs.submit", "principal-a", "tenant-a", "/items/rebuild",
+        );
+        let submitted = request_status_to(
+            Arc::clone(&dependencies), "POST", "/items/rebuild", Some(&submit_token),
+            Some("read-model-job-1"), "{}",
+        ).await;
+        assert_eq!(submitted.0, 202, "{}", submitted.1);
+        let submitted_body: Value =
+            serde_json::from_str(submitted.1.split("\r\n\r\n").last().unwrap()).unwrap();
+        let job_id = submitted_body["data"]["id"].as_str().unwrap().to_owned();
 
         let job_token = signed_test_bearer_for(
             expiry, "jobs.read", "principal-a", "tenant-a", "/jobs",
@@ -963,7 +975,7 @@ mod tests {
         assert_eq!(counts.items, 1, "idempotent replay must not duplicate item rows");
         assert_eq!(counts.jobs, 1);
         assert_eq!(counts.outbox, 1);
-        assert_eq!(counts.audit, 7);
+        assert_eq!(counts.audit, 8);
     }
 
     #[tokio::test]
