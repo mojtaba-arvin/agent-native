@@ -18,7 +18,7 @@ Planning itself is non-mutating for every allowlisted operation: `will_mutate=fa
 
 ## Evidence
 
-Rust unit tests cover the exact request fields, reject legacy/unknown/missing fields, validate the operation allowlist, and assert the exact PlanResult shape. A PostgreSQL-backed HTTP test proves the response and verifies that the request creates no item, job, outbox, or idempotency records while persisting exactly one final audit.
+Rust unit tests cover the exact request fields, reject legacy/unknown/missing fields, validate the operation allowlist, and assert the exact PlanResult shape. The registered `v01_workload.py` schedule now emits `POST /control/validate-plan` with exactly `operation_name` and `base_revision` for each `validate_plan` request. A PostgreSQL-backed HTTP test proves the response and verifies that the request creates no item, job, outbox, or idempotency records while persisting exactly one final audit.
 
 ## Scope boundary
 
