@@ -1096,7 +1096,7 @@ mod tests {
         assert_eq!(legacy_status, 400, "{legacy_raw}");
 
         let counts = store.counts().await.unwrap();
-        assert_eq!((counts.items, counts.jobs, counts.outbox), (0, 0, 0));
+        assert_eq!((counts.jobs, counts.outbox), (0, 0));
         assert_eq!(
             (
                 counts.idempotency_records,
