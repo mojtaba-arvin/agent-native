@@ -815,6 +815,172 @@ mod tests {
         assert_eq!(counts.consumer_effects, 1);
     }
 
+
+    #[tokio::test]
+    async fn http_cancel_returns_running_requested_terminal_and_missing_work_tickets() {
+        let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").expect("PostgreSQL DSN");
+        let store = Arc::new(
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_http_cancel_states", 4)
+                .await
+                .unwrap(),
+        );
+        store.reset_for_testing().await.unwrap();
+        let dependencies = Arc::new(V01HttpDependencies {
+            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+            authorizer: Arc::new(V01CapabilityAuthorizer),
+            validator: Arc::new(V01RequestValidator),
+            handler: Arc::new(V01CommandHandler),
+            store: store.clone(),
+        });
+        let expiry = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64
+            + 3600;
+        let submit_token = signed_test_bearer_for(
+            expiry, "jobs.submit", "principal-a", "tenant-a", "/items/rebuild",
+        );
+        let cancel_token = signed_test_bearer_for(
+            expiry, "jobs.cancel", "principal-a", "tenant-a", "/jobs",
+        );
+
+        async fn create_job(
+            dependencies: Arc<V01HttpDependencies>,
+            token: &str,
+            key: &str,
+        ) -> String {
+            let (status, raw) = request_status_to(
+                dependencies,
+                "POST",
+                "/items/rebuild",
+                Some(token),
+                Some(key),
+                "{}",
+            )
+            .await;
+            assert_eq!(status, 202, "{raw}");
+            let body: Value =
+                serde_json::from_str(raw.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
+            body["data"]
+                .get("id")
+                .or_else(|| body["data"].get("job_id"))
+                .and_then(Value::as_str)
+                .unwrap()
+                .to_owned()
+        }
+
+        let running_job = create_job(
+            Arc::clone(&dependencies),
+            &submit_token,
+            "cancel-running-create",
+        )
+        .await;
+        store
+            .set_job_state_for_testing("tenant-a", &running_job, "running")
+            .await
+            .unwrap();
+        let running_path = format!("/jobs/{running_job}/cancel");
+        let (running_status, running_raw) = request_status_to(
+            Arc::clone(&dependencies),
+            "POST",
+            &running_path,
+            Some(&cancel_token),
+            None,
+            "{}",
+        )
+        .await;
+        assert_eq!(running_status, 200, "{running_raw}");
+        let running_body: Value = serde_json::from_str(
+            running_raw.split("\\r\\n\\r\\n").last().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(running_body["data"]["id"], running_job);
+        assert_eq!(running_body["data"]["state"], "cancellation_requested");
+        assert_eq!(
+            store.job_state_for_testing("tenant-a", &running_job).await.unwrap(),
+            Some("cancellation_requested".to_owned())
+        );
+        let running_outcomes = store
+            .consume_cancellation_commands("gate5-worker", 10, 30_000)
+            .await
+            .unwrap();
+        assert_eq!(running_outcomes.len(), 1);
+        assert_eq!(
+            store.job_state_for_testing("tenant-a", &running_job).await.unwrap(),
+            Some("cancellation_requested".to_owned())
+        );
+
+        let requested_job = create_job(
+            Arc::clone(&dependencies),
+            &submit_token,
+            "cancel-requested-create",
+        )
+        .await;
+        store
+            .set_job_state_for_testing("tenant-a", &requested_job, "cancellation_requested")
+            .await
+            .unwrap();
+        let before_requested = store.counts().await.unwrap().outbox;
+        let requested_path = format!("/jobs/{requested_job}/cancel");
+        let (requested_status, requested_raw) = request_status_to(
+            Arc::clone(&dependencies),
+            "POST",
+            &requested_path,
+            Some(&cancel_token),
+            None,
+            "{}",
+        )
+        .await;
+        assert_eq!(requested_status, 200, "{requested_raw}");
+        let requested_body: Value = serde_json::from_str(
+            requested_raw.split("\\r\\n\\r\\n").last().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(requested_body["data"]["state"], "cancellation_requested");
+        assert_eq!(store.counts().await.unwrap().outbox, before_requested);
+
+        let terminal_job = create_job(
+            Arc::clone(&dependencies),
+            &submit_token,
+            "cancel-terminal-create",
+        )
+        .await;
+        store
+            .set_job_state_for_testing("tenant-a", &terminal_job, "completed")
+            .await
+            .unwrap();
+        let before_terminal = store.counts().await.unwrap().outbox;
+        let terminal_path = format!("/jobs/{terminal_job}/cancel");
+        let (terminal_status, terminal_raw) = request_status_to(
+            Arc::clone(&dependencies),
+            "POST",
+            &terminal_path,
+            Some(&cancel_token),
+            None,
+            "{}",
+        )
+        .await;
+        assert_eq!(terminal_status, 200, "{terminal_raw}");
+        let terminal_body: Value = serde_json::from_str(
+            terminal_raw.split("\\r\\n\\r\\n").last().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(terminal_body["data"]["state"], "completed");
+        assert_eq!(store.counts().await.unwrap().outbox, before_terminal);
+
+        let missing_path = "/jobs/550e8400-e29b-41d4-a716-446655440099/cancel";
+        let (missing_status, missing_raw) = request_status_to(
+            dependencies,
+            "POST",
+            missing_path,
+            Some(&cancel_token),
+            None,
+            "{}",
+        )
+        .await;
+        assert_eq!(missing_status, 404, "{missing_raw}");
+    }
+
     #[tokio::test]
     async fn http_tenant_mismatch_returns_403_before_cancel_handler() {
         let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").unwrap();
