@@ -269,6 +269,21 @@ impl PostgresAdapter {
         Ok(sequence)
     }
     pub async fn admit_job(&self, request: AdmissionRequest) -> StorageResult<AdmissionResult> {
+        self.admit_job_with_handler(request, || Ok(Value::Null)).await
+    }
+
+    /// Run application work only after the transaction-scoped idempotency
+    /// lock and replay lookup establish ownership of this key. The callback
+    /// runs before durable admission writes while the PostgreSQL transaction
+    /// remains open.
+    pub async fn admit_job_with_handler<F>(
+        &self,
+        request: AdmissionRequest,
+        handler: F,
+    ) -> StorageResult<AdmissionResult>
+    where
+        F: FnOnce() -> StorageResult<Value>,
+    {
         validate_text(&request.tenant_id, "tenant_id")?;
         validate_text(&request.operation_id, "operation_id")?;
         validate_text(&request.idempotency_key, "idempotency_key")?;
@@ -345,9 +360,13 @@ impl PostgresAdapter {
                 outcome,
             });
         }
+        // Replays return above, so a committed idempotency key can never
+        // execute the handler again. The advisory transaction lock serializes
+        // this check across adapter instances and processes.
+        let handler_result = handler()?;
         let job_id = Uuid::new_v4().to_string();
         let event_id = Uuid::new_v4().to_string();
-        let outcome = json!({"job_id":job_id,"state":"queued"});
+        let outcome = json!({"job_id":job_id,"state":"queued","handler_result":handler_result});
         let outcome_json = encode_json(&outcome)?;
         let now = request.audit.created_at;
         let insert_job = format!("INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,$2,$3,$4,'queued',$5)",self.table("e002_jobs"));
@@ -800,6 +819,35 @@ mod tests {
         }
         Ok(())
     }
+    #[tokio::test]
+    async fn test_idempotency_replay_skips_handler_execution() -> StorageResult<()> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let _guard = TEST_LOCK.lock().await;
+        let a = open(true).await?;
+        let calls = AtomicUsize::new(0);
+        let first = a.admit_job_with_handler(
+            request("first", "tenant-a", "jobs.create", "handler-once", "lamp"),
+            || {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Ok(json!({"accepted":true}))
+            },
+        ).await?;
+        let replay = a.admit_job_with_handler(
+            request("replay", "tenant-a", "jobs.create", "handler-once", "lamp"),
+            || {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Ok(json!({"accepted":true}))
+            },
+        ).await?;
+        assert_eq!(first.status, "created");
+        assert_eq!(replay.status, "replayed");
+        assert_eq!(replay.outcome, first.outcome);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        let counts = a.counts().await?;
+        assert_eq!((counts.jobs, counts.outbox, counts.idempotency), (1, 1, 1));
+        Ok(())
+    }
+
     #[tokio::test]
     async fn test_same_key_replay_and_different_hash_conflict() -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
