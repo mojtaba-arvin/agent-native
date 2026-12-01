@@ -95,14 +95,8 @@ impl RequestValidator for V01RequestValidator {
         let fields = object(input)?;
         match route {
             "/items" => {
-                only_fields(fields, &["name", "description"])?;
+                only_fields(fields, &["name"])?;
                 required_text(fields, "name", 256)?;
-                if let Some(value) = fields.get("description") {
-                    let description = value.as_str().ok_or("invalid_description")?;
-                    if description.len() > 4096 || description.chars().any(char::is_control) {
-                        return Err("invalid_description");
-                    }
-                }
             }
             "/items/rebuild" => {
                 only_fields(fields, &[])?;
