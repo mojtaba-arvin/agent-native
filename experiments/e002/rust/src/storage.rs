@@ -505,6 +505,42 @@ impl PostgresAdapter {
         let mut response_body = committed.body.clone();
         if let Some(effect) = committed.effect.as_ref() {
             match effect {
+                DurableEffect::ItemCreation {
+                    tenant_id,
+                    idempotency_key,
+                    payload,
+                } => {
+                    if tenant_id != &scope.tenant_id
+                        || idempotency_key != &scope.key
+                        || scope.operation_id != "items.create"
+                    {
+                        return Err(invalid("v01_item_effect_idempotency_scope_mismatch"));
+                    }
+                    let name = payload
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| invalid("item_name_missing_from_durable_effect"))?;
+                    let description = payload.get("description").and_then(Value::as_str);
+                    let item_id = Uuid::new_v4().to_string();
+                    let now = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map_err(|_| invalid("system_clock_before_epoch"))?
+                        .as_millis() as i64;
+                    tx.execute(
+                        &format!(
+                            "INSERT INTO {} (item_id,tenant_id,name,description,created_at) VALUES ($1::text::uuid,$2,$3,$4,$5)",
+                            self.table("e002_v01_items")
+                        ),
+                        &[&item_id, &scope.tenant_id, &name, &description, &now],
+                    )
+                    .await?;
+                    if let Some(data) = response_body.get_mut("data").and_then(Value::as_object_mut) {
+                        data.insert("id".to_owned(), Value::String(item_id));
+                    } else {
+                        return Err(invalid("item_response_data_missing"));
+                    }
+                    self.fault("after_item")?;
+                }
                 DurableEffect::JobAdmission {
                     tenant_id,
                     operation_id,
@@ -513,6 +549,7 @@ impl PostgresAdapter {
                 } => {
                     if tenant_id != &scope.tenant_id
                         || operation_id != &scope.operation_id
+                        || operation_id != "jobs.submit"
                         || idempotency_key != &scope.key
                     {
                         return Err(invalid("v01_job_effect_idempotency_scope_mismatch"));
@@ -538,28 +575,6 @@ impl PostgresAdapter {
                     )
                     .await?;
                     self.fault("after_job")?;
-                    if operation_id == "items.create" {
-                        let item_id = Uuid::new_v4().to_string();
-                        let name = payload
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .ok_or_else(|| invalid("item_name_missing_from_durable_effect"))?;
-                        let description = payload.get("description").and_then(Value::as_str);
-                        tx.execute(
-                            &format!(
-                                "INSERT INTO {} (item_id,tenant_id,name,description,created_at) VALUES ($1::text::uuid,$2,$3,$4,$5)",
-                                self.table("e002_v01_items")
-                            ),
-                            &[&item_id, &scope.tenant_id, &name, &description, &now],
-                        )
-                        .await?;
-                        if let Some(data) =
-                            response_body.get_mut("data").and_then(Value::as_object_mut)
-                        {
-                            data.insert("item_id".to_owned(), Value::String(item_id));
-                        }
-                        self.fault("after_item")?;
-                    }
                     tx.execute(
                         &format!(
                             "INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,$2,$3,$4::text::uuid,$5,$6)",
@@ -582,7 +597,7 @@ impl PostgresAdapter {
                     self.fault("after_idempotency")?;
                     if let Some(data) = response_body.get_mut("data").and_then(Value::as_object_mut)
                     {
-                        data.insert("job_id".to_owned(), Value::String(job_id));
+                        data.insert("id".to_owned(), Value::String(job_id));
                         data.insert("state".to_owned(), Value::String("queued".to_owned()));
                     }
                 }
