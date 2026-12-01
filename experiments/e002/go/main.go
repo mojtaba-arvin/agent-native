@@ -149,7 +149,7 @@ func main() {
 		handler.(*application).product = product
 		defer product.pool.close()
 	}
-	if os.Getenv("AGENT_NATIVE_TOKEN_HMAC_KEY_HEX") != "" || os.Getenv("AGENT_NATIVE_E002_POSTGRES_DSN") != "" {
+	if os.Getenv("AGENT_NATIVE_TOKEN_HMAC_KEY_HEX") != "" && os.Getenv("AGENT_NATIVE_E002_POSTGRES_DSN") != "" {
 		v01, v01Err := newV01ServiceFromEnv()
 		if v01Err != nil {
 			log.Fatal(v01Err)
