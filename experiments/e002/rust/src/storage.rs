@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::v01::{
     DurableEffect, DurableStore, FinalAuditRecord, IdempotencyCommit, IdempotencyScope,
-    LifecycleCommit,
+    LifecycleCommit, ResourceAuthorization,
 };
 
 pub const CANONICALIZATION_VERSION: &str = "json-sort-keys-compact-utf8-v1";
@@ -588,6 +588,42 @@ impl PostgresAdapter {
         })
     }
 
+    async fn authorize_v01_resource(
+        &self,
+        tenant_id: &str,
+        route: &str,
+        path_parameters: &std::collections::BTreeMap<String, String>,
+    ) -> StorageResult<ResourceAuthorization> {
+        if route != "/jobs/{id}" && route != "/jobs/{id}/cancel" {
+            return Ok(ResourceAuthorization::NotApplicable);
+        }
+        validate_text(tenant_id, "tenant_id")?;
+        let Some(job_id) = path_parameters.get("id") else {
+            return Ok(ResourceAuthorization::NotFound);
+        };
+        let Ok(parsed_id) = Uuid::parse_str(job_id) else {
+            return Ok(ResourceAuthorization::NotFound);
+        };
+        let client = self.client.lock().await;
+        let row = client
+            .query_opt(
+                &format!("SELECT tenant_id FROM {} WHERE job_id=$1", self.table("e002_jobs")),
+                &[&parsed_id],
+            )
+            .await?;
+        match row {
+            None => Ok(ResourceAuthorization::NotFound),
+            Some(row) => {
+                let owner: String = row.get(0);
+                if owner == tenant_id {
+                    Ok(ResourceAuthorization::Owned)
+                } else {
+                    Ok(ResourceAuthorization::TenantMismatch)
+                }
+            }
+        }
+    }
+
     pub async fn append_v01_audit(&self, event: V01AuditEvent) -> StorageResult<i64> {
         let mut client = self.client.lock().await;
         let tx = client.transaction().await?;
@@ -1140,6 +1176,18 @@ impl DurableStore for V01PostgresStore {
     ) -> Result<IdempotencyCommit, ()> {
         self.next_adapter()
             .execute_v01_idempotent(scope, replay_record, conflict_record, execute)
+            .await
+            .map_err(|_| ())
+    }
+
+    async fn authorize_resource(
+        &self,
+        tenant_id: &str,
+        route: &str,
+        path_parameters: &std::collections::BTreeMap<String, String>,
+    ) -> Result<ResourceAuthorization, ()> {
+        self.next_adapter()
+            .authorize_v01_resource(tenant_id, route, path_parameters)
             .await
             .map_err(|_| ())
     }
