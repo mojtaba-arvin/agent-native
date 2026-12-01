@@ -3859,7 +3859,7 @@ mod tests {
             .consume_cancellation_commands("cancel-worker", 10, 30_000, now + 1)
             .await?;
         let first = failing
-            .claim_worker_stop_commands("worker-a", 10, 30_000, now + 2)
+            .claim_worker_stop_commands("tenant-a", "worker-a", 10, 30_000, now + 2)
             .await?
             .into_iter()
             .next()
