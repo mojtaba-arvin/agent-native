@@ -839,6 +839,15 @@ mod tests {
             serde_json::from_str(created.1.split("\r\n\r\n").last().unwrap()).unwrap();
         let item_id = created_body["data"]["item_id"].as_str().unwrap().to_owned();
         let job_id = created_body["data"]["job_id"].as_str().unwrap().to_owned();
+        let replay = request_status_to(
+            Arc::clone(&dependencies), "POST", "/items", Some(&create_token),
+            Some("read-model-create-1"), r#"{"name":"lamp","description":"desk lamp"}"#,
+        ).await;
+        assert_eq!(replay.0, 202, "{}", replay.1);
+        let replay_body: Value =
+            serde_json::from_str(replay.1.split("\r\n\r\n").last().unwrap()).unwrap();
+        assert_eq!(replay_body["data"]["item_id"], item_id);
+        assert_eq!(replay_body["data"]["job_id"], job_id);
 
         let item_token = signed_test_bearer_for(
             expiry, "items.read", "principal-a", "tenant-a", "/items",
@@ -873,6 +882,13 @@ mod tests {
         assert_eq!(job_body["data"]["id"], job_id);
         assert_eq!(job_body["data"]["state"], "queued");
 
+        let missing = request_status_to(
+            Arc::clone(&dependencies), "GET",
+            "/items/550e8400-e29b-41d4-a716-446655440000",
+            Some(&item_token), None, "",
+        ).await;
+        assert_eq!(missing.0, 404, "{}", missing.1);
+
         let tenant_b_token = signed_test_bearer_for(
             expiry, "items.read", "principal-b", "tenant-b", "/items",
         );
@@ -881,7 +897,7 @@ mod tests {
             Some(&tenant_b_token), None, "",
         ).await;
         assert_eq!(cross_tenant.0, 403, "{}", cross_tenant.1);
-        assert_eq!(store.counts().await.unwrap().audit, 5);
+        assert_eq!(store.counts().await.unwrap().audit, 7);
     }
 
     #[tokio::test]
