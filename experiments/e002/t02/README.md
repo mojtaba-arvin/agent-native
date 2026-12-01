@@ -1,5 +1,7 @@
 # T02 Rust/Go cohort preparation
 
+Preparation tooling is tracked independently in Research issue #508; the decision-grade cohort remains blocked under #484 until #483 is accepted.
+
 This directory contains the D-0015 analysis stage for Issue #484. It does **not**
 dispatch a benchmark, start containers, generate candidate traffic, calculate a
 score from historical evidence, or modify D-0016.
