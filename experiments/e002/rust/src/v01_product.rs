@@ -294,5 +294,68 @@ mod tests {
             Err("idempotency_key_required")
         );
     }
+
+    #[test]
+    fn plan_validator_uses_only_registered_operation_and_revision_fields() {
+        let validator = V01RequestValidator;
+        let params = BTreeMap::new();
+        let input = json!({
+            "operation_name": "items.create",
+            "base_revision": "v0.1",
+        });
+        assert_eq!(
+            validator.validate("/control/validate-plan", &params, &input),
+            Ok(input)
+        );
+        assert_eq!(
+            validator.validate(
+                "/control/validate-plan",
+                &params,
+                &json!({"operation":"items.create","resource_id":"item-1"}),
+            ),
+            Err("unknown_field")
+        );
+        assert_eq!(
+            validator.validate(
+                "/control/validate-plan",
+                &params,
+                &json!({"operation_name":"items.create","base_revision":""}),
+            ),
+            Err("invalid_text_field")
+        );
+        assert_eq!(
+            validator.validate(
+                "/control/validate-plan",
+                &params,
+                &json!({"operation_name":"unsupported.operation","base_revision":"v0.1"}),
+            ),
+            Err("operation_not_allowlisted")
+        );
+    }
+
+    #[test]
+    fn plan_handler_returns_registered_non_deploying_plan_shape() {
+        let handler = V01CommandHandler;
+        let principal = principal(i64::MAX, "contracts.plan", "/control");
+        let result = handler.execute(
+            "/control/validate-plan",
+            &BTreeMap::new(),
+            &principal,
+            None,
+            json!({"operation_name":"items.create","base_revision":"v0.1"}),
+        ).unwrap();
+        assert_eq!(result.status, 200);
+        assert_eq!(
+            result.data,
+            json!({
+                "valid": true,
+                "will_mutate": true,
+                "will_deploy": false,
+                "operation": "items.create",
+                "revision": "v0.1",
+            })
+        );
+        assert!(result.durable_effect.is_none());
+    }
 }
 
