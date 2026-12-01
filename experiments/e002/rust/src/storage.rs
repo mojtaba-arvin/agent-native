@@ -1374,22 +1374,17 @@ impl V01PostgresStore {
         if !(1..=1000).contains(&limit) {
             return Err(invalid("invalid_cancellation_batch_limit"));
         }
-        let mut outcomes = Vec::new();
-        for adapter in &self.adapters {
-            let remaining = limit - outcomes.len() as i64;
-            if remaining <= 0 {
-                break;
-            }
-            let events = adapter
-                .claim_cancellation_outbox(consumer, remaining, lease_millis, now_millis)
-                .await?;
-            for event in events {
-                outcomes.push(
-                    adapter
-                        .apply_cancellation_event(&event, consumer, now_millis)
-                        .await?,
-                );
-            }
+        let adapter = self.next_adapter();
+        let events = adapter
+            .claim_cancellation_outbox(consumer, limit, lease_millis, now_millis)
+            .await?;
+        let mut outcomes = Vec::with_capacity(events.len());
+        for event in events {
+            outcomes.push(
+                adapter
+                    .apply_cancellation_event(&event, consumer, now_millis)
+                    .await?,
+            );
         }
         Ok(outcomes)
     }
