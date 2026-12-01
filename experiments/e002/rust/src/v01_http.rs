@@ -950,7 +950,7 @@ mod tests {
         .await;
         assert_eq!(repeat_status, 200, "{repeat_raw}");
         let repeat_body: Value =
-            serde_json::from_str(repeat_raw.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
+            serde_json::from_str(repeat_raw.split("\r\n\r\n").last().unwrap()).unwrap();
         assert_eq!(repeat_body["data"]["cancellation_generation"], 1);
         assert_eq!(repeat_body["data"]["state"], "cancellation_requested");
         assert_eq!(store.counts().await.unwrap().outbox, outbox_after_first_cancel);
