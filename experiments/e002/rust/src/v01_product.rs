@@ -167,12 +167,20 @@ impl RequestHandler for V01CommandHandler {
         match route {
             "/items" => Self::admission(principal, idempotency_key, "items.create", input),
             "/items/rebuild" => Self::admission(principal, idempotency_key, "jobs.submit", input),
-            "/jobs/{id}/cancel" => Self::admission(
-                principal,
-                idempotency_key,
-                "jobs.cancel",
-                json!({"job_id":path_parameters.get("id").ok_or("job_id_required")?}),
-            ),
+            "/jobs/{id}/cancel" => {
+                let target_job_id = path_parameters.get("id").ok_or("job_id_required")?;
+                Ok(HandlerResult {
+                    data: json!({
+                        "id": target_job_id,
+                        "state": "cancellation_requested",
+                    }),
+                    status: 200,
+                    durable_effect: Some(DurableEffect::JobCancellation {
+                        tenant_id: principal.tenant_id.clone(),
+                        target_job_id: target_job_id.clone(),
+                    }),
+                })
+            },
             "/control/validate-plan" => Ok(HandlerResult {
                 data: json!({
                     "valid":true,
