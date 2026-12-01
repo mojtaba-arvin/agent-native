@@ -260,3 +260,176 @@ fn now_millis() -> Result<i64, WorkerError> {
     let value = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| WorkerError::ClockUnavailable)?.as_millis();
     i64::try_from(value).map_err(|_| WorkerError::ClockUnavailable)
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::v01::CapabilityGrant;
+    use serde_json::json;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::sync::Mutex;
+
+    struct TestResolver;
+    impl PrincipalResolver for TestResolver {
+        fn resolve(&self, headers: &std::collections::BTreeMap<String, String>) -> Result<Option<Principal>, ()> {
+            match headers.get("authorization").map(String::as_str) {
+                Some("Bearer worker-token") => Ok(Some(Principal {
+                    principal_id: "worker-authenticated".to_owned(),
+                    tenant_id: "tenant-a".to_owned(),
+                    expires_at: i64::MAX,
+                    grants: vec![CapabilityGrant {
+                        capability: "jobs.stop".to_owned(),
+                        resource_prefix: "/jobs".to_owned(),
+                        expires_at: None,
+                    }],
+                })),
+                Some("Bearer denied-token") => Ok(Some(Principal {
+                    principal_id: "worker-denied".to_owned(),
+                    tenant_id: "tenant-a".to_owned(),
+                    expires_at: i64::MAX,
+                    grants: Vec::new(),
+                })),
+                _ => Ok(None),
+            }
+        }
+    }
+
+    struct TestAuthorizer;
+    impl Authorizer for TestAuthorizer {
+        fn authorize(&self, principal: &Principal, _route: &str, capability: &str) -> Authorization {
+            if principal.grants.iter().any(|grant| grant.capability == capability) {
+                Authorization::Allow
+            } else {
+                Authorization::Deny
+            }
+        }
+    }
+
+    struct TestStore {
+        commands: Mutex<Vec<OutboxEvent>>,
+        acknowledgements: Mutex<Vec<(String, String, String, i64, String, i64)>>,
+        renewals: AtomicUsize,
+        claims: AtomicUsize,
+    }
+
+    impl TestStore {
+        fn new(commands: Vec<OutboxEvent>) -> Self {
+            Self {
+                commands: Mutex::new(commands),
+                acknowledgements: Mutex::new(Vec::new()),
+                renewals: AtomicUsize::new(0),
+                claims: AtomicUsize::new(0),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl WorkerStore for TestStore {
+        async fn claim_stop_commands(&self, _tenant: &str, _worker: &str, _limit: i64, _lease: i64, _now: i64) -> StorageResult<Vec<OutboxEvent>> {
+            self.claims.fetch_add(1, Ordering::SeqCst);
+            Ok(std::mem::take(&mut *self.commands.lock().await))
+        }
+
+        async fn renew_stop_lease(&self, _event: &str, _tenant: &str, _worker: &str, _token: i64, _lease: i64, _now: i64) -> StorageResult<bool> {
+            self.renewals.fetch_add(1, Ordering::SeqCst);
+            Ok(true)
+        }
+
+        async fn acknowledge_stop(&self, event: &str, tenant: &str, job: &str, generation: i64, worker: &str, token: i64, _ack: &str, _now: i64) -> StorageResult<Value> {
+            self.acknowledgements.lock().await.push((event.to_owned(), tenant.to_owned(), job.to_owned(), generation, worker.to_owned(), token));
+            Ok(json!({"acknowledged":true}))
+        }
+    }
+
+    struct TestHandle {
+        wait_calls: AtomicUsize,
+        terminate_after: usize,
+        stop_requested: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl ExecutionHandle for TestHandle {
+        async fn request_stop(&self, _generation: i64) -> Result<(), String> {
+            self.stop_requested.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+
+        async fn wait_terminated(&self, _generation: i64) -> Result<bool, String> {
+            let call = self.wait_calls.fetch_add(1, Ordering::SeqCst) + 1;
+            Ok(call >= self.terminate_after)
+        }
+    }
+
+    fn stop_event() -> OutboxEvent {
+        OutboxEvent {
+            event_id: "00000000-0000-4000-8000-000000000001".to_owned(),
+            tenant_id: "tenant-a".to_owned(),
+            operation_id: "jobs.stop".to_owned(),
+            job_id: "00000000-0000-4000-8000-000000000002".to_owned(),
+            payload: json!({"topic":"jobs.stop","payload":{"job_id":"00000000-0000-4000-8000-000000000003","cancellation_generation":7}}),
+            created_at: 1,
+            lease_owner: Some("worker-authenticated".to_owned()),
+            lease_token: 4,
+            lease_until: Some(i64::MAX),
+            delivered_at: None,
+        }
+    }
+
+    fn adapter(store: Arc<TestStore>, registry: Arc<InMemoryExecutionRegistry>) -> AuthenticatedWorkerAdapter {
+        AuthenticatedWorkerAdapter::new(
+            store,
+            Arc::new(TestResolver),
+            Arc::new(TestAuthorizer),
+            registry,
+        ).with_limits(1, 900).unwrap()
+    }
+
+    #[tokio::test]
+    async fn authenticated_worker_stops_exact_generation_and_acknowledges_after_confirmation() {
+        let store = Arc::new(TestStore::new(vec![stop_event()]));
+        let registry = Arc::new(InMemoryExecutionRegistry::default());
+        let handle = Arc::new(TestHandle { wait_calls: AtomicUsize::new(0), terminate_after: 1, stop_requested: AtomicUsize::new(0) });
+        registry.register("tenant-a".to_owned(),"00000000-0000-4000-8000-000000000003".to_owned(),7,handle.clone()).unwrap();
+        let report = adapter(store.clone(),registry).poll_once("Bearer worker-token").await.unwrap();
+        assert_eq!(report,WorkerPollReport{claimed:1,acknowledged:1,deferred:0});
+        assert_eq!(handle.stop_requested.load(Ordering::SeqCst),1);
+        let acknowledgements=store.acknowledgements.lock().await;
+        assert_eq!(acknowledgements.len(),1);
+        assert_eq!(acknowledgements[0].1,"tenant-a");
+        assert_eq!(acknowledgements[0].2,"00000000-0000-4000-8000-000000000003");
+        assert_eq!(acknowledgements[0].3,7);
+        assert_eq!(acknowledgements[0].4,"worker-authenticated");
+        assert_eq!(acknowledgements[0].5,4);
+    }
+
+    #[tokio::test]
+    async fn worker_renews_fenced_lease_while_waiting_for_real_termination() {
+        let store=Arc::new(TestStore::new(vec![stop_event()]));
+        let registry=Arc::new(InMemoryExecutionRegistry::default());
+        let handle=Arc::new(TestHandle{wait_calls:AtomicUsize::new(0),terminate_after:2,stop_requested:AtomicUsize::new(0)});
+        registry.register("tenant-a".to_owned(),"00000000-0000-4000-8000-000000000003".to_owned(),7,handle).unwrap();
+        let report=adapter(store.clone(),registry).poll_once("Bearer worker-token").await.unwrap();
+        assert_eq!(report.acknowledged,1);
+        assert_eq!(store.renewals.load(Ordering::SeqCst),1);
+    }
+
+    #[tokio::test]
+    async fn unauthenticated_or_unauthorized_workers_never_claim_commands() {
+        let store=Arc::new(TestStore::new(vec![stop_event()]));
+        let registry=Arc::new(InMemoryExecutionRegistry::default());
+        let worker=adapter(store.clone(),registry);
+        assert_eq!(worker.poll_once("Bearer invalid").await.unwrap_err(),WorkerError::Unauthenticated);
+        assert_eq!(worker.poll_once("Bearer denied-token").await.unwrap_err(),WorkerError::Forbidden);
+        assert_eq!(store.claims.load(Ordering::SeqCst),0);
+    }
+
+    #[tokio::test]
+    async fn missing_execution_handle_defers_without_false_acknowledgement() {
+        let store=Arc::new(TestStore::new(vec![stop_event()]));
+        let registry=Arc::new(InMemoryExecutionRegistry::default());
+        let report=adapter(store.clone(),registry).poll_once("Bearer worker-token").await.unwrap();
+        assert_eq!(report,WorkerPollReport{claimed:1,acknowledged:0,deferred:1});
+        assert!(store.acknowledgements.lock().await.is_empty());
+    }
+}
