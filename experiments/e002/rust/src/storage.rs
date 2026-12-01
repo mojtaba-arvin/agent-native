@@ -2693,7 +2693,14 @@ mod tests {
             Some("queued".to_owned())
         );
         let counts = store.counts().await?;
-        assert_eq!((counts.audit, counts.consumed_events, counts.consumer_effects), (1, 1, 1));
+        assert_eq!(
+            (
+                counts.audit,
+                counts.consumed_events,
+                counts.consumer_effects
+            ),
+            (1, 1, 1)
+        );
         Ok(())
     }
 
