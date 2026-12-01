@@ -749,6 +749,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn http_cancel_command_is_consumed_and_transitions_queued_job() {
+        let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").unwrap();
+        let store = Arc::new(
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_http_cancel_consumer", 4)
+                .await
+                .unwrap(),
+        );
+        store.reset_for_testing().await.unwrap();
+        let dependencies = Arc::new(V01HttpDependencies {
+            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+            authorizer: Arc::new(V01CapabilityAuthorizer),
+            validator: Arc::new(V01RequestValidator),
+            handler: Arc::new(V01CommandHandler),
+            store: store.clone(),
+        });
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
+        let create_token = signed_test_bearer_for(
+            expiry, "items.create", "principal-a", "tenant-a", "/items",
+        );
+        let created = request_status_to(
+            Arc::clone(&dependencies), "POST", "/items", Some(&create_token),
+            Some("cancel-target-create-1"), r#"{"name":"cancel-target"}"#,
+        ).await;
+        assert_eq!(created.0, 202, "{}", created.1);
+        let created_body: Value =
+            serde_json::from_str(created.1.split("\r\n\r\n").last().unwrap()).unwrap();
+        let job_id = created_body["data"]["job_id"].as_str().unwrap().to_owned();
+
+        let cancel_token = signed_test_bearer_for(
+            expiry, "jobs.cancel", "principal-a", "tenant-a", "/jobs",
+        );
+        let cancelled = request_status_to(
+            Arc::clone(&dependencies), "POST", &format!("/jobs/{job_id}/cancel"),
+            Some(&cancel_token), Some("cancel-http-1"), "{}",
+        ).await;
+        assert_eq!(cancelled.0, 202, "{}", cancelled.1);
+
+        let now_millis = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64
+            + 1;
+        let outcomes = store
+            .consume_cancellation_commands("http-cancel-worker", 10, 30_000, now_millis)
+            .await
+            .unwrap();
+        assert_eq!(outcomes.len(), 1);
+        assert_eq!(outcomes[0]["target_job_id"], job_id);
+        assert_eq!(outcomes[0]["target_state"], "cancelled");
+        assert_eq!(
+            store.job_state_for_testing("tenant-a", &job_id).await.unwrap(),
+            Some("cancelled".to_owned())
+        );
+        let counts = store.counts().await.unwrap();
+        assert_eq!(counts.jobs, 2);
+        assert_eq!(counts.outbox, 2);
+        assert_eq!(counts.audit, 3);
+        assert_eq!(counts.consumed_events, 1);
+        assert_eq!(counts.consumer_effects, 1);
+    }
+
+    #[tokio::test]
     async fn http_tenant_mismatch_returns_403_before_cancel_handler() {
         let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").unwrap();
         let store = Arc::new(
