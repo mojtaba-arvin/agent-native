@@ -1006,7 +1006,8 @@ impl PostgresAdapter {
             .map_err(|_| invalid("cancellation_target_job_id_invalid"))?;
         let mut client = self.client.lock().await;
         let tx = client.transaction().await?;
-        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on")
+            .await?;
 
         let consumed = tx.execute(
             &format!(
