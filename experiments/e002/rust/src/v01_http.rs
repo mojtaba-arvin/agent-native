@@ -1082,4 +1082,57 @@ mod tests {
         headers.insert("x-trace-id", "00000000-0000-0000-0000-000000000000".parse().unwrap());
         assert!(valid_trace_id(&headers).is_err());
     }
+
+    #[tokio::test]
+    async fn http_plan_operation_returns_registered_shape_and_only_final_audit() {
+        let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").expect("PostgreSQL DSN");
+        let store = Arc::new(
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_http_plan_contract", 4)
+                .await
+                .unwrap(),
+        );
+        store.reset_for_testing().await.unwrap();
+        let dependencies = Arc::new(V01HttpDependencies {
+            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+            authorizer: Arc::new(V01CapabilityAuthorizer),
+            validator: Arc::new(V01RequestValidator),
+            handler: Arc::new(V01CommandHandler),
+            store: store.clone(),
+        });
+        let expiry = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64
+            + 60;
+        let token = signed_test_bearer_for(
+            expiry, "contracts.plan", "principal-a", "tenant-a", "/control",
+        );
+        let (status, raw) = request_status_to(
+            dependencies,
+            "POST",
+            "/control/validate-plan",
+            Some(&token),
+            None,
+            r#"{"operation_name":"items.create","base_revision":"v0.1"}"#,
+        )
+        .await;
+        assert_eq!(status, 200, "{raw}");
+        let body: Value = serde_json::from_str(raw.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
+        assert_eq!(body["data"], json!({
+            "valid": true,
+            "will_mutate": false,
+            "will_deploy": false,
+            "operation": "items.create",
+            "revision": "v0.1",
+        }));
+        let counts = store.counts().await.unwrap();
+        assert_eq!(counts.items, 0);
+        assert_eq!(counts.jobs, 0);
+        assert_eq!(counts.outbox, 0);
+        assert_eq!(counts.idempotency_records, 0);
+        assert_eq!(counts.idempotency_reservations, 0);
+        assert_eq!(counts.idempotency_results, 0);
+        assert_eq!(counts.audit, 1);
+    }
+
 }
