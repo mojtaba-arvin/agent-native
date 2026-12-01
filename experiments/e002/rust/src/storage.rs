@@ -1317,13 +1317,13 @@ impl PostgresAdapter {
         let target = tx
             .query_opt(
                 &format!(
-                    "SELECT state FROM {} WHERE job_id=$1::text::uuid AND tenant_id=$2 FOR UPDATE",
+                    "SELECT state,cancellation_generation FROM {} WHERE job_id=$1::text::uuid AND tenant_id=$2 FOR UPDATE",
                     self.table("e002_jobs")
                 ),
                 &[&target_job_id, &event.tenant_id],
             )
             .await?;
-        let (target_state, http_status, admission_outcome, validation_error, execution_outcome) =
+        let (target_state, http_status, admission_outcome, validation_error, execution_outcome, stop_generation) =
             match target {
                 None => (
                     None,
@@ -1331,9 +1331,11 @@ impl PostgresAdapter {
                     "rejected_validation",
                     Some("JOB_NOT_FOUND"),
                     "not_executed",
+                    None,
                 ),
                 Some(row) => {
                     let current: String = row.get(0);
+                    let current_generation: i64 = row.get(1);
                     match current.as_str() {
                         "queued" => {
                             tx.execute(
@@ -1347,12 +1349,16 @@ impl PostgresAdapter {
                                 "admitted",
                                 None,
                                 "completed",
+                                None,
                             )
                         }
                         "running" => {
+                            let next_generation = current_generation
+                                .checked_add(1)
+                                .ok_or_else(|| invalid("cancellation_generation_overflow"))?;
                             tx.execute(
-                                &format!("UPDATE {} SET state='cancellation_requested' WHERE job_id=$1::text::uuid AND tenant_id=$2", self.table("e002_jobs")),
-                                &[&target_job_id, &event.tenant_id],
+                                &format!("UPDATE {} SET state='cancellation_requested',cancellation_generation=$3 WHERE job_id=$1::text::uuid AND tenant_id=$2", self.table("e002_jobs")),
+                                &[&target_job_id, &event.tenant_id, &next_generation],
                             ).await?;
                             self.fault("after_cancellation_state")?;
                             (
@@ -1361,19 +1367,87 @@ impl PostgresAdapter {
                                 "admitted",
                                 None,
                                 "completed",
+                                Some(next_generation),
                             )
                         }
                         "cancellation_requested" => {
-                            (Some(current), 202, "admitted", None, "completed")
+                            let generation = if current_generation == 0 {
+                                let next_generation = 1_i64;
+                                tx.execute(
+                                    &format!("UPDATE {} SET cancellation_generation=$3 WHERE job_id=$1::text::uuid AND tenant_id=$2", self.table("e002_jobs")),
+                                    &[&target_job_id, &event.tenant_id, &next_generation],
+                                ).await?;
+                                next_generation
+                            } else {
+                                current_generation
+                            };
+                            (
+                                Some(current),
+                                202,
+                                "admitted",
+                                None,
+                                "completed",
+                                Some(generation),
+                            )
                         }
-                        "cancelled" => (Some(current), 200, "admitted", None, "completed"),
+                        "cancelled" => (Some(current), 200, "admitted", None, "completed", None),
                         "completed" | "failed" => {
-                            (Some(current), 409, "admitted", None, "completed")
+                            (Some(current), 409, "admitted", None, "completed", None)
                         }
                         _ => return Err(invalid("unsupported_cancellation_target_state")),
                     }
                 }
             };
+
+        let mut worker_stop_event_id = None;
+        if let Some(generation) = stop_generation {
+            let existing: Option<String> = tx
+                .query_opt(
+                    &format!(
+                        "SELECT event_id::text FROM {} WHERE operation_id='jobs.stop' AND tenant_id=$1 AND payload_json::jsonb->'payload'->>'job_id'=$2 AND payload_json::jsonb->'payload'->>'cancellation_generation'=$3 ORDER BY created_at,event_id LIMIT 1",
+                        self.table("e002_outbox")
+                    ),
+                    &[&event.tenant_id, &target_job_id, &generation.to_string()],
+                )
+                .await?
+                .map(|row| row.get(0));
+            if let Some(event_id) = existing {
+                worker_stop_event_id = Some(event_id);
+            } else {
+                let command_job_id = Uuid::new_v4().to_string();
+                let stop_event_id = Uuid::new_v4().to_string();
+                let command_payload = json!({
+                    "job_id": target_job_id,
+                    "cancellation_generation": generation,
+                });
+                let command_payload_json = encode_json(&command_payload)?;
+                let outbox_payload = json!({
+                    "topic": "jobs.stop",
+                    "payload": command_payload,
+                });
+                let outbox_payload_json = encode_json(&outbox_payload)?;
+                tx.execute(
+                    &format!(
+                        "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,$2,'jobs.stop',$3,'queued',$4)",
+                        self.table("e002_jobs")
+                    ),
+                    &[&command_job_id, &event.tenant_id, &command_payload_json, &now_millis],
+                )
+                .await?;
+                self.fault("after_worker_stop_command_job")?;
+                tx.execute(
+                    &format!(
+                        "INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,$2,'jobs.stop',$3::text::uuid,$4,$5)",
+                        self.table("e002_outbox")
+                    ),
+                    &[&stop_event_id, &event.tenant_id, &command_job_id, &outbox_payload_json, &now_millis],
+                )
+                .await?;
+                self.fault("after_worker_stop_outbox")?;
+                worker_stop_event_id = Some(stop_event_id);
+            }
+        }
+
         let result = if http_status == 404 {
             "not_found"
         } else if http_status == 409 {
@@ -1390,7 +1464,9 @@ impl PostgresAdapter {
             "tenant_id": event.tenant_id,
             "target_state": target_state,
             "http_status": http_status,
-            "result": result
+            "result": result,
+            "worker_stop_event_id": worker_stop_event_id,
+            "cancellation_generation": stop_generation,
         });
         let audit = V01AuditEvent {
             request_id: Uuid::new_v4().to_string(),
@@ -1444,6 +1520,51 @@ impl PostgresAdapter {
         }
         tx.commit().await?;
         Ok(effect)
+    }
+
+    async fn claim_worker_stop_outbox(
+        &self,
+        worker_id: &str,
+        limit: i64,
+        lease_millis: i64,
+        now_millis: i64,
+    ) -> StorageResult<Vec<OutboxEvent>> {
+        validate_text(worker_id, "worker_id")?;
+        if !(1..=1000).contains(&limit) || lease_millis < 1 || now_millis < 0 {
+            return Err(invalid("invalid_worker_stop_outbox_claim"));
+        }
+        let lease_until = now_millis
+            .checked_add(lease_millis)
+            .ok_or_else(|| invalid("worker_stop_lease_overflow"))?;
+        let mut client = self.client.lock().await;
+        let tx = client.transaction().await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on")
+            .await?;
+        let select = format!(
+            "SELECT event_id::text FROM {} WHERE operation_id='jobs.stop' AND delivered_at IS NULL AND (lease_until IS NULL OR lease_until <= $1) ORDER BY created_at,event_id LIMIT $2 FOR UPDATE SKIP LOCKED",
+            self.table("e002_outbox")
+        );
+        let ids: Vec<String> = tx
+            .query(&select, &[&now_millis, &limit])
+            .await?
+            .iter()
+            .map(|row| row.get(0))
+            .collect();
+        let update = format!(
+            "UPDATE {} SET lease_owner=$1,lease_token=lease_token+1,lease_until=$2 WHERE event_id=$3::text::uuid AND delivered_at IS NULL",
+            self.table("e002_outbox")
+        );
+        let read = format!(
+            "SELECT event_id::text,tenant_id,operation_id,job_id::text,payload_json,created_at,lease_owner,lease_token,lease_until,delivered_at FROM {} WHERE event_id=$1::text::uuid",
+            self.table("e002_outbox")
+        );
+        let mut events = Vec::with_capacity(ids.len());
+        for id in ids {
+            tx.execute(&update, &[&worker_id, &lease_until, &id]).await?;
+            events.push(Self::outbox_from_row(&tx.query_one(&read, &[&id]).await?)?);
+        }
+        tx.commit().await?;
+        Ok(events)
     }
 
     pub async fn ack_outbox(
