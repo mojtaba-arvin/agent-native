@@ -324,6 +324,7 @@ pub async fn handle(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use async_trait::async_trait;
 
     #[test]
     fn route_table_matches_all_seven_registered_operations() {
@@ -414,8 +415,9 @@ mod tests {
 
     #[derive(Default)]
     struct TestStore { records: Mutex<Vec<FinalAuditRecord>> }
+    #[async_trait]
     impl DurableStore for TestStore {
-        fn commit_final(&self, record: &FinalAuditRecord, _effect: Option<&DurableEffect>) -> Result<String, ()> {
+        async fn commit_final(&self, record: &FinalAuditRecord, _effect: Option<&DurableEffect>) -> Result<String, ()> {
             self.records.lock().unwrap().push(record.clone());
             Ok("2026-12-01T00:00:00Z".to_owned())
         }
