@@ -1117,7 +1117,7 @@ mod tests {
         )
         .await;
         assert_eq!(status, 200, "{raw}");
-        let body: Value = serde_json::from_str(raw.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
+        let body: Value = serde_json::from_str(raw.split("\r\n\r\n").last().unwrap()).unwrap();
         assert_eq!(body["data"], json!({
             "valid": true,
             "will_mutate": false,
