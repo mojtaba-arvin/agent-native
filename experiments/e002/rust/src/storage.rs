@@ -3600,12 +3600,7 @@ mod tests {
             .await?;
         assert_eq!(cancellation.len(), 1);
         assert_eq!(cancellation[0]["target_state"], "cancellation_requested");
-        assert_eq!(
-            store
-                .job_state_for_testing("tenant-a", &target_id)
-                .await?,
-            Some("cancellation_requested".to_owned())
-        );
+        assert_eq!(store.job_state_for_testing("tenant-a", &target_id).await?, Some("cancellation_requested".to_owned()));
 
         let events = store
             .claim_worker_stop_commands("worker-a", 10, 30_000, now + 2)
