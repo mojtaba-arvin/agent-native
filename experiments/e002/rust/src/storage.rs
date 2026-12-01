@@ -2623,7 +2623,7 @@ mod tests {
         let dsn = postgres_dsn()?;
         let schema = "e002_v01_cancel_restart";
         let failing = V01PostgresStore::connect_with_fault_hook(&dsn, schema, |stage| {
-            stage == "after_cancellation_audit"
+            stage == "before_cancellation_ack"
         })
         .await?;
         failing.reset_for_testing().await?;
