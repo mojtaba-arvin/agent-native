@@ -1202,7 +1202,7 @@ impl PostgresAdapter {
             .iter()
             .map(|r| r.get(0))
             .collect();
-        let update = format!("UPDATE {} SET lease_owner=$1,lease_token=lease_token+1,lease_until=$2 WHERE event_id=$3::text::uuid AND tenant_id=$4 AND delivered_at IS NULL",self.table("e002_outbox"));
+        let update = format!("UPDATE {} SET lease_owner=$1,lease_token=lease_token+1,lease_until=$2 WHERE event_id=$3::text::uuid AND delivered_at IS NULL",self.table("e002_outbox"));
         let read = format!("SELECT event_id::text,tenant_id,operation_id,job_id::text,payload_json,created_at,lease_owner,lease_token,lease_until,delivered_at FROM {} WHERE event_id=$1::text::uuid",self.table("e002_outbox"));
         let mut result = Vec::with_capacity(ids.len());
         for id in ids {
