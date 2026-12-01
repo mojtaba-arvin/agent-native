@@ -408,10 +408,12 @@ mod tests {
     use hyper_util::rt::TokioIo;
     use crate::v01::{
         Authorization, DurableEffect, FinalAuditRecord, HandlerResult,
-        IdempotencyCommit, IdempotencyScope, LifecycleCommit, Principal,
+        IdempotencyCommit, IdempotencyScope, LifecycleCommit, Principal, ResourceAuthorization,
         RequestValidator, DurableStore,
     };
     use crate::v01_identity::HmacBearerPrincipalResolver;
+    use crate::storage::V01PostgresStore;
+    use crate::v01_product::{V01CapabilityAuthorizer, V01CommandHandler, V01RequestValidator};
 
     const TEST_KEY: &[u8] = b"0123456789abcdef0123456789abcdef";
 
@@ -435,14 +437,14 @@ mod tests {
 
     struct TestHandler;
     impl RequestHandler for TestHandler {
-        fn execute(&self, _route: &str, _params: &BTreeMap<String, String>, _principal: &Principal, input: Value) -> Result<HandlerResult, &'static str> {
+        fn execute(&self, _route: &str, _params: &BTreeMap<String, String>, _principal: &Principal, _idempotency_key: Option<&str>, input: Value) -> Result<HandlerResult, &'static str> {
             Ok(HandlerResult { data: input, status: 201, durable_effect: None })
         }
     }
 
     struct CountingHandler(Arc<AtomicUsize>);
     impl RequestHandler for CountingHandler {
-        fn execute(&self, _route: &str, _params: &BTreeMap<String, String>, _principal: &Principal, input: Value) -> Result<HandlerResult, &'static str> {
+        fn execute(&self, _route: &str, _params: &BTreeMap<String, String>, _principal: &Principal, _idempotency_key: Option<&str>, input: Value) -> Result<HandlerResult, &'static str> {
             self.0.fetch_add(1, Ordering::SeqCst);
             Ok(HandlerResult { data: input, status: 201, durable_effect: None })
         }
@@ -505,9 +507,27 @@ mod tests {
                 committed_at: "2026-12-01T00:00:00Z".to_owned(),
             })
         }
+        async fn authorize_resource(
+            &self,
+            _tenant_id: &str,
+            _route: &str,
+            _path_parameters: &BTreeMap<String, String>,
+        ) -> Result<ResourceAuthorization, ()> {
+            Ok(ResourceAuthorization::NotApplicable)
+        }
     }
 
     fn signed_test_bearer(expiry: i64, capability: &str) -> String {
+        signed_test_bearer_for(expiry, capability, "principal-a", "tenant-a", "/items")
+    }
+
+    fn signed_test_bearer_for(
+        expiry: i64,
+        capability: &str,
+        principal_id: &str,
+        tenant_id: &str,
+        resource_prefix: &str,
+    ) -> String {
         #[repr(C)]
         struct EvpMd { _private: [u8; 0] }
         #[link(name = "crypto")]
@@ -518,7 +538,10 @@ mod tests {
                 output_len: *mut u32) -> *mut u8;
         }
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
-        let payload = format!("AN-CAP-V1|agent-native|agent-native-api|{}|{}|principal-a|tenant-a|{}~/items~-~0", now - 1, expiry, capability);
+        let payload = format!(
+            "AN-CAP-V1|agent-native|agent-native-api|{}|{}|{}|{}|{}~{}~-~0",
+            now - 1, expiry, principal_id, tenant_id, capability, resource_prefix
+        );
         let mut digest = [0u8; 32];
         let mut length = 0u32;
         let result = unsafe { HMAC(EVP_sha256(), TEST_KEY.as_ptr(), TEST_KEY.len() as i32,
@@ -529,8 +552,10 @@ mod tests {
         format!("Bearer {payload}.{signature}")
     }
 
-    async fn request_status_with(
+    async fn request_status_to(
         dependencies: Arc<V01HttpDependencies>,
+        method: &str,
+        path: &str,
         authorization: Option<&str>,
         idempotency_key: Option<&str>,
         body: &str,
@@ -549,9 +574,13 @@ mod tests {
         let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
         let auth = authorization.map(|value| format!("Authorization: {value}\r\n")).unwrap_or_default();
         let idempotency = idempotency_key.map(|value| format!("Idempotency-Key: {value}\r\n")).unwrap_or_default();
+        let body_headers = if method == "GET" || method == "HEAD" {
+            String::new()
+        } else {
+            format!("Content-Type: application/json\r\nContent-Length: {}\r\n", body.len())
+        };
         let request = format!(
-            "POST /items HTTP/1.1\r\nHost: localhost\r\n{auth}{idempotency}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-            body.len(),
+            "{method} {path} HTTP/1.1\r\nHost: localhost\r\n{auth}{idempotency}{body_headers}Connection: close\r\n\r\n{}",
             body,
         );
         stream.write_all(request.as_bytes()).await.unwrap();
@@ -561,6 +590,15 @@ mod tests {
         let response = String::from_utf8_lossy(&response).to_string();
         let status = response.lines().next().unwrap().split_whitespace().nth(1).unwrap().parse().unwrap();
         (status, response)
+    }
+
+    async fn request_status_with(
+        dependencies: Arc<V01HttpDependencies>,
+        authorization: Option<&str>,
+        idempotency_key: Option<&str>,
+        body: &str,
+    ) -> (u16, String) {
+        request_status_to(dependencies, "POST", "/items", authorization, idempotency_key, body).await
     }
 
     async fn request_status(authorization: Option<&str>) -> (u16, String) {
@@ -616,6 +654,254 @@ mod tests {
         let conflict_body: Value = serde_json::from_str(conflict_raw.split("\r\n\r\n").last().unwrap()).unwrap();
         assert_eq!(conflict_body["error"]["code"], "IDEMPOTENCY_PAYLOAD_CONFLICT");
         assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn http_postgres_same_key_replay_returns_original_job_without_reexecution() {
+        let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").unwrap();
+        let store = Arc::new(
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_http_replay", 4)
+                .await
+                .unwrap(),
+        );
+        store.reset_for_testing().await.unwrap();
+        let dependencies = Arc::new(V01HttpDependencies {
+            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+            authorizer: Arc::new(V01CapabilityAuthorizer),
+            validator: Arc::new(V01RequestValidator),
+            handler: Arc::new(V01CommandHandler),
+            store: store.clone(),
+        });
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
+        let token = signed_test_bearer_for(
+            expiry,
+            "items.create",
+            "principal-a",
+            "tenant-a",
+            "/items",
+        );
+        let first = request_status_to(
+            Arc::clone(&dependencies),
+            "POST",
+            "/items",
+            Some(&token),
+            Some("http-pg-replay-1"),
+            r#"{"name":"lamp"}"#,
+        ).await;
+        let replay = request_status_to(
+            dependencies,
+            "POST",
+            "/items",
+            Some(&token),
+            Some("http-pg-replay-1"),
+            r#"{"name":"lamp"}"#,
+        ).await;
+        assert_eq!(first.0, 202, "{}", first.1);
+        assert_eq!(replay.0, 202, "{}", replay.1);
+        let first_body: Value = serde_json::from_str(first.1.split("\r\n\r\n").last().unwrap()).unwrap();
+        let replay_body: Value = serde_json::from_str(replay.1.split("\r\n\r\n").last().unwrap()).unwrap();
+        assert_eq!(first_body["data"]["job_id"], replay_body["data"]["job_id"]);
+        assert_eq!(first_body["data"]["state"], "queued");
+        let counts = store.counts().await.unwrap();
+        assert_eq!((counts.jobs, counts.outbox, counts.idempotency_records), (1, 1, 1));
+        assert_eq!((counts.idempotency_reservations, counts.idempotency_results), (1, 1));
+        assert_eq!(counts.audit, 2);
+    }
+
+    #[tokio::test]
+    async fn http_postgres_rolls_back_job_outbox_reservation_result_and_audit_together() {
+        let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").unwrap();
+        let store = Arc::new(
+            V01PostgresStore::connect_with_fault_hook(
+                &dsn,
+                "e002_v01_http_rollback",
+                |stage| stage == "after_v01_audit",
+            )
+            .await
+            .unwrap(),
+        );
+        store.reset_for_testing().await.unwrap();
+        let dependencies = Arc::new(V01HttpDependencies {
+            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+            authorizer: Arc::new(V01CapabilityAuthorizer),
+            validator: Arc::new(V01RequestValidator),
+            handler: Arc::new(V01CommandHandler),
+            store: store.clone(),
+        });
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
+        let token = signed_test_bearer_for(
+            expiry,
+            "items.create",
+            "principal-a",
+            "tenant-a",
+            "/items",
+        );
+        let (status, response) = request_status_to(
+            dependencies,
+            "POST",
+            "/items",
+            Some(&token),
+            Some("http-pg-rollback-1"),
+            r#"{"name":"lamp"}"#,
+        ).await;
+        assert_eq!(status, 500, "{response}");
+        assert_eq!(store.counts().await.unwrap(), crate::storage::V01StorageCounts::default());
+    }
+
+    #[tokio::test]
+    async fn http_tenant_mismatch_returns_403_before_cancel_handler() {
+        let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").unwrap();
+        let store = Arc::new(
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_http_tenant_guard", 4)
+                .await
+                .unwrap(),
+        );
+        store.reset_for_testing().await.unwrap();
+        let dependencies = Arc::new(V01HttpDependencies {
+            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+            authorizer: Arc::new(V01CapabilityAuthorizer),
+            validator: Arc::new(V01RequestValidator),
+            handler: Arc::new(V01CommandHandler),
+            store: store.clone(),
+        });
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
+        let tenant_b_token = signed_test_bearer_for(
+            expiry,
+            "items.create",
+            "principal-b",
+            "tenant-b",
+            "/items",
+        );
+        let (create_status, create_raw) = request_status_to(
+            Arc::clone(&dependencies),
+            "POST",
+            "/items",
+            Some(&tenant_b_token),
+            Some("tenant-b-create-1"),
+            r#"{"name":"lamp"}"#,
+        ).await;
+        assert_eq!(create_status, 202, "{create_raw}");
+        let create_body: Value = serde_json::from_str(create_raw.split("\r\n\r\n").last().unwrap()).unwrap();
+        let job_id = create_body["data"]["job_id"].as_str().unwrap();
+
+        let tenant_a_token = signed_test_bearer_for(
+            expiry,
+            "jobs.cancel",
+            "principal-a",
+            "tenant-a",
+            "/jobs",
+        );
+        let path = format!("/jobs/{job_id}/cancel");
+        let (cancel_status, cancel_raw) = request_status_to(
+            dependencies,
+            "POST",
+            &path,
+            Some(&tenant_a_token),
+            Some("tenant-a-cancel-1"),
+            "{}",
+        ).await;
+        assert_eq!(cancel_status, 403, "{cancel_raw}");
+        let cancel_body: Value = serde_json::from_str(cancel_raw.split("\r\n\r\n").last().unwrap()).unwrap();
+        assert_eq!(cancel_body["error"]["code"], "TENANT_MISMATCH");
+
+        let counts = store.counts().await.unwrap();
+        assert_eq!((counts.jobs, counts.outbox, counts.idempotency_records), (1, 1, 1));
+        assert_eq!((counts.idempotency_reservations, counts.idempotency_results), (1, 1));
+        assert_eq!(counts.audit, 2);
+    }
+
+    #[tokio::test]
+    async fn http_postgres_item_and_job_read_models_are_tenant_scoped() {
+        let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").unwrap();
+        let store = Arc::new(
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_http_read_models", 4)
+                .await
+                .unwrap(),
+        );
+        store.reset_for_testing().await.unwrap();
+        let dependencies = Arc::new(V01HttpDependencies {
+            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+            authorizer: Arc::new(V01CapabilityAuthorizer),
+            validator: Arc::new(V01RequestValidator),
+            handler: Arc::new(V01CommandHandler),
+            store: store.clone(),
+        });
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
+        let create_token = signed_test_bearer_for(
+            expiry, "items.create", "principal-a", "tenant-a", "/items",
+        );
+        let created = request_status_to(
+            Arc::clone(&dependencies), "POST", "/items", Some(&create_token),
+            Some("read-model-create-1"), r#"{"name":"lamp","description":"desk lamp"}"#,
+        ).await;
+        assert_eq!(created.0, 202, "{}", created.1);
+        let created_body: Value =
+            serde_json::from_str(created.1.split("\r\n\r\n").last().unwrap()).unwrap();
+        let item_id = created_body["data"]["item_id"].as_str().unwrap().to_owned();
+        let job_id = created_body["data"]["job_id"].as_str().unwrap().to_owned();
+        let replay = request_status_to(
+            Arc::clone(&dependencies), "POST", "/items", Some(&create_token),
+            Some("read-model-create-1"), r#"{"name":"lamp","description":"desk lamp"}"#,
+        ).await;
+        assert_eq!(replay.0, 202, "{}", replay.1);
+        let replay_body: Value =
+            serde_json::from_str(replay.1.split("\r\n\r\n").last().unwrap()).unwrap();
+        assert_eq!(replay_body["data"]["item_id"], item_id);
+        assert_eq!(replay_body["data"]["job_id"], job_id);
+
+        let item_token = signed_test_bearer_for(
+            expiry, "items.read", "principal-a", "tenant-a", "/items",
+        );
+        let by_id = request_status_to(
+            Arc::clone(&dependencies), "GET", &format!("/items/{item_id}"),
+            Some(&item_token), None, "",
+        ).await;
+        assert_eq!(by_id.0, 200, "{}", by_id.1);
+        let item_body: Value =
+            serde_json::from_str(by_id.1.split("\r\n\r\n").last().unwrap()).unwrap();
+        assert_eq!(item_body["data"]["id"], item_id);
+        assert_eq!(item_body["data"]["name"], "lamp");
+        assert_eq!(item_body["data"]["description"], "desk lamp");
+
+        let by_name = request_status_to(
+            Arc::clone(&dependencies), "GET", "/items/by-name/lamp",
+            Some(&item_token), None, "",
+        ).await;
+        assert_eq!(by_name.0, 200, "{}", by_name.1);
+
+        let job_token = signed_test_bearer_for(
+            expiry, "jobs.read", "principal-a", "tenant-a", "/jobs",
+        );
+        let job = request_status_to(
+            Arc::clone(&dependencies), "GET", &format!("/jobs/{job_id}"),
+            Some(&job_token), None, "",
+        ).await;
+        assert_eq!(job.0, 200, "{}", job.1);
+        let job_body: Value =
+            serde_json::from_str(job.1.split("\r\n\r\n").last().unwrap()).unwrap();
+        assert_eq!(job_body["data"]["id"], job_id);
+        assert_eq!(job_body["data"]["state"], "queued");
+
+        let missing = request_status_to(
+            Arc::clone(&dependencies), "GET",
+            "/items/550e8400-e29b-41d4-a716-446655440000",
+            Some(&item_token), None, "",
+        ).await;
+        assert_eq!(missing.0, 404, "{}", missing.1);
+
+        let tenant_b_token = signed_test_bearer_for(
+            expiry, "items.read", "principal-b", "tenant-b", "/items",
+        );
+        let cross_tenant = request_status_to(
+            dependencies, "GET", &format!("/items/{item_id}"),
+            Some(&tenant_b_token), None, "",
+        ).await;
+        assert_eq!(cross_tenant.0, 403, "{}", cross_tenant.1);
+        let counts = store.counts().await.unwrap();
+        assert_eq!(counts.items, 1, "idempotent replay must not duplicate item rows");
+        assert_eq!(counts.jobs, 1);
+        assert_eq!(counts.outbox, 1);
+        assert_eq!(counts.audit, 7);
     }
 
     #[tokio::test]
