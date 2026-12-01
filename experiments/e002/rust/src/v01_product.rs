@@ -54,6 +54,18 @@ fn object(input: &Value) -> Result<&Map<String, Value>, &'static str> {
     input.as_object().ok_or("expected_json_object")
 }
 
+fn required_path_text<'a>(
+    input: &'a std::collections::BTreeMap<String, String>,
+    field: &str,
+    max_bytes: usize,
+) -> Result<&'a str, &'static str> {
+    let value = input.get(field).map(String::as_str).ok_or("required_path_parameter")?;
+    if value.trim().is_empty() || value.len() > max_bytes || value.chars().any(char::is_control) {
+        return Err("invalid_path_parameter");
+    }
+    Ok(value)
+}
+
 fn only_fields(input: &Map<String, Value>, allowed: &[&str]) -> Result<(), &'static str> {
     if input.keys().any(|key| !allowed.contains(&key.as_str())) {
         return Err("unknown_field");
@@ -106,12 +118,12 @@ impl RequestValidator for V01RequestValidator {
             }
             "/jobs/{id}/cancel" => {
                 only_fields(fields, &[])?;
-                required_text(path_parameters, "id", 128)?;
+                required_path_text(path_parameters, "id", 128)?;
             }
             "/items/{id}" | "/items/by-name/{name}" | "/jobs/{id}" => {
                 only_fields(fields, &[])?;
                 let key = if route == "/items/by-name/{name}" { "name" } else { "id" };
-                required_text(path_parameters, key, 128)?;
+                required_path_text(path_parameters, key, 128)?;
             }
             _ => return Err("route_not_validatable"),
         }
