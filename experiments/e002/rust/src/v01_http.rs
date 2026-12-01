@@ -321,7 +321,7 @@ pub async fn handle(
         dependencies.resolver.as_ref(),
         dependencies.authorizer.as_ref(),
         dependencies.validator.as_ref(),
-        dependencies.handler.as_ref(),
+        Arc::clone(&dependencies.handler),
         dependencies.store.as_ref(),
     ).await;
     lifecycle_response(result, trace_id.as_deref())
@@ -465,7 +465,7 @@ mod tests {
             scope: &IdempotencyScope,
             replay_record: &FinalAuditRecord,
             conflict_record: &FinalAuditRecord,
-            execute: Box<dyn FnOnce() -> Result<LifecycleCommit, ()> + Send + '_>,
+            execute: Box<dyn FnOnce() -> Result<LifecycleCommit, ()> + Send + 'static>,
         ) -> Result<IdempotencyCommit, ()> {
             let key = (
                 scope.tenant_id.clone(),
