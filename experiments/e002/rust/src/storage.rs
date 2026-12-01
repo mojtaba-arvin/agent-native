@@ -2121,7 +2121,7 @@ mod tests {
             IdempotencyCommit::Executed { status, body, .. } => {
                 assert_eq!(status, 202);
                 assert_eq!(body["data"]["state"], "queued");
-                assert!(body["data"]["job_id"].as_str().is_some());
+                assert!(body["data"]["id"].as_str().is_some());
             }
             other => panic!("expected executed owner, got {other:?}"),
         }
