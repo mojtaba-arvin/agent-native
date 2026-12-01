@@ -482,7 +482,8 @@ mod tests {
 #[cfg(test)]
 mod postgres_integration_tests {
     use super::*;
-    use crate::v01::CapabilityGrant;
+    use crate::{lifecycle_evidence::LifecycleEvidence, v01::CapabilityGrant};
+    use serde_json::json;
 
     struct PgResolver;
     impl PrincipalResolver for PgResolver {
@@ -534,8 +535,20 @@ mod postgres_integration_tests {
             &dsn, "e002_v01_worker_adapter_test", 1,
         ).await.expect("connect PostgreSQL worker adapter test store"));
         store.reset_for_testing().await.expect("reset worker adapter test schema");
-        let (job_id, _event_id) = store.insert_worker_stop_fixture_for_testing("tenant-pg", 1_000)
+        let postgres_version = store.server_version_for_testing().await.expect("read PostgreSQL version");
+        let mut evidence = LifecycleEvidence::new(
+            "authenticated_worker_postgres_stop_lifecycle",
+            "e002_v01_worker_adapter_test",
+            postgres_version,
+        );
+        let (job_id, event_id) = store.insert_worker_stop_fixture_for_testing("tenant-pg", 1_000)
             .await.expect("insert durable stop fixture");
+        evidence.record("stop_command_created", json!({
+            "tenant_id": "tenant-pg",
+            "job_id": job_id,
+            "event_id": event_id,
+            "cancellation_generation": 1
+        }));
         let registry = Arc::new(InMemoryExecutionRegistry::default());
         registry.register("tenant-pg".to_owned(), job_id.clone(), 1, Arc::new(PgHandle)).unwrap();
         let worker = AuthenticatedWorkerAdapter::new(
@@ -547,9 +560,22 @@ mod postgres_integration_tests {
         let report = worker.poll_once("Bearer pg-worker-token").await.expect("poll PostgreSQL stop command");
         assert_eq!(report.claimed, 1);
         assert_eq!(report.acknowledged, 1);
+        evidence.record("worker_stop_confirmed", json!({
+            "claimed": report.claimed,
+            "acknowledged": report.acknowledged,
+            "worker_id": "pg-worker",
+            "lease_fencing_used": true
+        }));
         let state = store.job_state_for_testing("tenant-pg", &job_id).await.expect("read job state");
         assert_eq!(state.as_deref(), Some("cancelled"));
         let counts = store.counts().await.expect("read durable PostgreSQL counts");
         assert_eq!(counts.worker_stop_acks, 1);
+        evidence.record("durable_acknowledgement_committed", json!({
+            "job_id": job_id,
+            "event_id": event_id,
+            "job_state": state,
+            "worker_stop_acks": counts.worker_stop_acks
+        }));
+        evidence.flush().expect("flush source-SHA-pinned worker lifecycle evidence");
     }
 }
