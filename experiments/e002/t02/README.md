@@ -1,0 +1,84 @@
+# T02 Rust/Go cohort preparation
+
+This directory contains the D-0015 analysis stage for Issue #484. It does **not**
+dispatch a benchmark, start containers, generate candidate traffic, calculate a
+score from historical evidence, or modify D-0016.
+
+## Gate before any cohort
+
+Issue #484 remains blocked until Issue #483 is accepted and merged. The actual
+runner/load-generator must be bound to the exact accepted Rust/Go workload,
+trusted token fixtures, and immutable candidate image digests. Do not use the
+legacy E-002 toy HTTP matrix or the T16 product load generator as a substitute.
+
+Before an operator starts a cohort, commit a separate preregistration artifact
+that records:
+
+- accepted #483 source SHA and both candidate image digests;
+- exact pinned toolchains and lockfile digests;
+- controlled host/kernel fingerprint and one-vCPU/one-GiB cgroup settings;
+- PostgreSQL version, configuration, durability and resource boundary;
+- fixture, request-schedule and storage-configuration digests;
+- a preregistered bootstrap seed;
+- the frozen 10 repetitions × 5,000 measured requests, 250 warm-up requests,
+  100 completed requests/s, concurrency 32, and all T02 hard gates.
+
+The analyzer rejects a cohort with missing candidate records, unmatched pair IDs
+or seeds, absent raw-trace/ledger references, incomplete metrics, or changed
+D-0015 weights. It never turns missing evidence into zero.
+
+## Evidence input
+
+analyze_cohort.py accepts one JSON object with:
+
+- schema_version: 1;
+- preregistration: bootstrap_seed, bootstrap_resamples: 10000, the frozen
+  weights, repetitions_per_candidate: 10,
+  measured_requests_per_repetition: 5000,
+  warmup_requests_per_repetition: 250, concurrency: 32, target_rps: 100,
+  plus host_fingerprint, storage_config_digest, fixture_digest, and
+  request_schedule_digest;
+- candidates: exactly Rust/Tokio + Hyper and Go/net/http.
+
+Each candidate record must include source_sha, immutable image_digest,
+toolchain_version, artifact_size_bytes, the complete Linux amd64 deployable
+payload scope and evidence reference, ecosystem_score (0–5) with five
+evidence entries, and ten runs.
+
+Each run records run_id, pair_id, seed, all five run-level quantitative
+metrics (completed_rps, p99_ms, peak_memory_bytes, cpu_seconds, startup_ms),
+exactly 5,000 completed requests, functional conformance, integrity-violation
+count, failure-assertion pass/total, OOM count, raw trace SHA-256, ledger
+reference, and the same host/storage/fixture/schedule identities as the
+preregistration.
+
+Expected denials count as completed requests, as specified by T02. Candidate
+pairs must share their pair ID and seed. Both candidates must use the same host,
+database, storage durability, fixture and schedule identities.
+
+## Analyze only after the cohort has completed
+
+    python3 experiments/e002/t02/analyze_cohort.py \
+      /secure/evidence/t02-cohort.json \
+      --output /secure/evidence/t02-decision-report.json
+
+The tool is analysis-only. It:
+
+1. evaluates every hard gate for every repetition;
+2. refuses incomplete evidence and refuses to score a candidate that has not
+   passed all hard gates;
+3. calculates weighted scores only when both candidates pass;
+4. computes the paired 95% bootstrap interval from the ten matched score
+   differences using exactly 10,000 resamples and the preregistered seed;
+5. checks all 256 combinations of each frozen weight varied by ±20%, with
+   weights renormalized to 100;
+6. selects only when the ≥5-point margin, bootstrap interval excluding zero,
+   and sensitivity ordering all pass. Otherwise it reports no selection.
+
+If both candidates have complete evidence and exactly one passes every hard gate,
+it is reported as the sole eligible candidate without calculating a weighted score.
+If neither passes, it reports select_neither. If either candidate's evidence is
+incomplete, the analyzer reports no_selection. A candidate with missing evidence
+is never treated as a demonstrated hard-gate failure.
+
+No analysis has been run against cohort data. No cohort has been dispatched.
