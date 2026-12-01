@@ -397,13 +397,19 @@ mod tests {
         assert!(!transport_body_is_valid(&Method::POST, &headers, Some(2), 2));
     }
 
-    use std::{convert::Infallible, sync::Mutex, time::{SystemTime, UNIX_EPOCH}};
+    use std::{
+        collections::HashMap,
+        convert::Infallible,
+        sync::{atomic::{AtomicUsize, Ordering}, Arc, Mutex},
+        time::{SystemTime, UNIX_EPOCH},
+    };
     use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpListener};
     use hyper::{server::conn::http1, service::service_fn};
     use hyper_util::rt::TokioIo;
     use crate::v01::{
         Authorization, DurableEffect, FinalAuditRecord, HandlerResult,
-        Principal, RequestValidator, DurableStore,
+        IdempotencyCommit, IdempotencyScope, LifecycleCommit, Principal,
+        RequestValidator, DurableStore,
     };
     use crate::v01_identity::HmacBearerPrincipalResolver;
 
@@ -434,8 +440,19 @@ mod tests {
         }
     }
 
+    struct CountingHandler(Arc<AtomicUsize>);
+    impl RequestHandler for CountingHandler {
+        fn execute(&self, _route: &str, _params: &BTreeMap<String, String>, _principal: &Principal, input: Value) -> Result<HandlerResult, &'static str> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(HandlerResult { data: input, status: 201, durable_effect: None })
+        }
+    }
+
     #[derive(Default)]
-    struct TestStore { records: Mutex<Vec<FinalAuditRecord>> }
+    struct TestStore {
+        records: Mutex<Vec<FinalAuditRecord>>,
+        idempotency: Mutex<HashMap<(String, String, String), (String, u16, Value)>>,
+    }
     #[async_trait]
     impl DurableStore for TestStore {
         async fn commit_final(&self, record: &FinalAuditRecord, _effect: Option<&DurableEffect>) -> Result<String, ()> {
@@ -445,13 +462,42 @@ mod tests {
 
         async fn execute_idempotent(
             &self,
-            _scope: &IdempotencyScope,
-            _replay_record: &FinalAuditRecord,
-            _conflict_record: &FinalAuditRecord,
+            scope: &IdempotencyScope,
+            replay_record: &FinalAuditRecord,
+            conflict_record: &FinalAuditRecord,
             execute: Box<dyn FnOnce() -> Result<LifecycleCommit, ()> + Send + '_>,
         ) -> Result<IdempotencyCommit, ()> {
+            let key = (
+                scope.tenant_id.clone(),
+                scope.operation_id.clone(),
+                scope.key.clone(),
+            );
+            let mut entries = self.idempotency.lock().unwrap();
+            if let Some((prior_hash, status, body)) = entries.get(&key) {
+                if prior_hash == &scope.request_hash {
+                    let mut record = replay_record.clone();
+                    record.http_status = *status;
+                    self.records.lock().unwrap().push(record.clone());
+                    return Ok(IdempotencyCommit::Replayed {
+                        status: *status,
+                        body: body.clone(),
+                        state: record.state,
+                        committed_at: "2026-12-01T00:00:00Z".to_owned(),
+                    });
+                }
+                let record = conflict_record.clone();
+                self.records.lock().unwrap().push(record.clone());
+                return Ok(IdempotencyCommit::Conflict {
+                    state: record.state,
+                    committed_at: "2026-12-01T00:00:00Z".to_owned(),
+                });
+            }
             let committed = execute()?;
             self.records.lock().unwrap().push(committed.record.clone());
+            entries.insert(
+                key,
+                (scope.request_hash.clone(), committed.status, committed.body.clone()),
+            );
             Ok(IdempotencyCommit::Executed {
                 status: committed.status,
                 body: committed.body,
