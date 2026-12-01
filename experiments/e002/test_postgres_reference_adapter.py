@@ -127,7 +127,6 @@ class PostgresReferenceAdapterTests(unittest.TestCase):
                 self.record("precommit_rollback", {
                     "fault_point": stage,
                     "rollback_counts": counts,
-                    "handler_calls": "not_executed" if stage == "after_job" else "not_asserted",
                 })
 
     def test_sigkill_after_commit_before_response_reconciles(self):
@@ -151,6 +150,7 @@ adapter.admit_job(
 """
         env = dict(os.environ)
         env["PYTHONPATH"] = str(Path(__file__).parent)
+        marker_observed = False
         with tempfile.TemporaryDirectory() as directory:
             marker = Path(directory) / "committed.marker"
             process = subprocess.Popen(
@@ -167,6 +167,7 @@ adapter.admit_job(
                 self.fail("child did not reach post-commit pause: " + stdout + stderr)
             process.send_signal(signal.SIGKILL)
             self.assertEqual(process.wait(timeout=10), -signal.SIGKILL)
+            marker_observed = marker.exists()
         status, outcome = self.admit(request_id="retry-after-process-crash")
         self.assertEqual(status, "replayed")
         self.assertEqual(outcome["state"], "queued")
@@ -177,7 +178,7 @@ adapter.admit_job(
         })
         self.record("post_commit_process_crash_and_replay", {
             "child_signal": "SIGKILL",
-            "commit_marker_observed": marker.exists(),
+            "commit_marker_observed": marker_observed,
             "retry_status": status,
             "replayed_state": outcome["state"],
             "recovery_counts": counts,
