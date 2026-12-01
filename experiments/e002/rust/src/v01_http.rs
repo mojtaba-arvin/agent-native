@@ -653,6 +653,98 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn http_postgres_same_key_replay_returns_original_job_without_reexecution() {
+        let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").unwrap();
+        let store = Arc::new(
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_http_replay", 4)
+                .await
+                .unwrap(),
+        );
+        store.reset_for_testing().await.unwrap();
+        let dependencies = Arc::new(V01HttpDependencies {
+            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+            authorizer: Arc::new(V01CapabilityAuthorizer),
+            validator: Arc::new(V01RequestValidator),
+            handler: Arc::new(V01CommandHandler),
+            store: store.clone(),
+        });
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
+        let token = signed_test_bearer_for(
+            expiry,
+            "items.create",
+            "principal-a",
+            "tenant-a",
+            "/items",
+        );
+        let first = request_status_to(
+            Arc::clone(&dependencies),
+            "POST",
+            "/items",
+            Some(&token),
+            Some("http-pg-replay-1"),
+            r#"{"name":"lamp"}"#,
+        ).await;
+        let replay = request_status_to(
+            dependencies,
+            "POST",
+            "/items",
+            Some(&token),
+            Some("http-pg-replay-1"),
+            r#"{"name":"lamp"}"#,
+        ).await;
+        assert_eq!(first.0, 202, "{}", first.1);
+        assert_eq!(replay.0, 202, "{}", replay.1);
+        let first_body: Value = serde_json::from_str(first.1.split("\r\n\r\n").last().unwrap()).unwrap();
+        let replay_body: Value = serde_json::from_str(replay.1.split("\r\n\r\n").last().unwrap()).unwrap();
+        assert_eq!(first_body["data"]["job_id"], replay_body["data"]["job_id"]);
+        assert_eq!(first_body["data"]["state"], "queued");
+        let counts = store.counts().await.unwrap();
+        assert_eq!((counts.jobs, counts.outbox, counts.idempotency_records), (1, 1, 1));
+        assert_eq!((counts.idempotency_reservations, counts.idempotency_results), (1, 1));
+        assert_eq!(counts.audit, 2);
+    }
+
+    #[tokio::test]
+    async fn http_postgres_rolls_back_job_outbox_reservation_result_and_audit_together() {
+        let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").unwrap();
+        let store = Arc::new(
+            V01PostgresStore::connect_with_fault_hook(
+                &dsn,
+                "e002_v01_http_rollback",
+                |stage| stage == "after_v01_audit",
+            )
+            .await
+            .unwrap(),
+        );
+        store.reset_for_testing().await.unwrap();
+        let dependencies = Arc::new(V01HttpDependencies {
+            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+            authorizer: Arc::new(V01CapabilityAuthorizer),
+            validator: Arc::new(V01RequestValidator),
+            handler: Arc::new(V01CommandHandler),
+            store: store.clone(),
+        });
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
+        let token = signed_test_bearer_for(
+            expiry,
+            "items.create",
+            "principal-a",
+            "tenant-a",
+            "/items",
+        );
+        let (status, response) = request_status_to(
+            dependencies,
+            "POST",
+            "/items",
+            Some(&token),
+            Some("http-pg-rollback-1"),
+            r#"{"name":"lamp"}"#,
+        ).await;
+        assert_eq!(status, 503, "{response}");
+        assert_eq!(store.counts().await.unwrap(), crate::storage::V01StorageCounts::default());
+    }
+
+    #[tokio::test]
     async fn http_tenant_mismatch_returns_403_before_cancel_handler() {
         let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").unwrap();
         let store = Arc::new(
