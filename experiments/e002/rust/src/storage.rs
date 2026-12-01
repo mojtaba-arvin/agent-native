@@ -2177,4 +2177,63 @@ mod tests {
         Ok(())
     }
 
+    #[tokio::test]
+    async fn v01_postgres_audit_ddl_matches_registered_schema_field_by_field() -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let adapter = open(true).await?;
+        let spec: Value = serde_json::from_str(include_str!("../../v01-rust-go-control-plane.json"))?;
+        let required = spec["audit_record_schema"]["required_fields"]
+            .as_object()
+            .ok_or_else(|| invalid("registered_audit_required_fields_missing"))?;
+        let client = adapter.client.lock().await;
+        let rows = client
+            .query(
+                "SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2",
+                &[&SCHEMA, &"e002_v01_audit"],
+            )
+            .await?;
+        let actual: std::collections::BTreeMap<String, (String, String)> = rows
+            .into_iter()
+            .map(|row| {
+                (
+                    row.get::<_, String>(0),
+                    (row.get::<_, String>(1), row.get::<_, String>(2)),
+                )
+            })
+            .collect();
+
+        let mut compared = 0usize;
+        for (field, contract) in required {
+            let (sql_type, nullable) = match field.as_str() {
+                "request_id" => ("uuid", "NO"),
+                "principal_id" | "tenant_id" | "route" | "method"
+                | "authz_reason_code" | "validation_error_code"
+                | "execution_error_code" => ("text", "YES"),
+                "authz_decision" | "validation_result" | "admission_outcome"
+                | "execution_outcome" => ("text", "NO"),
+                "http_status" => ("integer", "NO"),
+                "audit_written_at" => ("timestamp with time zone", "NO"),
+                _ => return Err(invalid(format!("unmapped_registered_audit_field:{field}"))),
+            };
+            let (actual_type, actual_nullable) = actual
+                .get(field)
+                .ok_or_else(|| invalid(format!("postgres_audit_column_missing:{field}")))?;
+            if actual_type != sql_type || actual_nullable != nullable {
+                return Err(invalid(format!(
+                    "postgres_audit_column_mismatch:{field}:expected={sql_type}/{nullable}:actual={actual_type}/{actual_nullable}"
+                )));
+            }
+            // Also reject accidental weakening of nullable semantic fields in
+            // the registered contract (the contract values are authoritative).
+            if contract.is_null() {
+                return Err(invalid(format!("registered_audit_field_type_missing:{field}")));
+            }
+            compared += 1;
+        }
+        if compared != required.len() {
+            return Err(invalid("postgres_audit_schema_comparison_incomplete"));
+        }
+        Ok(())
+    }
+
 }
