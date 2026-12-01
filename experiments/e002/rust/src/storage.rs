@@ -556,7 +556,7 @@ impl PostgresAdapter {
                 } => {
                     if tenant_id != &scope.tenant_id
                         || operation_id != &scope.operation_id
-                        || operation_id != "jobs.submit"
+                        || !matches!(operation_id.as_str(), "jobs.submit" | "jobs.cancel")
                         || idempotency_key != &scope.key
                     {
                         return Err(invalid("v01_job_effect_idempotency_scope_mismatch"));
