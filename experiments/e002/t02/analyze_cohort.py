@@ -85,7 +85,7 @@ def validate_input(data: dict[str, Any]) -> tuple[bool, list[str], dict[str, lis
                 value = run.get(key)
                 require(isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0, f"{candidate}/{pair_id}: positive numeric {key} required")
             require(isinstance(run.get("completed_requests"), int) and not isinstance(run.get("completed_requests"), bool) and run["completed_requests"] == 5000, f"{candidate}/{pair_id}: completed_requests must equal 5000")
-            require(run.get("functional_conformance_pass") in (True, False), f"{candidate}/{pair_id}: functional_conformance_pass required")
+            require(isinstance(run.get("functional_conformance_pass"), bool), f"{candidate}/{pair_id}: boolean functional_conformance_pass required")
             for key in ("integrity_violations", "failure_assertions_passed", "failure_assertions_total", "oom_events"):
                 require(isinstance(run.get(key), int) and not isinstance(run.get(key), bool) and run[key] >= 0, f"{candidate}/{pair_id}: non-negative integer {key} required")
             require(run["failure_assertions_total"] > 0 and run["failure_assertions_passed"] <= run["failure_assertions_total"], f"{candidate}/{pair_id}: invalid failure assertion counts")
