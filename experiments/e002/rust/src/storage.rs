@@ -2123,6 +2123,10 @@ impl V01PostgresStore {
                 .query_one(&count("e002_consumer_effects"), &[])
                 .await?
                 .get(0),
+            worker_stop_acks: client
+                .query_one(&count("e002_worker_stop_acks"), &[])
+                .await?
+                .get(0),
         })
     }
 
