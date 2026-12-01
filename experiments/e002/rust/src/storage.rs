@@ -392,12 +392,15 @@ impl PostgresAdapter {
         effect: Option<&DurableEffect>,
     ) -> StorageResult<String> {
         if effect.is_some() {
-            return Err(invalid("durable_job_effect_requires_idempotency_reservation"));
+            return Err(invalid(
+                "durable_job_effect_requires_idempotency_reservation",
+            ));
         }
         let event = v01_audit_event(record);
         let mut client = self.client.lock().await;
         let tx = client.transaction().await?;
-        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on")
+            .await?;
         self.insert_v01_audit_tx(&tx, &event).await?;
         let committed_at: String = tx
             .query_one("SELECT clock_timestamp()::text", &[])
@@ -418,7 +421,10 @@ impl PostgresAdapter {
         validate_text(&scope.operation_id, "operation_id")?;
         validate_text(&scope.key, "idempotency_key")?;
         if scope.request_hash.len() != 64
-            || !scope.request_hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+            || !scope
+                .request_hash
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
         {
             return Err(invalid("invalid_idempotency_request_hash"));
         }
@@ -460,7 +466,8 @@ impl PostgresAdapter {
                     .map_err(|_| invalid("stored_idempotency_status_invalid"))?;
                 let state = record.state.clone();
                 let body: Value = serde_json::from_str(&prior_body)?;
-                self.insert_v01_audit_tx(&tx, &v01_audit_event(&record)).await?;
+                self.insert_v01_audit_tx(&tx, &v01_audit_event(&record))
+                    .await?;
                 tx.commit().await?;
                 return Ok(IdempotencyCommit::Replayed {
                     status: record.http_status,
@@ -535,7 +542,8 @@ impl PostgresAdapter {
                     )
                     .await?;
                     self.fault("after_outbox")?;
-                    let outcome_json = encode_json(&json!({"job_id":job_id.clone(),"state":"queued"}))?;
+                    let outcome_json =
+                        encode_json(&json!({"job_id":job_id.clone(),"state":"queued"}))?;
                     tx.execute(
                         &format!(
                             "INSERT INTO {} (tenant_id,operation_id,idempotency_key,request_hash,job_id,outcome_json) VALUES ($1,$2,$3,$4,$5::text::uuid,$6)",
@@ -545,7 +553,8 @@ impl PostgresAdapter {
                     )
                     .await?;
                     self.fault("after_idempotency")?;
-                    if let Some(data) = response_body.get_mut("data").and_then(Value::as_object_mut) {
+                    if let Some(data) = response_body.get_mut("data").and_then(Value::as_object_mut)
+                    {
                         data.insert("job_id".to_owned(), Value::String(job_id));
                         data.insert("state".to_owned(), Value::String("queued".to_owned()));
                     }
@@ -607,7 +616,10 @@ impl PostgresAdapter {
         let client = self.client.lock().await;
         let row = client
             .query_opt(
-                &format!("SELECT tenant_id FROM {} WHERE job_id=$1::text::uuid", self.table("e002_jobs")),
+                &format!(
+                    "SELECT tenant_id FROM {} WHERE job_id=$1::text::uuid",
+                    self.table("e002_jobs")
+                ),
                 &[job_id],
             )
             .await?;
@@ -1098,11 +1110,7 @@ impl V01PostgresStore {
         })
     }
 
-    pub async fn connect_with_fault_hook<F>(
-        dsn: &str,
-        schema: &str,
-        hook: F,
-    ) -> StorageResult<Self>
+    pub async fn connect_with_fault_hook<F>(dsn: &str, schema: &str, hook: F) -> StorageResult<Self>
     where
         F: Fn(&str) -> bool + Send + Sync + 'static,
     {
@@ -1141,7 +1149,10 @@ impl V01PostgresStore {
                 .query_one(&count("e002_v01_idempotency_results"), &[])
                 .await?
                 .get(0),
-            audit: client.query_one(&count("e002_v01_audit"), &[]).await?.get(0),
+            audit: client
+                .query_one(&count("e002_v01_audit"), &[])
+                .await?
+                .get(0),
         })
     }
 
@@ -1823,7 +1834,12 @@ mod tests {
         LifecycleCommit {
             status: 202,
             body: json!({"data":{"accepted":true,"operation":"items.create"}}),
-            record: v01_record("00000000-0000-4000-8000-000000000001", "admitted", "completed", 202),
+            record: v01_record(
+                "00000000-0000-4000-8000-000000000001",
+                "admitted",
+                "completed",
+                202,
+            ),
             effect: Some(DurableEffect::JobAdmission {
                 tenant_id: "tenant-a".to_owned(),
                 operation_id: "items.create".to_owned(),
@@ -1834,7 +1850,12 @@ mod tests {
     }
 
     fn v01_replay_record() -> FinalAuditRecord {
-        v01_record("00000000-0000-4000-8000-000000000002", "replayed", "not_executed", 200)
+        v01_record(
+            "00000000-0000-4000-8000-000000000002",
+            "replayed",
+            "not_executed",
+            200,
+        )
     }
 
     fn v01_conflict_record() -> FinalAuditRecord {
@@ -1852,10 +1873,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn v01_postgres_reservation_replay_conflict_and_job_effect_are_atomic() -> StorageResult<()> {
+    async fn v01_postgres_reservation_replay_conflict_and_job_effect_are_atomic(
+    ) -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
         let dsn = postgres_dsn()?;
-        let store = V01PostgresStore::connect_with_schema(&dsn, "e002_v01_lifecycle_test", 4).await?;
+        let store =
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_lifecycle_test", 4).await?;
         store.reset_for_testing().await?;
         let calls = Arc::new(AtomicUsize::new(0));
         let scope = v01_scope();
@@ -1863,38 +1886,47 @@ mod tests {
         let conflict_record = v01_conflict_record();
 
         let calls_first = Arc::clone(&calls);
-        let first = store.execute_idempotent(
-            &scope,
-            &replay_record,
-            &conflict_record,
-            Box::new(move || {
-                calls_first.fetch_add(1, Ordering::SeqCst);
-                Ok(v01_lifecycle_commit())
-            }),
-        ).await.unwrap();
+        let first = store
+            .execute_idempotent(
+                &scope,
+                &replay_record,
+                &conflict_record,
+                Box::new(move || {
+                    calls_first.fetch_add(1, Ordering::SeqCst);
+                    Ok(v01_lifecycle_commit())
+                }),
+            )
+            .await
+            .unwrap();
         let calls_replay = Arc::clone(&calls);
-        let replay = store.execute_idempotent(
-            &scope,
-            &replay_record,
-            &conflict_record,
-            Box::new(move || {
-                calls_replay.fetch_add(1, Ordering::SeqCst);
-                Ok(v01_lifecycle_commit())
-            }),
-        ).await.unwrap();
+        let replay = store
+            .execute_idempotent(
+                &scope,
+                &replay_record,
+                &conflict_record,
+                Box::new(move || {
+                    calls_replay.fetch_add(1, Ordering::SeqCst);
+                    Ok(v01_lifecycle_commit())
+                }),
+            )
+            .await
+            .unwrap();
 
         let mut conflict_scope = scope.clone();
         conflict_scope.request_hash = "b".repeat(64);
         let calls_conflict = Arc::clone(&calls);
-        let conflict = store.execute_idempotent(
-            &conflict_scope,
-            &replay_record,
-            &conflict_record,
-            Box::new(move || {
-                calls_conflict.fetch_add(1, Ordering::SeqCst);
-                Ok(v01_lifecycle_commit())
-            }),
-        ).await.unwrap();
+        let conflict = store
+            .execute_idempotent(
+                &conflict_scope,
+                &replay_record,
+                &conflict_record,
+                Box::new(move || {
+                    calls_conflict.fetch_add(1, Ordering::SeqCst);
+                    Ok(v01_lifecycle_commit())
+                }),
+            )
+            .await
+            .unwrap();
 
         match first {
             IdempotencyCommit::Executed { status, body, .. } => {
@@ -1905,7 +1937,12 @@ mod tests {
             other => panic!("expected executed owner, got {other:?}"),
         }
         match replay {
-            IdempotencyCommit::Replayed { status, body, state, .. } => {
+            IdempotencyCommit::Replayed {
+                status,
+                body,
+                state,
+                ..
+            } => {
                 assert_eq!(status, 202);
                 assert_eq!(body["data"]["state"], "queued");
                 assert_eq!(state.admission_outcome, "replayed");
@@ -1935,42 +1972,58 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn v01_postgres_resource_guard_distinguishes_owner_from_tenant_mismatch() -> StorageResult<()> {
+    async fn v01_postgres_resource_guard_distinguishes_owner_from_tenant_mismatch(
+    ) -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
         let dsn = postgres_dsn()?;
         let store = V01PostgresStore::connect_with_schema(&dsn, "e002_v01_tenant_guard", 2).await?;
         store.reset_for_testing().await?;
-        let result = store.execute_idempotent(
-            &v01_scope(),
-            &v01_replay_record(),
-            &v01_conflict_record(),
-            Box::new(|| Ok(v01_lifecycle_commit())),
-        ).await.unwrap();
+        let result = store
+            .execute_idempotent(
+                &v01_scope(),
+                &v01_replay_record(),
+                &v01_conflict_record(),
+                Box::new(|| Ok(v01_lifecycle_commit())),
+            )
+            .await
+            .unwrap();
         let job_id = match result {
-            IdempotencyCommit::Executed { body, .. } => body["data"]["job_id"].as_str().unwrap().to_owned(),
+            IdempotencyCommit::Executed { body, .. } => {
+                body["data"]["job_id"].as_str().unwrap().to_owned()
+            },
             other => panic!("expected job admission, got {other:?}"),
         };
         let mut path = std::collections::BTreeMap::new();
         path.insert("id".to_owned(), job_id);
         assert_eq!(
-            store.authorize_resource("tenant-a", "/jobs/{id}/cancel", &path).await.unwrap(),
+            store
+                .authorize_resource("tenant-a", "/jobs/{id}/cancel", &path)
+                .await
+                .unwrap(),
             ResourceAuthorization::Owned
         );
         assert_eq!(
-            store.authorize_resource("tenant-b", "/jobs/{id}/cancel", &path).await.unwrap(),
+            store
+                .authorize_resource("tenant-b", "/jobs/{id}/cancel", &path)
+                .await
+                .unwrap(),
             ResourceAuthorization::TenantMismatch
         );
         let mut missing = std::collections::BTreeMap::new();
         missing.insert("id".to_owned(), Uuid::new_v4().to_string());
         assert_eq!(
-            store.authorize_resource("tenant-a", "/jobs/{id}", &missing).await.unwrap(),
+            store
+                .authorize_resource("tenant-a", "/jobs/{id}", &missing)
+                .await
+                .unwrap(),
             ResourceAuthorization::NotFound
         );
         Ok(())
     }
 
     #[tokio::test]
-    async fn v01_postgres_rolls_back_reservation_job_outbox_idempotency_and_audit_at_each_fault() -> StorageResult<()> {
+    async fn v01_postgres_rolls_back_reservation_job_outbox_idempotency_and_audit_at_each_fault(
+    ) -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
         let dsn = postgres_dsn()?;
         for (index, fault_point) in [
@@ -1979,7 +2032,10 @@ mod tests {
             "after_outbox",
             "after_idempotency",
             "after_v01_audit",
-        ].iter().enumerate() {
+        ]
+        .iter()
+        .enumerate()
+        {
             let schema = format!("e002_v01_fault_{index}");
             let target = (*fault_point).to_owned();
             let store = V01PostgresStore::connect_with_fault_hook(&dsn, &schema, move |stage| {
@@ -1988,15 +2044,17 @@ mod tests {
             store.reset_for_testing().await?;
             let calls = Arc::new(AtomicUsize::new(0));
             let calls_for_handler = Arc::clone(&calls);
-            let result = store.execute_idempotent(
-                &v01_scope(),
-                &v01_replay_record(),
-                &v01_conflict_record(),
-                Box::new(move || {
-                    calls_for_handler.fetch_add(1, Ordering::SeqCst);
-                    Ok(v01_lifecycle_commit())
-                }),
-            ).await;
+            let result = store
+                .execute_idempotent(
+                    &v01_scope(),
+                    &v01_replay_record(),
+                    &v01_conflict_record(),
+                    Box::new(move || {
+                        calls_for_handler.fetch_add(1, Ordering::SeqCst);
+                        Ok(v01_lifecycle_commit())
+                    }),
+                )
+                .await;
             assert!(result.is_err(), "fault point {fault_point} must fail");
             assert_eq!(
                 store.counts().await?,
@@ -2013,36 +2071,49 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn v01_postgres_crash_after_commit_replays_without_reexecuting_handler() -> StorageResult<()> {
+    async fn v01_postgres_crash_after_commit_replays_without_reexecuting_handler(
+    ) -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
         let dsn = postgres_dsn()?;
-        let store = V01PostgresStore::connect_with_fault_hook(&dsn, "e002_v01_after_commit", |stage| {
-            stage == "after_commit"
-        }).await?;
+        let store =
+            V01PostgresStore::connect_with_fault_hook(&dsn, "e002_v01_after_commit", |stage| {
+                stage == "after_commit"
+            })
+            .await?;
         store.reset_for_testing().await?;
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_for_handler = Arc::clone(&calls);
-        assert!(store.execute_idempotent(
-            &v01_scope(),
-            &v01_replay_record(),
-            &v01_conflict_record(),
-            Box::new(move || {
-                calls_for_handler.fetch_add(1, Ordering::SeqCst);
-                Ok(v01_lifecycle_commit())
-            }),
-        ).await.is_err());
+        assert!(store
+            .execute_idempotent(
+                &v01_scope(),
+                &v01_replay_record(),
+                &v01_conflict_record(),
+                Box::new(move || {
+                    calls_for_handler.fetch_add(1, Ordering::SeqCst);
+                    Ok(v01_lifecycle_commit())
+                }),
+            )
+            .await
+            .is_err());
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert_eq!(store.counts().await?.jobs, 1);
 
         // Re-open without the crash hook to simulate a process restart.
-        let reopened = V01PostgresStore::connect_with_schema(&dsn, "e002_v01_after_commit", 2).await?;
-        let replay = reopened.execute_idempotent(
-            &v01_scope(),
-            &v01_replay_record(),
-            &v01_conflict_record(),
-            Box::new(|| panic!("committed request must not execute handler again")),
-        ).await.unwrap();
-        assert!(matches!(replay, IdempotencyCommit::Replayed { status: 202, .. }));
+        let reopened =
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_after_commit", 2).await?;
+        let replay = reopened
+            .execute_idempotent(
+                &v01_scope(),
+                &v01_replay_record(),
+                &v01_conflict_record(),
+                Box::new(|| panic!("committed request must not execute handler again")),
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            replay,
+            IdempotencyCommit::Replayed { status: 202, .. }
+        ));
         assert_eq!(reopened.counts().await?.audit, 2);
         Ok(())
     }
@@ -2051,11 +2122,8 @@ mod tests {
     async fn v01_postgres_concurrent_duplicate_requests_invoke_one_handler() -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
         let dsn = postgres_dsn()?;
-        let store = Arc::new(V01PostgresStore::connect_with_schema(
-            &dsn,
-            "e002_v01_concurrent",
-            16,
-        ).await?);
+        let store =
+            Arc::new(V01PostgresStore::connect_with_schema(&dsn, "e002_v01_concurrent", 16).await?);
         store.reset_for_testing().await?;
         let calls = Arc::new(AtomicUsize::new(0));
         let mut tasks = Vec::new();
@@ -2068,21 +2136,27 @@ mod tests {
                 commit.record.state.request_id = request_id;
                 let mut replay_record = v01_replay_record();
                 replay_record.state.request_id = format!("00000000-0000-4000-8001-{index:012x}");
-                store.execute_idempotent(
-                    &v01_scope(),
-                    &replay_record,
-                    &v01_conflict_record(),
-                    Box::new(move || {
-                        calls.fetch_add(1, Ordering::SeqCst);
-                        Ok(commit)
-                    }),
-                ).await
+                store
+                    .execute_idempotent(
+                        &v01_scope(),
+                        &replay_record,
+                        &v01_conflict_record(),
+                        Box::new(move || {
+                            calls.fetch_add(1, Ordering::SeqCst);
+                            Ok(commit)
+                        }),
+                    )
+                    .await
             }));
         }
         let mut executed = 0;
         let mut replayed = 0;
         for task in tasks {
-            match task.await.map_err(|error| invalid(error.to_string()))?.map_err(|_| invalid("v01 idempotency task failed"))? {
+            match task
+                .await
+                .map_err(|error| invalid(error.to_string()))?
+                .map_err(|_| invalid("v01 idempotency task failed"))?
+            {
                 IdempotencyCommit::Executed { .. } => executed += 1,
                 IdempotencyCommit::Replayed { .. } => replayed += 1,
                 IdempotencyCommit::Conflict { .. } => return Err(invalid("unexpected conflict")),
@@ -2091,7 +2165,15 @@ mod tests {
         assert_eq!((executed, replayed), (1, 31));
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         let counts = store.counts().await?;
-        assert_eq!((counts.jobs, counts.outbox, counts.idempotency_records, counts.audit), (1, 1, 1, 32));
+        assert_eq!(
+            (
+                counts.jobs,
+                counts.outbox,
+                counts.idempotency_records,
+                counts.audit
+            ),
+            (1, 1, 1, 32)
+        );
         Ok(())
     }
 
