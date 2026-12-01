@@ -1029,7 +1029,7 @@ impl PostgresAdapter {
                 .get(0);
             let acked = tx.execute(
                 &format!(
-                    "UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE event_id=$2::text::uuid AND lease_owner=$3 AND lease_token=$4 AND lease_until>$1 AND delivered_at IS NULL",
+                    "UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE event_id=$2::text::uuid AND lease_owner=$3 AND lease_token=$4 AND delivered_at IS NULL",
                     self.table("e002_outbox")
                 ),
                 &[&now_millis, &event.event_id, &consumer, &event.lease_token],
@@ -1151,7 +1151,7 @@ impl PostgresAdapter {
         self.fault("before_cancellation_ack")?;
         let acked = tx.execute(
             &format!(
-                "UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE event_id=$2::text::uuid AND lease_owner=$3 AND lease_token=$4 AND lease_until>$1 AND delivered_at IS NULL",
+                "UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE event_id=$2::text::uuid AND lease_owner=$3 AND lease_token=$4 AND delivered_at IS NULL",
                 self.table("e002_outbox")
             ),
             &[&now_millis, &event.event_id, &consumer, &event.lease_token],
