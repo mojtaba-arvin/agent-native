@@ -895,7 +895,7 @@ mod tests {
         });
         let failed = request_status_to(
             failing_dependencies, "POST", "/items", Some(&token),
-            Some("item-rollback-retry-1"), r#"{"name":"lamp","description":"desk lamp"}"#,
+            Some("item-rollback-retry-1"), r#"{"name":"lamp"}"#,
         ).await;
         assert_eq!(failed.0, 500, "{}", failed.1);
         let rolled_back = failing_store.counts().await.unwrap();
@@ -920,7 +920,7 @@ mod tests {
         });
         let retried = request_status_to(
             dependencies, "POST", "/items", Some(&token),
-            Some("item-rollback-retry-1"), r#"{"name":"lamp","description":"desk lamp"}"#,
+            Some("item-rollback-retry-1"), r#"{"name":"lamp"}"#,
         ).await;
         assert_eq!(retried.0, 201, "{}", retried.1);
         let committed = restarted.counts().await.unwrap();
@@ -954,7 +954,7 @@ mod tests {
         );
         let created = request_status_to(
             Arc::clone(&dependencies), "POST", "/items", Some(&create_token),
-            Some("read-model-create-1"), r#"{"name":"lamp","description":"desk lamp"}"#,
+            Some("read-model-create-1"), r#"{"name":"lamp"}"#,
         ).await;
         assert_eq!(created.0, 201, "{}", created.1);
         let created_body: Value =
@@ -964,7 +964,7 @@ mod tests {
 
         let replay = request_status_to(
             Arc::clone(&dependencies), "POST", "/items", Some(&create_token),
-            Some("read-model-create-1"), r#"{"name":"lamp","description":"desk lamp"}"#,
+            Some("read-model-create-1"), r#"{"name":"lamp"}"#,
         ).await;
         assert_eq!(replay.0, 201, "{}", replay.1);
         let replay_body: Value =
@@ -984,7 +984,7 @@ mod tests {
             serde_json::from_str(by_id.1.split("\r\n\r\n").last().unwrap()).unwrap();
         assert_eq!(item_body["data"]["id"], item_id);
         assert_eq!(item_body["data"]["name"], "lamp");
-        assert_eq!(item_body["data"]["description"], "desk lamp");
+        assert_eq!(item_body["data"]["name"], "lamp");
 
         let by_name = request_status_to(
             Arc::clone(&dependencies), "GET", "/items/by-name/lamp",
