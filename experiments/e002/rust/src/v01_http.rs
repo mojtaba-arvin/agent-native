@@ -766,16 +766,16 @@ mod tests {
         });
         let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
         let create_token = signed_test_bearer_for(
-            expiry, "items.create", "principal-a", "tenant-a", "/items",
+            expiry, "jobs.submit", "principal-a", "tenant-a", "/items/rebuild",
         );
         let created = request_status_to(
-            Arc::clone(&dependencies), "POST", "/items", Some(&create_token),
-            Some("cancel-target-create-1"), r#"{"name":"cancel-target"}"#,
+            Arc::clone(&dependencies), "POST", "/items/rebuild", Some(&create_token),
+            Some("cancel-target-create-1"), "{}",
         ).await;
         assert_eq!(created.0, 202, "{}", created.1);
         let created_body: Value =
             serde_json::from_str(created.1.split("\r\n\r\n").last().unwrap()).unwrap();
-        let job_id = created_body["data"]["job_id"].as_str().unwrap().to_owned();
+        let job_id = created_body["data"]["id"].as_str().unwrap().to_owned();
 
         let cancel_token = signed_test_bearer_for(
             expiry, "jobs.cancel", "principal-a", "tenant-a", "/jobs",
