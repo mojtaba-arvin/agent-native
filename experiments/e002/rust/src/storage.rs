@@ -4032,6 +4032,7 @@ mod tests {
         })
         .await?;
         failing.reset_for_testing().await?;
+        let mut trace = lifecycle_trace(&failing, "v01_worker_stop_ack_crash_rolls_back_and_retries_after_lease_expiry", schema).await?;
         let now = 30_000_i64;
         let (target_id, _, _) =
             insert_cancellation_fixture(&failing, "tenant-a", Some("running"), now).await?;
@@ -4092,6 +4093,18 @@ mod tests {
             .await?
             .get(0);
         assert_eq!(command_state, "queued");
+        trace.record("worker_ack_crash_rollback", json!({
+            "event_id": first.event_id,
+            "target_job_id": target_id,
+            "cancellation_generation": generation,
+            "old_worker_id": "worker-a",
+            "old_lease_token": first.lease_token,
+            "target_state_after_failure": "cancellation_requested",
+            "outbox_delivered": delivered.is_some(),
+            "stop_command_state": command_state,
+            "audit_count": rolled_back.audit,
+            "ack_count": rolled_back.worker_stop_acks,
+        }));
         drop(client);
 
         let restarted = V01PostgresStore::connect_with_schema(&dsn, schema, 1).await?;
@@ -4116,6 +4129,13 @@ mod tests {
             )
             .await
             .is_err());
+        trace.record("worker_stop_lease_reclaimed", json!({
+            "event_id": second.event_id,
+            "old_lease_token": first.lease_token,
+            "new_lease_token": second.lease_token,
+            "new_worker_id": "worker-b",
+            "old_lease_rejected": true,
+        }));
         let ack_id = Uuid::new_v4().to_string();
         let accepted = restarted
             .acknowledge_worker_stop(
@@ -4138,6 +4158,18 @@ mod tests {
         );
         let final_counts = restarted.counts().await?;
         assert_eq!((final_counts.audit, final_counts.worker_stop_acks), (2, 1));
+        trace.record("worker_stop_ack_after_restart", json!({
+            "event_id": second.event_id,
+            "acknowledgement_id": ack_id,
+            "target_job_id": target_id,
+            "cancellation_generation": generation,
+            "worker_id": "worker-b",
+            "lease_token": second.lease_token,
+            "target_state": "cancelled",
+            "audit_count": final_counts.audit,
+            "worker_stop_ack_count": final_counts.worker_stop_acks,
+        }));
+        trace.flush().expect("write worker stop restart evidence");
         Ok(())
     }
 
