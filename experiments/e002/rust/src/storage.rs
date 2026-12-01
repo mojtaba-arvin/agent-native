@@ -1627,7 +1627,7 @@ impl PostgresAdapter {
         let event = tx
             .query_opt(
                 &format!(
-                    "SELECT tenant_id,operation_id,payload_json,lease_owner,lease_token,lease_until,delivered_at FROM {} WHERE event_id=$1::text::uuid FOR UPDATE",
+                    "SELECT tenant_id,operation_id,job_id::text,payload_json,lease_owner,lease_token,lease_until,delivered_at FROM {} WHERE event_id=$1::text::uuid FOR UPDATE",
                     self.table("e002_outbox")
                 ),
                 &[&event_id],
@@ -1636,11 +1636,12 @@ impl PostgresAdapter {
             .ok_or_else(|| invalid("worker_stop_event_not_found"))?;
         let event_tenant: String = event.get(0);
         let operation_id: String = event.get(1);
-        let payload_json: String = event.get(2);
-        let lease_owner: Option<String> = event.get(3);
-        let current_lease_token: i64 = event.get(4);
-        let lease_until: Option<i64> = event.get(5);
-        let delivered_at: Option<i64> = event.get(6);
+        let command_job_id: String = event.get(2);
+        let payload_json: String = event.get(3);
+        let lease_owner: Option<String> = event.get(4);
+        let current_lease_token: i64 = event.get(5);
+        let lease_until: Option<i64> = event.get(6);
+        let delivered_at: Option<i64> = event.get(7);
         if operation_id != "jobs.stop" {
             return Err(invalid("unexpected_worker_stop_operation"));
         }
@@ -1748,6 +1749,20 @@ impl PostgresAdapter {
         };
         self.insert_v01_audit_tx(&tx, &audit).await?;
         self.fault("after_worker_stop_audit")?;
+
+        let command_completed = tx
+            .execute(
+                &format!(
+                    "UPDATE {} SET state='completed' WHERE tenant_id=$1 AND job_id=$2::text::uuid AND operation_id='jobs.stop' AND state='queued'",
+                    self.table("e002_jobs")
+                ),
+                &[&tenant_id, &command_job_id],
+            )
+            .await?;
+        if command_completed != 1 {
+            return Err(invalid("worker_stop_command_job_state_changed"));
+        }
+        self.fault("after_worker_stop_command_completion")?;
 
         let acked = tx
             .execute(
