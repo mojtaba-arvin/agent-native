@@ -20,6 +20,18 @@ else:
 
 from sqlite_reference_adapter import SQLiteReferenceAdapter
 from trace_runner import run_reference_trace
+from lifecycle_evidence import record as record_lifecycle_evidence
+
+
+def record_parity_evidence(test_name, postgres, stage, details):
+    metadata = postgres.metadata()
+    record_lifecycle_evidence(
+        test_name,
+        "public",
+        metadata["engine_version"],
+        stage,
+        details,
+    )
 
 
 @unittest.skipUnless(
@@ -100,10 +112,22 @@ adapter.admit_job(
         self.assertEqual(replay_results[0]["counts"], {
             "jobs": 1, "outbox": 1, "idempotency_records": 1, "audit": 2,
         })
+        record_parity_evidence(
+            "test_process_crash_after_commit_reconciles_identically_on_both_engines",
+            postgres,
+            "cross_engine_crash_replay",
+            {
+                "sqlite_crash_returncode": sqlite_crash.returncode,
+                "postgres_crash_returncode": postgres_crash.returncode,
+                "replay_results": replay_results,
+                "parity": replay_results[0] == replay_results[1],
+            },
+        )
 
     def test_precommit_faults_have_identical_atomic_rollback_on_both_engines(self):
         dsn = os.environ["AGENT_NATIVE_E002_POSTGRES_DSN"]
         stages = ("after_job", "after_outbox", "after_idempotency", "after_audit")
+        observations = []
         with tempfile.TemporaryDirectory() as directory:
             for stage in stages:
                 def fail(current):
@@ -145,6 +169,13 @@ adapter.admit_job(
                 self.assertEqual(sqlite_counts, {
                     "jobs": 0, "outbox": 0, "idempotency_records": 0, "audit": 0,
                 })
+                observations.append({"fault_point": stage, "rollback_counts": sqlite_counts})
+        record_parity_evidence(
+            "test_precommit_faults_have_identical_atomic_rollback_on_both_engines",
+            postgres,
+            "cross_engine_precommit_rollback",
+            {"fault_points": observations, "parity": True},
+        )
 
     def test_identical_generated_traces_have_identical_sqlite_and_postgres_outcomes(self):
         dsn = os.environ["AGENT_NATIVE_E002_POSTGRES_DSN"]
@@ -306,9 +337,19 @@ adapter.admit_job(
                 [postgres_first, postgres_second],
             )
             self.assertEqual(sqlite_reopened.recover()["audit"], 2)
-            self.assertEqual(
-                postgres_reopened.recover()["e002_audit"],
-                2,
+            postgres_counts = postgres_reopened.recover()
+            self.assertEqual(postgres_counts["e002_audit"], 2)
+            record_parity_evidence(
+                "test_append_audit_sequence_is_monotonic_after_reopen_on_both_engines",
+                postgres_reopened,
+                "audit_sequence_reopen_parity",
+                {
+                    "sqlite_sequence": [sqlite_first, sqlite_second],
+                    "postgres_sequence": [postgres_first, postgres_second],
+                    "postgres_audit_count": postgres_counts["e002_audit"],
+                    "monotonic": postgres_second > postgres_first,
+                    "parity": [sqlite_first, sqlite_second] == [postgres_first, postgres_second],
+                },
             )
 
 
