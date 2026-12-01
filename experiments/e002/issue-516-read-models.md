@@ -6,9 +6,9 @@ The Rust v0.1 production path serves `GET /items/{id}`, `GET /items/by-name/{nam
 
 ## Atomic item admission
 
-`POST /items` creates an item read-model row and its job/outbox admission in the same PostgreSQL transaction as the idempotency reservation/result and final audit. The committed response stores the item ID, job ID, and queued state. Same-key/same-payload replay returns those original identifiers and response body without creating another item or job.
+`POST /items` creates the item read-model row in the same PostgreSQL transaction as its idempotency reservation/result and final audit, matching the registered `repository.write` operation (it does not enqueue a job or outbox event). The committed response stores the stable item ID and name. Same-key/same-payload replay returns the original identifier and response body without creating another item.
 
-Injected failure after the item write rolls back the item, job, outbox event, idempotency reservation/result, and audit together. Retrying after reopening the store creates one complete committed admission. This preserves the invariant that a visible item is never detached from its durable admission record.
+Injected failure after the item write rolls back the item, idempotency reservation/result, and audit together. Retrying after reopening the store creates one complete committed item. Job admission remains a separate `POST /items/rebuild` operation and is covered independently through its durable job/outbox/idempotency path.
 
 ## Regression coverage
 
