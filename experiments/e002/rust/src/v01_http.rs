@@ -836,7 +836,7 @@ mod tests {
         ).await;
         assert_eq!(created.0, 202, "{}", created.1);
         let created_body: Value =
-            serde_json::from_str(created.1.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
+            serde_json::from_str(created.1.split("\r\n\r\n").last().unwrap()).unwrap();
         let item_id = created_body["data"]["item_id"].as_str().unwrap().to_owned();
         let job_id = created_body["data"]["job_id"].as_str().unwrap().to_owned();
 
@@ -849,7 +849,7 @@ mod tests {
         ).await;
         assert_eq!(by_id.0, 200, "{}", by_id.1);
         let item_body: Value =
-            serde_json::from_str(by_id.1.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
+            serde_json::from_str(by_id.1.split("\r\n\r\n").last().unwrap()).unwrap();
         assert_eq!(item_body["data"]["id"], item_id);
         assert_eq!(item_body["data"]["name"], "lamp");
         assert_eq!(item_body["data"]["description"], "desk lamp");
@@ -869,7 +869,7 @@ mod tests {
         ).await;
         assert_eq!(job.0, 200, "{}", job.1);
         let job_body: Value =
-            serde_json::from_str(job.1.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
+            serde_json::from_str(job.1.split("\r\n\r\n").last().unwrap()).unwrap();
         assert_eq!(job_body["data"]["id"], job_id);
         assert_eq!(job_body["data"]["state"], "queued");
 
