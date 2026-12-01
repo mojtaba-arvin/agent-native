@@ -45,7 +45,7 @@ class ProductionCorePostgresTests(unittest.TestCase):
         )
         self.test_name = "production." + self.id().rsplit(".", 1)[-1]
         with self.repository._connect() as connection:
-            self.postgres_version = connection.execute("SHOW server_version").fetchone()[0]
+            self.postgres_version = connection.execute("SHOW server_version").fetchone()["server_version"]
         self.record("test_started", {"fixture": "production-core-postgres"})
 
     def record(self, stage: str, details: dict) -> None:
