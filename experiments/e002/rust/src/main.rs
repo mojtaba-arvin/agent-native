@@ -1,4 +1,9 @@
-use std::{env, net::SocketAddr, sync::Arc, time::Duration};
+use std::{
+    env,
+    net::SocketAddr,
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use http_body_util::BodyExt;
 
@@ -100,6 +105,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         }
     };
     eprintln!("v0.1 PostgreSQL store connected");
+    let cancellation_store = Arc::clone(&store);
+    tokio::spawn(async move {
+        let consumer = format!("v01-cancellation-{}", std::process::id());
+        let mut poll = tokio::time::interval(Duration::from_secs(1));
+        loop {
+            poll.tick().await;
+            let now_millis = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as i64;
+            if let Err(error) = cancellation_store
+                .consume_cancellation_commands(&consumer, 32, 30_000, now_millis)
+                .await
+            {
+                eprintln!("v0.1 cancellation consumer failed: {error}");
+            }
+        }
+    });
     let v01 = Arc::new(V01HttpDependencies {
         resolver: principal_resolver,
         authorizer: Arc::new(V01CapabilityAuthorizer),
