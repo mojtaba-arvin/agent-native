@@ -387,6 +387,19 @@ mod tests {
         }
     }
 
+    struct PendingRequestHandle;
+
+    #[async_trait]
+    impl ExecutionHandle for PendingRequestHandle {
+        async fn request_stop(&self, _generation: i64) -> Result<(), String> {
+            std::future::pending().await
+        }
+
+        async fn wait_terminated(&self, _generation: i64) -> Result<bool, String> {
+            Ok(true)
+        }
+    }
+
     struct TestHandle {
         wait_calls: AtomicUsize,
         terminate_after: usize,
@@ -489,6 +502,23 @@ mod tests {
         let result = timeout(Duration::from_millis(50), worker.poll_once("Bearer worker-token")).await;
         assert!(result.is_err(), "non-terminating execution unexpectedly completed");
         assert!(store.acknowledgements.lock().await.is_empty(), "worker acknowledged without terminal confirmation");
+    }
+
+    #[tokio::test]
+    async fn slow_stop_request_renews_lease_without_acknowledging() {
+        let store = Arc::new(TestStore::new(vec![stop_event()]));
+        let registry = Arc::new(InMemoryExecutionRegistry::default());
+        registry.register(
+            "tenant-a".to_owned(),
+            "00000000-0000-4000-8000-000000000003".to_owned(),
+            7,
+            Arc::new(PendingRequestHandle),
+        ).unwrap();
+        let worker = adapter(store.clone(), registry);
+        let result = timeout(Duration::from_millis(350), worker.poll_once("Bearer worker-token")).await;
+        assert!(result.is_err(), "pending stop request unexpectedly completed");
+        assert!(store.renewals.load(Ordering::SeqCst) >= 1, "worker did not renew lease during stop request");
+        assert!(store.acknowledgements.lock().await.is_empty(), "worker acknowledged before stop request completed");
     }
 
     #[tokio::test]
