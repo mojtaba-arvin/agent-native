@@ -1267,6 +1267,8 @@ pub struct V01StorageCounts {
     pub idempotency_reservations: i64,
     pub idempotency_results: i64,
     pub audit: i64,
+    pub consumed_events: i64,
+    pub consumer_effects: i64,
 }
 
 pub struct V01PostgresStore {
@@ -1379,6 +1381,14 @@ impl V01PostgresStore {
                 .get(0),
             audit: client
                 .query_one(&count("e002_v01_audit"), &[])
+                .await?
+                .get(0),
+            consumed_events: client
+                .query_one(&count("e002_consumed_events"), &[])
+                .await?
+                .get(0),
+            consumer_effects: client
+                .query_one(&count("e002_consumer_effects"), &[])
                 .await?
                 .get(0),
         })
