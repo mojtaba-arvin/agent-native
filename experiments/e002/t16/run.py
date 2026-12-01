@@ -564,6 +564,7 @@ def main() -> int:
                         "--env", f"T16_SIGNING_KEY={signing_key}",
                         "--env", f"AGENT_NATIVE_TOKEN_HMAC_KEY_HEX={signing_key}",
                         "--env", f"T16_PSQL_DSN={args.postgres_dsn}",
+                        "--env", f"AGENT_NATIVE_E002_POSTGRES_DSN={args.postgres_dsn}",
                         args.image_ref, candidate,
                     ], timeout=60)
                     startup_seconds = wait_ready(container)
