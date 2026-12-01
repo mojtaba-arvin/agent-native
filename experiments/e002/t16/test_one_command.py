@@ -27,6 +27,7 @@ class OneCommandTests(unittest.TestCase):
             output = io.StringIO()
             script = (
                 "print('T16_SIGNING_KEY=signing-secret')\n"
+                "print('AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=identity-secret')\n"
                 "print('T16_PSQL_DSN=postgresql://user:password@host/db')\n"
                 "print('connection failed for postgresql://user:password@host/db')\n"
             )
@@ -34,9 +35,10 @@ class OneCommandTests(unittest.TestCase):
                 status = RUNNER.stream_process([sys.executable, "-c", script], log_path)
             rendered = output.getvalue() + log_path.read_text(encoding="utf-8")
             self.assertEqual(status, 0)
-            for secret in ("signing-secret", "password@host"):
+            for secret in ("signing-secret", "identity-secret", "password@host"):
                 self.assertNotIn(secret, rendered)
             self.assertIn("T16_SIGNING_KEY=[REDACTED]", rendered)
+            self.assertIn("AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=[REDACTED]", rendered)
             self.assertIn("T16_PSQL_DSN=[REDACTED]", rendered)
             self.assertIn("postgresql://[REDACTED]", rendered)
 
@@ -97,7 +99,9 @@ class OneCommandTests(unittest.TestCase):
 
     def test_controller_reuses_the_single_pulled_image_for_postgres(self):
         runner = RUNNER_PATH.read_text()
-        self.assertIn("T16_SIGNING_KEY|T16_PSQL_DSN", runner)
+        self.assertIn("AGENT_NATIVE_TOKEN_HMAC_KEY_HEX", runner)
+        self.assertIn("T16_SIGNING_KEY", runner)
+        self.assertIn("T16_PSQL_DSN", runner)
         self.assertIn("postgres(?:ql)?://", runner)
         self.assertIn("Reusing the already-pulled controller image for PostgreSQL", runner)
         self.assertNotIn('run(["docker", "pull", pg_image])', runner)
