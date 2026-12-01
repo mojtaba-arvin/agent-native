@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"os"
 	"net/http"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ type application struct {
 	slots    chan struct{}
 	deadline time.Duration
 	product  *productService
+	v01      *v01Service
 }
 
 func newHandler(maxActive int, deadline time.Duration) http.Handler {
@@ -57,6 +59,9 @@ func parseWorkMS(rawQuery string) (uint64, error) {
 }
 
 func (app *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if app.serveV01(w, r) {
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, "/v1/") {
 		app.serveProduct(w, r)
 		return
@@ -143,6 +148,13 @@ func main() {
 	if product != nil {
 		handler.(*application).product = product
 		defer product.pool.close()
+	}
+	if os.Getenv("AGENT_NATIVE_TOKEN_HMAC_KEY_HEX") != "" && os.Getenv("AGENT_NATIVE_E002_POSTGRES_DSN") != "" {
+		v01, v01Err := newV01ServiceFromEnv()
+		if v01Err != nil {
+			log.Fatal(v01Err)
+		}
+		handler.(*application).v01 = v01
 	}
 	server := &http.Server{
 		Addr:              "127.0.0.1:8080",
