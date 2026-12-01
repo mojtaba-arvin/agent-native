@@ -677,7 +677,7 @@ async fn finalize(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
+    use std::{collections::HashMap, sync::Mutex};
 
     struct Resolver(Option<Principal>);
     impl PrincipalResolver for Resolver {
@@ -705,6 +705,7 @@ mod tests {
     struct Store {
         records: Mutex<Vec<FinalAuditRecord>>,
         effects: Mutex<Vec<Option<DurableEffect>>>,
+        idempotency: Mutex<HashMap<(String, String, String), (String, u16, Value)>>,
         fail: bool,
     }
     #[async_trait]
@@ -714,6 +715,62 @@ mod tests {
             self.records.lock().unwrap().push(record.clone());
             self.effects.lock().unwrap().push(effect.cloned());
             Ok("2026-11-30T00:00:00Z".to_owned())
+        }
+
+        async fn execute_idempotent(
+            &self,
+            scope: &IdempotencyScope,
+            replay_record: &FinalAuditRecord,
+            conflict_record: &FinalAuditRecord,
+            execute: Box<dyn FnOnce() -> Result<LifecycleCommit, ()> + Send + '_>,
+        ) -> Result<IdempotencyCommit, ()> {
+            if self.fail {
+                return Err(());
+            }
+            let key = (
+                scope.tenant_id.clone(),
+                scope.operation_id.clone(),
+                scope.key.clone(),
+            );
+            let mut entries = self.idempotency.lock().unwrap();
+            if let Some((prior_hash, status, body)) = entries.get(&key) {
+                if prior_hash == &scope.request_hash {
+                    let mut record = replay_record.clone();
+                    record.http_status = *status;
+                    self.records.lock().unwrap().push(record.clone());
+                    self.effects.lock().unwrap().push(None);
+                    return Ok(IdempotencyCommit::Replayed {
+                        status: *status,
+                        body: body.clone(),
+                        state: record.state,
+                        committed_at: "2026-11-30T00:00:00Z".to_owned(),
+                    });
+                }
+                let record = conflict_record.clone();
+                self.records.lock().unwrap().push(record.clone());
+                self.effects.lock().unwrap().push(None);
+                return Ok(IdempotencyCommit::Conflict {
+                    state: record.state,
+                    committed_at: "2026-11-30T00:00:00Z".to_owned(),
+                });
+            }
+            let committed = execute()?;
+            self.records.lock().unwrap().push(committed.record.clone());
+            self.effects.lock().unwrap().push(committed.effect.clone());
+            entries.insert(
+                key,
+                (
+                    scope.request_hash.clone(),
+                    committed.status,
+                    committed.body.clone(),
+                ),
+            );
+            Ok(IdempotencyCommit::Executed {
+                status: committed.status,
+                body: committed.body,
+                state: committed.record.state,
+                committed_at: "2026-11-30T00:00:00Z".to_owned(),
+            })
         }
     }
 
@@ -725,6 +782,8 @@ mod tests {
             headers: BTreeMap::new(),
             path_parameters: BTreeMap::new(),
             body: body.to_vec(),
+            idempotency_operation: None,
+            idempotency_key: None,
         }
     }
 
