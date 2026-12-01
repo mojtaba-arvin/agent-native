@@ -69,7 +69,7 @@ fn path_route(path: &str) -> Option<Route> {
                 }
                 ["", "jobs", id, "cancel"] if !id.is_empty() => {
                     params.insert("id".to_owned(), (*id).to_owned());
-                    ("POST", "/jobs/{id}/cancel", "jobs.cancel", Some("jobs.cancel"))
+                    ("POST", "/jobs/{id}/cancel", "jobs.cancel", None)
                 }
                 _ => return None,
             }
@@ -762,25 +762,29 @@ mod tests {
         });
         let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
         let create_token = signed_test_bearer_for(
-            expiry, "items.create", "principal-a", "tenant-a", "/items",
+            expiry, "jobs.submit", "principal-a", "tenant-a", "/items/rebuild",
         );
         let created = request_status_to(
-            Arc::clone(&dependencies), "POST", "/items", Some(&create_token),
-            Some("cancel-target-create-1"), r#"{"name":"cancel-target"}"#,
+            Arc::clone(&dependencies), "POST", "/items/rebuild", Some(&create_token),
+            Some("cancel-target-create-1"), "{}",
         ).await;
         assert_eq!(created.0, 202, "{}", created.1);
         let created_body: Value =
             serde_json::from_str(created.1.split("\r\n\r\n").last().unwrap()).unwrap();
-        let job_id = created_body["data"]["job_id"].as_str().unwrap().to_owned();
+        let job_id = created_body["data"].get("id").or_else(|| created_body["data"].get("job_id")).and_then(Value::as_str).unwrap().to_owned();
 
         let cancel_token = signed_test_bearer_for(
             expiry, "jobs.cancel", "principal-a", "tenant-a", "/jobs",
         );
         let cancelled = request_status_to(
             Arc::clone(&dependencies), "POST", &format!("/jobs/{job_id}/cancel"),
-            Some(&cancel_token), Some("cancel-http-1"), "{}",
+            Some(&cancel_token), None, "{}",
         ).await;
-        assert_eq!(cancelled.0, 202, "{}", cancelled.1);
+        assert_eq!(cancelled.0, 200, "{}", cancelled.1);
+        let cancelled_body: Value =
+            serde_json::from_str(cancelled.1.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
+        assert_eq!(cancelled_body["data"]["id"], job_id);
+        assert_eq!(cancelled_body["data"]["state"], "cancelled");
 
         let now_millis = SystemTime::now()
             .duration_since(UNIX_EPOCH)
