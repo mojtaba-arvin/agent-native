@@ -3879,6 +3879,7 @@ mod tests {
         let store =
             V01PostgresStore::connect_with_schema(&dsn, "e002_v01_worker_stop_reject", 1).await?;
         store.reset_for_testing().await?;
+        let mut trace = lifecycle_trace(&store, "v01_worker_stop_ack_rejects_stale_tenant_and_job_without_mutation", "e002_v01_worker_stop_reject").await?;
         let now = 20_000_i64;
         let (target_id, _, _) =
             insert_cancellation_fixture(&store, "tenant-a", Some("running"), now).await?;
@@ -4002,6 +4003,21 @@ mod tests {
             .await?
             .get(0);
         assert!(delivered.is_none());
+        trace.record("worker_stop_ack_rejections", json!({
+            "tenant_b_claim_count": other_tenant_events.len(),
+            "tenant_mismatch_rejected": true,
+            "wrong_job_rejected": true,
+            "stale_generation_rejected": true,
+            "expired_lease_rejected": true,
+            "target_job_id": target_id,
+            "target_state_after": "cancellation_requested",
+            "other_job_id": other_job_id,
+            "other_job_state_after": "running",
+            "outbox_delivered": delivered.is_some(),
+            "audit_count": counts.audit,
+            "worker_stop_ack_count": counts.worker_stop_acks,
+        }));
+        trace.flush().expect("write worker stop rejection evidence");
         Ok(())
     }
 
