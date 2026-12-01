@@ -677,7 +677,7 @@ async fn finalize(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{collections::HashMap, sync::Mutex};
+    use std::{collections::HashMap, sync::{atomic::{AtomicUsize, Ordering}, Arc, Mutex}};
 
     struct Resolver(Option<Principal>);
     impl PrincipalResolver for Resolver {
@@ -699,6 +699,24 @@ mod tests {
     struct Handler(Result<HandlerResult, &'static str>);
     impl RequestHandler for Handler {
         fn execute(&self, _: &str, _: &BTreeMap<String, String>, _: &Principal, _: Value) -> Result<HandlerResult, &'static str> { self.0.clone() }
+    }
+
+    struct CountingHandler(Arc<AtomicUsize>);
+    impl RequestHandler for CountingHandler {
+        fn execute(
+            &self,
+            _: &str,
+            _: &BTreeMap<String, String>,
+            _: &Principal,
+            input: Value,
+        ) -> Result<HandlerResult, &'static str> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(HandlerResult {
+                data: serde_json::json!({"accepted":input["name"]}),
+                status: 201,
+                durable_effect: None,
+            })
+        }
     }
 
     #[derive(Default)]
@@ -793,6 +811,56 @@ mod tests {
 
     fn handler() -> Handler {
         Handler(Ok(HandlerResult { data: serde_json::json!({"id":"item-1"}), status:201, durable_effect:None }))
+    }
+
+    #[tokio::test]
+    async fn idempotency_replay_skips_handler_and_conflicting_digest_is_409() {
+        let store = Store::default();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let handler = CountingHandler(Arc::clone(&calls));
+        let mut request = req(br#"{"name":"lamp"}"#);
+        request.idempotency_operation = Some("items.create".to_owned());
+        request.idempotency_key = Some("create-lamp-1".to_owned());
+
+        let first = process_request(
+            request.clone(),
+            &Resolver(Some(principal())),
+            &Policy(Authorization::Allow),
+            &Validator(Ok(serde_json::json!({"name":"lamp"}))),
+            &handler,
+            &store,
+        ).await;
+        let replay = process_request(
+            request.clone(),
+            &Resolver(Some(principal())),
+            &Policy(Authorization::Allow),
+            &Validator(Ok(serde_json::json!({"name":"lamp"}))),
+            &handler,
+            &store,
+        ).await;
+
+        assert_eq!(first.status, 201);
+        assert_eq!(replay.status, 201);
+        assert_eq!(first.body["data"], replay.body["data"]);
+        assert_eq!(replay.state.admission_outcome, "replayed");
+        assert_eq!(replay.state.execution_outcome, "not_executed");
+        assert!(!replay.stage_events.contains(&"handler_execution_if_reservation_owner"));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        request.body = br#"{"name":"desk"}"#.to_vec();
+        let conflict = process_request(
+            request,
+            &Resolver(Some(principal())),
+            &Policy(Authorization::Allow),
+            &Validator(Ok(serde_json::json!({"name":"desk"}))),
+            &handler,
+            &store,
+        ).await;
+        assert_eq!(conflict.status, 409);
+        assert_eq!(conflict.body["error"]["code"], "IDEMPOTENCY_PAYLOAD_CONFLICT");
+        assert_eq!(conflict.state.admission_outcome, "rejected_idempotency_conflict");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(store.records.lock().unwrap().len(), 3);
     }
 
     #[tokio::test]
