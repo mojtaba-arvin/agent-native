@@ -117,7 +117,7 @@ adapter.table("e002_v01_items")),
 			job_id UUID NOT NULL REFERENCES %s(job_id),
 			outcome_json TEXT NOT NULL,
 			PRIMARY KEY (tenant_id, operation_id, idempotency_key)
-		)`, adapter.table("e002_idempotency_records"), 
+		)`, adapter.table("e002_idempotency_records"), adapter.table("e002_jobs")),
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			tenant_id TEXT NOT NULL,
 			operation_id TEXT NOT NULL,
@@ -134,7 +134,7 @@ adapter.table("e002_v01_items")),
 			response_body_json TEXT NOT NULL,
 			created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
 			PRIMARY KEY (tenant_id, operation_id, idempotency_key)
-		)`, adapter.table("e002_v01_idempotency_results")),adapter.table("e002_jobs")),
+		)`, adapter.table("e002_v01_idempotency_results")),
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			event_id UUID PRIMARY KEY,
 			tenant_id TEXT NOT NULL,
