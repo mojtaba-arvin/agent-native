@@ -103,7 +103,6 @@ pub struct OutboxEvent {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RecoveryCounts {
     pub jobs: i64,
-    pub cancellation_generation_total: i64,
     pub outbox: i64,
     pub idempotency: i64,
     pub audit: i64,
