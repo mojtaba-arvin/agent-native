@@ -24,7 +24,8 @@ class T16RunnerUnitTests(unittest.TestCase):
         rendered = " ".join(redact_command(command))
         for secret in ("read-secret", "deny-secret", "signing-secret", "identity-secret", "password@host"):
             self.assertNotIn(secret, rendered)
-        self.assertEqual(rendered.count("[REDACTED]"), 5)
+        self.assertEqual(rendered.count("[REDACTED]"), 4)
+        self.assertEqual(rendered.count("[REDACTED_DATABASE_URL]"), 1)
 
     def test_diagnostic_redaction_removes_credentials_from_arbitrary_process_output(self):
         diagnostic = (
