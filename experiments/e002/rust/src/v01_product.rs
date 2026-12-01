@@ -181,12 +181,20 @@ impl RequestHandler for V01CommandHandler {
         match route {
             "/items" => Self::item_creation(principal, idempotency_key, input),
             "/items/rebuild" => Self::admission(principal, idempotency_key, "jobs.submit", input),
-            "/jobs/{id}/cancel" => Self::admission(
-                principal,
-                idempotency_key,
-                "jobs.cancel",
-                json!({"job_id":path_parameters.get("id").ok_or("job_id_required")?}),
-            ),
+            "/jobs/{id}/cancel" => {
+                let target_job_id = path_parameters.get("id").ok_or("job_id_required")?;
+                Ok(HandlerResult {
+                    data: json!({
+                        "id": target_job_id,
+                        "state": "cancellation_requested",
+                    }),
+                    status: 200,
+                    durable_effect: Some(DurableEffect::JobCancellation {
+                        tenant_id: principal.tenant_id.clone(),
+                        target_job_id: target_job_id.clone(),
+                    }),
+                })
+            },
             "/control/validate-plan" => Ok(HandlerResult {
                 data: json!({
                     "valid":true,
@@ -283,6 +291,39 @@ mod tests {
             handler.execute("/items", &BTreeMap::new(), &principal, None, json!({"name":"lamp"})),
             Err("idempotency_key_required")
         );
+    }
+    #[test]
+    fn cancellation_handler_returns_target_effect_without_idempotency_key() {
+        let handler = V01CommandHandler;
+        let principal = principal(i64::MAX, "jobs.cancel", "/jobs");
+        let mut path_parameters = BTreeMap::new();
+        path_parameters.insert(
+            "id".to_owned(),
+            "550e8400-e29b-41d4-a716-446655440000".to_owned(),
+        );
+        let result = handler.execute(
+            "/jobs/{id}/cancel",
+            &path_parameters,
+            &principal,
+            None,
+            json!({}),
+        ).unwrap();
+        assert_eq!(result.status, 200);
+        assert_eq!(
+            result.data,
+            json!({
+                "id": "550e8400-e29b-41d4-a716-446655440000",
+                "state": "cancellation_requested",
+            })
+        );
+        match result.durable_effect.unwrap() {
+            DurableEffect::JobCancellation { tenant_id, target_job_id } => {
+                assert_eq!(tenant_id, "tenant-a");
+                assert_eq!(target_job_id, "550e8400-e29b-41d4-a716-446655440000");
+            }
+            DurableEffect::JobAdmission { .. } => panic!("cancellation must not enqueue a generic admission"),
+            DurableEffect::ItemCreation { .. } => panic!("cancellation must not use item creation"),
+        }
     }
 }
 
