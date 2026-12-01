@@ -105,8 +105,7 @@ impl RequestValidator for V01RequestValidator {
                 }
             }
             "/items/rebuild" => {
-                only_fields(fields, &["item_id"])?;
-                required_text(fields, "item_id", 128)?;
+                only_fields(fields, &[])?;
             }
             "/control/validate-plan" => {
                 only_fields(fields, &["operation", "resource_id"])?;
@@ -135,6 +134,27 @@ impl RequestValidator for V01RequestValidator {
 pub struct V01CommandHandler;
 
 impl V01CommandHandler {
+    fn item_creation(
+        principal: &Principal,
+        idempotency_key: Option<&str>,
+        payload: Value,
+    ) -> Result<HandlerResult, &'static str> {
+        let idempotency_key = idempotency_key.ok_or("idempotency_key_required")?;
+        let name = payload
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or("item_name_required")?;
+        Ok(HandlerResult {
+            data: json!({"name":name}),
+            status: 201,
+            durable_effect: Some(DurableEffect::ItemCreation {
+                tenant_id: principal.tenant_id.clone(),
+                idempotency_key: idempotency_key.to_owned(),
+                payload,
+            }),
+        })
+    }
+
     fn admission(
         principal: &Principal,
         idempotency_key: Option<&str>,
@@ -143,7 +163,7 @@ impl V01CommandHandler {
     ) -> Result<HandlerResult, &'static str> {
         let idempotency_key = idempotency_key.ok_or("idempotency_key_required")?;
         Ok(HandlerResult {
-            data: json!({"accepted":true,"operation":operation_id}),
+            data: json!({"state":"queued"}),
             status: 202,
             durable_effect: Some(DurableEffect::JobAdmission {
                 tenant_id: principal.tenant_id.clone(),
@@ -165,7 +185,7 @@ impl RequestHandler for V01CommandHandler {
         input: Value,
     ) -> Result<HandlerResult, &'static str> {
         match route {
-            "/items" => Self::admission(principal, idempotency_key, "items.create", input),
+            "/items" => Self::item_creation(principal, idempotency_key, input),
             "/items/rebuild" => Self::admission(principal, idempotency_key, "jobs.submit", input),
             "/jobs/{id}/cancel" => Self::admission(
                 principal,
@@ -255,14 +275,15 @@ mod tests {
             Some("request-key"),
             json!({"name":"lamp"}),
         ).unwrap();
-        assert_eq!(result.status, 202);
+        assert_eq!(result.status, 201);
+        assert_eq!(result.data, json!({"name":"lamp"}));
         match result.durable_effect.unwrap() {
-            DurableEffect::JobAdmission { tenant_id, operation_id, idempotency_key, payload } => {
+            DurableEffect::ItemCreation { tenant_id, idempotency_key, payload } => {
                 assert_eq!(tenant_id, "tenant-a");
-                assert_eq!(operation_id, "items.create");
                 assert_eq!(idempotency_key, "request-key");
                 assert_eq!(payload, json!({"name":"lamp"}));
             }
+            _ => panic!("items.create must use the item-creation effect"),
         }
         assert_eq!(
             handler.execute("/items", &BTreeMap::new(), &principal, None, json!({"name":"lamp"})),
