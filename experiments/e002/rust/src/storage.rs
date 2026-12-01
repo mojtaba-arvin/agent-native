@@ -3403,6 +3403,7 @@ mod tests {
         let store =
             V01PostgresStore::connect_with_schema(&dsn, "e002_v01_cancel_outcomes", 1).await?;
         store.reset_for_testing().await?;
+        let mut trace = lifecycle_trace(&store, "v01_cancellation_consumer_returns_stable_running_terminal_and_missing_results", "e002_v01_cancel_outcomes").await?;
         let now = 2_000_i64;
         let (running_id, _, _) =
             insert_cancellation_fixture(&store, "tenant-a", Some("running"), now).await?;
@@ -3447,6 +3448,22 @@ mod tests {
             ),
             (3, 3, 3)
         );
+        trace.record("cancellation_consumer_delivery", json!({
+            "running_job_id": running_id,
+            "running_state": by_target[&running_id]["target_state"],
+            "running_status": by_target[&running_id]["http_status"],
+            "stop_event_id": stop_events[0].event_id,
+            "stop_lease_token": stop_events[0].lease_token,
+            "cancellation_generation": stop_events[0].payload["payload"]["cancellation_generation"],
+            "terminal_job_id": terminal_id,
+            "terminal_status": by_target[&terminal_id]["http_status"],
+            "missing_job_id": missing_id,
+            "missing_status": by_target[&missing_id]["http_status"],
+            "audit": counts.audit,
+            "consumed_events": counts.consumed_events,
+            "consumer_effects": counts.consumer_effects,
+        }));
+        trace.flush().expect("write cancellation consumer evidence");
         Ok(())
     }
 
