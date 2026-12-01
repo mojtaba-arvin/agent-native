@@ -102,12 +102,12 @@ impl RequestValidator for V01RequestValidator {
                 only_fields(fields, &[])?;
             }
             "/control/validate-plan" => {
-                only_fields(fields, &["operation", "resource_id"])?;
-                let operation = required_text(fields, "operation", 64)?;
-                if !matches!(operation, "items.create" | "jobs.submit" | "jobs.cancel") {
+                only_fields(fields, &["operation_name", "base_revision"])?;
+                let operation_name = required_text(fields, "operation_name", 64)?;
+                if !matches!(operation_name, "items.create" | "jobs.submit" | "jobs.cancel") {
                     return Err("operation_not_allowlisted");
                 }
-                required_text(fields, "resource_id", 128)?;
+                required_text(fields, "base_revision", 128)?;
             }
             "/jobs/{id}/cancel" => {
                 only_fields(fields, &[])?;
@@ -189,11 +189,11 @@ impl RequestHandler for V01CommandHandler {
             ),
             "/control/validate-plan" => Ok(HandlerResult {
                 data: json!({
-                    "valid":true,
-                    "operation":input["operation"],
-                    "resource_id":input["resource_id"],
-                    "would_mutate":false,
-                    "would_deploy":false
+                    "valid": true,
+                    "will_mutate": false,
+                    "will_deploy": false,
+                    "operation": input["operation_name"],
+                    "revision": input["base_revision"],
                 }),
                 status: 200,
                 durable_effect: None,
@@ -284,5 +284,51 @@ mod tests {
             Err("idempotency_key_required")
         );
     }
+    
+    #[test]
+    fn plan_validator_accepts_only_registered_fields_and_allowlisted_operations() {
+        let validator = V01RequestValidator;
+        let params = BTreeMap::new();
+        let valid = json!({"operation_name":"items.create","base_revision":"v0.1"});
+        assert_eq!(validator.validate("/control/validate-plan", &params, &valid), Ok(valid));
+        assert_eq!(
+            validator.validate("/control/validate-plan", &params,
+                &json!({"operation":"items.create","resource_id":"item-1"})),
+            Err("unknown_field")
+        );
+        assert_eq!(
+            validator.validate("/control/validate-plan", &params,
+                &json!({"operation_name":"items.create"})),
+            Err("required_text_field")
+        );
+        assert_eq!(
+            validator.validate("/control/validate-plan", &params,
+                &json!({"operation_name":"unknown.operation","base_revision":"v0.1"})),
+            Err("operation_not_allowlisted")
+        );
+    }
+
+    #[test]
+    fn plan_handler_returns_exact_non_mutating_registered_result() {
+        let handler = V01CommandHandler;
+        let principal = principal(i64::MAX, "contracts.plan", "/control");
+        let result = handler.execute(
+            "/control/validate-plan",
+            &BTreeMap::new(),
+            &principal,
+            None,
+            json!({"operation_name":"items.create","base_revision":"v0.1"}),
+        ).unwrap();
+        assert_eq!(result.status, 200);
+        assert_eq!(result.data, json!({
+            "valid": true,
+            "will_mutate": false,
+            "will_deploy": false,
+            "operation": "items.create",
+            "revision": "v0.1",
+        }));
+        assert!(result.durable_effect.is_none());
+    }
+
 }
 
