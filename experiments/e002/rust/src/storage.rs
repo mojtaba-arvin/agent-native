@@ -1849,6 +1849,10 @@ impl PostgresAdapter {
                 .query_one(&count("e002_consumer_effects"), &[])
                 .await?
                 .get(0),
+            worker_stop_acks: client
+                .query_one(&count("e002_worker_stop_acks"), &[])
+                .await?
+                .get(0),
         })
     }
     pub async fn metadata(&self) -> StorageResult<Metadata> {
@@ -1906,6 +1910,7 @@ pub struct V01StorageCounts {
     pub audit: i64,
     pub consumed_events: i64,
     pub consumer_effects: i64,
+    pub worker_stop_acks: i64,
 }
 
 pub struct V01PostgresStore {
@@ -1964,6 +1969,43 @@ impl V01PostgresStore {
 
     pub fn pool_size(&self) -> usize {
         self.adapters.len()
+    }
+
+    pub async fn claim_worker_stop_commands(
+        &self,
+        worker_id: &str,
+        limit: i64,
+        lease_millis: i64,
+        now_millis: i64,
+    ) -> StorageResult<Vec<OutboxEvent>> {
+        self.next_adapter()
+            .claim_worker_stop_outbox(worker_id, limit, lease_millis, now_millis)
+            .await
+    }
+
+    pub async fn acknowledge_worker_stop(
+        &self,
+        event_id: &str,
+        tenant_id: &str,
+        target_job_id: &str,
+        cancellation_generation: i64,
+        worker_id: &str,
+        lease_token: i64,
+        acknowledgement_id: &str,
+        now_millis: i64,
+    ) -> StorageResult<Value> {
+        self.next_adapter()
+            .acknowledge_worker_stop(
+                event_id,
+                tenant_id,
+                target_job_id,
+                cancellation_generation,
+                worker_id,
+                lease_token,
+                acknowledgement_id,
+                now_millis,
+            )
+            .await
     }
 
     pub async fn consume_cancellation_commands(
