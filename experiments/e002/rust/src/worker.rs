@@ -19,7 +19,7 @@ use crate::{
     v01::{Authorization, Authorizer, Principal, PrincipalResolver},
 };
 
-const DEFAULT_CLAIM_LIMIT: i64 = 16;
+const DEFAULT_CLAIM_LIMIT: i64 = 1;
 const DEFAULT_LEASE_MILLIS: i64 = 30_000;
 const MIN_RENEW_INTERVAL: Duration = Duration::from_millis(100);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
@@ -91,8 +91,12 @@ impl WorkerStore for V01PostgresStore {
 #[async_trait]
 pub trait ExecutionHandle: Send + Sync {
     /// Ask the exact execution generation to stop. This is not itself proof of termination.
+    /// Implementations must make repeated requests for the same generation idempotent and
+    /// cancellation-safe because the worker renews its lease while this future is pending.
     async fn request_stop(&self, cancellation_generation: i64) -> Result<(), String>;
     /// Resolve true only after the underlying task/process is terminal and joined/reaped.
+    /// The future must be cancellation-safe; the worker periodically drops and recreates
+    /// this wait while renewing the lease.
     async fn wait_terminated(&self, cancellation_generation: i64) -> Result<bool, String>;
 }
 
@@ -200,8 +204,27 @@ impl AuthenticatedWorkerAdapter {
             // turn an absent handle into a false terminal acknowledgement.
             return Ok(false);
         };
-        handle.request_stop(generation).await.map_err(WorkerError::Execution)?;
-        let renew_interval = (Duration::from_millis(self.lease_millis as u64) / 3).max(MIN_RENEW_INTERVAL);
+        let renew_interval =
+            (Duration::from_millis(self.lease_millis as u64) / 3).max(MIN_RENEW_INTERVAL);
+        loop {
+            match timeout(renew_interval, handle.request_stop(generation)).await {
+                Ok(Ok(())) => break,
+                Ok(Err(error)) => return Err(WorkerError::Execution(error)),
+                Err(_) => {
+                    let renewed = self.store.renew_stop_lease(
+                        &event.event_id,
+                        &principal.tenant_id,
+                        &principal.principal_id,
+                        event.lease_token,
+                        self.lease_millis,
+                        now_millis()?,
+                    ).await.map_err(|error| WorkerError::Storage(error.to_string()))?;
+                    if !renewed {
+                        return Ok(false);
+                    }
+                }
+            }
+        }
         loop {
             match timeout(renew_interval, handle.wait_terminated(generation)).await {
                 Ok(Ok(true)) => break,
