@@ -120,9 +120,9 @@ pub struct LifecycleCommit {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum IdempotencyCommit {
-    Executed { status: u16, body: Value, committed_at: String },
-    Replayed { status: u16, body: Value, committed_at: String },
-    Conflict { committed_at: String },
+    Executed { status: u16, body: Value, state: RequestState, committed_at: String },
+    Replayed { status: u16, body: Value, state: RequestState, committed_at: String },
+    Conflict { state: RequestState, committed_at: String },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -190,7 +190,7 @@ pub trait DurableStore: Send + Sync {
         scope: &IdempotencyScope,
         replay_record: &FinalAuditRecord,
         conflict_record: &FinalAuditRecord,
-        execute: Box<dyn FnOnce() -> Result<LifecycleCommit, ()> + Send>,
+        execute: Box<dyn FnOnce() -> Result<LifecycleCommit, ()> + Send + '_>,
     ) -> Result<IdempotencyCommit, ()>;
 }
 
