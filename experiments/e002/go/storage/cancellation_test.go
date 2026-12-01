@@ -157,7 +157,7 @@ func TestStopAcknowledgementRejectsStaleGenerationAndConflictingReplay(t *testin
 	outcome:=map[string]any{"termination_confirmed":true}
 	_,err=adapter.AcknowledgeStop(ctx,StopAcknowledgement{AcknowledgementID:ackID,EventID:request.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-a",LeaseToken:claimed[0].LeaseToken,Outcome:outcome,Now:703})
 	if err!=nil{t.Fatalf("valid acknowledgement: %v",err)}
-	_,err=adapter.AcknowledgeStop(ctx,StopAcknowledgement{AcknowledgementID:ackID,EventID:request.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-a",LeaseToken:claimed[0].LeaseToken,Outcome:map[string]any{"termination_confirmed":false},Now:704})
+	_,err=adapter.AcknowledgeStop(ctx,StopAcknowledgement{AcknowledgementID:ackID,EventID:request.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-a",LeaseToken:claimed[0].LeaseToken,Outcome:map[string]any{"termination_confirmed":true,"different":true},Now:704})
 	if !errors.Is(err,ErrConflict){t.Fatalf("conflicting acknowledgement UUID reuse was not rejected: %v",err)}
 }
 
