@@ -110,6 +110,15 @@ func (adapter *PostgresAdapter) initialize(ctx context.Context) error {
 		)`, adapter.table("e002_v01_items")),
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			tenant_id TEXT NOT NULL,
+			idempotency_key TEXT NOT NULL,
+			request_hash TEXT NOT NULL,
+			item_id UUID NOT NULL REFERENCES %s(item_id),
+			outcome_json TEXT NOT NULL,
+			created_at BIGINT NOT NULL,
+			PRIMARY KEY (tenant_id, idempotency_key)
+		)`, adapter.table("e002_v01_item_idempotency"), adapter.table("e002_v01_items")),
+		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
+			tenant_id TEXT NOT NULL,
 			operation_id TEXT NOT NULL,
 			idempotency_key TEXT NOT NULL,
 			request_hash TEXT NOT NULL,
