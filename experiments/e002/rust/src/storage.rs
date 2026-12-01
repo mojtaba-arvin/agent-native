@@ -3091,6 +3091,7 @@ mod tests {
                 consumed_events: 0,
                 consumer_effects: 0,
                 worker_stop_acks: 0,
+                cancellation_generation_total: 0,
             }
         );
         trace.record(
