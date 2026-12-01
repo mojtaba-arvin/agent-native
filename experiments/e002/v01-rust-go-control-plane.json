@@ -61,7 +61,8 @@
       "principal_resolution",
       "authorization",
       "validation",
-      "handler_execution",
+      "idempotency_reservation_if_required",
+      "handler_execution_if_reservation_owner",
       "single_durable_audit",
       "response"
     ],
