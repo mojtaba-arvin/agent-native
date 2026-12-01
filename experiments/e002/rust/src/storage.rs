@@ -3581,7 +3581,7 @@ mod tests {
         let _guard = TEST_LOCK.lock().await;
         let dsn = postgres_dsn()?;
         let store =
-            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_worker_stop_ack", 1).await?;
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_worker_stop_ack", 2).await?;
         store.reset_for_testing().await?;
         let now = 10_000_i64;
         let (target_id, _, _) =
@@ -3608,36 +3608,37 @@ mod tests {
         assert_eq!(generation, 1);
         assert_eq!(event.payload["payload"]["job_id"], target_id);
         let ack_id = Uuid::new_v4().to_string();
-        let accepted = store
-            .acknowledge_worker_stop(
-                &event.event_id,
-                "tenant-a",
-                &target_id,
-                generation,
-                "worker-a",
-                event.lease_token,
-                &ack_id,
-                now + 3,
-            )
-            .await?;
-        assert_eq!(accepted["result"], "acknowledged");
-        assert_eq!(accepted["target_state"], "cancelled");
-        assert_eq!(accepted["replayed"], false);
-
-        let replay = store
-            .acknowledge_worker_stop(
-                &event.event_id,
-                "tenant-a",
-                &target_id,
-                generation,
-                "worker-a",
-                event.lease_token,
-                &ack_id,
-                now + 4,
-            )
-            .await?;
-        assert_eq!(replay["result"], "acknowledged");
-        assert_eq!(replay["replayed"], true);
+        let ack_call_a = store.acknowledge_worker_stop(
+            &event.event_id,
+            "tenant-a",
+            &target_id,
+            generation,
+            "worker-a",
+            event.lease_token,
+            &ack_id,
+            now + 3,
+        );
+        let ack_call_b = store.acknowledge_worker_stop(
+            &event.event_id,
+            "tenant-a",
+            &target_id,
+            generation,
+            "worker-a",
+            event.lease_token,
+            &ack_id,
+            now + 3,
+        );
+        let (first_result, second_result) = tokio::join!(ack_call_a, ack_call_b);
+        let first = first_result?;
+        let second = second_result?;
+        assert_eq!(first["result"], "acknowledged");
+        assert_eq!(second["result"], "acknowledged");
+        let replay_flags = [
+            first["replayed"].as_bool().unwrap(),
+            second["replayed"].as_bool().unwrap(),
+        ];
+        assert!(replay_flags.contains(&false));
+        assert!(replay_flags.contains(&true));
         assert_eq!(
             store.job_state_for_testing("tenant-a", &target_id).await?,
             Some("cancelled".to_owned())
