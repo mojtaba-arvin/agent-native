@@ -171,6 +171,7 @@ pub trait RequestHandler: Send + Sync {
         route: &str,
         path_parameters: &BTreeMap<String, String>,
         principal: &Principal,
+        idempotency_key: Option<&str>,
         input: Value,
     ) -> Result<HandlerResult, &'static str>;
 }
@@ -546,7 +547,7 @@ pub async fn process_request(
             let mut body = serde_json::json!({"error":{"code":"HANDLER_FAILED"}});
             let mut durable_effect = None;
             let mut execution_error = None;
-            match handler.execute(&route, &path_parameters, &principal, validated) {
+            match handler.execute(&route, &path_parameters, &principal, Some(&scope.key), validated) {
                 Ok(result) => {
                     committed_state.execution_outcome = "completed";
                     status = result.status;
@@ -622,7 +623,7 @@ pub async fn process_request(
     }
 
     stages.push("handler_execution");
-    match handler.execute(&request.route, &request.path_parameters, &principal, validated) {
+    match handler.execute(&request.route, &request.path_parameters, &principal, request.idempotency_key.as_deref(), validated) {
         Ok(result) => {
             state.execution_outcome = "completed";
             response_status = result.status;
@@ -712,6 +713,7 @@ mod tests {
             _: &str,
             _: &BTreeMap<String, String>,
             _: &Principal,
+            _: Option<&str>,
             input: Value,
         ) -> Result<HandlerResult, &'static str> {
             self.0.fetch_add(1, Ordering::SeqCst);
