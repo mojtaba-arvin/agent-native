@@ -1337,21 +1337,14 @@ impl PostgresAdapter {
                     let current: String = row.get(0);
                     let current_generation: i64 = row.get(1);
                     match current.as_str() {
-                        "queued" => {
-                            tx.execute(
-                                &format!("UPDATE {} SET state='cancelled' WHERE job_id=$1::text::uuid AND tenant_id=$2", self.table("e002_jobs")),
-                                &[&target_job_id, &event.tenant_id],
-                            ).await?;
-                            self.fault("after_cancellation_state")?;
-                            (
-                                Some("cancelled".to_owned()),
-                                200,
-                                "admitted",
-                                None,
-                                "completed",
-                                None,
-                            )
-                        }
+                        "queued" => (
+                            Some(current),
+                            409,
+                            "admitted",
+                            None,
+                            "not_executed",
+                            None,
+                        )
                         "running" => {
                             let next_generation = current_generation
                                 .checked_add(1)
@@ -1450,6 +1443,8 @@ impl PostgresAdapter {
 
         let result = if http_status == 404 {
             "not_found"
+        } else if target_state.as_deref() == Some("queued") {
+            "not_cancelled"
         } else if http_status == 409 {
             "terminal_conflict"
         } else if target_state.as_deref() == Some("cancelled") {
