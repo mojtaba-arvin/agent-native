@@ -97,7 +97,8 @@ func (adapter *PostgresAdapter) initialize(ctx context.Context) error {
 			tenant_id TEXT NOT NULL,
 			operation_id TEXT NOT NULL,
 			payload_json TEXT NOT NULL,
-			state TEXT NOT NULL CHECK (state IN ('queued','completed','failed')),
+			state TEXT NOT NULL CHECK (state IN ('queued','running','completed','failed','cancelled','cancellation_requested')),
+			cancellation_generation BIGINT NOT NULL DEFAULT 0 CHECK (cancellation_generation >= 0),
 			created_at BIGINT NOT NULL
 		)`, adapter.table("e002_jobs")),
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
@@ -128,6 +129,39 @@ func (adapter *PostgresAdapter) initialize(ctx context.Context) error {
 			lease_until BIGINT,
 			delivered_at BIGINT
 		)`, adapter.table("e002_outbox"), adapter.table("e002_jobs")),
+		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
+			event_id UUID PRIMARY KEY,
+			tenant_id TEXT NOT NULL,
+			job_id UUID NOT NULL REFERENCES %s(job_id),
+			cancellation_generation BIGINT NOT NULL CHECK (cancellation_generation > 0),
+			payload_json TEXT NOT NULL,
+			created_at BIGINT NOT NULL,
+			lease_owner TEXT,
+			lease_token BIGINT NOT NULL DEFAULT 0,
+			lease_until BIGINT,
+			delivered_at BIGINT,
+			UNIQUE (tenant_id,job_id,cancellation_generation)
+		)`, adapter.table("e002_v01_stop_outbox"), adapter.table("e002_jobs")),
+		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
+			ack_id UUID PRIMARY KEY,
+			event_id UUID NOT NULL UNIQUE REFERENCES %s(event_id),
+			tenant_id TEXT NOT NULL,
+			job_id UUID NOT NULL REFERENCES %s(job_id),
+			cancellation_generation BIGINT NOT NULL CHECK (cancellation_generation > 0),
+			worker_id TEXT NOT NULL,
+			outcome_json TEXT NOT NULL,
+			acknowledged_at BIGINT NOT NULL,
+			UNIQUE (tenant_id,job_id,cancellation_generation)
+		)`, adapter.table("e002_v01_stop_acks"), adapter.table("e002_v01_stop_outbox"), adapter.table("e002_jobs")),
+		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
+			tenant_id TEXT NOT NULL,
+			job_id UUID NOT NULL REFERENCES %s(job_id),
+			idempotency_key TEXT NOT NULL,
+			request_hash TEXT NOT NULL,
+			result_json TEXT NOT NULL,
+			created_at BIGINT NOT NULL,
+			PRIMARY KEY (tenant_id,job_id,idempotency_key)
+		)`, adapter.table("e002_v01_cancellation_idempotency"), adapter.table("e002_jobs")),
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			sequence BIGSERIAL PRIMARY KEY,
 			event_id UUID NOT NULL UNIQUE,
@@ -176,6 +210,18 @@ func (adapter *PostgresAdapter) initialize(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, statement); err != nil {
 			return fmt.Errorf("initialize_e002_storage: %w", err)
 		}
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN IF NOT EXISTS cancellation_generation BIGINT NOT NULL DEFAULT 0 CHECK (cancellation_generation >= 0)", adapter.table("e002_jobs"))); err != nil {
+		return fmt.Errorf("migrate_e002_job_cancellation_generation: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s DROP CONSTRAINT IF EXISTS e002_jobs_state_check", adapter.table("e002_jobs"))); err != nil {
+		return fmt.Errorf("migrate_e002_job_state_constraint_drop: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD CONSTRAINT e002_jobs_state_check CHECK (state IN ('queued','running','completed','failed','cancelled','cancellation_requested'))", adapter.table("e002_jobs"))); err != nil {
+		return fmt.Errorf("migrate_e002_job_state_constraint_add: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("CREATE INDEX IF NOT EXISTS e002_v01_stop_claim_idx ON %s (tenant_id,delivered_at,lease_until,created_at,event_id)", adapter.table("e002_v01_stop_outbox"))); err != nil {
+		return fmt.Errorf("index_e002_v01_stop_claim: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit_e002_schema_init: %w", err)
