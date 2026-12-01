@@ -575,6 +575,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn http_same_key_replay_skips_handler_and_digest_conflict_returns_409() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let dependencies = Arc::new(V01HttpDependencies {
+            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+            authorizer: Arc::new(TestAuthorizer),
+            validator: Arc::new(TestValidator),
+            handler: Arc::new(CountingHandler(Arc::clone(&calls))),
+            store: Arc::new(TestStore::default()),
+        });
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
+        let token = signed_test_bearer(expiry, "items.create");
+
+        let (first_status, first_raw) = request_status_with(
+            Arc::clone(&dependencies),
+            Some(&token),
+            Some("http-create-1"),
+            r#"{"name":"lamp"}"#,
+        ).await;
+        let (replay_status, replay_raw) = request_status_with(
+            Arc::clone(&dependencies),
+            Some(&token),
+            Some("http-create-1"),
+            r#"{"name":"lamp"}"#,
+        ).await;
+        assert_eq!(first_status, 201, "{first_raw}");
+        assert_eq!(replay_status, 201, "{replay_raw}");
+        let first_body: Value = serde_json::from_str(first_raw.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
+        let replay_body: Value = serde_json::from_str(replay_raw.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
+        assert_eq!(first_body["data"], replay_body["data"]);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        let (conflict_status, conflict_raw) = request_status_with(
+            dependencies,
+            Some(&token),
+            Some("http-create-1"),
+            r#"{"name":"desk"}"#,
+        ).await;
+        assert_eq!(conflict_status, 409, "{conflict_raw}");
+        let conflict_body: Value = serde_json::from_str(conflict_raw.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
+        assert_eq!(conflict_body["error"]["code"], "IDEMPOTENCY_PAYLOAD_CONFLICT");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
     async fn malformed_authorization_header_returns_http_400() {
         let (status, _) = request_status(Some("Basic abc")).await;
         assert_eq!(status, 400);
