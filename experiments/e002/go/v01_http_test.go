@@ -122,7 +122,7 @@ func TestV01PostgresHTTPContractIsTenantScopedAuditedAndIdempotent(t *testing.T)
 	if plan.Code != http.StatusOK || v01Data(t, plan.BodyData)["valid"] != true {
 		t.Fatalf("validate-plan contract failed: status=%d body=%#v", plan.Code, plan.BodyData)
 	}
-	after, err := service.store.Recover(t.Context())
+	after, err := service.store.Recover(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
