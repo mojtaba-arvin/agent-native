@@ -14,7 +14,8 @@ use uuid::Uuid;
 
 use crate::v01::{
     process_request, Authorizer, DurableStore, PrincipalResolver, RawRequest,
-    RequestHandler, RequestValidator, Response as LifecycleResponse,
+    RequestHandler, RequestValidator,
+    Response as LifecycleResponse,
     MAX_REQUEST_BODY_BYTES,
 };
 
@@ -33,6 +34,7 @@ struct Route {
     template: &'static str,
     capability: &'static str,
     path_parameters: BTreeMap<String, String>,
+    idempotency_operation: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,28 +48,28 @@ fn path_route(path: &str) -> Option<Route> {
 
     // Exact paths are checked before parameterized paths to avoid treating
     // "rebuild" or "by-name" as an item identifier.
-    let (method, template, capability) = match path {
-        "/items" => ("POST", "/items", "items.create"),
-        "/control/validate-plan" => ("POST", "/control/validate-plan", "contracts.plan"),
-        "/items/rebuild" => ("POST", "/items/rebuild", "jobs.submit"),
+    let (method, template, capability, idempotency_operation) = match path {
+        "/items" => ("POST", "/items", "items.create", Some("items.create")),
+        "/control/validate-plan" => ("POST", "/control/validate-plan", "contracts.plan", None),
+        "/items/rebuild" => ("POST", "/items/rebuild", "jobs.submit", Some("jobs.submit")),
         _ => {
             let segments: Vec<&str> = path.split('/').collect();
             match segments.as_slice() {
                 ["", "items", "by-name", name] if !name.is_empty() => {
                     params.insert("name".to_owned(), (*name).to_owned());
-                    ("GET", "/items/by-name/{name}", "items.read")
+                    ("GET", "/items/by-name/{name}", "items.read", None)
                 }
                 ["", "items", id] if !id.is_empty() => {
                     params.insert("id".to_owned(), (*id).to_owned());
-                    ("GET", "/items/{id}", "items.read")
+                    ("GET", "/items/{id}", "items.read", None)
                 }
                 ["", "jobs", id] if !id.is_empty() => {
                     params.insert("id".to_owned(), (*id).to_owned());
-                    ("GET", "/jobs/{id}", "jobs.read")
+                    ("GET", "/jobs/{id}", "jobs.read", None)
                 }
                 ["", "jobs", id, "cancel"] if !id.is_empty() => {
                     params.insert("id".to_owned(), (*id).to_owned());
-                    ("POST", "/jobs/{id}/cancel", "jobs.cancel")
+                    ("POST", "/jobs/{id}/cancel", "jobs.cancel", Some("jobs.cancel"))
                 }
                 _ => return None,
             }
@@ -79,6 +81,7 @@ fn path_route(path: &str) -> Option<Route> {
         template,
         capability,
         path_parameters: params,
+        idempotency_operation,
     })
 }
 
@@ -302,6 +305,7 @@ pub async fn handle(
         headers.remove("authorization");
     }
     let body = if malformed_authorization { b"{".to_vec() } else { body };
+    let idempotency_key = headers.get("idempotency-key").cloned();
     let raw = RawRequest {
         method: parts.method.to_string(),
         route: route.template.to_owned(),
@@ -309,21 +313,24 @@ pub async fn handle(
         headers,
         path_parameters: route.path_parameters,
         body,
+        idempotency_operation: route.idempotency_operation.map(str::to_owned),
+        idempotency_key,
     };
     let result = process_request(
         raw,
         dependencies.resolver.as_ref(),
         dependencies.authorizer.as_ref(),
         dependencies.validator.as_ref(),
-        dependencies.handler.as_ref(),
+        Arc::clone(&dependencies.handler),
         dependencies.store.as_ref(),
-    );
+    ).await;
     lifecycle_response(result, trace_id.as_deref())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use async_trait::async_trait;
 
     #[test]
     fn route_table_matches_all_seven_registered_operations() {
@@ -341,6 +348,21 @@ mod tests {
             assert_eq!(route.template, template);
             assert_eq!(route.capability, capability);
         }
+    }
+
+    #[test]
+    fn mutation_routes_declare_stable_idempotency_operations() {
+        let create = resolve_route(&Method::POST, "/items").unwrap();
+        assert_eq!(create.idempotency_operation, Some("items.create"));
+        let rebuild = resolve_route(&Method::POST, "/items/rebuild").unwrap();
+        assert_eq!(rebuild.idempotency_operation, Some("jobs.submit"));
+        let cancel = resolve_route(
+            &Method::POST,
+            "/jobs/550e8400-e29b-41d4-a716-446655440000/cancel",
+        ).unwrap();
+        assert_eq!(cancel.idempotency_operation, Some("jobs.cancel"));
+        let plan = resolve_route(&Method::POST, "/control/validate-plan").unwrap();
+        assert_eq!(plan.idempotency_operation, None);
     }
 
     #[test]
@@ -375,13 +397,19 @@ mod tests {
         assert!(!transport_body_is_valid(&Method::POST, &headers, Some(2), 2));
     }
 
-    use std::{convert::Infallible, sync::Mutex, time::{SystemTime, UNIX_EPOCH}};
+    use std::{
+        collections::HashMap,
+        convert::Infallible,
+        sync::{atomic::{AtomicUsize, Ordering}, Arc, Mutex},
+        time::{SystemTime, UNIX_EPOCH},
+    };
     use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpListener};
     use hyper::{server::conn::http1, service::service_fn};
     use hyper_util::rt::TokioIo;
     use crate::v01::{
         Authorization, DurableEffect, FinalAuditRecord, HandlerResult,
-        Principal, RequestValidator, DurableStore,
+        IdempotencyCommit, IdempotencyScope, LifecycleCommit, Principal,
+        RequestValidator, DurableStore,
     };
     use crate::v01_identity::HmacBearerPrincipalResolver;
 
@@ -412,12 +440,70 @@ mod tests {
         }
     }
 
+    struct CountingHandler(Arc<AtomicUsize>);
+    impl RequestHandler for CountingHandler {
+        fn execute(&self, _route: &str, _params: &BTreeMap<String, String>, _principal: &Principal, input: Value) -> Result<HandlerResult, &'static str> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(HandlerResult { data: input, status: 201, durable_effect: None })
+        }
+    }
+
     #[derive(Default)]
-    struct TestStore { records: Mutex<Vec<FinalAuditRecord>> }
+    struct TestStore {
+        records: Mutex<Vec<FinalAuditRecord>>,
+        idempotency: Mutex<HashMap<(String, String, String), (String, u16, Value)>>,
+    }
+    #[async_trait]
     impl DurableStore for TestStore {
-        fn commit_final(&self, record: &FinalAuditRecord, _effect: Option<&DurableEffect>) -> Result<String, ()> {
+        async fn commit_final(&self, record: &FinalAuditRecord, _effect: Option<&DurableEffect>) -> Result<String, ()> {
             self.records.lock().unwrap().push(record.clone());
             Ok("2026-12-01T00:00:00Z".to_owned())
+        }
+
+        async fn execute_idempotent(
+            &self,
+            scope: &IdempotencyScope,
+            replay_record: &FinalAuditRecord,
+            conflict_record: &FinalAuditRecord,
+            execute: Box<dyn FnOnce() -> Result<LifecycleCommit, ()> + Send + 'static>,
+        ) -> Result<IdempotencyCommit, ()> {
+            let key = (
+                scope.tenant_id.clone(),
+                scope.operation_id.clone(),
+                scope.key.clone(),
+            );
+            let mut entries = self.idempotency.lock().unwrap();
+            if let Some((prior_hash, status, body)) = entries.get(&key) {
+                if prior_hash == &scope.request_hash {
+                    let mut record = replay_record.clone();
+                    record.http_status = *status;
+                    self.records.lock().unwrap().push(record.clone());
+                    return Ok(IdempotencyCommit::Replayed {
+                        status: *status,
+                        body: body.clone(),
+                        state: record.state,
+                        committed_at: "2026-12-01T00:00:00Z".to_owned(),
+                    });
+                }
+                let record = conflict_record.clone();
+                self.records.lock().unwrap().push(record.clone());
+                return Ok(IdempotencyCommit::Conflict {
+                    state: record.state,
+                    committed_at: "2026-12-01T00:00:00Z".to_owned(),
+                });
+            }
+            let committed = execute()?;
+            self.records.lock().unwrap().push(committed.record.clone());
+            entries.insert(
+                key,
+                (scope.request_hash.clone(), committed.status, committed.body.clone()),
+            );
+            Ok(IdempotencyCommit::Executed {
+                status: committed.status,
+                body: committed.body,
+                state: committed.record.state,
+                committed_at: "2026-12-01T00:00:00Z".to_owned(),
+            })
         }
     }
 
@@ -443,16 +529,14 @@ mod tests {
         format!("Bearer {payload}.{signature}")
     }
 
-    async fn request_status(authorization: Option<&str>) -> (u16, String) {
+    async fn request_status_with(
+        dependencies: Arc<V01HttpDependencies>,
+        authorization: Option<&str>,
+        idempotency_key: Option<&str>,
+        body: &str,
+    ) -> (u16, String) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let dependencies = Arc::new(V01HttpDependencies {
-            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
-            authorizer: Arc::new(TestAuthorizer),
-            validator: Arc::new(TestValidator),
-            handler: Arc::new(TestHandler),
-            store: Arc::new(TestStore::default()),
-        });
         let server_dependencies = Arc::clone(&dependencies);
         let server = tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
@@ -464,7 +548,12 @@ mod tests {
         });
         let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
         let auth = authorization.map(|value| format!("Authorization: {value}\r\n")).unwrap_or_default();
-        let request = format!("POST /items HTTP/1.1\r\nHost: localhost\r\n{auth}Content-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}");
+        let idempotency = idempotency_key.map(|value| format!("Idempotency-Key: {value}\r\n")).unwrap_or_default();
+        let request = format!(
+            "POST /items HTTP/1.1\r\nHost: localhost\r\n{auth}{idempotency}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            body,
+        );
         stream.write_all(request.as_bytes()).await.unwrap();
         let mut response = Vec::new();
         stream.read_to_end(&mut response).await.unwrap();
@@ -472,6 +561,61 @@ mod tests {
         let response = String::from_utf8_lossy(&response).to_string();
         let status = response.lines().next().unwrap().split_whitespace().nth(1).unwrap().parse().unwrap();
         (status, response)
+    }
+
+    async fn request_status(authorization: Option<&str>) -> (u16, String) {
+        let dependencies = Arc::new(V01HttpDependencies {
+            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+            authorizer: Arc::new(TestAuthorizer),
+            validator: Arc::new(TestValidator),
+            handler: Arc::new(TestHandler),
+            store: Arc::new(TestStore::default()),
+        });
+        request_status_with(dependencies, authorization, None, "{}").await
+    }
+
+    #[tokio::test]
+    async fn http_same_key_replay_skips_handler_and_digest_conflict_returns_409() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let dependencies = Arc::new(V01HttpDependencies {
+            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+            authorizer: Arc::new(TestAuthorizer),
+            validator: Arc::new(TestValidator),
+            handler: Arc::new(CountingHandler(Arc::clone(&calls))),
+            store: Arc::new(TestStore::default()),
+        });
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
+        let token = signed_test_bearer(expiry, "items.create");
+
+        let (first_status, first_raw) = request_status_with(
+            Arc::clone(&dependencies),
+            Some(&token),
+            Some("http-create-1"),
+            r#"{"name":"lamp"}"#,
+        ).await;
+        let (replay_status, replay_raw) = request_status_with(
+            Arc::clone(&dependencies),
+            Some(&token),
+            Some("http-create-1"),
+            r#"{"name":"lamp"}"#,
+        ).await;
+        assert_eq!(first_status, 201, "{first_raw}");
+        assert_eq!(replay_status, 201, "{replay_raw}");
+        let first_body: Value = serde_json::from_str(first_raw.split("\r\n\r\n").last().unwrap()).unwrap();
+        let replay_body: Value = serde_json::from_str(replay_raw.split("\r\n\r\n").last().unwrap()).unwrap();
+        assert_eq!(first_body["data"], replay_body["data"]);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        let (conflict_status, conflict_raw) = request_status_with(
+            dependencies,
+            Some(&token),
+            Some("http-create-1"),
+            r#"{"name":"desk"}"#,
+        ).await;
+        assert_eq!(conflict_status, 409, "{conflict_raw}");
+        let conflict_body: Value = serde_json::from_str(conflict_raw.split("\r\n\r\n").last().unwrap()).unwrap();
+        assert_eq!(conflict_body["error"]["code"], "IDEMPOTENCY_PAYLOAD_CONFLICT");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]

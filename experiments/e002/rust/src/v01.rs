@@ -4,8 +4,11 @@
 //! protocol ordering explicit and isolates durable commit behind one interface
 //! so job admission and its final audit can share one database transaction.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
+use sha2::{Digest, Sha256};
+
+use async_trait::async_trait;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -51,6 +54,10 @@ pub struct RawRequest {
     pub headers: BTreeMap<String, String>,
     pub path_parameters: BTreeMap<String, String>,
     pub body: Vec<u8>,
+    /// Operation identifier for routes whose mutation semantics require idempotency.
+    pub idempotency_operation: Option<String>,
+    /// Untrusted request key, validated by the lifecycle before reservation.
+    pub idempotency_key: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,6 +102,29 @@ pub struct HandlerResult {
     pub durable_effect: Option<DurableEffect>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdempotencyScope {
+    pub tenant_id: String,
+    pub operation_id: String,
+    pub key: String,
+    pub request_hash: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LifecycleCommit {
+    pub status: u16,
+    pub body: Value,
+    pub record: FinalAuditRecord,
+    pub effect: Option<DurableEffect>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum IdempotencyCommit {
+    Executed { status: u16, body: Value, state: RequestState, committed_at: String },
+    Replayed { status: u16, body: Value, state: RequestState, committed_at: String },
+    Conflict { state: RequestState, committed_at: String },
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct FinalAuditRecord {
     pub state: RequestState,
@@ -129,6 +159,12 @@ pub trait RequestValidator: Send + Sync {
     ) -> Result<Value, &'static str>;
 }
 
+/// Execute application logic for one validated request.
+///
+/// For idempotent mutation routes this callback runs only after the durable
+/// store owns the unique reservation and while its transaction is open. It
+/// must not perform non-transactional external side effects; return a
+/// transaction-bound DurableEffect descriptor for the store to persist.
 pub trait RequestHandler: Send + Sync {
     fn execute(
         &self,
@@ -139,17 +175,59 @@ pub trait RequestHandler: Send + Sync {
     ) -> Result<HandlerResult, &'static str>;
 }
 
+#[async_trait]
 pub trait DurableStore: Send + Sync {
     /// Atomically persist exactly one final audit record and any supplied
     /// durable effect. For JobAdmission this includes job, outbox,
     /// idempotency result, and audit in the same database transaction.
-    fn commit_final(
+    async fn commit_final(
         &self,
         record: &FinalAuditRecord,
         effect: Option<&DurableEffect>,
     ) -> Result<String, ()>;
+
+    /// Reserve a tenant/operation/key tuple and execute the handler callback
+    /// only for the reservation owner. The reservation, callback-produced
+    /// durable effect, stored HTTP response, and final audit must share one
+    /// database transaction. Replay and digest-conflict paths must not call
+    /// the callback and must still persist their own final audit.
+    async fn execute_idempotent(
+        &self,
+        scope: &IdempotencyScope,
+        replay_record: &FinalAuditRecord,
+        conflict_record: &FinalAuditRecord,
+        execute: Box<dyn FnOnce() -> Result<LifecycleCommit, ()> + Send + 'static>,
+    ) -> Result<IdempotencyCommit, ()>;
 }
 
+
+fn valid_idempotency_key(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && value.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'~' | b'-')
+        })
+}
+
+fn idempotency_digest(
+    method: &str,
+    route: &str,
+    path_parameters: &BTreeMap<String, String>,
+    input: &Value,
+) -> Result<String, ()> {
+    let canonical = serde_json::to_vec(&serde_json::json!({
+        "method": method,
+        "route": route,
+        "path_parameters": path_parameters,
+        "input": input,
+    }))
+    .map_err(|_| ())?;
+    let mut digest = Sha256::new();
+    digest.update(b"agent-native-v0.1-idempotency-v1");
+    digest.update([0]);
+    digest.update(canonical);
+    Ok(format!("{:x}", digest.finalize()))
+}
 
 struct ParsedInput(Value);
 
@@ -294,12 +372,12 @@ impl<'a> UniqueJsonScanner<'a> {
     }
 }
 
-pub fn process_request(
+pub async fn process_request(
     request: RawRequest,
     resolver: &dyn PrincipalResolver,
     authorizer: &dyn Authorizer,
     validator: &dyn RequestValidator,
-    handler: &dyn RequestHandler,
+    handler: Arc<dyn RequestHandler>,
     store: &dyn DurableStore,
 ) -> Response {
     let request_id = Uuid::new_v4().to_string();
@@ -323,7 +401,7 @@ pub fn process_request(
             response_body = serde_json::json!({"error":{"code":code}});
             state.admission_outcome = "rejected_parse";
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store);
+                response_status, response_body, effect, store).await;
         }
     };
 
@@ -335,14 +413,14 @@ pub fn process_request(
             response_status = 401;
             response_body = serde_json::json!({"error":{"code":"UNAUTHENTICATED"}});
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store);
+                response_status, response_body, effect, store).await;
         }
         Err(()) => {
             state.admission_outcome = "rejected_principal";
             response_status = 503;
             response_body = serde_json::json!({"error":{"code":"IDENTITY_UNAVAILABLE"}});
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store);
+                response_status, response_body, effect, store).await;
         }
     };
     state.principal_id = Some(principal.principal_id.clone());
@@ -361,7 +439,7 @@ pub fn process_request(
             response_status = 403;
             response_body = serde_json::json!({"error":{"code":"FORBIDDEN"}});
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store);
+                response_status, response_body, effect, store).await;
         }
         Authorization::Error => {
             state.authz_decision = "error";
@@ -370,7 +448,7 @@ pub fn process_request(
             response_status = 503;
             response_body = serde_json::json!({"error":{"code":"AUTHORIZATION_UNAVAILABLE"}});
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store);
+                response_status, response_body, effect, store).await;
         }
     }
 
@@ -387,11 +465,162 @@ pub fn process_request(
             response_status = 400;
             response_body = serde_json::json!({"error":{"code":code}});
             return finalize(state, stages, authz_reason, validation_error, execution_error,
-                response_status, response_body, effect, store);
+                response_status, response_body, effect, store).await;
         }
     };
 
     state.admission_outcome = "admitted";
+
+    if let Some(operation_id) = request.idempotency_operation.clone() {
+        let Some(key) = request.idempotency_key.as_deref() else {
+            state.admission_outcome = "rejected_validation";
+            state.validation_result = "fail";
+            validation_error = Some("IDEMPOTENCY_KEY_REQUIRED".to_owned());
+            response_status = 400;
+            response_body = serde_json::json!({"error":{"code":"IDEMPOTENCY_KEY_REQUIRED"}});
+            return finalize(state, stages, authz_reason, validation_error, execution_error,
+                response_status, response_body, effect, store).await;
+        };
+        if !valid_idempotency_key(key) {
+            state.admission_outcome = "rejected_validation";
+            state.validation_result = "fail";
+            validation_error = Some("IDEMPOTENCY_KEY_INVALID".to_owned());
+            response_status = 400;
+            response_body = serde_json::json!({"error":{"code":"IDEMPOTENCY_KEY_INVALID"}});
+            return finalize(state, stages, authz_reason, validation_error, execution_error,
+                response_status, response_body, effect, store).await;
+        }
+        let request_hash = match idempotency_digest(
+            &request.method,
+            &request.route,
+            &request.path_parameters,
+            &parsed.0,
+        ) {
+            Ok(value) => value,
+            Err(()) => {
+                response_status = 500;
+                response_body = serde_json::json!({"error":{"code":"REQUEST_DIGEST_UNAVAILABLE"}});
+                return finalize(state, stages, authz_reason, validation_error, execution_error,
+                    response_status, response_body, effect, store).await;
+            }
+        };
+        let scope = IdempotencyScope {
+            tenant_id: principal.tenant_id.clone(),
+            operation_id,
+            key: key.to_owned(),
+            request_hash,
+        };
+        stages.push("idempotency_reservation_if_required");
+
+        let mut replay_state = state.clone();
+        replay_state.admission_outcome = "replayed";
+        replay_state.execution_outcome = "not_executed";
+        let replay_record = FinalAuditRecord {
+            state: replay_state,
+            authz_reason_code: authz_reason.clone(),
+            validation_error_code: None,
+            execution_error_code: None,
+            http_status: 200,
+        };
+
+        let mut conflict_state = state.clone();
+        conflict_state.admission_outcome = "rejected_idempotency_conflict";
+        conflict_state.execution_outcome = "not_executed";
+        let conflict_record = FinalAuditRecord {
+            state: conflict_state,
+            authz_reason_code: authz_reason.clone(),
+            validation_error_code: None,
+            execution_error_code: None,
+            http_status: 409,
+        };
+
+        let route = request.route.clone();
+        let path_parameters = request.path_parameters.clone();
+        let owner_state = state.clone();
+        let owner_authz_reason = authz_reason.clone();
+        let execute = Box::new(move || {
+            let mut committed_state = owner_state;
+            committed_state.admission_outcome = "admitted";
+            committed_state.execution_outcome = "not_executed";
+            let mut status = 500;
+            let mut body = serde_json::json!({"error":{"code":"HANDLER_FAILED"}});
+            let mut durable_effect = None;
+            let mut execution_error = None;
+            match handler.execute(&route, &path_parameters, &principal, validated) {
+                Ok(result) => {
+                    committed_state.execution_outcome = "completed";
+                    status = result.status;
+                    body = serde_json::json!({"data":result.data});
+                    durable_effect = result.durable_effect;
+                }
+                Err(code) => {
+                    committed_state.execution_outcome = "failed";
+                    execution_error = Some(code.to_owned());
+                    status = 500;
+                    body = serde_json::json!({"error":{"code":code}});
+                }
+            }
+            let record = FinalAuditRecord {
+                state: committed_state,
+                authz_reason_code: owner_authz_reason,
+                validation_error_code: None,
+                execution_error_code: execution_error,
+                http_status: status,
+            };
+            Ok(LifecycleCommit {
+                status,
+                body,
+                record,
+                effect: durable_effect,
+            })
+        });
+
+        return match store
+            .execute_idempotent(&scope, &replay_record, &conflict_record, execute)
+            .await
+        {
+            Ok(IdempotencyCommit::Executed { status, mut body, mut state, committed_at }) => {
+                stages.push("handler_execution_if_reservation_owner");
+                stages.push("single_durable_audit");
+                state.audit_written_at = Some(committed_at);
+                stages.push("response");
+                body["request_id"] = Value::String(state.request_id.clone());
+                Response { status, body, state, stage_events: stages }
+            }
+            Ok(IdempotencyCommit::Replayed { status, mut body, mut state, committed_at }) => {
+                stages.push("single_durable_audit");
+                state.admission_outcome = "replayed";
+                state.execution_outcome = "not_executed";
+                state.audit_written_at = Some(committed_at);
+                stages.push("response");
+                body["request_id"] = Value::String(state.request_id.clone());
+                Response { status, body, state, stage_events: stages }
+            }
+            Ok(IdempotencyCommit::Conflict { mut state, committed_at }) => {
+                stages.push("single_durable_audit");
+                state.admission_outcome = "rejected_idempotency_conflict";
+                state.execution_outcome = "not_executed";
+                state.audit_written_at = Some(committed_at);
+                stages.push("response");
+                let body = serde_json::json!({
+                    "error":{"code":"IDEMPOTENCY_PAYLOAD_CONFLICT"},
+                    "request_id":state.request_id
+                });
+                Response { status: 409, body, state, stage_events: stages }
+            }
+            Err(()) => {
+                state.execution_outcome = "failed";
+                state.audit_written_at = None;
+                Response {
+                    status: 500,
+                    body: serde_json::json!({"error":{"code":"AUDIT_UNAVAILABLE"}}),
+                    state,
+                    stage_events: stages,
+                }
+            }
+        };
+    }
+
     stages.push("handler_execution");
     match handler.execute(&request.route, &request.path_parameters, &principal, validated) {
         Ok(result) => {
@@ -409,10 +638,10 @@ pub fn process_request(
     }
 
     finalize(state, stages, authz_reason, validation_error, execution_error,
-        response_status, response_body, effect, store)
+        response_status, response_body, effect, store).await
 }
 
-fn finalize(
+async fn finalize(
     mut state: RequestState,
     mut stages: Vec<&'static str>,
     authz_reason: Option<String>,
@@ -431,7 +660,7 @@ fn finalize(
         execution_error_code: execution_error.clone(),
         http_status: response_status,
     };
-    let committed_at = match store.commit_final(&record, effect.as_ref()) {
+    let committed_at = match store.commit_final(&record, effect.as_ref()).await {
         Ok(timestamp) => timestamp,
         Err(()) => {
         if state.validation_result == "pass" {
@@ -452,7 +681,7 @@ fn finalize(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
+    use std::{collections::HashMap, sync::{atomic::{AtomicUsize, Ordering}, Arc, Mutex}};
 
     struct Resolver(Option<Principal>);
     impl PrincipalResolver for Resolver {
@@ -476,18 +705,94 @@ mod tests {
         fn execute(&self, _: &str, _: &BTreeMap<String, String>, _: &Principal, _: Value) -> Result<HandlerResult, &'static str> { self.0.clone() }
     }
 
+    struct CountingHandler(Arc<AtomicUsize>);
+    impl RequestHandler for CountingHandler {
+        fn execute(
+            &self,
+            _: &str,
+            _: &BTreeMap<String, String>,
+            _: &Principal,
+            input: Value,
+        ) -> Result<HandlerResult, &'static str> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(HandlerResult {
+                data: serde_json::json!({"accepted":input["name"]}),
+                status: 201,
+                durable_effect: None,
+            })
+        }
+    }
+
     #[derive(Default)]
     struct Store {
         records: Mutex<Vec<FinalAuditRecord>>,
         effects: Mutex<Vec<Option<DurableEffect>>>,
+        idempotency: Mutex<HashMap<(String, String, String), (String, u16, Value)>>,
         fail: bool,
     }
+    #[async_trait]
     impl DurableStore for Store {
-        fn commit_final(&self, record: &FinalAuditRecord, effect: Option<&DurableEffect>) -> Result<String, ()> {
+        async fn commit_final(&self, record: &FinalAuditRecord, effect: Option<&DurableEffect>) -> Result<String, ()> {
             if self.fail { return Err(()); }
             self.records.lock().unwrap().push(record.clone());
             self.effects.lock().unwrap().push(effect.cloned());
             Ok("2026-11-30T00:00:00Z".to_owned())
+        }
+
+        async fn execute_idempotent(
+            &self,
+            scope: &IdempotencyScope,
+            replay_record: &FinalAuditRecord,
+            conflict_record: &FinalAuditRecord,
+            execute: Box<dyn FnOnce() -> Result<LifecycleCommit, ()> + Send + 'static>,
+        ) -> Result<IdempotencyCommit, ()> {
+            if self.fail {
+                return Err(());
+            }
+            let key = (
+                scope.tenant_id.clone(),
+                scope.operation_id.clone(),
+                scope.key.clone(),
+            );
+            let mut entries = self.idempotency.lock().unwrap();
+            if let Some((prior_hash, status, body)) = entries.get(&key) {
+                if prior_hash == &scope.request_hash {
+                    let mut record = replay_record.clone();
+                    record.http_status = *status;
+                    self.records.lock().unwrap().push(record.clone());
+                    self.effects.lock().unwrap().push(None);
+                    return Ok(IdempotencyCommit::Replayed {
+                        status: *status,
+                        body: body.clone(),
+                        state: record.state,
+                        committed_at: "2026-11-30T00:00:00Z".to_owned(),
+                    });
+                }
+                let record = conflict_record.clone();
+                self.records.lock().unwrap().push(record.clone());
+                self.effects.lock().unwrap().push(None);
+                return Ok(IdempotencyCommit::Conflict {
+                    state: record.state,
+                    committed_at: "2026-11-30T00:00:00Z".to_owned(),
+                });
+            }
+            let committed = execute()?;
+            self.records.lock().unwrap().push(committed.record.clone());
+            self.effects.lock().unwrap().push(committed.effect.clone());
+            entries.insert(
+                key,
+                (
+                    scope.request_hash.clone(),
+                    committed.status,
+                    committed.body.clone(),
+                ),
+            );
+            Ok(IdempotencyCommit::Executed {
+                status: committed.status,
+                body: committed.body,
+                state: committed.record.state,
+                committed_at: "2026-11-30T00:00:00Z".to_owned(),
+            })
         }
     }
 
@@ -499,6 +804,8 @@ mod tests {
             headers: BTreeMap::new(),
             path_parameters: BTreeMap::new(),
             body: body.to_vec(),
+            idempotency_operation: None,
+            idempotency_key: None,
         }
     }
 
@@ -510,11 +817,61 @@ mod tests {
         Handler(Ok(HandlerResult { data: serde_json::json!({"id":"item-1"}), status:201, durable_effect:None }))
     }
 
-    #[test]
-    fn authz_deny_skips_validation_and_commits_one_final_audit() {
+    #[tokio::test]
+    async fn idempotency_replay_skips_handler_and_conflicting_digest_is_409() {
+        let store = Store::default();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let handler: Arc<dyn RequestHandler> = Arc::new(CountingHandler(Arc::clone(&calls)));
+        let mut request = req(br#"{"name":"lamp"}"#);
+        request.idempotency_operation = Some("items.create".to_owned());
+        request.idempotency_key = Some("create-lamp-1".to_owned());
+
+        let first = process_request(
+            request.clone(),
+            &Resolver(Some(principal())),
+            &Policy(Authorization::Allow),
+            &Validator(Ok(serde_json::json!({"name":"lamp"}))),
+            Arc::clone(&handler),
+            &store,
+        ).await;
+        let replay = process_request(
+            request.clone(),
+            &Resolver(Some(principal())),
+            &Policy(Authorization::Allow),
+            &Validator(Ok(serde_json::json!({"name":"lamp"}))),
+            Arc::clone(&handler),
+            &store,
+        ).await;
+
+        assert_eq!(first.status, 201);
+        assert_eq!(replay.status, 201);
+        assert_eq!(first.body["data"], replay.body["data"]);
+        assert_eq!(replay.state.admission_outcome, "replayed");
+        assert_eq!(replay.state.execution_outcome, "not_executed");
+        assert!(!replay.stage_events.contains(&"handler_execution_if_reservation_owner"));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        request.body = br#"{"name":"desk"}"#.to_vec();
+        let conflict = process_request(
+            request,
+            &Resolver(Some(principal())),
+            &Policy(Authorization::Allow),
+            &Validator(Ok(serde_json::json!({"name":"desk"}))),
+            Arc::clone(&handler),
+            &store,
+        ).await;
+        assert_eq!(conflict.status, 409);
+        assert_eq!(conflict.body["error"]["code"], "IDEMPOTENCY_PAYLOAD_CONFLICT");
+        assert_eq!(conflict.state.admission_outcome, "rejected_idempotency_conflict");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(store.records.lock().unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn authz_deny_skips_validation_and_commits_one_final_audit() {
         let store = Store::default();
         let response = process_request(req(br#"{"name":"x"}"#), &Resolver(Some(principal())),
-            &Policy(Authorization::Deny), &Validator(Ok(Value::Null)), &handler(), &store);
+            &Policy(Authorization::Deny), &Validator(Ok(Value::Null)), Arc::new(handler()), &store).await;
         assert_eq!(response.status, 403);
         assert_eq!(response.state.authz_decision, "deny");
         assert_eq!(response.state.validation_result, "skipped");
@@ -523,11 +880,11 @@ mod tests {
         assert_eq!(store.records.lock().unwrap().len(), 1);
     }
 
-    #[test]
-    fn authorization_allow_validation_failure_is_a_valid_rejected_state() {
+    #[tokio::test]
+    async fn authorization_allow_validation_failure_is_a_valid_rejected_state() {
         let store = Store::default();
         let response = process_request(req(br#"{"name":""}"#), &Resolver(Some(principal())),
-            &Policy(Authorization::Allow), &Validator(Err("INVALID_INPUT")), &handler(), &store);
+            &Policy(Authorization::Allow), &Validator(Err("INVALID_INPUT")), Arc::new(handler()), &store).await;
         assert_eq!(response.status, 400);
         assert_eq!(response.state.authz_decision, "allow");
         assert_eq!(response.state.validation_result, "fail");
@@ -535,30 +892,30 @@ mod tests {
         assert_eq!(response.state.execution_outcome, "not_executed");
     }
 
-    #[test]
-    fn missing_principal_never_evaluates_authorization_or_validation() {
+    #[tokio::test]
+    async fn missing_principal_never_evaluates_authorization_or_validation() {
         let store = Store::default();
         let response = process_request(req(br#"{"name":"x"}"#), &Resolver(None),
-            &Policy(Authorization::Allow), &Validator(Ok(Value::Null)), &handler(), &store);
+            &Policy(Authorization::Allow), &Validator(Ok(Value::Null)), Arc::new(handler()), &store).await;
         assert_eq!(response.status, 401);
         assert_eq!(response.state.authz_decision, "not_evaluated");
         assert_eq!(response.state.validation_result, "skipped");
         assert_eq!(response.state.admission_outcome, "rejected_principal");
     }
 
-    #[test]
-    fn parse_failure_is_audited_once_without_identity_or_validation() {
+    #[tokio::test]
+    async fn parse_failure_is_audited_once_without_identity_or_validation() {
         let store = Store::default();
         let response = process_request(req(br#"{"name":"x","name":"y"}"#), &Resolver(Some(principal())),
-            &Policy(Authorization::Allow), &Validator(Ok(Value::Null)), &handler(), &store);
+            &Policy(Authorization::Allow), &Validator(Ok(Value::Null)), Arc::new(handler()), &store).await;
         assert_eq!(response.status, 400);
         assert_eq!(response.state.admission_outcome, "rejected_parse");
         assert_eq!(store.records.lock().unwrap().len(), 1);
         assert_eq!(response.state.validation_result, "skipped");
     }
 
-    #[test]
-    fn durable_effect_is_submitted_with_the_single_final_audit() {
+    #[tokio::test]
+    async fn durable_effect_is_submitted_with_the_single_final_audit() {
         let store = Store::default();
         let effect = DurableEffect::JobAdmission {
             tenant_id: "tenant-1".to_owned(),
@@ -573,19 +930,19 @@ mod tests {
         }));
         let response = process_request(req(br#"{"name":"x"}"#), &Resolver(Some(principal())),
             &Policy(Authorization::Allow), &Validator(Ok(serde_json::json!({"name":"x"}))),
-            &handler, &store);
+            Arc::new(handler), &store).await;
         assert_eq!(response.status, 202);
         assert_eq!(store.records.lock().unwrap().len(), 1);
         assert_eq!(store.effects.lock().unwrap()[0], Some(effect));
         assert_eq!(response.stage_events.last(), Some(&"response"));
     }
 
-    #[test]
-    fn audit_failure_never_returns_success_or_sets_audit_timestamp() {
+    #[tokio::test]
+    async fn audit_failure_never_returns_success_or_sets_audit_timestamp() {
         let store = Store { fail:true, ..Store::default() };
         let response = process_request(req(br#"{"name":"x"}"#), &Resolver(Some(principal())),
             &Policy(Authorization::Allow), &Validator(Ok(serde_json::json!({"name":"x"}))),
-            &handler(), &store);
+            Arc::new(handler()), &store).await;
         assert_eq!(response.status, 500);
         assert_eq!(response.body["error"]["code"], "AUDIT_UNAVAILABLE");
         assert_eq!(response.state.audit_written_at, None);

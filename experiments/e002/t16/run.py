@@ -40,14 +40,24 @@ def utc_now() -> str:
     return dt.datetime.now(dt.timezone.utc).isoformat()
 
 
+_SECRET_ASSIGNMENT = re.compile(
+    r"(?i)(\b(?:T16_READ_TOKEN|T16_DENY_TOKEN|T16_SIGNING_KEY|"
+    r"AGENT_NATIVE_TOKEN_HMAC_KEY_HEX|T16_PSQL_DSN|AGENT_NATIVE_E002_POSTGRES_DSN)"
+    r"\s*[=:]\s*)(?:\"[^\"]*\"|'[^']*'|[^\s,;]+)"
+)
+_DATABASE_URL = re.compile(r"(?i)\b(?:postgresql|postgres)://[^\s\"']+")
+_BEARER_CREDENTIAL = re.compile(r"(?i)(\bBearer\s+)[A-Za-z0-9._~+/-]+=*")
+
+
+def redact_text(value: str) -> str:
+    """Remove credentials from command diagnostics and untrusted process output."""
+    value = _SECRET_ASSIGNMENT.sub(r"\1[REDACTED]", value)
+    value = _DATABASE_URL.sub("[REDACTED_DATABASE_URL]", value)
+    return _BEARER_CREDENTIAL.sub(r"\1[REDACTED]", value)
+
+
 def redact_command(command: list[str]) -> list[str]:
-    return [
-        item.split("=", 1)[0] + "=[REDACTED]"
-        if item.startswith(("T16_READ_TOKEN=", "T16_DENY_TOKEN=", "T16_SIGNING_KEY=", "AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=", "T16_PSQL_DSN="))
-        or item.startswith(("postgresql://", "postgres://"))
-        else item
-        for item in command
-    ]
+    return [redact_text(item) for item in command]
 
 
 def unexpected_untracked_files(untracked: list[str], allowed_files: set[str]) -> list[str]:
@@ -66,7 +76,7 @@ def run_command(command: list[str], *, timeout: int = 300, input_text: str | Non
         safe_command = redact_command(command)
         raise RuntimeError(
             f"command failed ({result.returncode}): {safe_command!r}\n"
-            f"stdout: {result.stdout[-3000:]}\nstderr: {result.stderr[-3000:]}"
+            f"stdout: {redact_text(result.stdout[-3000:])}\nstderr: {redact_text(result.stderr[-3000:])}"
         )
     return result.stdout.strip()
 
@@ -228,7 +238,7 @@ def wait_ready(container: str, timeout: float = 30.0) -> float:
         )
         if state != "true":
             logs = run_command(["docker", "logs", container], timeout=15, allow_failure=True)
-            raise RuntimeError(f"candidate exited before readiness: {logs[-3000:]}")
+            raise RuntimeError(f"candidate exited before readiness: {redact_text(logs[-3000:])}")
         try:
             with urllib.request.urlopen("http://127.0.0.1:8080/health", timeout=1.0) as response:
                 if response.status == 200 and response.read() == b"ok":
@@ -236,7 +246,7 @@ def wait_ready(container: str, timeout: float = 30.0) -> float:
         except (OSError, TimeoutError, urllib.error.URLError):
             time.sleep(0.05)
     logs = run_command(["docker", "logs", container], timeout=15)
-    raise RuntimeError(f"candidate did not become ready: {logs[-3000:]}")
+    raise RuntimeError(f"candidate did not become ready: {redact_text(logs[-3000:])}")
 
 
 def http_request(method: str, path: str, *, token: str | None, request_id: str,
