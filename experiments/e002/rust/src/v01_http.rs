@@ -846,6 +846,12 @@ mod tests {
                 .unwrap(),
         );
         store.reset_for_testing().await.unwrap();
+        let postgres_version = store.server_version_for_testing().await.unwrap();
+        let mut evidence = LifecycleEvidence::new(
+            "http_cancel_returns_running_requested_terminal_and_missing_work_tickets",
+            "e002_v01_http_cancel_states",
+            postgres_version,
+        );
         let dependencies = Arc::new(V01HttpDependencies {
             resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
             authorizer: Arc::new(V01CapabilityAuthorizer),
@@ -954,6 +960,16 @@ mod tests {
         assert_eq!(repeat_body["data"]["cancellation_generation"], 1);
         assert_eq!(repeat_body["data"]["state"], "cancellation_requested");
         assert_eq!(store.counts().await.unwrap().outbox, outbox_after_first_cancel);
+        evidence.record(
+            "running_cancel_generation_and_replay",
+            json!({
+                "job_id": running_job,
+                "generation": repeat_body["data"]["cancellation_generation"],
+                "state": repeat_body["data"]["state"],
+                "stop_command_count": stop_commands.len(),
+                "outbox_count_after_replay": outbox_after_first_cancel,
+            }),
+        );
 
         let requested_job = create_job(
             Arc::clone(&dependencies),
@@ -1024,6 +1040,11 @@ mod tests {
         )
         .await;
         assert_eq!(missing_status, 404, "{missing_raw}");
+        evidence.record(
+            "terminal_and_missing_cancel_outcomes",
+            json!({"terminal_status": terminal_status, "missing_status": missing_status}),
+        );
+        evidence.flush().unwrap();
     }
 
 
