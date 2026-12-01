@@ -41,7 +41,7 @@ Each arm must include:
 
 ## Agent trial controls (not yet executed)
 
-A future real-agent cohort must reuse the isolated E-007 evaluator only after independent verification of oracle custody and disposable execution isolation. Keep acceptance assertions outside the agent-visible workspace. Freeze before dispatch:
+A future real-agent cohort must reuse the isolated E-007 evaluator only after independent verification of oracle custody and disposable execution isolation. Keep hidden acceptance assertions outside the agent-visible workspace. Freeze before dispatch:
 - exact model/provider revision, decoding settings, context and output limits;
 - agent system/task prompt and tool catalog/policy;
 - candidate source templates and framework CLI versions;
