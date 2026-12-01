@@ -35,10 +35,14 @@ def violations(observation: dict[str, Any]) -> list[str]:
     """Return contract violations for one captured request.
 
     Required observation shape: state, stage_events, audit_records,
-    audit_commit_acknowledged, response_sent. Optional idempotency metadata is
-    expressed as idempotency_required and idempotency_outcome (owner/replayed/
-    conflict). An uncommitted audit attempt is valid only when no response is
-    sent and no audit record is claimed durable.
+    audit_commit_acknowledged, response_sent. For a committed audit, exactly
+    one durable record must precede any successful response. If audit commit
+    fails, no durable record/timestamp may be claimed; the process may either
+    crash without a response or return only HTTP 500 AUDIT_UNAVAILABLE.
+    Optional idempotency metadata is idempotency_required and
+    idempotency_outcome (owner/replayed/conflict). A failed audit commit may
+    leave the idempotency outcome unknown because the transaction result was
+    not committed and must not be inferred.
     """
     errors: list[str] = []
     if not isinstance(observation, dict):
@@ -79,13 +83,29 @@ def violations(observation: dict[str, Any]) -> list[str]:
         errors.append("idempotency_required_must_be_boolean")
     elif idempotency_required != idempotency_stage:
         errors.append("idempotency_reservation_stage_mismatch")
+
+    acknowledged = observation.get("audit_commit_acknowledged")
     idempotency_outcome = observation.get("idempotency_outcome")
+    audit_failed = acknowledged is False and (
+        observation.get("response_sent") is False
+        or (
+            observation.get("response_sent") is True
+            and observation.get("http_status") == 500
+            and observation.get("response_error_code") == "AUDIT_UNAVAILABLE"
+        )
+    )
     if idempotency_stage:
-        if idempotency_outcome not in ("owner", "replayed", "conflict"):
+        if idempotency_outcome is None and audit_failed:
+            # The store returned an uncommitted error; owner/replay/conflict
+            # classification is not durable evidence and must remain unknown.
+            pass
+        elif idempotency_outcome not in ("owner", "replayed", "conflict"):
             errors.append("idempotency_outcome_must_be_owner_replayed_or_conflict")
         elif idempotency_outcome == "owner" and state.get("validation_result") == "pass":
-            if handler_stage != "handler_execution_if_reservation_owner":
+            if acknowledged is True and handler_stage != "handler_execution_if_reservation_owner":
                 errors.append("reservation_owner_must_execute_handler")
+            if handler_stage not in (None, "handler_execution_if_reservation_owner"):
+                errors.append("reservation_owner_handler_stage_invalid")
         elif idempotency_outcome in ("replayed", "conflict"):
             if handler_stage is not None:
                 errors.append("replay_or_conflict_must_not_execute_handler")
@@ -104,7 +124,6 @@ def violations(observation: dict[str, Any]) -> list[str]:
     if not isinstance(records, list):
         errors.append("audit_records_must_be_list")
         records = []
-    acknowledged = observation.get("audit_commit_acknowledged")
     if not isinstance(acknowledged, bool):
         errors.append("audit_commit_acknowledgement_must_be_boolean")
     elif acknowledged:
@@ -132,15 +151,24 @@ def violations(observation: dict[str, Any]) -> list[str]:
             errors.append("unacknowledged_audit_must_not_be_claimed_durable")
         if state.get("audit_written_at") is not None:
             errors.append("unacknowledged_audit_must_not_have_commit_timestamp")
-        if observation.get("response_sent") is True or response_stage:
-            errors.append("response_sent_before_durable_audit")
+        if response_stage:
+            errors.append("success_response_stage_before_durable_audit")
 
-    if observation.get("response_sent") is True:
-        if not response_stage:
+    response_sent = observation.get("response_sent")
+    if response_sent is True:
+        if acknowledged is True and not response_stage:
             errors.append("response_sent_without_response_stage")
-        if acknowledged is not True:
-            errors.append("response_sent_before_durable_audit")
-    if response_stage and observation.get("response_sent") is not True:
+        if acknowledged is False:
+            if observation.get("http_status") != 500 or observation.get("response_error_code") != "AUDIT_UNAVAILABLE":
+                errors.append("audit_failure_must_return_only_500_audit_unavailable")
+            if state.get("validation_result") == "pass":
+                if state.get("admission_outcome") != "admitted":
+                    errors.append("audit_failure_after_validation_must_remain_admitted")
+                if state.get("execution_outcome") != "failed":
+                    errors.append("audit_failure_after_validation_must_mark_execution_failed")
+    elif response_sent is not False:
+        errors.append("response_sent_must_be_boolean")
+    if response_stage and response_sent is not True:
         errors.append("response_stage_without_response_sent")
 
     authz = state.get("authz_decision")
