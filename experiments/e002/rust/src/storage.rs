@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::v01::{
     DurableEffect, DurableStore, FinalAuditRecord, IdempotencyCommit, IdempotencyScope,
-    LifecycleCommit, RequestState,
+    LifecycleCommit, V01AuditEvent,
 };
 
 pub const CANONICALIZATION_VERSION: &str = "json-sort-keys-compact-utf8-v1";
@@ -988,6 +988,155 @@ impl PostgresAdapter {
             canonicalization_version: CANONICALIZATION_VERSION.into(),
             durability_profile: "fsync=on + synchronous_commit=on".into(),
         })
+    }
+}
+
+fn v01_audit_event(record: &FinalAuditRecord) -> V01AuditEvent {
+    V01AuditEvent {
+        request_id: record.state.request_id.clone(),
+        principal_id: record.state.principal_id.clone(),
+        tenant_id: record.state.tenant_id.clone(),
+        route: record.state.route.clone(),
+        method: record.state.method.clone(),
+        authz_decision: record.state.authz_decision.to_owned(),
+        authz_reason_code: record.authz_reason_code.clone(),
+        validation_result: record.state.validation_result.to_owned(),
+        validation_error_code: record.validation_error_code.clone(),
+        admission_outcome: record.state.admission_outcome.to_owned(),
+        execution_outcome: record.state.execution_outcome.to_owned(),
+        execution_error_code: record.execution_error_code.clone(),
+        http_status: record.http_status as i32,
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct V01StorageCounts {
+    pub jobs: i64,
+    pub outbox: i64,
+    pub idempotency_records: i64,
+    pub idempotency_reservations: i64,
+    pub idempotency_results: i64,
+    pub audit: i64,
+}
+
+pub struct V01PostgresStore {
+    adapters: Vec<Arc<PostgresAdapter>>,
+    cursor: AtomicUsize,
+}
+
+impl V01PostgresStore {
+    pub async fn connect_from_env() -> StorageResult<Self> {
+        let dsn = env::var("AGENT_NATIVE_E002_POSTGRES_DSN")
+            .map_err(|_| invalid("AGENT_NATIVE_E002_POSTGRES_DSN is required"))?;
+        let pool_size = env::var("AGENT_NATIVE_V01_POSTGRES_POOL_SIZE")
+            .ok()
+            .map(|value| value.parse::<usize>())
+            .transpose()
+            .map_err(|_| invalid("invalid_v01_postgres_pool_size"))?
+            .unwrap_or(16);
+        Self::connect_with_schema(&dsn, "e002_v01", pool_size).await
+    }
+
+    pub async fn connect_with_schema(
+        dsn: &str,
+        schema: &str,
+        pool_size: usize,
+    ) -> StorageResult<Self> {
+        if !(1..=64).contains(&pool_size) {
+            return Err(invalid("v01_postgres_pool_size_out_of_range"));
+        }
+        let mut adapters = Vec::with_capacity(pool_size);
+        for _ in 0..pool_size {
+            adapters.push(Arc::new(
+                PostgresAdapter::connect_with_schema(dsn, schema).await?,
+            ));
+        }
+        Ok(Self {
+            adapters,
+            cursor: AtomicUsize::new(0),
+        })
+    }
+
+    pub async fn connect_with_fault_hook<F>(
+        dsn: &str,
+        schema: &str,
+        hook: F,
+    ) -> StorageResult<Self>
+    where
+        F: Fn(&str) -> bool + Send + Sync + 'static,
+    {
+        let adapter = PostgresAdapter::connect_with_fault_hook(dsn, schema, hook).await?;
+        Ok(Self {
+            adapters: vec![Arc::new(adapter)],
+            cursor: AtomicUsize::new(0),
+        })
+    }
+
+    fn next_adapter(&self) -> &PostgresAdapter {
+        let index = self.cursor.fetch_add(1, Ordering::Relaxed) % self.adapters.len();
+        self.adapters[index].as_ref()
+    }
+
+    pub fn pool_size(&self) -> usize {
+        self.adapters.len()
+    }
+
+    pub async fn counts(&self) -> StorageResult<V01StorageCounts> {
+        let adapter = self.next_adapter();
+        let client = adapter.client.lock().await;
+        let count = |name: &str| format!("SELECT COUNT(*) FROM {}", adapter.table(name));
+        Ok(V01StorageCounts {
+            jobs: client.query_one(&count("e002_jobs"), &[]).await?.get(0),
+            outbox: client.query_one(&count("e002_outbox"), &[]).await?.get(0),
+            idempotency_records: client
+                .query_one(&count("e002_idempotency_records"), &[])
+                .await?
+                .get(0),
+            idempotency_reservations: client
+                .query_one(&count("e002_idempotency_reservations"), &[])
+                .await?
+                .get(0),
+            idempotency_results: client
+                .query_one(&count("e002_v01_idempotency_results"), &[])
+                .await?
+                .get(0),
+            audit: client.query_one(&count("e002_v01_audit"), &[]).await?.get(0),
+        })
+    }
+
+    #[cfg(test)]
+    pub async fn reset_for_testing(&self) -> StorageResult<()> {
+        for adapter in &self.adapters {
+            adapter.reset_for_testing().await?;
+        }
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl DurableStore for V01PostgresStore {
+    async fn commit_final(
+        &self,
+        record: &FinalAuditRecord,
+        effect: Option<&DurableEffect>,
+    ) -> Result<String, ()> {
+        self.next_adapter()
+            .commit_v01_final(record, effect)
+            .await
+            .map_err(|_| ())
+    }
+
+    async fn execute_idempotent(
+        &self,
+        scope: &IdempotencyScope,
+        replay_record: &FinalAuditRecord,
+        conflict_record: &FinalAuditRecord,
+        execute: Box<dyn FnOnce() -> Result<LifecycleCommit, ()> + Send + 'static>,
+    ) -> Result<IdempotencyCommit, ()> {
+        self.next_adapter()
+            .execute_v01_idempotent(scope, replay_record, conflict_record, execute)
+            .await
+            .map_err(|_| ())
     }
 }
 
