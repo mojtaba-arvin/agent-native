@@ -138,5 +138,17 @@ class V01WorkloadSpecTests(unittest.TestCase):
         self.assertFalse(self.spec["decisions"]["winner_selection"])
 
 
+    def test_idempotency_reservation_sql_and_audit_outcomes_are_explicit(self):
+        contract = self.spec["idempotency_execution"]
+        self.assertIn(
+            "INSERT idempotency reservation ON CONFLICT DO NOTHING",
+            contract["reservation"]["statement_semantics"],
+        )
+        self.assertEqual(
+            self.spec["audit_record_schema"]["required_fields"]["admission_outcome"][-2:],
+            ["replayed", "rejected_idempotency_conflict"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
