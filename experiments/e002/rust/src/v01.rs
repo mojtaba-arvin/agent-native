@@ -159,6 +159,12 @@ pub trait RequestValidator: Send + Sync {
     ) -> Result<Value, &'static str>;
 }
 
+/// Execute application logic for one validated request.
+///
+/// For idempotent mutation routes this callback runs only after the durable
+/// store owns the unique reservation and while its transaction is open. It
+/// must not perform non-transactional external side effects; return a
+/// transaction-bound DurableEffect descriptor for the store to persist.
 pub trait RequestHandler: Send + Sync {
     fn execute(
         &self,
