@@ -958,7 +958,8 @@ impl PostgresAdapter {
             .ok_or_else(|| invalid("cancellation_lease_overflow"))?;
         let mut client = self.client.lock().await;
         let tx = client.transaction().await?;
-        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on")
+            .await?;
         let select = format!(
             "SELECT event_id::text FROM {} WHERE operation_id='jobs.cancel' AND delivered_at IS NULL AND (lease_until IS NULL OR lease_until <= $1) ORDER BY created_at,event_id LIMIT $2 FOR UPDATE SKIP LOCKED",
             self.table("e002_outbox")
@@ -995,7 +996,8 @@ impl PostgresAdapter {
         if event.operation_id != "jobs.cancel" {
             return Err(invalid("unexpected_cancellation_operation"));
         }
-        let target_job_id = event.payload
+        let target_job_id = event
+            .payload
             .get("payload")
             .and_then(|payload| payload.get("job_id"))
             .and_then(Value::as_str)
@@ -1014,13 +1016,16 @@ impl PostgresAdapter {
             &[&consumer, &event.event_id, &now_millis],
         ).await?;
         if consumed == 0 {
-            let previous: String = tx.query_one(
-                &format!(
-                    "SELECT effect_json FROM {} WHERE consumer=$1 AND event_id=$2::text::uuid",
-                    self.table("e002_consumer_effects")
-                ),
-                &[&consumer, &event.event_id],
-            ).await?.get(0);
+            let previous: String = tx
+                .query_one(
+                    &format!(
+                        "SELECT effect_json FROM {} WHERE consumer=$1 AND event_id=$2::text::uuid",
+                        self.table("e002_consumer_effects")
+                    ),
+                    &[&consumer, &event.event_id],
+                )
+                .await?
+                .get(0);
             let acked = tx.execute(
                 &format!(
                     "UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE event_id=$2::text::uuid AND lease_owner=$3 AND lease_token=$4 AND lease_until>$1 AND delivered_at IS NULL",
@@ -1035,16 +1040,24 @@ impl PostgresAdapter {
             return Ok(serde_json::from_str(&previous)?);
         }
 
-        let target = tx.query_opt(
-            &format!(
-                "SELECT state FROM {} WHERE job_id=$1::text::uuid AND tenant_id=$2 FOR UPDATE",
-                self.table("e002_jobs")
-            ),
-            &[&target_job_id, &event.tenant_id],
-        ).await?;
+        let target = tx
+            .query_opt(
+                &format!(
+                    "SELECT state FROM {} WHERE job_id=$1::text::uuid AND tenant_id=$2 FOR UPDATE",
+                    self.table("e002_jobs")
+                ),
+                &[&target_job_id, &event.tenant_id],
+            )
+            .await?;
         let (target_state, http_status, admission_outcome, validation_error, execution_outcome) =
             match target {
-                None => (None, 404, "rejected_validation", Some("JOB_NOT_FOUND"), "not_executed"),
+                None => (
+                    None,
+                    404,
+                    "rejected_validation",
+                    Some("JOB_NOT_FOUND"),
+                    "not_executed",
+                ),
                 Some(row) => {
                     let current: String = row.get(0);
                     match current.as_str() {
@@ -1054,7 +1067,13 @@ impl PostgresAdapter {
                                 &[&target_job_id, &event.tenant_id],
                             ).await?;
                             self.fault("after_cancellation_state")?;
-                            (Some("cancelled".to_owned()), 200, "admitted", None, "completed")
+                            (
+                                Some("cancelled".to_owned()),
+                                200,
+                                "admitted",
+                                None,
+                                "completed",
+                            )
                         }
                         "running" => {
                             tx.execute(
@@ -1062,7 +1081,13 @@ impl PostgresAdapter {
                                 &[&target_job_id, &event.tenant_id],
                             ).await?;
                             self.fault("after_cancellation_state")?;
-                            (Some("cancellation_requested".to_owned()), 202, "admitted", None, "completed")
+                            (
+                                Some("cancellation_requested".to_owned()),
+                                202,
+                                "admitted",
+                                None,
+                                "completed",
+                            )
                         }
                         "cancellation_requested" => {
                             (Some(current), 202, "admitted", None, "completed")
@@ -1091,7 +1116,12 @@ impl PostgresAdapter {
             method: Some("POST".to_owned()),
             authz_decision: "allow".to_owned(),
             authz_reason_code: Some("CANCELLATION_CONSUMER".to_owned()),
-            validation_result: if validation_error.is_some() { "fail" } else { "pass" }.to_owned(),
+            validation_result: if validation_error.is_some() {
+                "fail"
+            } else {
+                "pass"
+            }
+            .to_owned(),
             validation_error_code: validation_error.map(str::to_owned),
             admission_outcome: admission_outcome.to_owned(),
             execution_outcome: execution_outcome.to_owned(),
@@ -1106,7 +1136,8 @@ impl PostgresAdapter {
                 self.table("e002_consumer_effects")
             ),
             &[&consumer, &event.event_id, &encode_json(&effect)?],
-        ).await?;
+        )
+        .await?;
         self.fault("after_cancellation_effect")?;
         tx.execute(
             &format!(
@@ -1114,7 +1145,8 @@ impl PostgresAdapter {
                 self.table("e002_jobs")
             ),
             &[&event.job_id, &event.tenant_id],
-        ).await?;
+        )
+        .await?;
         self.fault("before_cancellation_ack")?;
         let acked = tx.execute(
             &format!(
@@ -2464,10 +2496,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn v01_cancellation_consumer_commits_state_audit_effect_and_ack_together() -> StorageResult<()> {
+    async fn v01_cancellation_consumer_commits_state_audit_effect_and_ack_together(
+    ) -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
         let dsn = postgres_dsn()?;
-        let store = V01PostgresStore::connect_with_schema(&dsn, "e002_v01_cancel_atomic", 1).await?;
+        let store =
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_cancel_atomic", 1).await?;
         store.reset_for_testing().await?;
         let now = 1_000_i64;
         let (target_id, command_id, event_id) =
@@ -2482,18 +2516,35 @@ mod tests {
 
         let adapter = store.adapters[0].as_ref();
         let client = adapter.client.lock().await;
-        let target_state: String = client.query_one(
-            &format!("SELECT state FROM {} WHERE job_id=$1::text::uuid", adapter.table("e002_jobs")),
-            &[&target_id],
-        ).await?.get(0);
-        let command_state: String = client.query_one(
-            &format!("SELECT state FROM {} WHERE job_id=$1::text::uuid", adapter.table("e002_jobs")),
-            &[&command_id],
-        ).await?.get(0);
-        let outbox_row = client.query_one(
-            &format!("SELECT delivered_at,lease_owner FROM {} WHERE event_id=$1::text::uuid", adapter.table("e002_outbox")),
-            &[&event_id],
-        ).await?;
+        let target_state: String = client
+            .query_one(
+                &format!(
+                    "SELECT state FROM {} WHERE job_id=$1::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&target_id],
+            )
+            .await?
+            .get(0);
+        let command_state: String = client
+            .query_one(
+                &format!(
+                    "SELECT state FROM {} WHERE job_id=$1::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&command_id],
+            )
+            .await?
+            .get(0);
+        let outbox_row = client
+            .query_one(
+                &format!(
+                    "SELECT delivered_at,lease_owner FROM {} WHERE event_id=$1::text::uuid",
+                    adapter.table("e002_outbox")
+                ),
+                &[&event_id],
+            )
+            .await?;
         let delivered_at: Option<i64> = outbox_row.get(0);
         let lease_owner: Option<String> = outbox_row.get(1);
         assert_eq!(target_state, "cancelled");
@@ -2503,7 +2554,14 @@ mod tests {
         drop(client);
 
         let counts = store.counts().await?;
-        assert_eq!((counts.audit, counts.consumed_events, counts.consumer_effects), (1, 1, 1));
+        assert_eq!(
+            (
+                counts.audit,
+                counts.consumed_events,
+                counts.consumer_effects
+            ),
+            (1, 1, 1)
+        );
         assert!(store
             .consume_cancellation_commands("cancel-worker", 10, 30_000, now + 40_000)
             .await?
@@ -2512,10 +2570,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn v01_cancellation_consumer_returns_stable_running_terminal_and_missing_results() -> StorageResult<()> {
+    async fn v01_cancellation_consumer_returns_stable_running_terminal_and_missing_results(
+    ) -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
         let dsn = postgres_dsn()?;
-        let store = V01PostgresStore::connect_with_schema(&dsn, "e002_v01_cancel_outcomes", 1).await?;
+        let store =
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_cancel_outcomes", 1).await?;
         store.reset_for_testing().await?;
         let now = 2_000_i64;
         let (running_id, _, _) =
@@ -2533,27 +2593,37 @@ mod tests {
             .into_iter()
             .map(|result| (result["target_job_id"].as_str().unwrap().to_owned(), result))
             .collect();
-        assert_eq!(by_target[&running_id]["target_state"], "cancellation_requested");
+        assert_eq!(
+            by_target[&running_id]["target_state"],
+            "cancellation_requested"
+        );
         assert_eq!(by_target[&running_id]["http_status"], 202);
         assert_eq!(by_target[&terminal_id]["target_state"], "completed");
         assert_eq!(by_target[&terminal_id]["http_status"], 409);
         assert_eq!(by_target[&missing_id]["target_state"], Value::Null);
         assert_eq!(by_target[&missing_id]["http_status"], 404);
         let counts = store.counts().await?;
-        assert_eq!((counts.audit, counts.consumed_events, counts.consumer_effects), (3, 3, 3));
+        assert_eq!(
+            (
+                counts.audit,
+                counts.consumed_events,
+                counts.consumer_effects
+            ),
+            (3, 3, 3)
+        );
         Ok(())
     }
 
     #[tokio::test]
-    async fn v01_cancellation_consumer_crash_before_ack_rolls_back_and_retries_after_restart() -> StorageResult<()> {
+    async fn v01_cancellation_consumer_crash_before_ack_rolls_back_and_retries_after_restart(
+    ) -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
         let dsn = postgres_dsn()?;
         let schema = "e002_v01_cancel_restart";
-        let failing = V01PostgresStore::connect_with_fault_hook(
-            &dsn,
-            schema,
-            |stage| stage == "after_cancellation_audit",
-        ).await?;
+        let failing = V01PostgresStore::connect_with_fault_hook(&dsn, schema, |stage| {
+            stage == "after_cancellation_audit"
+        })
+        .await?;
         failing.reset_for_testing().await?;
         let now = 3_000_i64;
         let (target_id, _, event_id) =
@@ -2565,20 +2635,38 @@ mod tests {
 
         let adapter = failing.adapters[0].as_ref();
         let client = adapter.client.lock().await;
-        let target_state: String = client.query_one(
-            &format!("SELECT state FROM {} WHERE job_id=$1::text::uuid", adapter.table("e002_jobs")),
-            &[&target_id],
-        ).await?.get(0);
-        let outbox_row = client.query_one(
-            &format!("SELECT delivered_at FROM {} WHERE event_id=$1::text::uuid", adapter.table("e002_outbox")),
-            &[&event_id],
-        ).await?;
+        let target_state: String = client
+            .query_one(
+                &format!(
+                    "SELECT state FROM {} WHERE job_id=$1::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&target_id],
+            )
+            .await?
+            .get(0);
+        let outbox_row = client
+            .query_one(
+                &format!(
+                    "SELECT delivered_at FROM {} WHERE event_id=$1::text::uuid",
+                    adapter.table("e002_outbox")
+                ),
+                &[&event_id],
+            )
+            .await?;
         let delivered_at: Option<i64> = outbox_row.get(0);
         assert_eq!(target_state, "queued");
         assert!(delivered_at.is_none());
         drop(client);
         let failed_counts = failing.counts().await?;
-        assert_eq!((failed_counts.audit, failed_counts.consumed_events, failed_counts.consumer_effects), (0, 0, 0));
+        assert_eq!(
+            (
+                failed_counts.audit,
+                failed_counts.consumed_events,
+                failed_counts.consumer_effects
+            ),
+            (0, 0, 0)
+        );
 
         let restarted = V01PostgresStore::connect_with_schema(&dsn, schema, 1).await?;
         let retried = restarted
@@ -2587,7 +2675,14 @@ mod tests {
         assert_eq!(retried.len(), 1);
         assert_eq!(retried[0]["target_state"], "cancelled");
         let final_counts = restarted.counts().await?;
-        assert_eq!((final_counts.audit, final_counts.consumed_events, final_counts.consumer_effects), (1, 1, 1));
+        assert_eq!(
+            (
+                final_counts.audit,
+                final_counts.consumed_events,
+                final_counts.consumer_effects
+            ),
+            (1, 1, 1)
+        );
         Ok(())
     }
 
