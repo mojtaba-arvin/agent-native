@@ -43,7 +43,7 @@ A documentation feature is not evidence that an agent can discover, correctly co
 | Reproducible task and measurement protocol | Defined in `protocol.md` |
 | Public HTTP contract probe | Implemented; its own transport tests are deterministic fixtures only |
 | Reference applications / exact dependency locks | Not yet implemented |
-| Black-box conformance runs across >=3 ecosystems | Not yet run |
+| Black-box conformance runs across >=3 ecosystems | Not yet run (not yet run) |
 | Agent traces, token/tool-call/cost measurements | Not yet run |
 | Failure corpus and repair-loop analysis | Not yet run |
 | Comparative conclusions / framework ranking | Not available |
