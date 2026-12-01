@@ -1,11 +1,41 @@
 #!/usr/bin/env python3
-"""Run Python research tests without misclassifying native Go/Rust tests."""
+"""Run Python research tests without misclassifying native Go/Rust tests.
+
+Each test root runs in a fresh interpreter. If the repository has an installable
+src/agent_native package, preload that package before unittest discovery adds a
+test directory to sys.path. This prevents a same-named prototype module (for
+example experiments/e001/prototype/agent_native.py) from shadowing the package.
+"""
 from __future__ import annotations
 
 import json
 import subprocess
 import sys
 from pathlib import Path
+
+
+_BOOTSTRAP = r"""
+import importlib
+import sys
+import unittest
+from pathlib import Path
+
+repository_root = Path(sys.argv[1]).resolve()
+start_dir = (repository_root / sys.argv[2]).resolve()
+source_root = repository_root / "src"
+package_root = source_root / "agent_native"
+
+if package_root.is_dir():
+    sys.path.insert(0, str(source_root))
+    importlib.import_module("agent_native")
+
+suite = unittest.defaultTestLoader.discover(
+    start_dir=str(start_dir),
+    pattern="test*.py",
+)
+result = unittest.TextTestRunner(verbosity=2).run(suite)
+raise SystemExit(0 if result.wasSuccessful() else 1)
+"""
 
 
 def classify_changed_paths(paths: list[str]) -> tuple[list[str], list[str]]:
@@ -49,14 +79,10 @@ def run(context_path: Path, repository_root: Path = Path.cwd()) -> int:
         completed = subprocess.run(
             [
                 sys.executable,
-                "-m",
-                "unittest",
-                "discover",
-                "-s",
-                str(repository_root / root),
-                "-p",
-                "test*.py",
-                "-v",
+                "-c",
+                _BOOTSTRAP,
+                str(repository_root.resolve()),
+                root,
             ],
             check=False,
             cwd=repository_root,
