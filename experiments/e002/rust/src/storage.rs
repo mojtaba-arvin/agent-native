@@ -3027,6 +3027,7 @@ mod tests {
                 items: 0,
                 consumed_events: 0,
                 consumer_effects: 0,
+                worker_stop_acks: 0,
             }
         );
         Ok(())
