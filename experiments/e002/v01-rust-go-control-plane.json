@@ -179,13 +179,17 @@
         "tenant_id",
         "route",
         "required_capability",
-        "requested_effects"
+        "requested_effects",
+        "resource_owner_tenant_id"
       ],
       "outputs": [
         "authz_decision",
-        "authz_reason_code"
+        "authz_reason_code",
+        "tenant_resource_decision"
       ],
-      "effects": []
+      "effects": [
+        "deny_if_resource_owner_tenant_differs_from_signed_token_tenant"
+      ]
     },
     {
       "index": 4,
@@ -232,7 +236,8 @@
         "typed_inputs",
         "principal_id",
         "tenant_id",
-        "request_id"
+        "request_id",
+        "idempotency_key"
       ],
       "outputs": [
         "execution_outcome",
@@ -946,6 +951,20 @@
       "admission_outcome": "rejected_authz",
       "execution_outcome": "not_executed",
       "http_status": 403
+    },
+    {
+      "case": "resource_owner_tenant_mismatch",
+      "authorization_stage": "after_capability_grant_before_validation_and_handler",
+      "authz_decision": "deny",
+      "authz_reason_code": "TENANT_MISMATCH",
+      "validation_result": "skipped",
+      "admission_outcome": "rejected_authz",
+      "execution_outcome": "not_executed",
+      "http_status": 403,
+      "enforced_for": [
+        "/jobs/{id}",
+        "/jobs/{id}/cancel"
+      ]
     }
   ],
   "fault_contract": {
@@ -1090,8 +1109,9 @@
   },
   "idempotency_execution": {
     "required_for_operations": [
-      "create_item",
-      "submit_rebuild"
+      "items.create",
+      "jobs.submit",
+      "jobs.cancel"
     ],
     "key_scope": [
       "authenticated_tenant_id",
@@ -1160,6 +1180,94 @@
       "process_local_lock_as_the_only_same_key_concurrency_control",
       "non_transactional_external_side_effects_inside_handler_callback"
     ],
-    "cross_candidate_requirement": "Rust and Go implement identical observable reservation, replay, conflict, rollback, crash-recovery, and audit semantics"
+    "cross_candidate_requirement": "Rust and Go implement identical observable reservation, replay, conflict, rollback, crash-recovery, and audit semantics",
+    "stored_http_response": {
+      "table": "e002_v01_idempotency_results",
+      "primary_key": [
+        "tenant_id",
+        "operation_id",
+        "idempotency_key"
+      ],
+      "stored_fields": [
+        "request_hash",
+        "response_status",
+        "response_body_json"
+      ],
+      "response_body_format": "canonical JSON object",
+      "transaction": "same transaction as reservation, job, outbox, idempotency record, and v0.1 final audit",
+      "replay": "return the original stored HTTP status and body; append a separate replay audit record"
+    }
+  },
+  "storage_tables": [
+    {
+      "name": "e002_idempotency_reservations",
+      "primary_key": [
+        "tenant_id",
+        "operation_id",
+        "idempotency_key"
+      ],
+      "required_columns": [
+        "tenant_id TEXT NOT NULL",
+        "operation_id TEXT NOT NULL",
+        "idempotency_key TEXT NOT NULL",
+        "request_hash TEXT NOT NULL"
+      ]
+    },
+    {
+      "name": "e002_v01_idempotency_results",
+      "primary_key": [
+        "tenant_id",
+        "operation_id",
+        "idempotency_key"
+      ],
+      "required_columns": [
+        "tenant_id TEXT NOT NULL",
+        "operation_id TEXT NOT NULL",
+        "idempotency_key TEXT NOT NULL",
+        "request_hash TEXT NOT NULL",
+        "response_status INTEGER NOT NULL CHECK(response_status BETWEEN 100 AND 599)",
+        "response_body_json TEXT NOT NULL",
+        "created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()"
+      ],
+      "immutable": true
+    },
+    {
+      "name": "e002_v01_audit",
+      "required_columns": [
+        "request_id UUID NOT NULL UNIQUE",
+        "principal_id TEXT NULL",
+        "tenant_id TEXT NULL",
+        "route TEXT NULL",
+        "method TEXT NULL",
+        "authz_decision TEXT NOT NULL",
+        "authz_reason_code TEXT NULL",
+        "validation_result TEXT NOT NULL",
+        "validation_error_code TEXT NULL",
+        "admission_outcome TEXT NOT NULL",
+        "execution_outcome TEXT NOT NULL",
+        "execution_error_code TEXT NULL",
+        "http_status INTEGER NOT NULL CHECK(http_status BETWEEN 100 AND 599)",
+        "audit_written_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()"
+      ],
+      "append_only": true
+    }
+  ],
+  "production_wiring": {
+    "router": "v01_http",
+    "identity": "HMAC-signed bearer token",
+    "required_environment": [
+      "AGENT_NATIVE_TOKEN_HMAC_KEY_HEX",
+      "AGENT_NATIVE_E002_POSTGRES_DSN"
+    ],
+    "optional_environment_with_default": [
+      "AGENT_NATIVE_V01_POSTGRES_POOL_SIZE=16",
+      "AGENT_NATIVE_BIND_ADDR=0.0.0.0:8080"
+    ],
+    "fail_closed_if_required_environment_missing": true,
+    "postgres_pool_size_range": [
+      1,
+      64
+    ],
+    "handler_contract": "synchronous pure command descriptor only; no non-transactional side effects"
   }
 }
