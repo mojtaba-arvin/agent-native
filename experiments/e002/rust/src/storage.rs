@@ -2104,6 +2104,59 @@ impl V01PostgresStore {
     }
 
     #[cfg(test)]
+    #[cfg(test)]
+    pub async fn insert_worker_stop_fixture_for_testing(
+        &self,
+        tenant_id: &str,
+        now_millis: i64,
+    ) -> StorageResult<(String, String)> {
+        validate_text(tenant_id, "tenant_id")?;
+        if now_millis < 0 {
+            return Err(invalid("worker_fixture_timestamp_invalid"));
+        }
+        let target_job_id = Uuid::new_v4().to_string();
+        let command_job_id = Uuid::new_v4().to_string();
+        let event_id = Uuid::new_v4().to_string();
+        let command_payload = encode_json(&json!({
+            "job_id": target_job_id,
+            "cancellation_generation": 1
+        }))?;
+        let outbox_payload = encode_json(&json!({
+            "topic": "jobs.stop",
+            "payload": {
+                "job_id": target_job_id,
+                "cancellation_generation": 1
+            }
+        }))?;
+        let adapter = self.next_adapter();
+        let mut client = adapter.client.lock().await;
+        let tx = client.transaction().await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
+        tx.execute(
+            &format!(
+                "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at,cancellation_generation) VALUES ($1::text::uuid,$2,'jobs.submit','{}','cancellation_requested',$3,1)",
+                adapter.table("e002_jobs")
+            ),
+            &[&target_job_id, &tenant_id, &now_millis],
+        ).await?;
+        tx.execute(
+            &format!(
+                "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,$2,'jobs.stop',$3,'queued',$4)",
+                adapter.table("e002_jobs")
+            ),
+            &[&command_job_id, &tenant_id, &command_payload, &now_millis],
+        ).await?;
+        tx.execute(
+            &format!(
+                "INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,$2,'jobs.stop',$3::text::uuid,$4,$5)",
+                adapter.table("e002_outbox")
+            ),
+            &[&event_id, &tenant_id, &command_job_id, &outbox_payload, &now_millis],
+        ).await?;
+        tx.commit().await?;
+        Ok((target_job_id, event_id))
+    }
+
     pub async fn set_job_state_for_testing(
         &self,
         tenant_id: &str,
