@@ -3559,6 +3559,7 @@ mod tests {
         })
         .await?;
         failing.reset_for_testing().await?;
+        let mut trace = lifecycle_trace(&failing, "v01_cancellation_consumer_crash_before_ack_rolls_back_and_retries_after_restart", schema).await?;
         let now = 3_000_i64;
         let (target_id, _, event_id) =
             insert_cancellation_fixture(&failing, "tenant-a", Some("running"), now).await?;
@@ -3601,6 +3602,15 @@ mod tests {
             ),
             (0, 0, 0)
         );
+        trace.record("consumer_crash_rollback", json!({
+            "target_job_id": target_id,
+            "target_state_after_failure": target_state,
+            "cancel_event_id": event_id,
+            "outbox_delivered": delivered_at.is_some(),
+            "audit": failed_counts.audit,
+            "consumed_events": failed_counts.consumed_events,
+            "consumer_effects": failed_counts.consumer_effects,
+        }));
 
         let restarted = V01PostgresStore::connect_with_schema(&dsn, schema, 1).await?;
         let retried = restarted
@@ -3632,6 +3642,16 @@ mod tests {
             ),
             (1, 1, 1)
         );
+        trace.record("consumer_restart_retry", json!({
+            "target_job_id": target_id,
+            "target_state_after_retry": "cancellation_requested",
+            "stop_event_id": stop_events[0].event_id,
+            "cancellation_generation": stop_events[0].payload["payload"]["cancellation_generation"],
+            "audit": final_counts.audit,
+            "consumed_events": final_counts.consumed_events,
+            "consumer_effects": final_counts.consumer_effects,
+        }));
+        trace.flush().expect("write cancellation restart evidence");
         Ok(())
     }
 
