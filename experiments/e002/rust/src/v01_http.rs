@@ -760,7 +760,7 @@ mod tests {
             handler: Arc::new(V01CommandHandler),
             store: store.clone(),
         });
-        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 3600;
         let create_token = signed_test_bearer_for(
             expiry, "jobs.submit", "principal-a", "tenant-a", "/items/rebuild",
         );
@@ -807,10 +807,25 @@ mod tests {
             store.job_state_for_testing("tenant-a", &job_id).await.unwrap(),
             Some("cancelled".to_owned())
         );
+        let before_duplicate = store.counts().await.unwrap().outbox;
+        let duplicate = request_status_to(
+            Arc::clone(&dependencies),
+            "POST",
+            &format!("/jobs/{job_id}/cancel"),
+            Some(&cancel_token),
+            None,
+            "{}",
+        )
+        .await;
+        assert_eq!(duplicate.0, 200, "{}", duplicate.1);
+        let duplicate_body: Value =
+            serde_json::from_str(duplicate.1.split("\r\n\r\n").last().unwrap()).unwrap();
+        assert_eq!(duplicate_body["data"]["state"], "cancelled");
+        assert_eq!(store.counts().await.unwrap().outbox, before_duplicate);
         let counts = store.counts().await.unwrap();
         assert_eq!(counts.jobs, 2);
         assert_eq!(counts.outbox, 2);
-        assert_eq!(counts.audit, 3);
+        assert_eq!(counts.audit, 4);
         assert_eq!(counts.consumed_events, 1);
         assert_eq!(counts.consumer_effects, 1);
     }
@@ -900,8 +915,13 @@ mod tests {
             store.job_state_for_testing("tenant-a", &running_job).await.unwrap(),
             Some("cancellation_requested".to_owned())
         );
+        let now_millis = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64
+            + 1;
         let running_outcomes = store
-            .consume_cancellation_commands("gate5-worker", 10, 30_000)
+            .consume_cancellation_commands("gate5-worker", 10, 30_000, now_millis)
             .await
             .unwrap();
         assert_eq!(running_outcomes.len(), 1);
