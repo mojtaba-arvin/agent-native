@@ -216,6 +216,17 @@ pub trait DurableStore: Send + Sync {
         route: &str,
         path_parameters: &BTreeMap<String, String>,
     ) -> Result<ResourceAuthorization, ()>;
+
+    /// Read a tenant-owned resource after authorization and validation. The
+    /// lifecycle commits the final audit before returning the selected result.
+    async fn read_resource(
+        &self,
+        _tenant_id: &str,
+        _route: &str,
+        _path_parameters: &BTreeMap<String, String>,
+    ) -> Result<Option<Value>, ()> {
+        Ok(None)
+    }
 }
 
 
@@ -671,6 +682,50 @@ pub async fn process_request(
                 }
             }
         };
+    }
+
+    if request.method == "GET"
+        && matches!(
+            request.route.as_str(),
+            "/items/{id}" | "/items/by-name/{name}" | "/jobs/{id}"
+        )
+    {
+        stages.push("handler_execution");
+        match store
+            .read_resource(&principal.tenant_id, &request.route, &request.path_parameters)
+            .await
+        {
+            Ok(Some(data)) => {
+                state.execution_outcome = "completed";
+                response_status = 200;
+                response_body = serde_json::json!({"data":data});
+            }
+            Ok(None) => {
+                state.validation_result = "fail";
+                state.admission_outcome = "rejected_validation";
+                validation_error = Some("RESOURCE_NOT_FOUND".to_owned());
+                response_status = 404;
+                response_body = serde_json::json!({"error":{"code":"NOT_FOUND"}});
+            }
+            Err(()) => {
+                state.execution_outcome = "failed";
+                execution_error = Some("READ_MODEL_UNAVAILABLE".to_owned());
+                response_status = 503;
+                response_body = serde_json::json!({"error":{"code":"READ_MODEL_UNAVAILABLE"}});
+            }
+        }
+        return finalize(
+            state,
+            stages,
+            authz_reason,
+            validation_error,
+            execution_error,
+            response_status,
+            response_body,
+            effect,
+            store,
+        )
+        .await;
     }
 
     stages.push("handler_execution");
