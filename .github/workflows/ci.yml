@@ -287,6 +287,9 @@ jobs:
         run: cargo test --locked
         working-directory: experiments/e001/baselines/rust
       - name: E-002 Go runtime
+        env:
+          # Public test-only key; production deployments must supply their own secret.
+          AGENT_NATIVE_TOKEN_HMAC_KEY_HEX: "3031323334353637383961626364656630313233343536373839616263646566"
         run: |
           go mod tidy
           go test ./...
