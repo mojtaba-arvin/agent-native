@@ -44,15 +44,16 @@ class V01WorkloadSpecTests(unittest.TestCase):
         decisions = self.spec["decisions"]
         self.assertEqual(decisions["request_stage_order"], [
             "bounded_parse", "principal_resolution", "authorization", "validation",
-            "idempotency_reservation", "handler_execution", "single_durable_audit", "response",
+            "idempotency_reservation_if_required", "handler_execution_if_reservation_owner",
+            "single_durable_audit", "response",
         ])
         self.assertEqual(
             self.spec["audit_record_schema"]["required_fields"]["admission_outcome"][-2:],
             ["replayed", "rejected_idempotency_conflict"],
         )
-        self.assertEqual(
-            self.spec["idempotency_execution"]["reservation"],
-            "transactional_insert_on_conflict_do_nothing",
+        self.assertIn(
+            "INSERT idempotency reservation ON CONFLICT DO NOTHING",
+            self.spec["idempotency_execution"]["reservation"]["statement_semantics"],
         )
         self.assertTrue(decisions["authorization_before_validation"])
         self.assertEqual(decisions["authorization_default"], "deny")
