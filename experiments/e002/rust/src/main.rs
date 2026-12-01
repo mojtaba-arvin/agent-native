@@ -1,6 +1,6 @@
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
-use agent_native_e002_rust::{handle_with_product, product::ProductConfig, MAX_ACTIVE_WORK};
+use agent_native_e002_rust::{handle_with_product, product::ProductConfig, v01_identity::HmacBearerPrincipalResolver, MAX_ACTIVE_WORK};
 use hyper::{server::conn::http1, service::service_fn};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::{
@@ -46,6 +46,11 @@ async fn serve_connection(
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    // Validate the v0.1 identity signing key before opening the listening socket.
+    // Missing or malformed credentials are deployment configuration failures,
+    // never a reason to start an unauthenticated service.
+    let _principal_resolver = HmacBearerPrincipalResolver::from_env()
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error))?;
     let product = ProductConfig::from_env()
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error))?;
     let address: SocketAddr = "127.0.0.1:8080".parse()?;
