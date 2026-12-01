@@ -84,6 +84,20 @@ type IdempotentItemCreateRequest struct {
 	AuditEvent     AuditEvent
 }
 
+type ItemCreateResult struct {
+	Item           *Item
+	ResponseStatus int
+	ResponseBody   map[string]any
+	Replayed       bool
+	AuditSequence  int64
+}
+
+type V01StoredHTTPResult struct {
+	RequestHash string
+	Status      int
+	Body        map[string]any
+}
+
 type ResourceReadResult struct {
 	Status        string `json:"status"`
 	Item          *Item  `json:"item,omitempty"`
