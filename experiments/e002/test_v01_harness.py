@@ -166,9 +166,10 @@ class V01ConformanceTests(unittest.TestCase):
         observation["idempotency_outcome"] = "replayed"
         self.assertIn("replay_or_conflict_must_not_execute_handler", violations(observation))
 
-    def test_audit_failure_is_valid_only_without_durable_record_or_response(self):
+    def test_audit_failure_is_valid_without_durable_record_when_process_does_not_respond(self):
         observation = self.valid_observation()
         observation["state"]["validation_result"] = "pass"
+        observation["state"]["admission_outcome"] = "admitted"
         observation["state"]["execution_outcome"] = "failed"
         observation["state"]["audit_written_at"] = None
         observation["stage_events"] = [
@@ -180,14 +181,52 @@ class V01ConformanceTests(unittest.TestCase):
         observation["response_sent"] = False
         self.assertEqual(violations(observation), [])
 
+    def test_audit_failure_may_return_only_500_audit_unavailable(self):
+        observation = self.valid_observation()
+        observation["state"]["validation_result"] = "pass"
+        observation["state"]["admission_outcome"] = "admitted"
+        observation["state"]["execution_outcome"] = "failed"
+        observation["state"]["audit_written_at"] = None
+        observation["stage_events"] = [
+            "bounded_parse", "principal_resolution", "authorization", "validation",
+            "handler_execution", "single_durable_audit",
+        ]
+        observation["audit_records"] = []
+        observation["audit_commit_acknowledged"] = False
+        observation["response_sent"] = True
+        observation["http_status"] = 500
+        observation["response_error_code"] = "AUDIT_UNAVAILABLE"
+        self.assertEqual(violations(observation), [])
+
     def test_audit_failure_cannot_send_success_response(self):
         observation = self.valid_observation()
         observation["state"]["validation_result"] = "pass"
+        observation["state"]["admission_outcome"] = "admitted"
+        observation["state"]["execution_outcome"] = "failed"
         observation["state"]["audit_written_at"] = None
         observation["audit_records"] = []
         observation["audit_commit_acknowledged"] = False
-        self.assertIn("response_sent_before_durable_audit", violations(observation))
+        observation["http_status"] = 200
+        observation["response_error_code"] = None
+        self.assertIn("audit_failure_must_return_only_500_audit_unavailable", violations(observation))
 
+    def test_idempotent_audit_failure_does_not_infer_uncommitted_reservation_outcome(self):
+        observation = self.valid_observation()
+        observation["state"]["validation_result"] = "pass"
+        observation["state"]["admission_outcome"] = "admitted"
+        observation["state"]["execution_outcome"] = "failed"
+        observation["state"]["audit_written_at"] = None
+        observation["stage_events"] = [
+            "bounded_parse", "principal_resolution", "authorization", "validation",
+            "idempotency_reservation_if_required", "single_durable_audit",
+        ]
+        observation["audit_records"] = []
+        observation["audit_commit_acknowledged"] = False
+        observation["response_sent"] = True
+        observation["http_status"] = 500
+        observation["response_error_code"] = "AUDIT_UNAVAILABLE"
+        observation["idempotency_required"] = True
+        self.assertEqual(violations(observation), [])
 
 if __name__ == "__main__":
     unittest.main()
