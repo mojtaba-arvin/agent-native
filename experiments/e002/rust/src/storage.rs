@@ -441,12 +441,11 @@ impl PostgresAdapter {
 
         let mut client = self.client.lock().await;
         let tx = client.transaction().await?;
-        tx.batch_execute("SET LOCAL synchronous_commit = on")
-            .await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
         let target = tx
             .query_opt(
                 &format!(
-                    "SELECT state FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid FOR UPDATE",
+                    "SELECT state,cancellation_generation FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid FOR UPDATE",
                     self.table("e002_jobs")
                 ),
                 &[&tenant_id, &target_job_id],
@@ -454,57 +453,88 @@ impl PostgresAdapter {
             .await?
             .ok_or_else(|| invalid("cancellation_target_not_found"))?;
         let current_state: String = target.get(0);
-        let (next_state, enqueue_command) = match current_state.as_str() {
-            "queued" => ("cancelled", true),
-            "running" => ("cancellation_requested", true),
-            "cancellation_requested" => ("cancellation_requested", false),
-            "completed" | "failed" | "cancelled" => (current_state.as_str(), false),
+        let current_generation: i64 = target.get(1);
+        let (next_state, next_generation, command_kind) = match current_state.as_str() {
+            // Queued work has no live execution handle to stop. Keep the
+            // existing durable cancellation consumer path for this case.
+            "queued" => ("cancelled", current_generation, "jobs.cancel"),
+            // Running work is fenced by a new generation and a dedicated
+            // jobs.stop command. Only the authenticated worker adapter may
+            // acknowledge it after the exact execution handle is terminal.
+            "running" => (
+                "cancellation_requested",
+                current_generation.checked_add(1)
+                    .ok_or_else(|| invalid("cancellation_generation_overflow"))?,
+                "jobs.stop",
+            ),
+            // A repeated request reuses the active generation and never
+            // creates a second stop command.
+            "cancellation_requested" => {
+                if current_generation < 1 {
+                    return Err(invalid("cancellation_generation_missing"));
+                }
+                ("cancellation_requested", current_generation, ""),
+            }
+            "completed" | "failed" | "cancelled" => {
+                (current_state.as_str(), current_generation, "")
+            }
             _ => return Err(invalid("unsupported_cancellation_target_state")),
         };
 
-        if enqueue_command {
+        if next_state != current_state || next_generation != current_generation {
             let updated = tx
                 .execute(
                     &format!(
-                        "UPDATE {} SET state=$1 WHERE tenant_id=$2 AND job_id=$3::text::uuid AND state=$4",
+                        "UPDATE {} SET state=$1,cancellation_generation=$2 WHERE tenant_id=$3 AND job_id=$4::text::uuid AND state=$5 AND cancellation_generation=$6",
                         self.table("e002_jobs")
                     ),
-                    &[&next_state, &tenant_id, &target_job_id, &current_state],
+                    &[&next_state, &next_generation, &tenant_id, &target_job_id, &current_state, &current_generation],
                 )
                 .await?;
             if updated != 1 {
                 return Err(invalid("cancellation_target_state_changed"));
             }
             self.fault("after_cancellation_target_update")?;
+        }
 
+        if command_kind != "" {
             let command_job_id = Uuid::new_v4().to_string();
             let event_id = Uuid::new_v4().to_string();
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_err(|_| invalid("system_clock_before_epoch"))?
                 .as_millis() as i64;
-            let command_payload = json!({"job_id":target_job_id});
-            let command_payload_json = encode_json(&command_payload)?;
-            let outbox_payload = json!({
-                "topic": "jobs.cancel",
-                "payload": command_payload,
-            });
-            let outbox_payload_json = encode_json(&outbox_payload)?;
+            let (command_payload, outbox_payload) = if command_kind == "jobs.stop" {
+                let payload = json!({
+                    "job_id": target_job_id,
+                    "cancellation_generation": next_generation
+                });
+                (
+                    encode_json(&payload)?,
+                    encode_json(&json!({"topic":"jobs.stop","payload":payload}))?,
+                )
+            } else {
+                let payload = json!({"job_id":target_job_id});
+                (
+                    encode_json(&payload)?,
+                    encode_json(&json!({"topic":"jobs.cancel","payload":payload}))?,
+                )
+            };
             tx.execute(
                 &format!(
-                    "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,$2,'jobs.cancel',$3,'queued',$4)",
+                    "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,$2,$3,$4,'queued',$5)",
                     self.table("e002_jobs")
                 ),
-                &[&command_job_id, &tenant_id, &command_payload_json, &now],
+                &[&command_job_id, &tenant_id, &command_kind, &command_payload, &now],
             )
             .await?;
             self.fault("after_cancellation_command_job")?;
             tx.execute(
                 &format!(
-                    "INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,$2,'jobs.cancel',$3::text::uuid,$4,$5)",
+                    "INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,$2,$3,$4::text::uuid,$5,$6)",
                     self.table("e002_outbox")
                 ),
-                &[&event_id, &tenant_id, &command_job_id, &outbox_payload_json, &now],
+                &[&event_id, &tenant_id, &command_kind, &command_job_id, &outbox_payload, &now],
             )
             .await?;
             self.fault("after_cancellation_outbox")?;
@@ -513,8 +543,7 @@ impl PostgresAdapter {
         let mut committed_record = record.clone();
         committed_record.http_status = 200;
         committed_record.state.execution_outcome = "completed";
-        self.insert_v01_audit_tx(&tx, &v01_audit_event(&committed_record))
-            .await?;
+        self.insert_v01_audit_tx(&tx, &v01_audit_event(&committed_record)).await?;
         self.fault("after_cancellation_audit")?;
         let committed_at: String = tx
             .query_one("SELECT clock_timestamp()::text", &[])
@@ -528,6 +557,7 @@ impl PostgresAdapter {
                 "data": {
                     "id": target_job_id,
                     "state": next_state,
+                    "cancellation_generation": next_generation,
                 }
             })),
             state: committed_record.state,
