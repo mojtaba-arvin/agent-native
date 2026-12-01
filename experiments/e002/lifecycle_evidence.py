@@ -88,6 +88,8 @@ def _collect_fixture_ids(value: Any, found: set[str]) -> None:
 
 
 def build_manifest(args: argparse.Namespace) -> dict[str, Any]:
+    if not re.fullmatch(r"[0-9a-f]{40}", args.source_sha):
+        raise ValueError("source SHA must be a full 40-character lowercase Git commit")
     directory = Path(args.directory)
     files = sorted(directory.glob("*.jsonl"))
     if not files:
@@ -130,6 +132,9 @@ def build_manifest(args: argparse.Namespace) -> dict[str, Any]:
     if missing_tests:
         raise ValueError(f"required lifecycle traces missing: {missing_tests}")
     source_shas = {item["source_sha"] for item in records}
+    run_ids = {item["run_id"] for item in records}
+    if run_ids != {args.run_id}:
+        raise ValueError("lifecycle artifacts do not share the requested workflow run ID")
     if source_shas != {args.source_sha}:
         raise ValueError("lifecycle artifacts do not share the exact requested source SHA")
     postgres_versions = sorted({item["postgres_version"] for item in records})
