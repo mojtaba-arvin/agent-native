@@ -43,7 +43,7 @@ class ProductionCorePostgresTests(unittest.TestCase):
             clock=lambda: 100,
             audit_sink=self.repository,
         )
-        self.test_name = self.id().rsplit(".", 1)[-1]
+        self.test_name = "production." + self.id().rsplit(".", 1)[-1]
         with self.repository._connect() as connection:
             self.postgres_version = connection.execute("SHOW server_version").fetchone()[0]
         self.record("test_started", {"fixture": "production-core-postgres"})
