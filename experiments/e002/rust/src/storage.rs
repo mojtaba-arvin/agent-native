@@ -718,12 +718,15 @@ impl PostgresAdapter {
                     &format!("SELECT item_id::text,name,description,created_at FROM {} WHERE tenant_id=$1 AND name=$2 ORDER BY created_at,item_id LIMIT 1", self.table("e002_v01_items")),
                     &[&tenant_id, &name],
                 ).await?;
-                row.map(|row| Ok(json!({
-                    "id": row.get::<_, String>(0),
-                    "name": row.get::<_, String>(1),
-                    "description": row.get::<_, Option<String>>(2),
-                    "created_at": row.get::<_, i64>(3)
-                }))).transpose()
+                row.map(|row| {
+                    Ok(json!({
+                        "id": row.get::<_, String>(0),
+                        "name": row.get::<_, String>(1),
+                        "description": row.get::<_, Option<String>>(2),
+                        "created_at": row.get::<_, i64>(3)
+                    }))
+                })
+                .transpose()
             }
             "/jobs/{id}" => {
                 let Some(job_id) = path_parameters.get("id") else {
