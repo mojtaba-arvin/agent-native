@@ -186,6 +186,7 @@ impl PostgresAdapter {
         .await?;
         let jobs = self.table("e002_jobs");
         let idem = self.table("e002_idempotency_records");
+        let reservations = self.table("e002_idempotency_reservations");
         let outbox = self.table("e002_outbox");
         let audit = self.table("e002_audit");
         let consumed = self.table("e002_consumed_events");
@@ -198,6 +199,7 @@ impl PostgresAdapter {
         let statements = vec![
             format!("CREATE TABLE IF NOT EXISTS {jobs} (job_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, payload_json TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('queued','completed','failed')), created_at BIGINT NOT NULL)"),
             format!("CREATE TABLE IF NOT EXISTS {idem} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, job_id UUID NOT NULL REFERENCES {jobs}(job_id), outcome_json TEXT NOT NULL, PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
+            format!("CREATE TABLE IF NOT EXISTS {reservations} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {outbox} (event_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, job_id UUID NOT NULL UNIQUE REFERENCES {jobs}(job_id), payload_json TEXT NOT NULL, created_at BIGINT NOT NULL, lease_owner TEXT, lease_token BIGINT NOT NULL DEFAULT 0, lease_until BIGINT, delivered_at BIGINT)"),
             format!("CREATE TABLE IF NOT EXISTS {audit} (sequence BIGSERIAL PRIMARY KEY, event_id UUID NOT NULL UNIQUE, request_id TEXT NOT NULL, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, decision TEXT NOT NULL CHECK(decision IN ('allow','deny')), reason_code TEXT NOT NULL, outcome_json TEXT NOT NULL, created_at BIGINT NOT NULL)"),
             format!("CREATE TABLE IF NOT EXISTS {} (sequence BIGSERIAL PRIMARY KEY, schema_version SMALLINT NOT NULL DEFAULT 1 CHECK(schema_version = 1), request_id UUID NOT NULL UNIQUE, principal_id TEXT NULL, tenant_id TEXT NULL, route TEXT NULL, method TEXT NULL, authz_decision TEXT NOT NULL CHECK(authz_decision IN ('allow','deny','error','not_evaluated')), authz_reason_code TEXT NULL, validation_result TEXT NOT NULL CHECK(validation_result IN ('pass','fail','skipped')), validation_error_code TEXT NULL, admission_outcome TEXT NOT NULL CHECK(admission_outcome IN ('admitted','replayed','rejected_parse','rejected_principal','rejected_authz','rejected_validation','rejected_idempotency_conflict')), execution_outcome TEXT NOT NULL CHECK(execution_outcome IN ('not_executed','completed','failed')), execution_error_code TEXT NULL, http_status INTEGER NOT NULL CHECK(http_status BETWEEN 100 AND 599), audit_written_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp())", self.table("e002_v01_audit")),
@@ -208,6 +210,12 @@ impl PostgresAdapter {
         for statement in statements {
             tx.batch_execute(&statement).await?;
         }
+        // Backfill reservations for records created before the explicit
+        // reservation table existed. Both tables remain transactionally aligned.
+        tx.execute(
+            &format!("INSERT INTO {reservations} (tenant_id,operation_id,idempotency_key,request_hash) SELECT tenant_id,operation_id,idempotency_key,request_hash FROM {idem} ON CONFLICT DO NOTHING"),
+            &[],
+        ).await?;
         let v01_audit = self.table("e002_v01_audit");
         // CREATE TABLE IF NOT EXISTS does not evolve an existing audit table.
         // Reinstall the canonical admission-outcome constraint transactionally
@@ -391,33 +399,29 @@ impl PostgresAdapter {
         let request_hash = canonical_hash(
             &json!({"operation_id":request.operation_id,"payload":request.payload}),
         )?;
-        let scope = serde_json::to_string(&json!([
-            request.tenant_id,
-            request.operation_id,
-            request.idempotency_key
-        ]))?;
         self.fault("before_begin")?;
         let mut client = self.client.lock().await;
         let tx = client.transaction().await?;
         tx.batch_execute("SET LOCAL synchronous_commit = on")
             .await?;
-        tx.query_one(
-            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-            &[&scope],
-        )
-        .await?;
-        let lookup = format!("SELECT request_hash,outcome_json FROM {} WHERE tenant_id=$1 AND operation_id=$2 AND idempotency_key=$3", self.table("e002_idempotency_records"));
-        if let Some(row) = tx
-            .query_opt(
+        // The unique reservation is the cross-process linearization point.
+        // A concurrent INSERT for the same key waits for this transaction to
+        // commit or roll back; no process-local lock or check-then-act window
+        // participates in ownership.
+        let reservation_sql = format!(
+            "INSERT INTO {} (tenant_id,operation_id,idempotency_key,request_hash) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING",
+            self.table("e002_idempotency_reservations")
+        );
+        let reserved = tx.execute(
+            &reservation_sql,
+            &[&request.tenant_id,&request.operation_id,&request.idempotency_key,&request_hash],
+        ).await?;
+        if reserved == 0 {
+            let lookup = format!("SELECT request_hash,outcome_json FROM {} WHERE tenant_id=$1 AND operation_id=$2 AND idempotency_key=$3", self.table("e002_idempotency_records"));
+            let row = tx.query_opt(
                 &lookup,
-                &[
-                    &request.tenant_id,
-                    &request.operation_id,
-                    &request.idempotency_key,
-                ],
-            )
-            .await?
-        {
+                &[&request.tenant_id,&request.operation_id,&request.idempotency_key],
+            ).await?.ok_or_else(|| invalid("idempotency_reservation_without_result"))?;
             let prior_hash: String = row.get(0);
             let prior_outcome: String = row.get(1);
             let (status, outcome, decision, reason) = if prior_hash == request_hash {
@@ -451,9 +455,10 @@ impl PostgresAdapter {
                 outcome,
             });
         }
-        // Replays return above, so a committed idempotency key can never
-        // execute the handler again. The advisory transaction lock serializes
-        // this check across adapter instances and processes.
+        // Only the transaction that inserted the unique reservation reaches
+        // the callback. Its effects and the result/audit writes below commit
+        // atomically with that reservation.
+        self.fault("after_reservation")?;
         handler()?;
         let job_id = Uuid::new_v4().to_string();
         let event_id = Uuid::new_v4().to_string();
