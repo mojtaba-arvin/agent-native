@@ -207,6 +207,7 @@ impl PostgresAdapter {
         let audit = self.table("e002_audit");
         let consumed = self.table("e002_consumed_events");
         let effects = self.table("e002_consumer_effects");
+        let worker_stop_acks = self.table("e002_worker_stop_acks");
         let v01_results = self.table("e002_v01_idempotency_results");
         let trigger_fn = format!(
             "{}.{}",
@@ -225,17 +226,24 @@ impl PostgresAdapter {
             format!("CREATE TABLE IF NOT EXISTS {v01_results} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, response_status INTEGER NOT NULL CHECK(response_status BETWEEN 100 AND 599), response_body_json TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {consumed} (consumer TEXT NOT NULL, event_id UUID NOT NULL REFERENCES {outbox}(event_id), consumed_at BIGINT NOT NULL, PRIMARY KEY(consumer,event_id))"),
             format!("CREATE TABLE IF NOT EXISTS {effects} (consumer TEXT NOT NULL, event_id UUID NOT NULL, effect_json TEXT NOT NULL, PRIMARY KEY(consumer,event_id), FOREIGN KEY(consumer,event_id) REFERENCES {consumed}(consumer,event_id))"),
+            format!("CREATE TABLE IF NOT EXISTS {worker_stop_acks} (ack_id UUID PRIMARY KEY, event_id UUID NOT NULL UNIQUE REFERENCES {outbox}(event_id), tenant_id TEXT NOT NULL, job_id UUID NOT NULL REFERENCES {jobs}(job_id), cancellation_generation BIGINT NOT NULL CHECK(cancellation_generation > 0), worker_id TEXT NOT NULL, outcome_json TEXT NOT NULL, acknowledged_at BIGINT NOT NULL, UNIQUE(tenant_id,job_id,cancellation_generation))"),
             format!("CREATE OR REPLACE FUNCTION {trigger_fn}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'audit_append_only'; END; $$"),
         ];
         for statement in statements {
             tx.batch_execute(&statement).await?;
         }
+        tx.batch_execute(&format!(
+            "ALTER TABLE {jobs} ADD COLUMN IF NOT EXISTS cancellation_generation BIGINT NOT NULL DEFAULT 0 CHECK(cancellation_generation >= 0)"
+        )).await?;
         // Evolve the original job-state check for durable cancellation transitions.
         tx.batch_execute(&format!(
             "ALTER TABLE {jobs} DROP CONSTRAINT IF EXISTS e002_jobs_state_check; ALTER TABLE {jobs} ADD CONSTRAINT e002_jobs_state_check CHECK(state IN ('queued','running','completed','failed','cancelled','cancellation_requested'))"
         )).await?;
         tx.batch_execute(&format!(
             "CREATE INDEX IF NOT EXISTS e002_outbox_cancel_claim_idx ON {outbox} (operation_id, delivered_at, lease_until, created_at)"
+        )).await?;
+        tx.batch_execute(&format!(
+            "CREATE INDEX IF NOT EXISTS e002_outbox_worker_stop_claim_idx ON {outbox} (operation_id, delivered_at, lease_until, created_at)"
         )).await?;
         // Backfill reservations for records created before the explicit
         // reservation table existed. Both tables remain transactionally aligned.
