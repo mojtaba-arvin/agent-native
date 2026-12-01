@@ -199,7 +199,19 @@ adapter.admit_job(
 
         self.assertEqual(len(set(digests)), len(seeds))
         self.assertEqual(len(seeds) * 60, 1500)
-
+        record_parity_evidence(
+            "test_identical_generated_traces_have_identical_sqlite_and_postgres_outcomes",
+            postgres,
+            "generated_trace_parity",
+            {
+                "seed_count": len(seeds),
+                "operations_per_seed": 60,
+                "total_operations": len(seeds) * 60,
+                "distinct_trace_digests": len(set(digests)),
+                "trace_digests": digests,
+                "parity": True,
+            },
+        )
 
     def test_canonical_request_hashes_match_across_engines(self):
         dsn = os.environ["AGENT_NATIVE_E002_POSTGRES_DSN"]
@@ -301,6 +313,19 @@ adapter.admit_job(
             )["request_hash"]
             self.assertEqual(changed_sqlite_hash, changed_postgres_hash)
             self.assertNotEqual(changed_sqlite_hash, sqlite_hash)
+        record_parity_evidence(
+            "test_canonical_request_hashes_match_across_engines",
+            postgres,
+            "canonical_hash_parity",
+            {
+                "same_payload_hash": postgres_hash,
+                "sqlite_hash": sqlite_hash,
+                "changed_postgres_hash": changed_postgres_hash,
+                "changed_sqlite_hash": changed_sqlite_hash,
+                "same_payload_parity": sqlite_hash == postgres_hash,
+                "changed_payload_distinct": changed_sqlite_hash != sqlite_hash,
+            },
+        )
 
     def test_append_audit_sequence_is_monotonic_after_reopen_on_both_engines(self):
         dsn = os.environ["AGENT_NATIVE_E002_POSTGRES_DSN"]
