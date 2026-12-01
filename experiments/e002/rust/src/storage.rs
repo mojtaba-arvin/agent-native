@@ -1734,4 +1734,279 @@ mod tests {
         assert_eq!(a.read_job(id).await?.unwrap().payload["name"], "desk");
         Ok(())
     }
+
+    fn v01_scope() -> IdempotencyScope {
+        IdempotencyScope {
+            tenant_id: "tenant-a".to_owned(),
+            operation_id: "items.create".to_owned(),
+            key: "v01-key-1".to_owned(),
+            request_hash: "a".repeat(64),
+        }
+    }
+
+    fn v01_record(
+        request_id: &str,
+        admission_outcome: &'static str,
+        execution_outcome: &'static str,
+        http_status: u16,
+    ) -> FinalAuditRecord {
+        FinalAuditRecord {
+            state: RequestState {
+                request_id: request_id.to_owned(),
+                principal_id: Some("principal-a".to_owned()),
+                tenant_id: Some("tenant-a".to_owned()),
+                route: Some("/items".to_owned()),
+                method: Some("POST".to_owned()),
+                authz_decision: "allow",
+                validation_result: "pass",
+                admission_outcome,
+                execution_outcome,
+                audit_written_at: None,
+            },
+            authz_reason_code: Some("AUTHORIZED".to_owned()),
+            validation_error_code: None,
+            execution_error_code: None,
+            http_status,
+        }
+    }
+
+    fn v01_lifecycle_commit() -> LifecycleCommit {
+        LifecycleCommit {
+            status: 202,
+            body: json!({"data":{"accepted":true,"operation":"items.create"}}),
+            record: v01_record("00000000-0000-4000-8000-000000000001", "admitted", "completed", 202),
+            effect: Some(DurableEffect::JobAdmission {
+                tenant_id: "tenant-a".to_owned(),
+                operation_id: "items.create".to_owned(),
+                idempotency_key: "v01-key-1".to_owned(),
+                payload: json!({"name":"lamp"}),
+            }),
+        }
+    }
+
+    fn v01_replay_record() -> FinalAuditRecord {
+        v01_record("00000000-0000-4000-8000-000000000002", "replayed", "not_executed", 200)
+    }
+
+    fn v01_conflict_record() -> FinalAuditRecord {
+        v01_record(
+            "00000000-0000-4000-8000-000000000003",
+            "rejected_idempotency_conflict",
+            "not_executed",
+            409,
+        )
+    }
+
+    fn postgres_dsn() -> StorageResult<String> {
+        std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN")
+            .map_err(|_| invalid("AGENT_NATIVE_E002_POSTGRES_DSN is required"))
+    }
+
+    #[tokio::test]
+    async fn v01_postgres_reservation_replay_conflict_and_job_effect_are_atomic() -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let store = V01PostgresStore::connect_with_schema(&dsn, "e002_v01_lifecycle_test", 4).await?;
+        store.reset_for_testing().await?;
+        let calls = Arc::new(AtomicUsize::new(0));
+        let scope = v01_scope();
+        let replay_record = v01_replay_record();
+        let conflict_record = v01_conflict_record();
+
+        let calls_first = Arc::clone(&calls);
+        let first = store.execute_idempotent(
+            &scope,
+            &replay_record,
+            &conflict_record,
+            Box::new(move || {
+                calls_first.fetch_add(1, Ordering::SeqCst);
+                Ok(v01_lifecycle_commit())
+            }),
+        ).await.unwrap();
+        let calls_replay = Arc::clone(&calls);
+        let replay = store.execute_idempotent(
+            &scope,
+            &replay_record,
+            &conflict_record,
+            Box::new(move || {
+                calls_replay.fetch_add(1, Ordering::SeqCst);
+                Ok(v01_lifecycle_commit())
+            }),
+        ).await.unwrap();
+
+        let mut conflict_scope = scope.clone();
+        conflict_scope.request_hash = "b".repeat(64);
+        let calls_conflict = Arc::clone(&calls);
+        let conflict = store.execute_idempotent(
+            &conflict_scope,
+            &replay_record,
+            &conflict_record,
+            Box::new(move || {
+                calls_conflict.fetch_add(1, Ordering::SeqCst);
+                Ok(v01_lifecycle_commit())
+            }),
+        ).await.unwrap();
+
+        match first {
+            IdempotencyCommit::Executed { status, body, .. } => {
+                assert_eq!(status, 202);
+                assert_eq!(body["data"]["state"], "queued");
+                assert!(body["data"]["job_id"].as_str().is_some());
+            }
+            other => panic!("expected executed owner, got {other:?}"),
+        }
+        match replay {
+            IdempotencyCommit::Replayed { status, body, state, .. } => {
+                assert_eq!(status, 202);
+                assert_eq!(body["data"]["state"], "queued");
+                assert_eq!(state.admission_outcome, "replayed");
+                assert_eq!(state.execution_outcome, "not_executed");
+            }
+            other => panic!("expected replay, got {other:?}"),
+        }
+        match conflict {
+            IdempotencyCommit::Conflict { state, .. } => {
+                assert_eq!(state.admission_outcome, "rejected_idempotency_conflict");
+            }
+            other => panic!("expected conflict, got {other:?}"),
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            store.counts().await?,
+            V01StorageCounts {
+                jobs: 1,
+                outbox: 1,
+                idempotency_records: 1,
+                idempotency_reservations: 1,
+                idempotency_results: 1,
+                audit: 3,
+            }
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn v01_postgres_rolls_back_reservation_job_outbox_idempotency_and_audit_at_each_fault() -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        for (index, fault_point) in [
+            "after_reservation",
+            "after_job",
+            "after_outbox",
+            "after_idempotency",
+            "after_v01_audit",
+        ].iter().enumerate() {
+            let schema = format!("e002_v01_fault_{index}");
+            let target = (*fault_point).to_owned();
+            let store = V01PostgresStore::connect_with_fault_hook(&dsn, &schema, move |stage| {
+                stage == target
+            }).await?;
+            store.reset_for_testing().await?;
+            let calls = Arc::new(AtomicUsize::new(0));
+            let calls_for_handler = Arc::clone(&calls);
+            let result = store.execute_idempotent(
+                &v01_scope(),
+                &v01_replay_record(),
+                &v01_conflict_record(),
+                Box::new(move || {
+                    calls_for_handler.fetch_add(1, Ordering::SeqCst);
+                    Ok(v01_lifecycle_commit())
+                }),
+            ).await;
+            assert!(result.is_err(), "fault point {fault_point} must fail");
+            assert_eq!(
+                store.counts().await?,
+                V01StorageCounts::default(),
+                "all durable records must roll back at {fault_point}"
+            );
+            if *fault_point == "after_reservation" {
+                assert_eq!(calls.load(Ordering::SeqCst), 0);
+            } else {
+                assert_eq!(calls.load(Ordering::SeqCst), 1);
+            }
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn v01_postgres_crash_after_commit_replays_without_reexecuting_handler() -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let store = V01PostgresStore::connect_with_fault_hook(&dsn, "e002_v01_after_commit", |stage| {
+            stage == "after_commit"
+        }).await?;
+        store.reset_for_testing().await?;
+        let calls = Arc::new(AtomicUsize::new(0));
+        let calls_for_handler = Arc::clone(&calls);
+        assert!(store.execute_idempotent(
+            &v01_scope(),
+            &v01_replay_record(),
+            &v01_conflict_record(),
+            Box::new(move || {
+                calls_for_handler.fetch_add(1, Ordering::SeqCst);
+                Ok(v01_lifecycle_commit())
+            }),
+        ).await.is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(store.counts().await?.jobs, 1);
+
+        // Re-open without the crash hook to simulate a process restart.
+        let reopened = V01PostgresStore::connect_with_schema(&dsn, "e002_v01_after_commit", 2).await?;
+        let replay = reopened.execute_idempotent(
+            &v01_scope(),
+            &v01_replay_record(),
+            &v01_conflict_record(),
+            Box::new(|| panic!("committed request must not execute handler again")),
+        ).await.unwrap();
+        assert!(matches!(replay, IdempotencyCommit::Replayed { status: 202, .. }));
+        assert_eq!(reopened.counts().await?.audit, 2);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn v01_postgres_concurrent_duplicate_requests_invoke_one_handler() -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let store = Arc::new(V01PostgresStore::connect_with_schema(
+            &dsn,
+            "e002_v01_concurrent",
+            16,
+        ).await?);
+        store.reset_for_testing().await?;
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mut tasks = Vec::new();
+        for index in 0..32 {
+            let store = Arc::clone(&store);
+            let calls = Arc::clone(&calls);
+            tasks.push(tokio::spawn(async move {
+                let request_id = format!("00000000-0000-4000-8000-{index:012x}");
+                let mut commit = v01_lifecycle_commit();
+                commit.record.state.request_id = request_id;
+                store.execute_idempotent(
+                    &v01_scope(),
+                    &v01_replay_record(),
+                    &v01_conflict_record(),
+                    Box::new(move || {
+                        calls.fetch_add(1, Ordering::SeqCst);
+                        Ok(commit)
+                    }),
+                ).await
+            }));
+        }
+        let mut executed = 0;
+        let mut replayed = 0;
+        for task in tasks {
+            match task.await.map_err(|error| invalid(error.to_string()))?.map_err(|_| invalid("v01 idempotency task failed"))? {
+                IdempotencyCommit::Executed { .. } => executed += 1,
+                IdempotencyCommit::Replayed { .. } => replayed += 1,
+                IdempotencyCommit::Conflict { .. } => return Err(invalid("unexpected conflict")),
+            }
+        }
+        assert_eq!((executed, replayed), (1, 31));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        let counts = store.counts().await?;
+        assert_eq!((counts.jobs, counts.outbox, counts.idempotency_records, counts.audit), (1, 1, 1, 32));
+        Ok(())
+    }
+
 }
