@@ -4,7 +4,16 @@
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{error::Error, io, sync::Arc};
+use std::{
+    env,
+    error::Error,
+    io,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
+    time::{SystemTime, UNIX_EPOCH},
+};
 use tokio::sync::Mutex;
 use tokio_postgres::{Client, NoTls, Row, Transaction};
 use uuid::Uuid;
@@ -375,6 +384,203 @@ impl PostgresAdapter {
             )
             .await?;
         Ok(row.get(0))
+    }
+
+    async fn commit_v01_final(
+        &self,
+        record: &FinalAuditRecord,
+        effect: Option<&DurableEffect>,
+    ) -> StorageResult<String> {
+        if effect.is_some() {
+            return Err(invalid("durable_job_effect_requires_idempotency_reservation"));
+        }
+        let event = v01_audit_event(record);
+        let mut client = self.client.lock().await;
+        let tx = client.transaction().await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
+        self.insert_v01_audit_tx(&tx, &event).await?;
+        let committed_at: String = tx
+            .query_one("SELECT clock_timestamp()::text", &[])
+            .await?
+            .get(0);
+        tx.commit().await?;
+        Ok(committed_at)
+    }
+
+    async fn execute_v01_idempotent(
+        &self,
+        scope: &IdempotencyScope,
+        replay_record: &FinalAuditRecord,
+        conflict_record: &FinalAuditRecord,
+        execute: Box<dyn FnOnce() -> Result<LifecycleCommit, ()> + Send + 'static>,
+    ) -> StorageResult<IdempotencyCommit> {
+        validate_text(&scope.tenant_id, "tenant_id")?;
+        validate_text(&scope.operation_id, "operation_id")?;
+        validate_text(&scope.key, "idempotency_key")?;
+        if scope.request_hash.len() != 64
+            || !scope.request_hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err(invalid("invalid_idempotency_request_hash"));
+        }
+
+        let reservations = self.table("e002_idempotency_reservations");
+        let results = self.table("e002_v01_idempotency_results");
+        let mut client = self.client.lock().await;
+        let tx = client.transaction().await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
+        let reserved = tx
+            .execute(
+                &format!(
+                    "INSERT INTO {reservations} (tenant_id,operation_id,idempotency_key,request_hash) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING"
+                ),
+                &[&scope.tenant_id, &scope.operation_id, &scope.key, &scope.request_hash],
+            )
+            .await?;
+
+        if reserved == 0 {
+            let row = tx
+                .query_opt(
+                    &format!(
+                        "SELECT request_hash,response_status,response_body_json FROM {results} WHERE tenant_id=$1 AND operation_id=$2 AND idempotency_key=$3"
+                    ),
+                    &[&scope.tenant_id, &scope.operation_id, &scope.key],
+                )
+                .await?
+                .ok_or_else(|| invalid("idempotency_reservation_without_v01_result"))?;
+            let prior_hash: String = row.get(0);
+            let prior_status: i32 = row.get(1);
+            let prior_body: String = row.get(2);
+            let committed_at: String = tx
+                .query_one("SELECT clock_timestamp()::text", &[])
+                .await?
+                .get(0);
+            if prior_hash == scope.request_hash {
+                let mut record = replay_record.clone();
+                record.http_status = u16::try_from(prior_status)
+                    .map_err(|_| invalid("stored_idempotency_status_invalid"))?;
+                let state = record.state.clone();
+                let body: Value = serde_json::from_str(&prior_body)?;
+                self.insert_v01_audit_tx(&tx, &v01_audit_event(&record)).await?;
+                tx.commit().await?;
+                return Ok(IdempotencyCommit::Replayed {
+                    status: record.http_status,
+                    body,
+                    state,
+                    committed_at,
+                });
+            }
+
+            let record = conflict_record.clone();
+            let state = record.state.clone();
+            self.insert_v01_audit_tx(&tx, &v01_audit_event(&record)).await?;
+            tx.commit().await?;
+            return Ok(IdempotencyCommit::Conflict {
+                state,
+                committed_at,
+            });
+        }
+
+        self.fault("after_reservation")?;
+        let committed = execute().map_err(|_| invalid("v01_handler_execution_failed"))?;
+        if committed.status < 100
+            || committed.status > 599
+            || committed.record.http_status != committed.status
+            || committed.record.state.tenant_id.as_deref() != Some(scope.tenant_id.as_str())
+        {
+            return Err(invalid("v01_lifecycle_commit_scope_or_status_mismatch"));
+        }
+
+        if let Some(effect) = committed.effect.as_ref() {
+            match effect {
+                DurableEffect::JobAdmission {
+                    tenant_id,
+                    operation_id,
+                    idempotency_key,
+                    payload,
+                } => {
+                    if tenant_id != &scope.tenant_id
+                        || operation_id != &scope.operation_id
+                        || idempotency_key != &scope.key
+                    {
+                        return Err(invalid("v01_job_effect_idempotency_scope_mismatch"));
+                    }
+                    let payload_json = encode_json(payload)?;
+                    let outbox_payload = json!({
+                        "topic": operation_id,
+                        "payload": payload,
+                    });
+                    let outbox_json = encode_json(&outbox_payload)?;
+                    let job_id = Uuid::new_v4().to_string();
+                    let event_id = Uuid::new_v4().to_string();
+                    let now = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map_err(|_| invalid("system_clock_before_epoch"))?
+                        .as_millis() as i64;
+                    tx.execute(
+                        &format!(
+                            "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,$2,$3,$4,'queued',$5)",
+                            self.table("e002_jobs")
+                        ),
+                        &[&job_id, &scope.tenant_id, &scope.operation_id, &payload_json, &now],
+                    )
+                    .await?;
+                    self.fault("after_job")?;
+                    tx.execute(
+                        &format!(
+                            "INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,$2,$3,$4::text::uuid,$5,$6)",
+                            self.table("e002_outbox")
+                        ),
+                        &[&event_id, &scope.tenant_id, &scope.operation_id, &job_id, &outbox_json, &now],
+                    )
+                    .await?;
+                    self.fault("after_outbox")?;
+                    let outcome_json = encode_json(&json!({"job_id":job_id,"state":"queued"}))?;
+                    tx.execute(
+                        &format!(
+                            "INSERT INTO {} (tenant_id,operation_id,idempotency_key,request_hash,job_id,outcome_json) VALUES ($1,$2,$3,$4,$5::text::uuid,$6)",
+                            self.table("e002_idempotency_records")
+                        ),
+                        &[&scope.tenant_id, &scope.operation_id, &scope.key, &scope.request_hash, &job_id, &outcome_json],
+                    )
+                    .await?;
+                    self.fault("after_idempotency")?;
+                }
+            }
+        }
+
+        let response_body_json = encode_json(&committed.body)?;
+        tx.execute(
+            &format!(
+                "INSERT INTO {results} (tenant_id,operation_id,idempotency_key,request_hash,response_status,response_body_json) VALUES ($1,$2,$3,$4,$5,$6)"
+            ),
+            &[
+                &scope.tenant_id,
+                &scope.operation_id,
+                &scope.key,
+                &scope.request_hash,
+                &(committed.status as i32),
+                &response_body_json,
+            ],
+        )
+        .await?;
+        self.insert_v01_audit_tx(&tx, &v01_audit_event(&committed.record))
+            .await?;
+        self.fault("after_v01_audit")?;
+        let committed_at: String = tx
+            .query_one("SELECT clock_timestamp()::text", &[])
+            .await?
+            .get(0);
+        let state = committed.record.state.clone();
+        let status = committed.status;
+        let body = committed.body;
+        tx.commit().await?;
+        self.fault("after_commit")?;
+        Ok(IdempotencyCommit::Executed {
+            status,
+            body,
+            state,
+            committed_at,
+        })
     }
 
     pub async fn append_v01_audit(&self, event: V01AuditEvent) -> StorageResult<i64> {
