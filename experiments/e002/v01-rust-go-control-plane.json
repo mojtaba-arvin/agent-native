@@ -1234,6 +1234,8 @@
     {
       "name": "e002_v01_audit",
       "required_columns": [
+        "sequence BIGSERIAL PRIMARY KEY",
+        "schema_version SMALLINT NOT NULL DEFAULT 1 CHECK(schema_version = 1)",
         "request_id UUID NOT NULL UNIQUE",
         "principal_id TEXT NULL",
         "tenant_id TEXT NULL",
