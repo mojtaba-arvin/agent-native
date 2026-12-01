@@ -2,9 +2,10 @@
 """Run Python research tests without misclassifying native Go/Rust tests.
 
 Each test root runs in a fresh interpreter. If the repository has an installable
-src/agent_native package, preload that package before unittest discovery adds a
-test directory to sys.path. This prevents a same-named prototype module (for
-example experiments/e001/prototype/agent_native.py) from shadowing the package.
+src/agent_native package, install it editable (without dependencies) so isolated
+subprocesses can import it, then preload it before unittest discovery adds a test
+directory to sys.path. This prevents a same-named prototype module (for example
+experiments/e001/prototype/agent_native.py) from shadowing the package.
 """
 from __future__ import annotations
 
@@ -74,12 +75,33 @@ def classify_changed_paths(paths: list[str]) -> tuple[list[str], list[str]]:
 
 
 def run(context_path: Path, repository_root: Path = Path.cwd()) -> int:
+    repository_root = repository_root.resolve()
     context = json.loads(context_path.read_text(encoding="utf-8"))
     roots, native = classify_changed_paths(context.get("changed_paths", []))
     if native:
         print("Native-language files are covered by the repository's native build/test workflows:")
         for value in native:
             print(f"  {value}")
+
+    package_root = repository_root / "src" / "agent_native"
+    if package_root.is_dir() and (repository_root / "pyproject.toml").is_file():
+        installed = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "install",
+                "--disable-pip-version-check",
+                "--no-deps",
+                "-e",
+                str(repository_root),
+            ],
+            check=False,
+            cwd=repository_root,
+        )
+        if installed.returncode:
+            return installed.returncode
+
     result = 0
     for root in roots:
         completed = subprocess.run(
@@ -87,7 +109,7 @@ def run(context_path: Path, repository_root: Path = Path.cwd()) -> int:
                 sys.executable,
                 "-c",
                 _BOOTSTRAP,
-                str(repository_root.resolve()),
+                str(repository_root),
                 root,
             ],
             check=False,
