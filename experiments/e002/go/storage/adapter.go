@@ -77,6 +77,13 @@ type ItemCreateRequest struct {
 	AuditEvent AuditEvent
 }
 
+type IdempotentItemCreateRequest struct {
+	TenantID       string
+	Name           string
+	IdempotencyKey string
+	AuditEvent     AuditEvent
+}
+
 type ResourceReadResult struct {
 	Status        string `json:"status"`
 	Item          *Item  `json:"item,omitempty"`
@@ -99,6 +106,7 @@ type OutboxEvent struct {
 
 type RecoveryCounts struct {
 	Jobs            int64 `json:"jobs"`
+	ItemIdempotency int64 `json:"item_idempotency"`
 	StopCommands    int64 `json:"stop_commands"`
 	StopAcks        int64 `json:"stop_acks"`
 	CancellationKeys int64 `json:"cancellation_keys"`
@@ -124,6 +132,7 @@ type Adapter interface {
 	AppendAudit(context.Context, AuditEvent) (int64, error)
 	AdmitJob(context.Context, AdmissionRequest) (AdmissionResult, error)
 	CreateItem(context.Context, ItemCreateRequest) (*Item, int64, error)
+	CreateItemIdempotent(context.Context, IdempotentItemCreateRequest) (*Item, int64, error)
 	LookupIdempotency(context.Context, string, string, string) (*IdempotencyRecord, error)
 	ReadJob(context.Context, string) (*Job, error)
 	ReadItemForTenant(context.Context, string, string, AuditEvent) (ResourceReadResult, error)
