@@ -1001,6 +1001,100 @@ mod tests {
         assert_eq!(missing_status, 404, "{missing_raw}");
     }
 
+
+    #[tokio::test]
+    async fn http_cancel_rolls_back_target_command_outbox_and_audit_at_fault_points() {
+        let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").expect("PostgreSQL DSN");
+        for (index, fault_point) in [
+            "after_cancellation_target_update",
+            "after_cancellation_command_job",
+            "after_cancellation_outbox",
+            "after_v01_audit",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let schema = format!("e002_v01_http_cancel_fault_{index}");
+            let target = (*fault_point).to_owned();
+            let store = Arc::new(
+                V01PostgresStore::connect_with_fault_hook(&dsn, &schema, move |stage| {
+                    stage == target.as_str()
+                })
+                .await
+                .unwrap(),
+            );
+            store.reset_for_testing().await.unwrap();
+            let dependencies = Arc::new(V01HttpDependencies {
+                resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+                authorizer: Arc::new(V01CapabilityAuthorizer),
+                validator: Arc::new(V01RequestValidator),
+                handler: Arc::new(V01CommandHandler),
+                store: store.clone(),
+            });
+            let expiry = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs() as i64
+                + 3600;
+            let submit_token = signed_test_bearer_for(
+                expiry, "jobs.submit", "principal-a", "tenant-a", "/items/rebuild",
+            );
+            let cancel_token = signed_test_bearer_for(
+                expiry, "jobs.cancel", "principal-a", "tenant-a", "/jobs",
+            );
+            let (create_status, create_raw) = request_status_to(
+                Arc::clone(&dependencies),
+                "POST",
+                "/items/rebuild",
+                Some(&submit_token),
+                Some("cancel-fault-create"),
+                "{}",
+            )
+            .await;
+            assert_eq!(create_status, 202, "{create_raw}");
+            let create_body: Value =
+                serde_json::from_str(create_raw.split("\\r\\n\\r\\n").last().unwrap())
+                    .unwrap();
+            let job_id = create_body["data"]
+                .get("id")
+                .or_else(|| create_body["data"].get("job_id"))
+                .and_then(Value::as_str)
+                .unwrap()
+                .to_owned();
+
+            let cancel_path = format!("/jobs/{job_id}/cancel");
+            let (cancel_status, cancel_raw) = request_status_to(
+                dependencies,
+                "POST",
+                &cancel_path,
+                Some(&cancel_token),
+                None,
+                "{}",
+            )
+            .await;
+            assert_eq!(cancel_status, 500, "{fault_point}: {cancel_raw}");
+            let cancel_body: Value =
+                serde_json::from_str(cancel_raw.split("\\r\\n\\r\\n").last().unwrap())
+                    .unwrap();
+            assert_eq!(cancel_body["error"]["code"], "AUDIT_UNAVAILABLE");
+            assert_eq!(
+                store.job_state_for_testing("tenant-a", &job_id).await.unwrap(),
+                Some("queued".to_owned()),
+                "fault point {fault_point} must roll back target state"
+            );
+            let counts = store.counts().await.unwrap();
+            assert_eq!((counts.jobs, counts.outbox, counts.audit), (1, 1, 1));
+            assert_eq!(
+                (
+                    counts.idempotency_records,
+                    counts.idempotency_reservations,
+                    counts.idempotency_results,
+                ),
+                (1, 1, 1)
+            );
+        }
+    }
+
     #[tokio::test]
     async fn http_tenant_mismatch_returns_403_before_cancel_handler() {
         let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").unwrap();
