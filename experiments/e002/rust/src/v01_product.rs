@@ -271,11 +271,45 @@ mod tests {
                 assert_eq!(idempotency_key, "request-key");
                 assert_eq!(payload, json!({"name":"lamp"}));
             }
+            DurableEffect::JobCancellation { .. } => panic!("unexpected cancellation effect"),
         }
         assert_eq!(
             handler.execute("/items", &BTreeMap::new(), &principal, None, json!({"name":"lamp"})),
             Err("idempotency_key_required")
         );
+    }
+
+    #[test]
+    fn cancellation_handler_returns_target_effect_without_idempotency_key() {
+        let handler = V01CommandHandler;
+        let principal = principal(i64::MAX, "jobs.cancel", "/jobs");
+        let mut path_parameters = BTreeMap::new();
+        path_parameters.insert(
+            "id".to_owned(),
+            "550e8400-e29b-41d4-a716-446655440000".to_owned(),
+        );
+        let result = handler.execute(
+            "/jobs/{id}/cancel",
+            &path_parameters,
+            &principal,
+            None,
+            json!({}),
+        ).unwrap();
+        assert_eq!(result.status, 200);
+        assert_eq!(
+            result.data,
+            json!({
+                "id": "550e8400-e29b-41d4-a716-446655440000",
+                "state": "cancellation_requested",
+            })
+        );
+        match result.durable_effect.unwrap() {
+            DurableEffect::JobCancellation { tenant_id, target_job_id } => {
+                assert_eq!(tenant_id, "tenant-a");
+                assert_eq!(target_job_id, "550e8400-e29b-41d4-a716-446655440000");
+            }
+            DurableEffect::JobAdmission { .. } => panic!("cancellation must not enqueue a generic admission"),
+        }
     }
 }
 
