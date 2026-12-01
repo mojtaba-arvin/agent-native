@@ -206,10 +206,30 @@ impl AuthenticatedWorkerAdapter {
         loop {
             match timeout(renew_interval, handle.wait_terminated(generation)).await {
                 Ok(Ok(true)) => break,
-                Ok(Ok(false)) | Err(_) => {
+                Ok(Ok(false)) => {
+                    // Avoid a hot loop when an executor can only report
+                    // "not yet terminated" rather than awaiting completion.
+                    sleep(renew_interval).await;
                     let renewed = self.store.renew_stop_lease(
-                        &event.event_id, &principal.tenant_id, &principal.principal_id,
-                        event.lease_token, self.lease_millis, now_millis()?,
+                        &event.event_id,
+                        &principal.tenant_id,
+                        &principal.principal_id,
+                        event.lease_token,
+                        self.lease_millis,
+                        now_millis()?,
+                    ).await.map_err(|error| WorkerError::Storage(error.to_string()))?;
+                    if !renewed {
+                        return Ok(false);
+                    }
+                }
+                Err(_) => {
+                    let renewed = self.store.renew_stop_lease(
+                        &event.event_id,
+                        &principal.tenant_id,
+                        &principal.principal_id,
+                        event.lease_token,
+                        self.lease_millis,
+                        now_millis()?,
                     ).await.map_err(|error| WorkerError::Storage(error.to_string()))?;
                     if !renewed {
                         return Ok(false);
