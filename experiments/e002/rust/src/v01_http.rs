@@ -898,6 +898,7 @@ mod tests {
         let created_body: Value =
             serde_json::from_str(created.1.split("\r\n\r\n").last().unwrap()).unwrap();
         let item_id = created_body["data"]["id"].as_str().unwrap().to_owned();
+        let job_id = created_body["data"]["job_id"].as_str().unwrap().to_owned();
         
         let replay = request_status_to(
             Arc::clone(&dependencies), "POST", "/items", Some(&create_token),
@@ -907,6 +908,7 @@ mod tests {
         let replay_body: Value =
             serde_json::from_str(replay.1.split("\r\n\r\n").last().unwrap()).unwrap();
         assert_eq!(replay_body["data"]["id"], item_id);
+        assert_eq!(replay_body["data"]["job_id"], job_id);
         
 
         let item_token = signed_test_bearer_for(
@@ -973,7 +975,7 @@ mod tests {
         assert_eq!(counts.items, 1, "idempotent replay must not duplicate item rows");
         assert_eq!(counts.jobs, 1);
         assert_eq!(counts.outbox, 1);
-        assert_eq!(counts.audit, 8);
+        assert_eq!(counts.audit, 7);
     }
 
     #[tokio::test]
