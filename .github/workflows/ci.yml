@@ -362,22 +362,22 @@ jobs:
             --require-test v01_worker_stop_ack_is_tenant_scoped_atomic_and_idempotent \
             --require-test v01_worker_stop_ack_rejects_stale_tenant_and_job_without_mutation \
             --require-test v01_worker_stop_ack_crash_rolls_back_and_retries_after_lease_expiry \
-            --require-test test_atomic_admission_and_engine_durability_metadata \
-            --require-test test_failure_after_each_precommit_write_rolls_back_all_records \
+            --require-test reference.test_atomic_admission_and_engine_durability_metadata \
+            --require-test reference.test_failure_after_each_precommit_write_rolls_back_all_records \
+            --require-test reference.test_sigkill_after_commit_before_response_reconciles \
+            --require-test reference.test_same_key_replay_conflict_and_tenant_operation_scope \
+            --require-test reference.test_outbox_lease_expiry_fences_stale_acknowledgement \
+            --require-test cross_engine.test_process_crash_after_commit_reconciles_identically_on_both_engines \
+            --require-test cross_engine.test_precommit_faults_have_identical_atomic_rollback_on_both_engines \
+            --require-test cross_engine.test_identical_generated_traces_have_identical_sqlite_and_postgres_outcomes \
+            --require-test cross_engine.test_canonical_request_hashes_match_across_engines \
+            --require-test cross_engine.test_append_audit_sequence_is_monotonic_after_reopen_on_both_engines \
+            --require-test production.test_catalog_postgres_matches_reference_trace \
+            --require-test production.test_inventory_postgres_matches_reference_trace \
+            --require-test production.test_mutation_commits_data_audit_and_outbox_atomically \
+            --require-test production.test_mutation_failure_rolls_back_data_audit_and_outbox \
             --require-test test_sigkill_after_commit_before_response_reconciles \
-            --require-test test_same_key_replay_conflict_and_tenant_operation_scope \
-            --require-test test_outbox_lease_expiry_fences_stale_acknowledgement \
-            --require-test test_process_crash_after_commit_reconciles_identically_on_both_engines \
-            --require-test test_precommit_faults_have_identical_atomic_rollback_on_both_engines \
-            --require-test test_identical_generated_traces_have_identical_sqlite_and_postgres_outcomes \
-            --require-test test_canonical_request_hashes_match_across_engines \
-            --require-test test_append_audit_sequence_is_monotonic_after_reopen_on_both_engines \
-            --require-test test_catalog_postgres_matches_reference_trace \
-            --require-test test_inventory_postgres_matches_reference_trace \
-            --require-test test_mutation_commits_data_audit_and_outbox_atomically \
-            --require-test test_mutation_failure_rolls_back_data_audit_and_outbox \
-            --require-test test_sigkill_after_commit_before_response_reconciles \
-            --require-test test_ir_derived_minimum_rejects_negative_inventory_mutations
+            --require-test production.test_ir_derived_minimum_rejects_negative_inventory_mutations
       - name: Upload E-002 lifecycle evidence
         if: always()
         uses: actions/upload-artifact@v4
