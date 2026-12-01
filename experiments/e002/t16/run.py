@@ -51,8 +51,9 @@ _BEARER_CREDENTIAL = re.compile(r"(?i)(\bBearer\s+)[A-Za-z0-9._~+/-]+=*")
 
 def redact_text(value: str) -> str:
     """Remove credentials from command diagnostics and untrusted process output."""
-    # Recognize URL values before generic secret assignments so DSN labels
-    # retain the more specific, non-sensitive database placeholder.
+    # Handle labeled DSNs separately so the generic secret assignment rule
+    # cannot downgrade the more specific database placeholder.
+    value = _DATABASE_DSN_ASSIGNMENT.sub(r"\1[REDACTED_DATABASE_URL]", value)
     value = _DATABASE_URL.sub("[REDACTED_DATABASE_URL]", value)
     value = _SECRET_ASSIGNMENT.sub(r"\1[REDACTED]", value)
     return _BEARER_CREDENTIAL.sub(r"\1[REDACTED]", value)
