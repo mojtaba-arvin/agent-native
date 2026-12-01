@@ -3964,5 +3964,4 @@ mod tests {
         assert_eq!((final_counts.audit, final_counts.worker_stop_acks), (2, 1));
         Ok(())
     }
-
 }
