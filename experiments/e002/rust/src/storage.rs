@@ -3721,6 +3721,10 @@ mod tests {
         store
             .consume_cancellation_commands("cancel-worker", 10, 30_000, now + 1)
             .await?;
+        let other_tenant_events = store
+            .claim_worker_stop_commands("tenant-b", "worker-b", 10, 30_000, now + 2)
+            .await?;
+        assert!(other_tenant_events.is_empty());
         let event = store
             .claim_worker_stop_commands("tenant-a", "worker-a", 10, 30_000, now + 2)
             .await?
