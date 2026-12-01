@@ -675,32 +675,32 @@ mod tests {
         let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
         let token = signed_test_bearer_for(
             expiry,
-            "items.create",
+            "jobs.submit",
             "principal-a",
             "tenant-a",
-            "/items",
+            "/items/rebuild",
         );
         let first = request_status_to(
             Arc::clone(&dependencies),
             "POST",
-            "/items",
+            "/items/rebuild",
             Some(&token),
             Some("http-pg-replay-1"),
-            r#"{"name":"lamp"}"#,
+            "{}",
         ).await;
         let replay = request_status_to(
             dependencies,
             "POST",
-            "/items",
+            "/items/rebuild",
             Some(&token),
             Some("http-pg-replay-1"),
-            r#"{"name":"lamp"}"#,
+            "{}",
         ).await;
         assert_eq!(first.0, 202, "{}", first.1);
         assert_eq!(replay.0, 202, "{}", replay.1);
         let first_body: Value = serde_json::from_str(first.1.split("\r\n\r\n").last().unwrap()).unwrap();
         let replay_body: Value = serde_json::from_str(replay.1.split("\r\n\r\n").last().unwrap()).unwrap();
-        assert_eq!(first_body["data"]["job_id"], replay_body["data"]["job_id"]);
+        assert_eq!(first_body["data"]["id"], replay_body["data"]["id"]);
         assert_eq!(first_body["data"]["state"], "queued");
         let counts = store.counts().await.unwrap();
         assert_eq!((counts.jobs, counts.outbox, counts.idempotency_records), (1, 1, 1));
@@ -767,22 +767,22 @@ mod tests {
         let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
         let tenant_b_token = signed_test_bearer_for(
             expiry,
-            "items.create",
+            "jobs.submit",
             "principal-b",
             "tenant-b",
-            "/items",
+            "/items/rebuild",
         );
         let (create_status, create_raw) = request_status_to(
             Arc::clone(&dependencies),
             "POST",
-            "/items",
+            "/items/rebuild",
             Some(&tenant_b_token),
             Some("tenant-b-create-1"),
-            r#"{"name":"lamp"}"#,
+            "{}",
         ).await;
         assert_eq!(create_status, 202, "{create_raw}");
         let create_body: Value = serde_json::from_str(create_raw.split("\r\n\r\n").last().unwrap()).unwrap();
-        let job_id = create_body["data"]["job_id"].as_str().unwrap();
+        let job_id = create_body["data"]["id"].as_str().unwrap();
 
         let tenant_a_token = signed_test_bearer_for(
             expiry,
@@ -860,7 +860,7 @@ mod tests {
             dependencies, "POST", "/items", Some(&token),
             Some("item-rollback-retry-1"), r#"{"name":"lamp","description":"desk lamp"}"#,
         ).await;
-        assert_eq!(retried.0, 202, "{}", retried.1);
+        assert_eq!(retried.0, 201, "{}", retried.1);
         let committed = restarted.counts().await.unwrap();
         assert_eq!(committed.items, 1);
         assert_eq!(committed.jobs, 1);
@@ -894,20 +894,20 @@ mod tests {
             Arc::clone(&dependencies), "POST", "/items", Some(&create_token),
             Some("read-model-create-1"), r#"{"name":"lamp","description":"desk lamp"}"#,
         ).await;
-        assert_eq!(created.0, 202, "{}", created.1);
+        assert_eq!(created.0, 201, "{}", created.1);
         let created_body: Value =
             serde_json::from_str(created.1.split("\r\n\r\n").last().unwrap()).unwrap();
-        let item_id = created_body["data"]["item_id"].as_str().unwrap().to_owned();
-        let job_id = created_body["data"]["job_id"].as_str().unwrap().to_owned();
+        let item_id = created_body["data"]["id"].as_str().unwrap().to_owned();
+        
         let replay = request_status_to(
             Arc::clone(&dependencies), "POST", "/items", Some(&create_token),
             Some("read-model-create-1"), r#"{"name":"lamp","description":"desk lamp"}"#,
         ).await;
-        assert_eq!(replay.0, 202, "{}", replay.1);
+        assert_eq!(replay.0, 201, "{}", replay.1);
         let replay_body: Value =
             serde_json::from_str(replay.1.split("\r\n\r\n").last().unwrap()).unwrap();
-        assert_eq!(replay_body["data"]["item_id"], item_id);
-        assert_eq!(replay_body["data"]["job_id"], job_id);
+        assert_eq!(replay_body["data"]["id"], item_id);
+        
 
         let item_token = signed_test_bearer_for(
             expiry, "items.read", "principal-a", "tenant-a", "/items",
@@ -928,6 +928,18 @@ mod tests {
             Some(&item_token), None, "",
         ).await;
         assert_eq!(by_name.0, 200, "{}", by_name.1);
+
+        let submit_token = signed_test_bearer_for(
+            expiry, "jobs.submit", "principal-a", "tenant-a", "/items/rebuild",
+        );
+        let submitted = request_status_to(
+            Arc::clone(&dependencies), "POST", "/items/rebuild", Some(&submit_token),
+            Some("read-model-job-1"), "{}",
+        ).await;
+        assert_eq!(submitted.0, 202, "{}", submitted.1);
+        let submitted_body: Value =
+            serde_json::from_str(submitted.1.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
+        let job_id = submitted_body["data"]["id"].as_str().unwrap().to_owned();
 
         let job_token = signed_test_bearer_for(
             expiry, "jobs.read", "principal-a", "tenant-a", "/jobs",
@@ -961,7 +973,7 @@ mod tests {
         assert_eq!(counts.items, 1, "idempotent replay must not duplicate item rows");
         assert_eq!(counts.jobs, 1);
         assert_eq!(counts.outbox, 1);
-        assert_eq!(counts.audit, 7);
+        assert_eq!(counts.audit, 8);
     }
 
     #[tokio::test]
