@@ -11,6 +11,9 @@ pub mod v01_http;
 pub mod v01_identity;
 pub mod v01_product;
 
+#[cfg(test)]
+pub(crate) mod lifecycle_evidence;
+
 use std::{convert::Infallible, sync::Arc, time::Duration};
 
 use bytes::Bytes;
