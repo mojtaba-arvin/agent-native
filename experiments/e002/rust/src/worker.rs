@@ -445,6 +445,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn timeout_or_worker_task_shutdown_never_acknowledges_unconfirmed_stop() {
+        let store = Arc::new(TestStore::new(vec![stop_event()]));
+        let registry = Arc::new(InMemoryExecutionRegistry::default());
+        let handle = Arc::new(TestHandle {
+            wait_calls: AtomicUsize::new(0),
+            terminate_after: usize::MAX,
+            stop_requested: AtomicUsize::new(0),
+        });
+        registry.register(
+            "tenant-a".to_owned(),
+            "00000000-0000-4000-8000-000000000003".to_owned(),
+            7,
+            handle,
+        ).unwrap();
+        let worker = adapter(store.clone(), registry);
+        let result = timeout(Duration::from_millis(50), worker.poll_once("Bearer worker-token")).await;
+        assert!(result.is_err(), "non-terminating execution unexpectedly completed");
+        assert!(store.acknowledgements.lock().await.is_empty(), "worker acknowledged without terminal confirmation");
+    }
+
+    #[tokio::test]
     async fn missing_execution_handle_defers_without_false_acknowledgement() {
         let store=Arc::new(TestStore::new(vec![stop_event()]));
         let registry=Arc::new(InMemoryExecutionRegistry::default());
