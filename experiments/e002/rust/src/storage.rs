@@ -698,6 +698,9 @@ impl PostgresAdapter {
                         data.insert("state".to_owned(), Value::String("queued".to_owned()));
                     }
                 }
+                DurableEffect::JobCancellation { .. } => {
+                    return Err(invalid("job_cancellation_must_not_use_idempotency_reservation"));
+                }
             }
         }
 
