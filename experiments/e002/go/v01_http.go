@@ -290,7 +290,7 @@ func (s *v01Service) handle(w http.ResponseWriter, r *http.Request, route v01Rou
 	if parseError != "" {
 		status := http.StatusBadRequest
 		if parseError == "BODY_TOO_LARGE" {
-			status = http.StatusRequestEntityTooLarge
+			status = http.StatusBadRequest
 		}
 		s.finish(w, r, requestID, traceID, route, "", "deny", "PARSE_REJECTED", status, parseError, nil, map[string]any{"stage":"bounded_parse"})
 		return
@@ -423,7 +423,7 @@ func (s *v01Service) handle(w http.ResponseWriter, r *http.Request, route v01Rou
 			writeV01Response(w,http.StatusNotFound,requestID,traceID,"NOT_FOUND",nil)
 			return
 		}
-		writeV01Response(w,http.StatusOK,requestID,traceID,"",map[string]any{"id":result.Job.JobID,"state":result.Job.State,"cancellation_generation":result.Job.CancellationGeneration})
+		writeV01Response(w,http.StatusOK,requestID,traceID,"",map[string]any{"id":result.Job.JobID,"state":result.Job.State})
 	case "/jobs/{id}/cancel":
 		result, cancelErr := s.store.RequestCancellation(r.Context(),storage.CancellationRequest{
 			TenantID:principal.tenantID,JobID:route.path["id"],IdempotencyKey:"cancel-"+route.path["id"],AuditEvent:event,
@@ -440,7 +440,7 @@ func (s *v01Service) handle(w http.ResponseWriter, r *http.Request, route v01Rou
 		if state == "requested" || state == "already_requested" {
 			state = "cancellation_requested"
 		}
-		writeV01Response(w,http.StatusOK,requestID,traceID,"",map[string]any{"id":result.JobID,"state":state,"cancellation_generation":result.CancellationGeneration})
+		writeV01Response(w,http.StatusOK,requestID,traceID,"",map[string]any{"id":result.JobID,"state":state})
 	default:
 		writeV01Response(w,http.StatusNotFound,requestID,traceID,"NOT_FOUND",nil)
 	}
