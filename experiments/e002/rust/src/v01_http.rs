@@ -574,9 +574,13 @@ mod tests {
         let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
         let auth = authorization.map(|value| format!("Authorization: {value}\r\n")).unwrap_or_default();
         let idempotency = idempotency_key.map(|value| format!("Idempotency-Key: {value}\r\n")).unwrap_or_default();
+        let body_headers = if method == "GET" || method == "HEAD" {
+            String::new()
+        } else {
+            format!("Content-Type: application/json\r\nContent-Length: {}\r\n", body.len())
+        };
         let request = format!(
-            "{method} {path} HTTP/1.1\r\nHost: localhost\r\n{auth}{idempotency}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-            body.len(),
+            "{method} {path} HTTP/1.1\r\nHost: localhost\r\n{auth}{idempotency}{body_headers}Connection: close\r\n\r\n{}",
             body,
         );
         stream.write_all(request.as_bytes()).await.unwrap();
@@ -804,6 +808,80 @@ mod tests {
         assert_eq!((counts.jobs, counts.outbox, counts.idempotency_records), (1, 1, 1));
         assert_eq!((counts.idempotency_reservations, counts.idempotency_results), (1, 1));
         assert_eq!(counts.audit, 2);
+    }
+
+    #[tokio::test]
+    async fn http_postgres_item_and_job_read_models_are_tenant_scoped() {
+        let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").unwrap();
+        let store = Arc::new(
+            V01PostgresStore::connect_with_schema(&dsn, "e002_v01_http_read_models", 4)
+                .await
+                .unwrap(),
+        );
+        store.reset_for_testing().await.unwrap();
+        let dependencies = Arc::new(V01HttpDependencies {
+            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+            authorizer: Arc::new(V01CapabilityAuthorizer),
+            validator: Arc::new(V01RequestValidator),
+            handler: Arc::new(V01CommandHandler),
+            store: store.clone(),
+        });
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
+        let create_token = signed_test_bearer_for(
+            expiry, "items.create", "principal-a", "tenant-a", "/items",
+        );
+        let created = request_status_to(
+            Arc::clone(&dependencies), "POST", "/items", Some(&create_token),
+            Some("read-model-create-1"), r#"{"name":"lamp","description":"desk lamp"}"#,
+        ).await;
+        assert_eq!(created.0, 202, "{}", created.1);
+        let created_body: Value =
+            serde_json::from_str(created.1.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
+        let item_id = created_body["data"]["item_id"].as_str().unwrap().to_owned();
+        let job_id = created_body["data"]["job_id"].as_str().unwrap().to_owned();
+
+        let item_token = signed_test_bearer_for(
+            expiry, "items.read", "principal-a", "tenant-a", "/items",
+        );
+        let by_id = request_status_to(
+            Arc::clone(&dependencies), "GET", &format!("/items/{item_id}"),
+            Some(&item_token), None, "",
+        ).await;
+        assert_eq!(by_id.0, 200, "{}", by_id.1);
+        let item_body: Value =
+            serde_json::from_str(by_id.1.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
+        assert_eq!(item_body["data"]["id"], item_id);
+        assert_eq!(item_body["data"]["name"], "lamp");
+        assert_eq!(item_body["data"]["description"], "desk lamp");
+
+        let by_name = request_status_to(
+            Arc::clone(&dependencies), "GET", "/items/by-name/lamp",
+            Some(&item_token), None, "",
+        ).await;
+        assert_eq!(by_name.0, 200, "{}", by_name.1);
+
+        let job_token = signed_test_bearer_for(
+            expiry, "jobs.read", "principal-a", "tenant-a", "/jobs",
+        );
+        let job = request_status_to(
+            Arc::clone(&dependencies), "GET", &format!("/jobs/{job_id}"),
+            Some(&job_token), None, "",
+        ).await;
+        assert_eq!(job.0, 200, "{}", job.1);
+        let job_body: Value =
+            serde_json::from_str(job.1.split("\\r\\n\\r\\n").last().unwrap()).unwrap();
+        assert_eq!(job_body["data"]["id"], job_id);
+        assert_eq!(job_body["data"]["state"], "queued");
+
+        let tenant_b_token = signed_test_bearer_for(
+            expiry, "items.read", "principal-b", "tenant-b", "/items",
+        );
+        let cross_tenant = request_status_to(
+            dependencies, "GET", &format!("/items/{item_id}"),
+            Some(&tenant_b_token), None, "",
+        ).await;
+        assert_eq!(cross_tenant.0, 403, "{}", cross_tenant.1);
+        assert_eq!(store.counts().await.unwrap().audit, 5);
     }
 
     #[tokio::test]
