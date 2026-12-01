@@ -8,6 +8,23 @@ import (
 	"fmt"
 )
 
+func invalid(code string) error {
+	return fmt.Errorf("%w: %s", ErrInvalid, code)
+}
+
+func setDurable(ctx context.Context, tx *sql.Tx) error {
+	return setDurableCommit(ctx, tx)
+}
+
+func lockIdempotencyScope(ctx context.Context, tx *sql.Tx, scope []byte) error {
+	_, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", string(scope))
+	return err
+}
+
+func insertAuditTx(ctx context.Context, tx *sql.Tx, adapter *PostgresAdapter, event AuditEvent) (int64, error) {
+	return adapter.insertAuditTx(ctx, tx, event)
+}
+
 func (adapter *PostgresAdapter) CreateItemIdempotent(ctx context.Context, request IdempotentItemCreateRequest) (*Item, int64, error) {
 	if err := validateText(request.TenantID, "tenant_id"); err != nil {
 		return nil, 0, err
