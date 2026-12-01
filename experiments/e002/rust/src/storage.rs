@@ -3837,6 +3837,17 @@ mod tests {
             .await?
             .get(0);
         assert!(delivered.is_none());
+        let command_state: String = client
+            .query_one(
+                &format!(
+                    "SELECT state FROM {} WHERE job_id=$1::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&first.job_id],
+            )
+            .await?
+            .get(0);
+        assert_eq!(command_state, "queued");
         drop(client);
 
         let restarted = V01PostgresStore::connect_with_schema(&dsn, schema, 1).await?;
