@@ -9,6 +9,7 @@ pub mod t16_auth;
 pub mod v01;
 pub mod v01_http;
 pub mod v01_identity;
+pub mod v01_product;
 
 use std::{convert::Infallible, sync::Arc, time::Duration};
 

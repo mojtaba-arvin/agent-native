@@ -1,6 +1,16 @@
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{env, net::SocketAddr, sync::Arc, time::Duration};
 
-use agent_native_e002_rust::{handle_with_product, product::ProductConfig, v01_identity::HmacBearerPrincipalResolver, MAX_ACTIVE_WORK};
+use http_body_util::BodyExt;
+
+use agent_native_e002_rust::{
+    handle_with_product,
+    product::ProductConfig,
+    storage::V01PostgresStore,
+    v01_http::{self, V01HttpDependencies},
+    v01_identity::HmacBearerPrincipalResolver,
+    v01_product::{V01CapabilityAuthorizer, V01CommandHandler, V01RequestValidator},
+    MAX_ACTIVE_WORK,
+};
 use hyper::{server::conn::http1, service::service_fn};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::{
@@ -11,6 +21,13 @@ use tokio::{
 };
 
 const MAX_CONNECTIONS: usize = 64;
+
+fn is_v01_path(path: &str) -> bool {
+    path == "/items"
+        || path.starts_with("/items/")
+        || path == "/control/validate-plan"
+        || path.starts_with("/jobs/")
+}
 const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_CONNECTION_LIFETIME: Duration = Duration::from_secs(60);
 
@@ -22,10 +39,28 @@ async fn serve_connection(
     stream: TcpStream,
     work_slots: Arc<Semaphore>,
     product: Option<Arc<ProductConfig>>,
+    v01: Option<Arc<V01HttpDependencies>>,
 ) {
     let io = TokioIo::new(stream);
     let service = service_fn(move |request| {
-        handle_with_product(request, Arc::clone(&work_slots), product.clone())
+        let work_slots = Arc::clone(&work_slots);
+        let product = product.clone();
+        let v01 = v01.clone();
+        async move {
+            let path = request.uri().path().to_owned();
+            let response = if is_v01_path(&path) {
+                if let Some(v01) = v01 {
+                    v01_http::handle(request, v01)
+                        .await
+                        .map(|body| body.map_err(|never| match never {}).boxed())
+                } else {
+                    handle_with_product(request, work_slots, product).await?
+                }
+            } else {
+                handle_with_product(request, work_slots, product).await?
+            };
+            Ok::<_, std::convert::Infallible>(response)
+        }
     });
     let mut builder = http1::Builder::new();
     builder
@@ -49,11 +84,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Validate the v0.1 identity signing key before opening the listening socket.
     // Missing or malformed credentials are deployment configuration failures,
     // never a reason to start an unauthenticated service.
-    let _principal_resolver = HmacBearerPrincipalResolver::from_env()
-        .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error))?;
+    let principal_resolver = Arc::new(
+        HmacBearerPrincipalResolver::from_env()
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error))?,
+    );
+    let store = Arc::new(V01PostgresStore::connect_from_env().await?);
+    let v01 = Arc::new(V01HttpDependencies {
+        resolver: principal_resolver,
+        authorizer: Arc::new(V01CapabilityAuthorizer),
+        validator: Arc::new(V01RequestValidator),
+        handler: Arc::new(V01CommandHandler),
+        store,
+    });
     let product = ProductConfig::from_env()
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error))?;
-    let address: SocketAddr = "127.0.0.1:8080".parse()?;
+    let address: SocketAddr = env::var("AGENT_NATIVE_BIND_ADDR")
+        .unwrap_or_else(|_| "0.0.0.0:8080".to_owned())
+        .parse()?;
     let listener = TcpListener::bind(address).await?;
     let connection_slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     let work_slots = Arc::new(Semaphore::new(MAX_ACTIVE_WORK));
@@ -71,9 +118,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 };
                 let work_slots = Arc::clone(&work_slots);
                 let product = product.clone();
+                let v01 = Arc::clone(&v01);
                 connections.spawn(async move {
                     let _permit = permit;
-                    serve_connection(stream, work_slots, product).await;
+                    serve_connection(stream, work_slots, product, Some(v01)).await;
                 });
             }
             Some(result) = connections.join_next(), if !connections.is_empty() => {
@@ -114,7 +162,7 @@ mod t17_connection_tests {
                 let (stream, _) = listener.accept().await.unwrap();
                 let permit = try_acquire_connection_slot(&server_slots)
                     .expect("capacity is released after the previous connection closes");
-                serve_connection(stream, Arc::clone(&server_work_slots), None).await;
+                serve_connection(stream, Arc::clone(&server_work_slots), None, None).await;
                 drop(permit);
             }
         });
