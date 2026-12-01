@@ -43,7 +43,7 @@ def utc_now() -> str:
 def redact_command(command: list[str]) -> list[str]:
     return [
         item.split("=", 1)[0] + "=[REDACTED]"
-        if item.startswith(("T16_READ_TOKEN=", "T16_DENY_TOKEN=", "T16_SIGNING_KEY=", "T16_PSQL_DSN="))
+        if item.startswith(("T16_READ_TOKEN=", "T16_DENY_TOKEN=", "T16_SIGNING_KEY=", "AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=", "T16_PSQL_DSN="))
         or item.startswith(("postgresql://", "postgres://"))
         else item
         for item in command
@@ -548,6 +548,7 @@ def main() -> int:
                         "--cpus=1", f"--cpuset-cpus={host['candidate_cpu']}",
                         "--memory=1g", "--network=host",
                         "--env", f"T16_SIGNING_KEY={signing_key}",
+                        "--env", f"AGENT_NATIVE_TOKEN_HMAC_KEY_HEX={signing_key}",
                         "--env", f"T16_PSQL_DSN={args.postgres_dsn}",
                         args.image_ref, candidate,
                     ], timeout=60)
