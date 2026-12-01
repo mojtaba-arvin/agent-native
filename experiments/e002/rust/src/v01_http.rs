@@ -435,14 +435,14 @@ mod tests {
 
     struct TestHandler;
     impl RequestHandler for TestHandler {
-        fn execute(&self, _route: &str, _params: &BTreeMap<String, String>, _principal: &Principal, input: Value) -> Result<HandlerResult, &'static str> {
+        fn execute(&self, _route: &str, _params: &BTreeMap<String, String>, _principal: &Principal, _idempotency_key: Option<&str>, input: Value) -> Result<HandlerResult, &'static str> {
             Ok(HandlerResult { data: input, status: 201, durable_effect: None })
         }
     }
 
     struct CountingHandler(Arc<AtomicUsize>);
     impl RequestHandler for CountingHandler {
-        fn execute(&self, _route: &str, _params: &BTreeMap<String, String>, _principal: &Principal, input: Value) -> Result<HandlerResult, &'static str> {
+        fn execute(&self, _route: &str, _params: &BTreeMap<String, String>, _principal: &Principal, _idempotency_key: Option<&str>, input: Value) -> Result<HandlerResult, &'static str> {
             self.0.fetch_add(1, Ordering::SeqCst);
             Ok(HandlerResult { data: input, status: 201, durable_effect: None })
         }
