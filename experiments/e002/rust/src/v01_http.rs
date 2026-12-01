@@ -1455,6 +1455,7 @@ mod tests {
             "fixture_job_created",
             json!({"status": job_created.0, "job_id": job_id}),
         );
+        let setup_counts = store.counts().await.unwrap();
 
         let handler_calls = Arc::new(AtomicUsize::new(0));
         let read_dependencies = Arc::new(V01HttpDependencies {
@@ -1642,18 +1643,29 @@ mod tests {
 
         assert_eq!(handler_calls.load(Ordering::SeqCst), 0);
         let final_counts = store.counts().await.unwrap();
-        assert_eq!(final_counts.items, 1);
-        assert_eq!(final_counts.jobs, 1);
-        assert_eq!(final_counts.outbox, 1);
-        assert_eq!(final_counts.idempotency_records, 2);
-        assert_eq!(final_counts.idempotency_results, 2);
-        assert_eq!(final_counts.cancellation_generation_total, 0);
-        assert_eq!(final_counts.audit, 13);
+        assert_eq!(final_counts.items, setup_counts.items);
+        assert_eq!(final_counts.jobs, setup_counts.jobs);
+        assert_eq!(final_counts.cancellation_generation_total, setup_counts.cancellation_generation_total);
+        assert_eq!(final_counts.outbox, setup_counts.outbox);
+        assert_eq!(final_counts.idempotency_records, setup_counts.idempotency_records);
+        assert_eq!(final_counts.idempotency_reservations, setup_counts.idempotency_reservations);
+        assert_eq!(final_counts.idempotency_results, setup_counts.idempotency_results);
+        assert_eq!(final_counts.audit, setup_counts.audit + 11);
         evidence.record(
             "read_matrix_complete",
             json!({
                 "requests": 11,
                 "mutation_handler_calls": handler_calls.load(Ordering::SeqCst),
+                "setup_counts": {
+                    "items": setup_counts.items,
+                    "jobs": setup_counts.jobs,
+                    "cancellation_generation_total": setup_counts.cancellation_generation_total,
+                    "outbox": setup_counts.outbox,
+                    "idempotency_records": setup_counts.idempotency_records,
+                    "idempotency_reservations": setup_counts.idempotency_reservations,
+                    "idempotency_results": setup_counts.idempotency_results,
+                    "audit": setup_counts.audit,
+                },
                 "final_counts": {
                     "items": final_counts.items,
                     "jobs": final_counts.jobs,
