@@ -522,10 +522,18 @@ impl PostgresAdapter {
                         .ok_or_else(|| invalid("item_name_missing_from_durable_effect"))?;
                     let description = payload.get("description").and_then(Value::as_str);
                     let item_id = Uuid::new_v4().to_string();
+                    let job_id = Uuid::new_v4().to_string();
+                    let event_id = Uuid::new_v4().to_string();
                     let now = SystemTime::now()
                         .duration_since(UNIX_EPOCH)
                         .map_err(|_| invalid("system_clock_before_epoch"))?
                         .as_millis() as i64;
+                    let payload_json = encode_json(payload)?;
+                    let outbox_payload = json!({
+                        "topic": scope.operation_id,
+                        "payload": payload,
+                    });
+                    let outbox_json = encode_json(&outbox_payload)?;
                     tx.execute(
                         &format!(
                             "INSERT INTO {} (item_id,tenant_id,name,description,created_at) VALUES ($1::text::uuid,$2,$3,$4,$5)",
@@ -534,12 +542,43 @@ impl PostgresAdapter {
                         &[&item_id, &scope.tenant_id, &name, &description, &now],
                     )
                     .await?;
+                    self.fault("after_item")?;
+                    tx.execute(
+                        &format!(
+                            "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,$2,$3,$4,'queued',$5)",
+                            self.table("e002_jobs")
+                        ),
+                        &[&job_id, &scope.tenant_id, &scope.operation_id, &payload_json, &now],
+                    )
+                    .await?;
+                    self.fault("after_job")?;
+                    tx.execute(
+                        &format!(
+                            "INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,$2,$3,$4::text::uuid,$5,$6)",
+                            self.table("e002_outbox")
+                        ),
+                        &[&event_id, &scope.tenant_id, &scope.operation_id, &job_id, &outbox_json, &now],
+                    )
+                    .await?;
+                    self.fault("after_outbox")?;
+                    let outcome_json =
+                        encode_json(&json!({"job_id":job_id.clone(),"state":"queued"}))?;
+                    tx.execute(
+                        &format!(
+                            "INSERT INTO {} (tenant_id,operation_id,idempotency_key,request_hash,job_id,outcome_json) VALUES ($1,$2,$3,$4,$5::text::uuid,$6)",
+                            self.table("e002_idempotency_records")
+                        ),
+                        &[&scope.tenant_id, &scope.operation_id, &scope.key, &scope.request_hash, &job_id, &outcome_json],
+                    )
+                    .await?;
+                    self.fault("after_idempotency")?;
                     if let Some(data) = response_body.get_mut("data").and_then(Value::as_object_mut) {
                         data.insert("id".to_owned(), Value::String(item_id));
+                        data.insert("job_id".to_owned(), Value::String(job_id));
+                        data.insert("state".to_owned(), Value::String("queued".to_owned()));
                     } else {
                         return Err(invalid("item_response_data_missing"));
                     }
-                    self.fault("after_item")?;
                 }
                 DurableEffect::JobAdmission {
                     tenant_id,
