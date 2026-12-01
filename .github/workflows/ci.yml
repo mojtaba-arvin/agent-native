@@ -367,6 +367,7 @@ jobs:
             --require-test reference.test_sigkill_after_commit_before_response_reconciles \
             --require-test reference.test_same_key_replay_conflict_and_tenant_operation_scope \
             --require-test reference.test_outbox_lease_expiry_fences_stale_acknowledgement \
+            --require-test reference.test_t06_http_conformance_on_postgres \
             --require-test cross_engine.test_process_crash_after_commit_reconciles_identically_on_both_engines \
             --require-test cross_engine.test_precommit_faults_have_identical_atomic_rollback_on_both_engines \
             --require-test cross_engine.test_identical_generated_traces_have_identical_sqlite_and_postgres_outcomes \
