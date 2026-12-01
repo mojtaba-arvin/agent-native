@@ -1053,7 +1053,7 @@ mod tests {
             .await;
             assert_eq!(create_status, 202, "{create_raw}");
             let create_body: Value =
-                serde_json::from_str(create_raw.split("\\r\\n\\r\\n").last().unwrap())
+                serde_json::from_str(create_raw.split("\r\n\r\n").last().unwrap())
                     .unwrap();
             let job_id = create_body["data"]
                 .get("id")
@@ -1074,7 +1074,7 @@ mod tests {
             .await;
             assert_eq!(cancel_status, 500, "{fault_point}: {cancel_raw}");
             let cancel_body: Value =
-                serde_json::from_str(cancel_raw.split("\\r\\n\\r\\n").last().unwrap())
+                serde_json::from_str(cancel_raw.split("\r\n\r\n").last().unwrap())
                     .unwrap();
             assert_eq!(cancel_body["error"]["code"], "AUDIT_UNAVAILABLE");
             assert_eq!(
