@@ -6,6 +6,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use sha2::{Digest, Sha256};
+
 use async_trait::async_trait;
 use serde_json::Value;
 use uuid::Uuid;
@@ -52,6 +54,10 @@ pub struct RawRequest {
     pub headers: BTreeMap<String, String>,
     pub path_parameters: BTreeMap<String, String>,
     pub body: Vec<u8>,
+    /// Operation identifier for routes whose mutation semantics require idempotency.
+    pub idempotency_operation: Option<String>,
+    /// Untrusted request key, validated by the lifecycle before reservation.
+    pub idempotency_key: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +100,29 @@ pub struct HandlerResult {
     /// record in one transaction. A partial job/outbox/idempotency/audit commit
     /// is forbidden by the v0.1 contract.
     pub durable_effect: Option<DurableEffect>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdempotencyScope {
+    pub tenant_id: String,
+    pub operation_id: String,
+    pub key: String,
+    pub request_hash: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LifecycleCommit {
+    pub status: u16,
+    pub body: Value,
+    pub record: FinalAuditRecord,
+    pub effect: Option<DurableEffect>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum IdempotencyCommit {
+    Executed { status: u16, body: Value, committed_at: String },
+    Replayed { status: u16, body: Value, committed_at: String },
+    Conflict { committed_at: String },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -150,6 +179,19 @@ pub trait DurableStore: Send + Sync {
         record: &FinalAuditRecord,
         effect: Option<&DurableEffect>,
     ) -> Result<String, ()>;
+
+    /// Reserve a tenant/operation/key tuple and execute the handler callback
+    /// only for the reservation owner. The reservation, callback-produced
+    /// durable effect, stored HTTP response, and final audit must share one
+    /// database transaction. Replay and digest-conflict paths must not call
+    /// the callback and must still persist their own final audit.
+    async fn execute_idempotent(
+        &self,
+        scope: &IdempotencyScope,
+        replay_record: &FinalAuditRecord,
+        conflict_record: &FinalAuditRecord,
+        execute: Box<dyn FnOnce() -> Result<LifecycleCommit, ()> + Send>,
+    ) -> Result<IdempotencyCommit, ()>;
 }
 
 
