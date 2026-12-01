@@ -54,10 +54,10 @@ async fn serve_connection(
                         .await
                         .map(|body| body.map_err(|never| match never {}).boxed())
                 } else {
-                    handle_with_product(request, work_slots, product).await
+                    handle_with_product(request, work_slots, product).await?
                 }
             } else {
-                handle_with_product(request, work_slots, product).await
+                handle_with_product(request, work_slots, product).await?
             };
             Ok::<_, std::convert::Infallible>(response)
         }
