@@ -242,9 +242,6 @@ impl PostgresAdapter {
         tx.batch_execute(&format!(
             "CREATE INDEX IF NOT EXISTS e002_outbox_cancel_claim_idx ON {outbox} (operation_id, delivered_at, lease_until, created_at)"
         )).await?;
-        tx.batch_execute(&format!(
-            "CREATE INDEX IF NOT EXISTS e002_outbox_worker_stop_claim_idx ON {outbox} (operation_id, delivered_at, lease_until, created_at)"
-        )).await?;
         // Backfill reservations for records created before the explicit
         // reservation table existed. Both tables remain transactionally aligned.
         tx.execute(
