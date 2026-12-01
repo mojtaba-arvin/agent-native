@@ -41,13 +41,12 @@ def utc_now() -> str:
 
 
 _SECRET_ASSIGNMENT = re.compile(
-    r"(?i)(\b(?:T16_READ_TOKEN|T16_DENY_TOKEN|T16_SIGNING_KEY|"
-    r"AGENT_NATIVE_TOKEN_HMAC_KEY_HEX)\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)"
+    r"""(?i)(\b(?:T16_READ_TOKEN|T16_DENY_TOKEN|T16_SIGNING_KEY|AGENT_NATIVE_TOKEN_HMAC_KEY_HEX)\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)"""
 )
 _DATABASE_DSN_ASSIGNMENT = re.compile(
-    r"(?i)(\b(?:T16_PSQL_DSN|AGENT_NATIVE_E002_POSTGRES_DSN)\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)"
+    r"""(?i)(\b(?:T16_PSQL_DSN|AGENT_NATIVE_E002_POSTGRES_DSN)\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)"""
 )
-_DATABASE_URL = re.compile(r"(?i)\b(?:postgresql|postgres)://[^\s"']+")
+_DATABASE_URL = re.compile(r"""(?i)\b(?:postgresql|postgres)://[^\s"']+""")
 _BEARER_CREDENTIAL = re.compile(r"(?i)(\bBearer\s+)[A-Za-z0-9._~+/-]+=*")
 
 
