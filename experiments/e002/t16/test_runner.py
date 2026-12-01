@@ -18,12 +18,13 @@ class T16RunnerUnitTests(unittest.TestCase):
             "T16_READ_TOKEN=read-secret",
             "T16_DENY_TOKEN=deny-secret",
             "T16_SIGNING_KEY=signing-secret",
+            "AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=identity-secret",
             "T16_PSQL_DSN=postgresql://user:password@host/db",
         ]
         rendered = " ".join(redact_command(command))
-        for secret in ("read-secret", "deny-secret", "signing-secret", "password@host"):
+        for secret in ("read-secret", "deny-secret", "signing-secret", "identity-secret", "password@host"):
             self.assertNotIn(secret, rendered)
-        self.assertEqual(rendered.count("[REDACTED]"), 4)
+        self.assertEqual(rendered.count("[REDACTED]"), 5)
 
     def test_untracked_evidence_is_scoped_to_t16_evidence_directory(self):
         untracked = [
