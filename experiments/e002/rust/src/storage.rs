@@ -1523,6 +1523,38 @@ impl V01PostgresStore {
     }
 
     #[cfg(test)]
+    pub async fn set_job_state_for_testing(
+        &self,
+        tenant_id: &str,
+        job_id: &str,
+        state: &str,
+    ) -> StorageResult<()> {
+        validate_text(tenant_id, "tenant_id")?;
+        Uuid::parse_str(job_id).map_err(|_| invalid("job_id_invalid"))?;
+        if !matches!(
+            state,
+            "queued" | "running" | "cancellation_requested" | "completed" | "failed" | "cancelled"
+        ) {
+            return Err(invalid("job_state_invalid"));
+        }
+        let adapter = self.next_adapter();
+        let client = adapter.client.lock().await;
+        let updated = client
+            .execute(
+                &format!(
+                    "UPDATE {} SET state=$1 WHERE tenant_id=$2 AND job_id=$3::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&state, &tenant_id, &job_id],
+            )
+            .await?;
+        if updated != 1 {
+            return Err(invalid("job_not_found"));
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
     pub async fn job_state_for_testing(
         &self,
         tenant_id: &str,
