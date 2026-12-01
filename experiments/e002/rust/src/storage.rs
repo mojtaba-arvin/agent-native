@@ -1516,7 +1516,7 @@ mod tests {
         if let Some(state) = target_state {
             tx.execute(
                 &format!(
-                    "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,$2,'jobs.submit','{}',$3,$4)",
+                    "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,$2,'jobs.submit','{{}}',$3,$4)",
                     adapter.table("e002_jobs")
                 ),
                 &[&target_id, &tenant_id, &state, &now],
@@ -2490,10 +2490,12 @@ mod tests {
             &format!("SELECT state FROM {} WHERE job_id=$1::text::uuid", adapter.table("e002_jobs")),
             &[&command_id],
         ).await?.get(0);
-        let (delivered_at, lease_owner): (Option<i64>, Option<String>) = client.query_one(
+        let outbox_row = client.query_one(
             &format!("SELECT delivered_at,lease_owner FROM {} WHERE event_id=$1::text::uuid", adapter.table("e002_outbox")),
             &[&event_id],
-        ).await?.try_get(0).map(|v| v).unwrap_or((None, None));
+        ).await?;
+        let delivered_at: Option<i64> = outbox_row.get(0);
+        let lease_owner: Option<String> = outbox_row.get(1);
         assert_eq!(target_state, "cancelled");
         assert_eq!(command_state, "completed");
         assert!(delivered_at.is_some());
@@ -2567,10 +2569,11 @@ mod tests {
             &format!("SELECT state FROM {} WHERE job_id=$1::text::uuid", adapter.table("e002_jobs")),
             &[&target_id],
         ).await?.get(0);
-        let (delivered_at,): (Option<i64>,) = client.query_one(
+        let outbox_row = client.query_one(
             &format!("SELECT delivered_at FROM {} WHERE event_id=$1::text::uuid", adapter.table("e002_outbox")),
             &[&event_id],
-        ).await?.try_get(0).map(|v| v).unwrap_or((None,));
+        ).await?;
+        let delivered_at: Option<i64> = outbox_row.get(0);
         assert_eq!(target_state, "queued");
         assert!(delivered_at.is_none());
         drop(client);
