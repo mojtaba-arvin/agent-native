@@ -39,19 +39,23 @@ async fn serve_connection(
     stream: TcpStream,
     work_slots: Arc<Semaphore>,
     product: Option<Arc<ProductConfig>>,
-    v01: Arc<V01HttpDependencies>,
+    v01: Option<Arc<V01HttpDependencies>>,
 ) {
     let io = TokioIo::new(stream);
     let service = service_fn(move |request| {
         let work_slots = Arc::clone(&work_slots);
         let product = product.clone();
-        let v01 = Arc::clone(&v01);
+        let v01 = v01.clone();
         async move {
             let path = request.uri().path().to_owned();
             let response = if is_v01_path(&path) {
-                v01_http::handle(request, v01)
-                    .await
-                    .map(|body| body.map_err(|never| match never {}).boxed())
+                if let Some(v01) = v01 {
+                    v01_http::handle(request, v01)
+                        .await
+                        .map(|body| body.map_err(|never| match never {}).boxed())
+                } else {
+                    handle_with_product(request, work_slots, product).await
+                }
             } else {
                 handle_with_product(request, work_slots, product).await
             };
@@ -117,7 +121,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 let v01 = Arc::clone(&v01);
                 connections.spawn(async move {
                     let _permit = permit;
-                    serve_connection(stream, work_slots, product, v01).await;
+                    serve_connection(stream, work_slots, product, Some(v01)).await;
                 });
             }
             Some(result) = connections.join_next(), if !connections.is_empty() => {
@@ -158,13 +162,7 @@ mod t17_connection_tests {
                 let (stream, _) = listener.accept().await.unwrap();
                 let permit = try_acquire_connection_slot(&server_slots)
                     .expect("capacity is released after the previous connection closes");
-                serve_connection(stream, Arc::clone(&server_work_slots), None, Arc::new(V01HttpDependencies {
-                    resolver: Arc::new(HmacBearerPrincipalResolver::new(b"0123456789abcdef0123456789abcdef".to_vec()).unwrap()),
-                    authorizer: Arc::new(V01CapabilityAuthorizer),
-                    validator: Arc::new(V01RequestValidator),
-                    handler: Arc::new(V01CommandHandler),
-                    store: Arc::new(V01PostgresStore::connect_with_schema("host=127.0.0.1 user=postgres password=postgres dbname=postgres", "e002_main_test", 1).await.unwrap()),
-                })).await;
+                serve_connection(stream, Arc::clone(&server_work_slots), None, None).await;
                 drop(permit);
             }
         });
