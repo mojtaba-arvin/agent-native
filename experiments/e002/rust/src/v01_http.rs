@@ -831,25 +831,29 @@ mod tests {
             handler: Arc::new(V01CommandHandler),
             store: store.clone(),
         });
-        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 3600;
         let tenant_b_token = signed_test_bearer_for(
             expiry,
-            "items.create",
+            "jobs.submit",
             "principal-b",
             "tenant-b",
-            "/items",
+            "/items/rebuild",
         );
         let (create_status, create_raw) = request_status_to(
             Arc::clone(&dependencies),
             "POST",
-            "/items",
+            "/items/rebuild",
             Some(&tenant_b_token),
             Some("tenant-b-create-1"),
-            r#"{"name":"lamp"}"#,
+            "{}",
         ).await;
         assert_eq!(create_status, 202, "{create_raw}");
         let create_body: Value = serde_json::from_str(create_raw.split("\r\n\r\n").last().unwrap()).unwrap();
-        let job_id = create_body["data"]["job_id"].as_str().unwrap();
+        let job_id = create_body["data"]
+            .get("id")
+            .or_else(|| create_body["data"].get("job_id"))
+            .and_then(Value::as_str)
+            .unwrap();
 
         let tenant_a_token = signed_test_bearer_for(
             expiry,
@@ -864,7 +868,7 @@ mod tests {
             "POST",
             &path,
             Some(&tenant_a_token),
-            Some("tenant-a-cancel-1"),
+            None,
             "{}",
         ).await;
         assert_eq!(cancel_status, 403, "{cancel_raw}");
