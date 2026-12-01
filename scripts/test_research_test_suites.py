@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from run_research_test_suites import classify_changed_paths, run
 
@@ -44,6 +46,32 @@ class ResearchTestSuiteIsolationTests(unittest.TestCase):
             )
 
             self.assertEqual(run(context, root), 0)
+
+    def test_installable_package_is_registered_for_isolated_subprocesses(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "pyproject.toml").write_text(
+                "[build-system]\nrequires = ['setuptools>=68']\n"
+                "build-backend = 'setuptools.build_meta'\n",
+                encoding="utf-8",
+            )
+            (root / "src" / "agent_native").mkdir(parents=True)
+            (root / "tests").mkdir()
+            context = root / "context.json"
+            context.write_text(
+                json.dumps({"changed_paths": ["tests/test_package.py"]}),
+                encoding="utf-8",
+            )
+
+            completed = subprocess.CompletedProcess(args=[], returncode=0)
+            with patch("run_research_test_suites.subprocess.run", return_value=completed) as mocked:
+                self.assertEqual(run(context, root), 0)
+
+            install_command = mocked.call_args_list[0].args[0]
+            self.assertEqual(install_command[1:4], ["-m", "pip", "install"])
+            self.assertIn("--no-deps", install_command)
+            self.assertIn("-e", install_command)
+            self.assertEqual(len(mocked.call_args_list), 2)
 
     def test_changed_python_test_roots_are_deduplicated(self):
         roots, native = classify_changed_paths([
