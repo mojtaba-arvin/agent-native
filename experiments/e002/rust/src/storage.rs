@@ -721,7 +721,9 @@ impl PostgresAdapter {
                 row.map(|row| {
                     Ok(json!({
                         "id": row.get::<_, String>(0),
-                        "name": row.get::<_, String>(1)
+                        "name": row.get::<_, String>(1),
+                        "description": row.get::<_, Option<String>>(2),
+                        "created_at": row.get::<_, i64>(3)
                     }))
                 })
                 .transpose()
