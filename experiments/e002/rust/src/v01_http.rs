@@ -899,7 +899,7 @@ mod tests {
             serde_json::from_str(created.1.split("\r\n\r\n").last().unwrap()).unwrap();
         let item_id = created_body["data"]["id"].as_str().unwrap().to_owned();
 
-        
+
         let replay = request_status_to(
             Arc::clone(&dependencies), "POST", "/items", Some(&create_token),
             Some("read-model-create-1"), r#"{"name":"lamp","description":"desk lamp"}"#,
@@ -909,7 +909,6 @@ mod tests {
             serde_json::from_str(replay.1.split("\r\n\r\n").last().unwrap()).unwrap();
         assert_eq!(replay_body["data"]["id"], item_id);
 
-        
 
         let item_token = signed_test_bearer_for(
             expiry, "items.read", "principal-a", "tenant-a", "/items",
