@@ -81,6 +81,13 @@ class T02AnalyzerTests(unittest.TestCase):
         self.assertEqual(report["selection"], "no_selection")
         self.assertIsNone(report["scores"])
 
+    def test_integer_cannot_masquerade_as_boolean_conformance(self):
+        data = evidence()
+        data["candidates"][CANDIDATES[0]]["runs"][0]["functional_conformance_pass"] = 1
+        report = analyze(data)
+        self.assertFalse(report["evidence_complete"])
+        self.assertEqual(report["selection"], "no_selection")
+
     def test_mutable_or_malformed_image_digest_is_rejected(self):
         data = evidence()
         data["candidates"][CANDIDATES[0]]["image_digest"] = "sha256:latest"
