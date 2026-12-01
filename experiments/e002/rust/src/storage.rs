@@ -1320,74 +1320,81 @@ impl PostgresAdapter {
                 &[&target_job_id, &event.tenant_id],
             )
             .await?;
-        let (target_state, http_status, admission_outcome, validation_error, execution_outcome, stop_generation) =
-            match target {
-                None => (
-                    None,
-                    404,
-                    "rejected_validation",
-                    Some("JOB_NOT_FOUND"),
-                    "not_executed",
-                    None,
-                ),
-                Some(row) => {
-                    let current: String = row.get(0);
-                    let current_generation: i64 = row.get(1);
-                    match current.as_str() {
-                        "queued" => (
-                            Some(current),
-                            409,
+        let (
+            target_state,
+            http_status,
+            admission_outcome,
+            validation_error,
+            execution_outcome,
+            stop_generation,
+        ) = match target {
+            None => (
+                None,
+                404,
+                "rejected_validation",
+                Some("JOB_NOT_FOUND"),
+                "not_executed",
+                None,
+            ),
+            Some(row) => {
+                let current: String = row.get(0);
+                let current_generation: i64 = row.get(1);
+                match current.as_str() {
+                    "queued" => (Some(current), 409, "admitted", None, "not_executed", None),
+                    "running" => {
+                        let next_generation = current_generation
+                            .checked_add(1)
+                            .ok_or_else(|| invalid("cancellation_generation_overflow"))?;
+                        tx.execute(
+                            &format!(
+                                "UPDATE {} SET state='cancellation_requested',cancellation_generation=$3 WHERE job_id=$1::text::uuid AND tenant_id=$2",
+                                self.table("e002_jobs")
+                            ),
+                            &[&target_job_id, &event.tenant_id, &next_generation],
+                        )
+                        .await?;
+                        self.fault("after_cancellation_state")?;
+                        (
+                            Some("cancellation_requested".to_owned()),
+                            202,
                             "admitted",
                             None,
-                            "not_executed",
-                            None,
-                        ),
-                        "running" => {
-                            let next_generation = current_generation
-                                .checked_add(1)
-                                .ok_or_else(|| invalid("cancellation_generation_overflow"))?;
-                            tx.execute(
-                                &format!("UPDATE {} SET state='cancellation_requested',cancellation_generation=$3 WHERE job_id=$1::text::uuid AND tenant_id=$2", self.table("e002_jobs")),
-                                &[&target_job_id, &event.tenant_id, &next_generation],
-                            ).await?;
-                            self.fault("after_cancellation_state")?;
-                            (
-                                Some("cancellation_requested".to_owned()),
-                                202,
-                                "admitted",
-                                None,
-                                "completed",
-                                Some(next_generation),
-                            )
-                        }
-                        "cancellation_requested" => {
-                            let generation = if current_generation == 0 {
-                                let next_generation = 1_i64;
-                                tx.execute(
-                                    &format!("UPDATE {} SET cancellation_generation=$3 WHERE job_id=$1::text::uuid AND tenant_id=$2", self.table("e002_jobs")),
-                                    &[&target_job_id, &event.tenant_id, &next_generation],
-                                ).await?;
-                                next_generation
-                            } else {
-                                current_generation
-                            };
-                            (
-                                Some(current),
-                                202,
-                                "admitted",
-                                None,
-                                "completed",
-                                Some(generation),
-                            )
-                        }
-                        "cancelled" => (Some(current), 200, "admitted", None, "completed", None),
-                        "completed" | "failed" => {
-                            (Some(current), 409, "admitted", None, "completed", None)
-                        }
-                        _ => return Err(invalid("unsupported_cancellation_target_state")),
+                            "completed",
+                            Some(next_generation),
+                        )
                     }
+                    "cancellation_requested" => {
+                        let generation = if current_generation == 0 {
+                            let next_generation = 1_i64;
+                            tx.execute(
+                                &format!(
+                                    "UPDATE {} SET cancellation_generation=$3 WHERE job_id=$1::text::uuid AND tenant_id=$2",
+                                    self.table("e002_jobs")
+                                ),
+                                &[&target_job_id, &event.tenant_id, &next_generation],
+                            )
+                            .await?;
+                            next_generation
+                        } else {
+                            current_generation
+                        };
+                        (
+                            Some(current),
+                            202,
+                            "admitted",
+                            None,
+                            "completed",
+                            Some(generation),
+                        )
+                    }
+                    "cancelled" => (Some(current), 200, "admitted", None, "completed", None),
+                    "completed" | "failed" => {
+                        (Some(current), 409, "admitted", None, "completed", None)
+                    }
+                    _ => return Err(invalid("unsupported_cancellation_target_state")),
                 }
-            };
+            }
+        };
 
         let mut worker_stop_event_id = None;
         if let Some(generation) = stop_generation {
@@ -1552,7 +1559,8 @@ impl PostgresAdapter {
         );
         let mut events = Vec::with_capacity(ids.len());
         for id in ids {
-            tx.execute(&update, &[&worker_id, &lease_until, &id]).await?;
+            tx.execute(&update, &[&worker_id, &lease_until, &id])
+                .await?;
             events.push(Self::outbox_from_row(&tx.query_one(&read, &[&id]).await?)?);
         }
         tx.commit().await?;
@@ -3342,7 +3350,10 @@ mod tests {
         assert_eq!(stop_events.len(), 1);
         assert_eq!(stop_events[0].tenant_id, "tenant-a");
         assert_eq!(stop_events[0].payload["payload"]["job_id"], running_id);
-        assert_eq!(stop_events[0].payload["payload"]["cancellation_generation"], 1);
+        assert_eq!(
+            stop_events[0].payload["payload"]["cancellation_generation"],
+            1
+        );
         assert_eq!(by_target[&terminal_id]["target_state"], "completed");
         assert_eq!(by_target[&terminal_id]["http_status"], 409);
         assert_eq!(by_target[&missing_id]["target_state"], Value::Null);
@@ -3490,14 +3501,19 @@ mod tests {
         assert_eq!(retried[0]["target_state"], "cancellation_requested");
         assert_eq!(retried[0]["http_status"], 202);
         assert_eq!(
-            restarted.job_state_for_testing("tenant-a", &target_id).await?,
+            restarted
+                .job_state_for_testing("tenant-a", &target_id)
+                .await?,
             Some("cancellation_requested".to_owned())
         );
         let stop_events = restarted
             .claim_worker_stop_commands("stop-worker", 10, 30_000, now + 31_003)
             .await?;
         assert_eq!(stop_events.len(), 1);
-        assert_eq!(stop_events[0].payload["payload"]["cancellation_generation"], 1);
+        assert_eq!(
+            stop_events[0].payload["payload"]["cancellation_generation"],
+            1
+        );
         let final_counts = restarted.counts().await?;
         assert_eq!(
             (
@@ -3589,7 +3605,9 @@ mod tests {
         assert_eq!(cancellation.len(), 1);
         assert_eq!(cancellation[0]["target_state"], "cancellation_requested");
         assert_eq!(
-            store.job_state_for_testing("tenant-a", &target_id).await?,
+            store
+                .job_state_for_testing("tenant-a", &target_id)
+                .await?,
             Some("cancellation_requested".to_owned())
         );
 
@@ -3696,8 +3714,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn v01_worker_stop_ack_rejects_stale_tenant_and_job_without_mutation(
-    ) -> StorageResult<()> {
+    async fn v01_worker_stop_ack_rejects_stale_tenant_and_job_without_mutation() -> StorageResult<()>
+    {
         let _guard = TEST_LOCK.lock().await;
         let dsn = postgres_dsn()?;
         let store =
@@ -3803,7 +3821,9 @@ mod tests {
             Some("cancellation_requested".to_owned())
         );
         assert_eq!(
-            store.job_state_for_testing("tenant-a", &other_job_id).await?,
+            store
+                .job_state_for_testing("tenant-a", &other_job_id)
+                .await?,
             Some("running".to_owned())
         );
         let counts = store.counts().await?;
@@ -3863,7 +3883,9 @@ mod tests {
             .await
             .is_err());
         assert_eq!(
-            failing.job_state_for_testing("tenant-a", &target_id).await?,
+            failing
+                .job_state_for_testing("tenant-a", &target_id)
+                .await?,
             Some("cancellation_requested".to_owned())
         );
         let rolled_back = failing.counts().await?;
@@ -3931,13 +3953,14 @@ mod tests {
             .await?;
         assert_eq!(accepted["target_state"], "cancelled");
         assert_eq!(
-            restarted.job_state_for_testing("tenant-a", &target_id).await?,
+            restarted
+                .job_state_for_testing("tenant-a", &target_id)
+                .await?,
             Some("cancelled".to_owned())
         );
         let final_counts = restarted.counts().await?;
         assert_eq!((final_counts.audit, final_counts.worker_stop_acks), (2, 1));
         Ok(())
     }
-
 
 }
