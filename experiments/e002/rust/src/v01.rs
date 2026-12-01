@@ -82,6 +82,14 @@ pub enum Authorization {
     Error,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResourceAuthorization {
+    NotApplicable,
+    Owned,
+    NotFound,
+    TenantMismatch,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum DurableEffect {
     JobAdmission {
@@ -171,6 +179,7 @@ pub trait RequestHandler: Send + Sync {
         route: &str,
         path_parameters: &BTreeMap<String, String>,
         principal: &Principal,
+        idempotency_key: Option<&str>,
         input: Value,
     ) -> Result<HandlerResult, &'static str>;
 }
@@ -198,6 +207,15 @@ pub trait DurableStore: Send + Sync {
         conflict_record: &FinalAuditRecord,
         execute: Box<dyn FnOnce() -> Result<LifecycleCommit, ()> + Send + 'static>,
     ) -> Result<IdempotencyCommit, ()>;
+
+    /// Enforce tenant ownership for resource-addressed routes. NotApplicable
+    /// means the route has no tenant-owned resource lookup in this store.
+    async fn authorize_resource(
+        &self,
+        tenant_id: &str,
+        route: &str,
+        path_parameters: &BTreeMap<String, String>,
+    ) -> Result<ResourceAuthorization, ()>;
 }
 
 
@@ -452,6 +470,40 @@ pub async fn process_request(
         }
     }
 
+    match store
+        .authorize_resource(&principal.tenant_id, &request.route, &request.path_parameters)
+        .await
+    {
+        Ok(ResourceAuthorization::NotApplicable | ResourceAuthorization::Owned) => {}
+        Ok(ResourceAuthorization::TenantMismatch) => {
+            state.authz_decision = "deny";
+            state.admission_outcome = "rejected_authz";
+            authz_reason = Some("TENANT_MISMATCH".to_owned());
+            response_status = 403;
+            response_body = serde_json::json!({"error":{"code":"TENANT_MISMATCH"}});
+            return finalize(state, stages, authz_reason, validation_error, execution_error,
+                response_status, response_body, effect, store).await;
+        }
+        Ok(ResourceAuthorization::NotFound) => {
+            state.validation_result = "fail";
+            state.admission_outcome = "rejected_validation";
+            validation_error = Some("RESOURCE_NOT_FOUND".to_owned());
+            response_status = 404;
+            response_body = serde_json::json!({"error":{"code":"NOT_FOUND"}});
+            return finalize(state, stages, authz_reason, validation_error, execution_error,
+                response_status, response_body, effect, store).await;
+        }
+        Err(()) => {
+            state.authz_decision = "error";
+            state.admission_outcome = "rejected_authz";
+            authz_reason = Some("RESOURCE_AUTHORIZATION_UNAVAILABLE".to_owned());
+            response_status = 503;
+            response_body = serde_json::json!({"error":{"code":"AUTHORIZATION_UNAVAILABLE"}});
+            return finalize(state, stages, authz_reason, validation_error, execution_error,
+                response_status, response_body, effect, store).await;
+        }
+    }
+
     stages.push("validation");
     let validated = match validator.validate(&request.route, &request.path_parameters, &parsed.0) {
         Ok(value) => {
@@ -536,6 +588,7 @@ pub async fn process_request(
 
         let route = request.route.clone();
         let path_parameters = request.path_parameters.clone();
+        let idempotency_key = scope.key.clone();
         let owner_state = state.clone();
         let owner_authz_reason = authz_reason.clone();
         let execute = Box::new(move || {
@@ -546,7 +599,7 @@ pub async fn process_request(
             let mut body = serde_json::json!({"error":{"code":"HANDLER_FAILED"}});
             let mut durable_effect = None;
             let mut execution_error = None;
-            match handler.execute(&route, &path_parameters, &principal, validated) {
+            match handler.execute(&route, &path_parameters, &principal, Some(&idempotency_key), validated) {
                 Ok(result) => {
                     committed_state.execution_outcome = "completed";
                     status = result.status;
@@ -622,7 +675,7 @@ pub async fn process_request(
     }
 
     stages.push("handler_execution");
-    match handler.execute(&request.route, &request.path_parameters, &principal, validated) {
+    match handler.execute(&request.route, &request.path_parameters, &principal, request.idempotency_key.as_deref(), validated) {
         Ok(result) => {
             state.execution_outcome = "completed";
             response_status = result.status;
@@ -702,7 +755,7 @@ mod tests {
 
     struct Handler(Result<HandlerResult, &'static str>);
     impl RequestHandler for Handler {
-        fn execute(&self, _: &str, _: &BTreeMap<String, String>, _: &Principal, _: Value) -> Result<HandlerResult, &'static str> { self.0.clone() }
+        fn execute(&self, _: &str, _: &BTreeMap<String, String>, _: &Principal, _: Option<&str>, _: Value) -> Result<HandlerResult, &'static str> { self.0.clone() }
     }
 
     struct CountingHandler(Arc<AtomicUsize>);
@@ -712,6 +765,7 @@ mod tests {
             _: &str,
             _: &BTreeMap<String, String>,
             _: &Principal,
+            _: Option<&str>,
             input: Value,
         ) -> Result<HandlerResult, &'static str> {
             self.0.fetch_add(1, Ordering::SeqCst);
@@ -793,6 +847,14 @@ mod tests {
                 state: committed.record.state,
                 committed_at: "2026-11-30T00:00:00Z".to_owned(),
             })
+        }
+        async fn authorize_resource(
+            &self,
+            _tenant_id: &str,
+            _route: &str,
+            _path_parameters: &BTreeMap<String, String>,
+        ) -> Result<ResourceAuthorization, ()> {
+            Ok(ResourceAuthorization::NotApplicable)
         }
     }
 
