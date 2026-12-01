@@ -238,11 +238,20 @@ def wait_ready(container: str, timeout: float = 30.0) -> float:
     deadline = started + timeout
     while time.monotonic() < deadline:
         state = run_command(
-            ["docker", "inspect", "--format", "{{.State.Running}}", container],
+            [
+                "docker",
+                "inspect",
+                "--format",
+                "{{.State.Running}}|{{.State.ExitCode}}|{{.State.OOMKilled}}|{{.State.Error}}",
+                container,
+            ],
         )
-        if state != "true":
+        if not state.startswith("true|"):
             logs = run_command(["docker", "logs", container], timeout=15, allow_failure=True)
-            raise RuntimeError(f"candidate exited before readiness: {redact_text(logs[-3000:])}")
+            raise RuntimeError(
+                f"candidate exited before readiness: state={redact_text(state)} "
+                f"logs={redact_text(logs[-3000:])}"
+            )
         try:
             with urllib.request.urlopen("http://127.0.0.1:8080/health", timeout=1.0) as response:
                 if response.status == 200 and response.read() == b"ok":
