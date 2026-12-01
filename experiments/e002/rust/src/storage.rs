@@ -1935,6 +1935,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn v01_postgres_resource_guard_distinguishes_owner_from_tenant_mismatch() -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let store = V01PostgresStore::connect_with_schema(&dsn, "e002_v01_tenant_guard", 2).await?;
+        store.reset_for_testing().await?;
+        let result = store.execute_idempotent(
+            &v01_scope(),
+            &v01_replay_record(),
+            &v01_conflict_record(),
+            Box::new(|| Ok(v01_lifecycle_commit())),
+        ).await.unwrap();
+        let job_id = match result {
+            IdempotencyCommit::Executed { body, .. } => body["data"]["job_id"].as_str().unwrap().to_owned(),
+            other => panic!("expected job admission, got {other:?}"),
+        };
+        let mut path = std::collections::BTreeMap::new();
+        path.insert("id".to_owned(), job_id);
+        assert_eq!(
+            store.authorize_resource("tenant-a", "/jobs/{id}/cancel", &path).await.unwrap(),
+            ResourceAuthorization::Owned
+        );
+        assert_eq!(
+            store.authorize_resource("tenant-b", "/jobs/{id}/cancel", &path).await.unwrap(),
+            ResourceAuthorization::TenantMismatch
+        );
+        let mut missing = std::collections::BTreeMap::new();
+        missing.insert("id".to_owned(), Uuid::new_v4().to_string());
+        assert_eq!(
+            store.authorize_resource("tenant-a", "/jobs/{id}", &missing).await.unwrap(),
+            ResourceAuthorization::NotFound
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn v01_postgres_rolls_back_reservation_job_outbox_idempotency_and_audit_at_each_fault() -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
         let dsn = postgres_dsn()?;
