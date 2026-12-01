@@ -44,7 +44,9 @@ class V01WorkloadSpecTests(unittest.TestCase):
         decisions = self.spec["decisions"]
         self.assertEqual(decisions["request_stage_order"], [
             "bounded_parse", "principal_resolution", "authorization", "validation",
-            "handler_execution", "single_durable_audit", "response",
+            "idempotency_reservation_if_required",
+            "handler_execution_if_reservation_owner",
+            "single_durable_audit", "response",
         ])
         self.assertTrue(decisions["authorization_before_validation"])
         self.assertEqual(decisions["authorization_default"], "deny")
@@ -66,6 +68,68 @@ class V01WorkloadSpecTests(unittest.TestCase):
         self.assertGreaterEqual(len(outcomes), 6)
         self.assertTrue(any(item.get("admission_outcome") == "rejected_validation" for item in outcomes))
         self.assertTrue(any(item.get("error_code") == "AUDIT_UNAVAILABLE" for item in outcomes))
+
+    def test_idempotency_reservation_and_handler_share_one_atomic_transaction(self):
+        contract = self.spec["idempotency_execution"]
+        self.assertEqual(
+            contract["required_for_operations"],
+            ["create_item", "submit_rebuild"],
+        )
+        self.assertEqual(
+            contract["key_scope"],
+            ["authenticated_tenant_id", "operation_id", "idempotency_key"],
+        )
+        self.assertIn("ON CONFLICT DO NOTHING", contract["reservation"]["statement_semantics"])
+        self.assertEqual(
+            contract["reservation"]["unique_constraint"],
+            ["authenticated_tenant_id", "operation_id", "idempotency_key"],
+        )
+        self.assertIn(
+            "idempotency_reservation",
+            contract["owner_path"]["atomic_commit"],
+        )
+        self.assertEqual(contract["owner_path"]["handler_invocations"], 1)
+        self.assertIn(
+            "transaction-bound",
+            contract["owner_path"]["handler_effects"],
+        )
+        stages = [item["stage"] for item in self.spec["lifecycle"]]
+        self.assertLess(stages.index("idempotency_reservation"), stages.index("handler_execution"))
+        handler = next(item for item in self.spec["lifecycle"] if item["stage"] == "handler_execution")
+        self.assertIn("reservation_owner == true", handler["condition"])
+
+    def test_replay_and_digest_conflict_never_invoke_handler(self):
+        contract = self.spec["idempotency_execution"]
+        replay = contract["replay_path"]
+        self.assertEqual(replay["handler_invocations"], 0)
+        self.assertEqual(replay["business_mutations"], 0)
+        self.assertIn("stored_original_result", replay["same_digest"])
+        self.assertIn("409_CONFLICT", replay["different_digest"])
+        self.assertIn("without handler execution", replay["different_digest"])
+        self.assertIn("replay", replay["audit"])
+        outcomes = {item["case"]: item for item in self.spec["outcomes"]}
+        self.assertEqual(outcomes["idempotency_replay"]["execution_outcome"], "not_executed")
+        self.assertEqual(outcomes["idempotency_replay"]["handler_invocations"], 0)
+        self.assertEqual(outcomes["idempotency_key_reused_with_different_request"]["http_status"], 409)
+        self.assertEqual(
+            outcomes["idempotency_key_reused_with_different_request"]["handler_invocations"],
+            0,
+        )
+        self.assertIn("replayed", self.spec["request_state_schema"]["admission_outcome"])
+        self.assertIn(
+            "rejected_idempotency_conflict",
+            self.spec["request_state_schema"]["admission_outcome"],
+        )
+
+    def test_idempotency_crash_recovery_and_cross_candidate_parity_are_explicit(self):
+        contract = self.spec["idempotency_execution"]
+        self.assertIn("rolls_back", contract["crash_recovery"]["before_commit"])
+        self.assertIn("replays", contract["crash_recovery"]["after_commit_before_response"])
+        self.assertIn("Rust and Go", contract["cross_candidate_requirement"])
+        self.assertIn(
+            "idempotency_reservation_precedes_handler_execution",
+            self.spec["fault_contract"]["invariants"],
+        )
 
     def test_seven_operations_and_no_scoring_or_candidate_selection(self):
         self.assertEqual(len(self.spec["operations"]), 7)
