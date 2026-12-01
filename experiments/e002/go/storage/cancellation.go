@@ -89,7 +89,16 @@ func (adapter *PostgresAdapter) RequestCancellation(ctx context.Context, request
 		return CancellationResult{}, err
 	}
 	if !uuidPattern.MatchString(request.JobID) {
-		return CancellationResult{}, fmt.Errorf("%w: invalid_job_id", ErrInvalid)
+		event := request.AuditEvent
+		event.TenantID = request.TenantID
+		event.OperationID = "jobs.cancel"
+		event.Decision = "deny"
+		event.ReasonCode = "RESOURCE_NOT_FOUND"
+		event.Outcome = map[string]any{"job_id": request.JobID, "status": "not_found"}
+		if _, err := adapter.AppendAudit(ctx, event); err != nil {
+			return CancellationResult{}, err
+		}
+		return CancellationResult{Status: "not_found", JobID: request.JobID}, nil
 	}
 	if err := validateText(request.IdempotencyKey, "idempotency_key"); err != nil {
 		return CancellationResult{}, err
@@ -157,7 +166,27 @@ func (adapter *PostgresAdapter) RequestCancellation(ctx context.Context, request
 	var generation int64
 	err = tx.QueryRowContext(ctx, fmt.Sprintf("SELECT state,cancellation_generation FROM %s WHERE job_id=$1::uuid AND tenant_id=$2 FOR UPDATE", adapter.table("e002_jobs")), request.JobID, request.TenantID).Scan(&state, &generation)
 	if errors.Is(err, sql.ErrNoRows) {
-		return CancellationResult{}, ErrInvalid
+		status, reason := "not_found", "RESOURCE_NOT_FOUND"
+		var owner string
+		ownerErr := tx.QueryRowContext(ctx, fmt.Sprintf("SELECT tenant_id FROM %s WHERE job_id=$1::uuid", adapter.table("e002_jobs")), request.JobID).Scan(&owner)
+		if ownerErr == nil && owner != request.TenantID {
+			status, reason = "tenant_mismatch", "TENANT_MISMATCH"
+		} else if ownerErr != nil && !errors.Is(ownerErr, sql.ErrNoRows) {
+			return CancellationResult{}, ownerErr
+		}
+		event := request.AuditEvent
+		event.TenantID = request.TenantID
+		event.OperationID = "jobs.cancel"
+		event.Decision = "deny"
+		event.ReasonCode = reason
+		event.Outcome = map[string]any{"job_id": request.JobID, "status": status}
+		if _, auditErr := adapter.insertAuditTx(ctx, tx, event); auditErr != nil {
+			return CancellationResult{}, auditErr
+		}
+		if commitErr := tx.Commit(); commitErr != nil {
+			return CancellationResult{}, commitErr
+		}
+		return CancellationResult{Status: status, JobID: request.JobID}, nil
 	}
 	if err != nil {
 		return CancellationResult{}, err
