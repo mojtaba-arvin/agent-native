@@ -433,7 +433,8 @@ impl PostgresAdapter {
         let results = self.table("e002_v01_idempotency_results");
         let mut client = self.client.lock().await;
         let tx = client.transaction().await?;
-        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on")
+            .await?;
         let reserved = tx
             .execute(
                 &format!(
@@ -479,7 +480,8 @@ impl PostgresAdapter {
 
             let record = conflict_record.clone();
             let state = record.state.clone();
-            self.insert_v01_audit_tx(&tx, &v01_audit_event(&record)).await?;
+            self.insert_v01_audit_tx(&tx, &v01_audit_event(&record))
+                .await?;
             tx.commit().await?;
             return Ok(IdempotencyCommit::Conflict {
                 state,
@@ -1990,7 +1992,7 @@ mod tests {
         let job_id = match result {
             IdempotencyCommit::Executed { body, .. } => {
                 body["data"]["job_id"].as_str().unwrap().to_owned()
-            },
+            }
             other => panic!("expected job admission, got {other:?}"),
         };
         let mut path = std::collections::BTreeMap::new();
@@ -2040,7 +2042,8 @@ mod tests {
             let target = (*fault_point).to_owned();
             let store = V01PostgresStore::connect_with_fault_hook(&dsn, &schema, move |stage| {
                 stage == target.as_str()
-            }).await?;
+            })
+            .await?;
             store.reset_for_testing().await?;
             let calls = Arc::new(AtomicUsize::new(0));
             let calls_for_handler = Arc::clone(&calls);
@@ -2178,10 +2181,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn v01_postgres_audit_ddl_matches_registered_schema_field_by_field() -> StorageResult<()> {
+    async fn v01_postgres_audit_ddl_matches_registered_schema_field_by_field() -> StorageResult<()>
+    {
         let _guard = TEST_LOCK.lock().await;
         let adapter = open(true).await?;
-        let spec: Value = serde_json::from_str(include_str!("../../v01-rust-go-control-plane.json"))?;
+        let spec: Value =
+            serde_json::from_str(include_str!("../../v01-rust-go-control-plane.json"))?;
         let required = spec["audit_record_schema"]["required_fields"]
             .as_object()
             .ok_or_else(|| invalid("registered_audit_required_fields_missing"))?;
@@ -2215,9 +2220,11 @@ mod tests {
                     | Some("stable_code_or_null") => ("text", "YES"),
                     Some("integer") => ("integer", "NO"),
                     Some("rfc3339_utc_timestamp") => ("timestamp with time zone", "NO"),
-                    _ => return Err(invalid(format!(
-                        "unmapped_registered_audit_type:{field}:{contract_type}"
-                    ))),
+                    _ => {
+                        return Err(invalid(format!(
+                            "unmapped_registered_audit_type:{field}:{contract_type}"
+                        )))
+                    }
                 }
             };
             let (actual_type, actual_nullable) = actual
@@ -2235,5 +2242,4 @@ mod tests {
         }
         Ok(())
     }
-
 }
