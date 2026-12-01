@@ -588,6 +588,7 @@ pub async fn process_request(
 
         let route = request.route.clone();
         let path_parameters = request.path_parameters.clone();
+        let idempotency_key = scope.key.clone();
         let owner_state = state.clone();
         let owner_authz_reason = authz_reason.clone();
         let execute = Box::new(move || {
@@ -598,7 +599,7 @@ pub async fn process_request(
             let mut body = serde_json::json!({"error":{"code":"HANDLER_FAILED"}});
             let mut durable_effect = None;
             let mut execution_error = None;
-            match handler.execute(&route, &path_parameters, &principal, Some(&scope.key), validated) {
+            match handler.execute(&route, &path_parameters, &principal, Some(&idempotency_key), validated) {
                 Ok(result) => {
                     committed_state.execution_outcome = "completed";
                     status = result.status;
