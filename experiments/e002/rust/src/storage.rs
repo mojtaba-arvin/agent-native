@@ -535,7 +535,7 @@ impl PostgresAdapter {
                     )
                     .await?;
                     self.fault("after_outbox")?;
-                    let outcome_json = encode_json(&json!({"job_id":job_id,"state":"queued"}))?;
+                    let outcome_json = encode_json(&json!({"job_id":job_id.clone(),"state":"queued"}))?;
                     tx.execute(
                         &format!(
                             "INSERT INTO {} (tenant_id,operation_id,idempotency_key,request_hash,job_id,outcome_json) VALUES ($1,$2,$3,$4,$5::text::uuid,$6)",
