@@ -601,14 +601,14 @@ impl PostgresAdapter {
         let Some(job_id) = path_parameters.get("id") else {
             return Ok(ResourceAuthorization::NotFound);
         };
-        let Ok(parsed_id) = Uuid::parse_str(job_id) else {
+        let Ok(_parsed_id) = Uuid::parse_str(job_id) else {
             return Ok(ResourceAuthorization::NotFound);
         };
         let client = self.client.lock().await;
         let row = client
             .query_opt(
-                &format!("SELECT tenant_id FROM {} WHERE job_id=$1", self.table("e002_jobs")),
-                &[&parsed_id],
+                &format!("SELECT tenant_id FROM {} WHERE job_id=$1::text::uuid", self.table("e002_jobs")),
+                &[job_id],
             )
             .await?;
         match row {
@@ -1983,7 +1983,7 @@ mod tests {
             let schema = format!("e002_v01_fault_{index}");
             let target = (*fault_point).to_owned();
             let store = V01PostgresStore::connect_with_fault_hook(&dsn, &schema, move |stage| {
-                stage == target
+                stage == target.as_str()
             }).await?;
             store.reset_for_testing().await?;
             let calls = Arc::new(AtomicUsize::new(0));
