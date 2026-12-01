@@ -2214,7 +2214,7 @@ impl V01PostgresStore {
         let updated = client
             .execute(
                 &format!(
-                    "UPDATE {} SET state=$1 WHERE tenant_id=$2 AND job_id=$3::text::uuid",
+                    "UPDATE {} SET state=$1,cancellation_generation=CASE WHEN $1='cancellation_requested' AND cancellation_generation=0 THEN 1 ELSE cancellation_generation END WHERE tenant_id=$2 AND job_id=$3::text::uuid",
                     adapter.table("e002_jobs")
                 ),
                 &[&state, &tenant_id, &job_id],
