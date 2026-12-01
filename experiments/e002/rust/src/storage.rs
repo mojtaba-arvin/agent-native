@@ -1636,7 +1636,8 @@ impl PostgresAdapter {
             outcome["replayed"] = Value::Bool(true);
             tx.commit().await?;
             return Ok(outcome);
-        }        if operation_id != "jobs.stop" {
+        }
+        if operation_id != "jobs.stop" {
             return Err(invalid("unexpected_worker_stop_operation"));
         }
         if event_tenant != tenant_id {
