@@ -1164,6 +1164,7 @@ fn v01_audit_event(record: &FinalAuditRecord) -> V01AuditEvent {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct V01StorageCounts {
+    pub items: i64,
     pub jobs: i64,
     pub outbox: i64,
     pub idempotency_records: i64,
@@ -1235,6 +1236,7 @@ impl V01PostgresStore {
         let client = adapter.client.lock().await;
         let count = |name: &str| format!("SELECT COUNT(*) FROM {}", adapter.table(name));
         Ok(V01StorageCounts {
+            items: client.query_one(&count("e002_v01_items"), &[]).await?.get(0),
             jobs: client.query_one(&count("e002_jobs"), &[]).await?.get(0),
             outbox: client.query_one(&count("e002_outbox"), &[]).await?.get(0),
             idempotency_records: client
