@@ -1567,6 +1567,205 @@ impl PostgresAdapter {
         Ok(events)
     }
 
+    async fn acknowledge_worker_stop(
+        &self,
+        event_id: &str,
+        tenant_id: &str,
+        target_job_id: &str,
+        cancellation_generation: i64,
+        worker_id: &str,
+        lease_token: i64,
+        acknowledgement_id: &str,
+        now_millis: i64,
+    ) -> StorageResult<Value> {
+        validate_text(event_id, "worker_stop_event_id")?;
+        validate_text(tenant_id, "tenant_id")?;
+        validate_text(worker_id, "worker_id")?;
+        Uuid::parse_str(event_id).map_err(|_| invalid("worker_stop_event_id_invalid"))?;
+        Uuid::parse_str(target_job_id).map_err(|_| invalid("worker_stop_target_job_id_invalid"))?;
+        Uuid::parse_str(acknowledgement_id)
+            .map_err(|_| invalid("worker_stop_acknowledgement_id_invalid"))?;
+        if cancellation_generation < 1 || lease_token < 1 || now_millis < 0 {
+            return Err(invalid("worker_stop_acknowledgement_fields_invalid"));
+        }
+
+        let mut client = self.client.lock().await;
+        let tx = client.transaction().await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on")
+            .await?;
+
+        let existing = tx
+            .query_opt(
+                &format!(
+                    "SELECT event_id::text,tenant_id,job_id::text,cancellation_generation,worker_id,outcome_json FROM {} WHERE ack_id=$1::text::uuid",
+                    self.table("e002_worker_stop_acks")
+                ),
+                &[&acknowledgement_id],
+            )
+            .await?;
+        if let Some(row) = existing {
+            let prior_event: String = row.get(0);
+            let prior_tenant: String = row.get(1);
+            let prior_job: String = row.get(2);
+            let prior_generation: i64 = row.get(3);
+            let prior_worker: String = row.get(4);
+            if prior_event != event_id
+                || prior_tenant != tenant_id
+                || prior_job != target_job_id
+                || prior_generation != cancellation_generation
+                || prior_worker != worker_id
+            {
+                return Err(invalid("worker_stop_acknowledgement_id_conflict"));
+            }
+            let encoded: String = row.get(5);
+            let mut outcome: Value = serde_json::from_str(&encoded)?;
+            outcome["replayed"] = Value::Bool(true);
+            tx.commit().await?;
+            return Ok(outcome);
+        }
+
+        let event = tx
+            .query_opt(
+                &format!(
+                    "SELECT tenant_id,operation_id,payload_json,lease_owner,lease_token,lease_until,delivered_at FROM {} WHERE event_id=$1::text::uuid FOR UPDATE",
+                    self.table("e002_outbox")
+                ),
+                &[&event_id],
+            )
+            .await?
+            .ok_or_else(|| invalid("worker_stop_event_not_found"))?;
+        let event_tenant: String = event.get(0);
+        let operation_id: String = event.get(1);
+        let payload_json: String = event.get(2);
+        let lease_owner: Option<String> = event.get(3);
+        let current_lease_token: i64 = event.get(4);
+        let lease_until: Option<i64> = event.get(5);
+        let delivered_at: Option<i64> = event.get(6);
+        if operation_id != "jobs.stop" {
+            return Err(invalid("unexpected_worker_stop_operation"));
+        }
+        if event_tenant != tenant_id {
+            return Err(invalid("worker_stop_tenant_mismatch"));
+        }
+        if lease_owner.as_deref() != Some(worker_id)
+            || current_lease_token != lease_token
+            || lease_until.is_none_or(|until| until <= now_millis)
+            || delivered_at.is_some()
+        {
+            return Err(invalid("worker_stop_lease_lost"));
+        }
+
+        let payload: Value = serde_json::from_str(&payload_json)?;
+        let payload_job = payload
+            .get("payload")
+            .and_then(|value| value.get("job_id"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| invalid("worker_stop_payload_job_missing"))?;
+        let payload_generation = payload
+            .get("payload")
+            .and_then(|value| value.get("cancellation_generation"))
+            .and_then(Value::as_i64)
+            .ok_or_else(|| invalid("worker_stop_payload_generation_missing"))?;
+        if payload_job != target_job_id || payload_generation != cancellation_generation {
+            return Err(invalid("worker_stop_target_mismatch"));
+        }
+
+        let target = tx
+            .query_opt(
+                &format!(
+                    "SELECT state,cancellation_generation FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid FOR UPDATE",
+                    self.table("e002_jobs")
+                ),
+                &[&tenant_id, &target_job_id],
+            )
+            .await?
+            .ok_or_else(|| invalid("worker_stop_target_not_found"))?;
+        let state: String = target.get(0);
+        let current_generation: i64 = target.get(1);
+        if state != "cancellation_requested" {
+            return Err(invalid("worker_stop_target_not_cancellation_requested"));
+        }
+        if current_generation != cancellation_generation {
+            return Err(invalid("worker_stop_generation_stale"));
+        }
+
+        let outcome = json!({
+            "event_id": event_id,
+            "acknowledgement_id": acknowledgement_id,
+            "tenant_id": tenant_id,
+            "job_id": target_job_id,
+            "cancellation_generation": cancellation_generation,
+            "worker_id": worker_id,
+            "target_state": "cancelled",
+            "result": "acknowledged",
+            "replayed": false,
+        });
+        tx.execute(
+            &format!(
+                "INSERT INTO {} (ack_id,event_id,tenant_id,job_id,cancellation_generation,worker_id,outcome_json,acknowledged_at) VALUES ($1::text::uuid,$2::text::uuid,$3,$4::text::uuid,$5,$6,$7,$8)",
+                self.table("e002_worker_stop_acks")
+            ),
+            &[
+                &acknowledgement_id,
+                &event_id,
+                &tenant_id,
+                &target_job_id,
+                &cancellation_generation,
+                &worker_id,
+                &encode_json(&outcome)?,
+                &now_millis,
+            ],
+        )
+        .await?;
+        let updated = tx
+            .execute(
+                &format!(
+                    "UPDATE {} SET state='cancelled' WHERE tenant_id=$1 AND job_id=$2::text::uuid AND state='cancellation_requested' AND cancellation_generation=$3",
+                    self.table("e002_jobs")
+                ),
+                &[&tenant_id, &target_job_id, &cancellation_generation],
+            )
+            .await?;
+        if updated != 1 {
+            return Err(invalid("worker_stop_target_state_changed"));
+        }
+        self.fault("after_worker_stop_state")?;
+
+        let audit = V01AuditEvent {
+            request_id: acknowledgement_id.to_owned(),
+            principal_id: Some(format!("worker:{worker_id}")),
+            tenant_id: Some(tenant_id.to_owned()),
+            route: Some("/jobs/{id}/stop-ack".to_owned()),
+            method: Some("WORKER_ACK".to_owned()),
+            authz_decision: "allow".to_owned(),
+            authz_reason_code: Some("WORKER_STOP_ACKNOWLEDGED".to_owned()),
+            validation_result: "pass".to_owned(),
+            validation_error_code: None,
+            admission_outcome: "admitted".to_owned(),
+            execution_outcome: "completed".to_owned(),
+            execution_error_code: None,
+            http_status: 200,
+        };
+        self.insert_v01_audit_tx(&tx, &audit).await?;
+        self.fault("after_worker_stop_audit")?;
+
+        let acked = tx
+            .execute(
+                &format!(
+                    "UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE event_id=$2::text::uuid AND operation_id='jobs.stop' AND lease_owner=$3 AND lease_token=$4 AND lease_until>$1 AND delivered_at IS NULL",
+                    self.table("e002_outbox")
+                ),
+                &[&now_millis, &event_id, &worker_id, &lease_token],
+            )
+            .await?;
+        if acked != 1 {
+            return Err(invalid("worker_stop_outbox_lease_lost_before_ack"));
+        }
+        self.fault("before_worker_stop_outbox_ack")?;
+        tx.commit().await?;
+        Ok(outcome)
+    }
+
     pub async fn ack_outbox(
         &self,
         event_id: &str,
