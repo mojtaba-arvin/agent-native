@@ -1590,14 +1590,17 @@ impl PostgresAdapter {
             .ok_or_else(|| invalid("worker_stop_lease_overflow"))?;
         let mut client = self.client.lock().await;
         let tx = client.transaction().await?;
-        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
-        let updated = tx.execute(
-            &format!(
-                "UPDATE {} SET lease_until=$1 WHERE event_id=$2::text::uuid AND tenant_id=$3 AND lease_owner=$4 AND lease_token=$5 AND lease_until>$6 AND delivered_at IS NULL",
-                self.table("e002_outbox")
-            ),
-            &[&lease_until, &event_id, &tenant_id, &worker_id, &lease_token, &now_millis],
-        ).await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on")
+            .await?;
+        let updated = tx
+            .execute(
+                &format!(
+                    "UPDATE {} SET lease_until=$1 WHERE event_id=$2::text::uuid AND tenant_id=$3 AND lease_owner=$4 AND lease_token=$5 AND lease_until>$6 AND delivered_at IS NULL",
+                    self.table("e002_outbox")
+                ),
+                &[&lease_until, &event_id, &tenant_id, &worker_id, &lease_token, &now_millis],
+            )
+            .await?;
         tx.commit().await?;
         Ok(updated == 1)
     }
@@ -2105,6 +2108,7 @@ impl V01PostgresStore {
 
     #[cfg(test)]
     #[cfg(test)]
+    #[cfg(test)]
     pub async fn insert_worker_stop_fixture_for_testing(
         &self,
         tenant_id: &str,
@@ -2131,28 +2135,32 @@ impl V01PostgresStore {
         let adapter = self.next_adapter();
         let mut client = adapter.client.lock().await;
         let tx = client.transaction().await?;
-        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on")
+            .await?;
         tx.execute(
             &format!(
                 "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at,cancellation_generation) VALUES ($1::text::uuid,$2,'jobs.submit','{{}}','cancellation_requested',$3,1)",
                 adapter.table("e002_jobs")
             ),
             &[&target_job_id, &tenant_id, &now_millis],
-        ).await?;
+        )
+        .await?;
         tx.execute(
             &format!(
                 "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,$2,'jobs.stop',$3,'queued',$4)",
                 adapter.table("e002_jobs")
             ),
             &[&command_job_id, &tenant_id, &command_payload, &now_millis],
-        ).await?;
+        )
+        .await?;
         tx.execute(
             &format!(
                 "INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,$2,'jobs.stop',$3::text::uuid,$4,$5)",
                 adapter.table("e002_outbox")
             ),
             &[&event_id, &tenant_id, &command_job_id, &outbox_payload, &now_millis],
-        ).await?;
+        )
+        .await?;
         tx.commit().await?;
         Ok((target_job_id, event_id))
     }
