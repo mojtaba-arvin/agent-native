@@ -2102,6 +2102,17 @@ impl V01PostgresStore {
         Ok(row.map(|row| row.get(0)))
     }
 
+    #[cfg(test)]
+    pub async fn server_version_for_testing(&self) -> StorageResult<String> {
+        let adapter = self.next_adapter();
+        let client = adapter.client.lock().await;
+        let version: String = client
+            .query_one("SHOW server_version", &[])
+            .await?
+            .get(0);
+        Ok(version)
+    }
+
     pub async fn counts(&self) -> StorageResult<V01StorageCounts> {
         let adapter = self.next_adapter();
         let client = adapter.client.lock().await;
@@ -2258,13 +2269,26 @@ fn canonical_hash(value: &Value) -> StorageResult<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::v01::RequestState;
+    use crate::{lifecycle_evidence::LifecycleEvidence, v01::RequestState};
     use std::{
         process::Command,
         sync::atomic::{AtomicBool, Ordering},
     };
     const SCHEMA: &str = "e002_rust_test";
     static TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    async fn lifecycle_trace(
+        store: &V01PostgresStore,
+        test_name: &str,
+        schema_name: &str,
+    ) -> StorageResult<LifecycleEvidence> {
+        let postgres_version = store.server_version_for_testing().await?;
+        Ok(LifecycleEvidence::new(
+            test_name,
+            schema_name,
+            postgres_version,
+        ))
+    }
     async fn open(reset: bool) -> StorageResult<PostgresAdapter> {
         let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN")
             .map_err(|_| invalid("AGENT_NATIVE_E002_POSTGRES_DSN is required"))?;
