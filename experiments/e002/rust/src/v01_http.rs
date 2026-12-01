@@ -529,16 +529,14 @@ mod tests {
         format!("Bearer {payload}.{signature}")
     }
 
-    async fn request_status(authorization: Option<&str>) -> (u16, String) {
+    async fn request_status_with(
+        dependencies: Arc<V01HttpDependencies>,
+        authorization: Option<&str>,
+        idempotency_key: Option<&str>,
+        body: &str,
+    ) -> (u16, String) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let dependencies = Arc::new(V01HttpDependencies {
-            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
-            authorizer: Arc::new(TestAuthorizer),
-            validator: Arc::new(TestValidator),
-            handler: Arc::new(TestHandler),
-            store: Arc::new(TestStore::default()),
-        });
         let server_dependencies = Arc::clone(&dependencies);
         let server = tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
@@ -549,8 +547,13 @@ mod tests {
             http1::Builder::new().serve_connection(TokioIo::new(stream), service).await.unwrap();
         });
         let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
-        let auth = authorization.map(|value| format!("Authorization: {value}\r\n")).unwrap_or_default();
-        let request = format!("POST /items HTTP/1.1\r\nHost: localhost\r\n{auth}Content-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}");
+        let auth = authorization.map(|value| format!("Authorization: {value}\\r\\n")).unwrap_or_default();
+        let idempotency = idempotency_key.map(|value| format!("Idempotency-Key: {value}\\r\\n")).unwrap_or_default();
+        let request = format!(
+            "POST /items HTTP/1.1\\r\\nHost: localhost\\r\\n{auth}{idempotency}Content-Type: application/json\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n{}",
+            body.len(),
+            body,
+        );
         stream.write_all(request.as_bytes()).await.unwrap();
         let mut response = Vec::new();
         stream.read_to_end(&mut response).await.unwrap();
@@ -558,6 +561,17 @@ mod tests {
         let response = String::from_utf8_lossy(&response).to_string();
         let status = response.lines().next().unwrap().split_whitespace().nth(1).unwrap().parse().unwrap();
         (status, response)
+    }
+
+    async fn request_status(authorization: Option<&str>) -> (u16, String) {
+        let dependencies = Arc::new(V01HttpDependencies {
+            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+            authorizer: Arc::new(TestAuthorizer),
+            validator: Arc::new(TestValidator),
+            handler: Arc::new(TestHandler),
+            store: Arc::new(TestStore::default()),
+        });
+        request_status_with(dependencies, authorization, None, "{}").await
     }
 
     #[tokio::test]
