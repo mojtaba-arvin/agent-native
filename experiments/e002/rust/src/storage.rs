@@ -2102,6 +2102,17 @@ impl V01PostgresStore {
         Ok(row.map(|row| row.get(0)))
     }
 
+    #[cfg(test)]
+    pub async fn server_version_for_testing(&self) -> StorageResult<String> {
+        let adapter = self.next_adapter();
+        let client = adapter.client.lock().await;
+        let version: String = client
+            .query_one("SHOW server_version", &[])
+            .await?
+            .get(0);
+        Ok(version)
+    }
+
     pub async fn counts(&self) -> StorageResult<V01StorageCounts> {
         let adapter = self.next_adapter();
         let client = adapter.client.lock().await;
