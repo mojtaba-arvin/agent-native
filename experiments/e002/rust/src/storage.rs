@@ -1341,7 +1341,7 @@ impl PostgresAdapter {
                             None,
                             "not_executed",
                             None,
-                        )
+                        ),
                         "running" => {
                             let next_generation = current_generation
                                 .checked_add(1)
