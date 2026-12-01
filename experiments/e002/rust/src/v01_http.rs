@@ -351,7 +351,7 @@ mod tests {
     }
 
     #[test]
-    fn mutation_routes_declare_stable_idempotency_operations() {
+    fn mutation_routes_declare_only_registered_idempotency_operations() {
         let create = resolve_route(&Method::POST, "/items").unwrap();
         assert_eq!(create.idempotency_operation, Some("items.create"));
         let rebuild = resolve_route(&Method::POST, "/items/rebuild").unwrap();
@@ -360,7 +360,7 @@ mod tests {
             &Method::POST,
             "/jobs/550e8400-e29b-41d4-a716-446655440000/cancel",
         ).unwrap();
-        assert_eq!(cancel.idempotency_operation, Some("jobs.cancel"));
+        assert_eq!(cancel.idempotency_operation, None);
         let plan = resolve_route(&Method::POST, "/control/validate-plan").unwrap();
         assert_eq!(plan.idempotency_operation, None);
     }
