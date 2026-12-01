@@ -60,6 +60,7 @@ type Job struct {
 	OperationID string         `json:"operation_id"`
 	Payload     map[string]any `json:"payload"`
 	State       string         `json:"state"`
+	CancellationGeneration int64 `json:"cancellation_generation"`
 	CreatedAt   int64          `json:"created_at"`
 }
 
