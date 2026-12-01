@@ -103,6 +103,7 @@ pub struct OutboxEvent {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RecoveryCounts {
     pub jobs: i64,
+    pub cancellation_generation_total: i64,
     pub outbox: i64,
     pub idempotency: i64,
     pub audit: i64,
@@ -1852,6 +1853,16 @@ impl PostgresAdapter {
         let count = |name: &str| format!("SELECT COUNT(*) FROM {}", self.table(name));
         Ok(RecoveryCounts {
             jobs: client.query_one(&count("e002_jobs"), &[]).await?.get(0),
+            cancellation_generation_total: client
+                .query_one(
+                    &format!(
+                        "SELECT COALESCE(SUM(cancellation_generation), 0) FROM {}",
+                        adapter.table("e002_jobs")
+                    ),
+                    &[],
+                )
+                .await?
+                .get(0),
             outbox: client.query_one(&count("e002_outbox"), &[]).await?.get(0),
             idempotency: client
                 .query_one(&count("e002_idempotency_records"), &[])
