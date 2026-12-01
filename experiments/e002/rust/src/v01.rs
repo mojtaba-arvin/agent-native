@@ -92,6 +92,11 @@ pub enum ResourceAuthorization {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum DurableEffect {
+    ItemCreation {
+        tenant_id: String,
+        idempotency_key: String,
+        payload: Value,
+    },
     JobAdmission {
         tenant_id: String,
         operation_id: String,
