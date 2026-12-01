@@ -95,6 +95,22 @@ class T02AnalyzerTests(unittest.TestCase):
         self.assertFalse(report["evidence_complete"])
         self.assertEqual(report["selection"], "no_selection")
 
+    def test_scores_are_computed_only_when_both_candidates_pass(self):
+        data = evidence()
+        rust = data["candidates"][CANDIDATES[0]]
+        go = data["candidates"][CANDIDATES[1]]
+        go["artifact_size_bytes"] = rust["artifact_size_bytes"]
+        go["ecosystem_score"] = rust["ecosystem_score"]
+        for rust_run, go_run in zip(rust["runs"], go["runs"]):
+            for key in ("completed_rps", "p99_ms", "peak_memory_bytes", "cpu_seconds", "startup_ms"):
+                go_run[key] = rust_run[key]
+        report = analyze(data)
+        self.assertTrue(report["evidence_complete"])
+        self.assertTrue(all(gate["passed"] for gate in report["hard_gates"].values()))
+        self.assertIsNotNone(report["scores"])
+        self.assertEqual(report["bootstrap"]["resamples"], 10000)
+        self.assertEqual(report["selection"], "no_selection")
+
     def test_one_candidate_failing_a_hard_gate_is_sole_eligible_without_score(self):
         data = evidence()
         for run in data["candidates"][CANDIDATES[1]]["runs"]:
