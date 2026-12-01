@@ -1241,7 +1241,7 @@ impl PostgresAdapter {
             .map(|row| row.get(0))
             .collect();
         let update = format!(
-            "UPDATE {} SET lease_owner=$1,lease_token=lease_token+1,lease_until=$2 WHERE event_id=$3::text::uuid AND delivered_at IS NULL",
+            "UPDATE {} SET lease_owner=$1,lease_token=lease_token+1,lease_until=$2 WHERE event_id=$3::text::uuid AND tenant_id=$4 AND delivered_at IS NULL",
             self.table("e002_outbox")
         );
         let read = format!(
@@ -1523,11 +1523,13 @@ impl PostgresAdapter {
 
     async fn claim_worker_stop_outbox(
         &self,
+        tenant_id: &str,
         worker_id: &str,
         limit: i64,
         lease_millis: i64,
         now_millis: i64,
     ) -> StorageResult<Vec<OutboxEvent>> {
+        validate_text(tenant_id, "tenant_id")?;
         validate_text(worker_id, "worker_id")?;
         if !(1..=1000).contains(&limit) || lease_millis < 1 || now_millis < 0 {
             return Err(invalid("invalid_worker_stop_outbox_claim"));
@@ -1540,11 +1542,11 @@ impl PostgresAdapter {
         tx.batch_execute("SET LOCAL synchronous_commit = on")
             .await?;
         let select = format!(
-            "SELECT event_id::text FROM {} WHERE operation_id='jobs.stop' AND delivered_at IS NULL AND (lease_until IS NULL OR lease_until <= $1) ORDER BY created_at,event_id LIMIT $2 FOR UPDATE SKIP LOCKED",
+            "SELECT event_id::text FROM {} WHERE operation_id='jobs.stop' AND tenant_id=$1 AND delivered_at IS NULL AND (lease_until IS NULL OR lease_until <= $2) ORDER BY created_at,event_id LIMIT $3 FOR UPDATE SKIP LOCKED",
             self.table("e002_outbox")
         );
         let ids: Vec<String> = tx
-            .query(&select, &[&now_millis, &limit])
+            .query(&select, &[&tenant_id, &now_millis, &limit])
             .await?
             .iter()
             .map(|row| row.get(0))
@@ -1559,7 +1561,7 @@ impl PostgresAdapter {
         );
         let mut events = Vec::with_capacity(ids.len());
         for id in ids {
-            tx.execute(&update, &[&worker_id, &lease_until, &id])
+            tx.execute(&update, &[&worker_id, &lease_until, &id, &tenant_id])
                 .await?;
             events.push(Self::outbox_from_row(&tx.query_one(&read, &[&id]).await?)?);
         }
@@ -1984,13 +1986,14 @@ impl V01PostgresStore {
 
     pub async fn claim_worker_stop_commands(
         &self,
+        tenant_id: &str,
         worker_id: &str,
         limit: i64,
         lease_millis: i64,
         now_millis: i64,
     ) -> StorageResult<Vec<OutboxEvent>> {
         self.next_adapter()
-            .claim_worker_stop_outbox(worker_id, limit, lease_millis, now_millis)
+            .claim_worker_stop_outbox(tenant_id, worker_id, limit, lease_millis, now_millis)
             .await
     }
 
@@ -3341,7 +3344,7 @@ mod tests {
         );
         assert_eq!(by_target[&running_id]["http_status"], 202);
         let stop_events = store
-            .claim_worker_stop_commands("stop-worker", 10, 30_000, now + 4)
+            .claim_worker_stop_commands("tenant-a", "stop-worker", 10, 30_000, now + 4)
             .await?;
         assert_eq!(stop_events.len(), 1);
         assert_eq!(stop_events[0].tenant_id, "tenant-a");
@@ -3503,7 +3506,7 @@ mod tests {
             Some("cancellation_requested".to_owned())
         );
         let stop_events = restarted
-            .claim_worker_stop_commands("stop-worker", 10, 30_000, now + 31_003)
+            .claim_worker_stop_commands("tenant-a", "stop-worker", 10, 30_000, now + 31_003)
             .await?;
         assert_eq!(stop_events.len(), 1);
         assert_eq!(
@@ -3603,7 +3606,7 @@ mod tests {
         assert_eq!(store.job_state_for_testing("tenant-a", &target_id).await?, Some("cancellation_requested".to_owned()));
 
         let events = store
-            .claim_worker_stop_commands("worker-a", 10, 30_000, now + 2)
+            .claim_worker_stop_commands("tenant-a", "worker-a", 10, 30_000, now + 2)
             .await?;
         assert_eq!(events.len(), 1);
         let event = events.into_iter().next().unwrap();
@@ -3719,7 +3722,7 @@ mod tests {
             .consume_cancellation_commands("cancel-worker", 10, 30_000, now + 1)
             .await?;
         let event = store
-            .claim_worker_stop_commands("worker-a", 10, 30_000, now + 2)
+            .claim_worker_stop_commands("tenant-a", "worker-a", 10, 30_000, now + 2)
             .await?
             .into_iter()
             .next()
@@ -3909,7 +3912,7 @@ mod tests {
 
         let restarted = V01PostgresStore::connect_with_schema(&dsn, schema, 1).await?;
         let second = restarted
-            .claim_worker_stop_commands("worker-b", 10, 30_000, now + 31_003)
+            .claim_worker_stop_commands("tenant-a", "worker-b", 10, 30_000, now + 31_003)
             .await?
             .into_iter()
             .next()
