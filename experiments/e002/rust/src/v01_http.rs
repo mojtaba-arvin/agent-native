@@ -622,7 +622,7 @@ mod tests {
             handler: Arc::new(CountingHandler(Arc::clone(&calls))),
             store: Arc::new(TestStore::default()),
         });
-        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 3600;
         let token = signed_test_bearer(expiry, "items.create");
 
         let (first_status, first_raw) = request_status_with(
