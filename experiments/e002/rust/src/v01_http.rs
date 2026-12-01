@@ -331,6 +331,8 @@ pub async fn handle(
 mod tests {
     use super::*;
     use async_trait::async_trait;
+    use crate::lifecycle_evidence::LifecycleEvidence;
+    use serde_json::json;
 
     #[test]
     fn route_table_matches_all_seven_registered_operations() {
@@ -1259,6 +1261,411 @@ mod tests {
         assert_eq!(counts.idempotency_reservations, 0);
         assert_eq!(counts.idempotency_results, 0);
         assert_eq!(counts.audit, 1);
+    }
+
+
+    async fn assert_read_request(
+        store: &V01PostgresStore,
+        dependencies: Arc<V01HttpDependencies>,
+        method: &str,
+        path: &str,
+        token: &str,
+        expected_status: u16,
+        expected_data: Option<Value>,
+        handler_calls: &AtomicUsize,
+        evidence: &mut LifecycleEvidence,
+        stage: &str,
+    ) -> Value {
+        let before = store.counts().await.unwrap();
+        let (status, response) = request_status_to(
+            dependencies,
+            method,
+            path,
+            Some(token),
+            None,
+            "",
+        )
+        .await;
+        let after = store.counts().await.unwrap();
+        assert_eq!(status, expected_status, "{method} {path}: {response}");
+        let body: Value =
+            serde_json::from_str(response.split("\r\n\r\n").last().unwrap()).unwrap();
+        if expected_status < 400 {
+            if let Some(expected) = expected_data {
+                assert_eq!(body["data"], expected, "{method} {path}: {response}");
+            } else {
+                assert!(body.get("data").is_some(), "{method} {path}: {response}");
+            }
+        } else {
+            assert!(body.get("data").is_none(), "{method} {path} leaked response data: {response}");
+        }
+
+        assert_eq!(after.items, before.items, "{method} {path} mutated items");
+        assert_eq!(after.jobs, before.jobs, "{method} {path} mutated jobs");
+        assert_eq!(
+            after.cancellation_generation_total,
+            before.cancellation_generation_total,
+            "{method} {path} mutated cancellation generations"
+        );
+        assert_eq!(after.outbox, before.outbox, "{method} {path} mutated outbox");
+        assert_eq!(
+            after.idempotency_records,
+            before.idempotency_records,
+            "{method} {path} mutated idempotency records"
+        );
+        assert_eq!(
+            after.idempotency_reservations,
+            before.idempotency_reservations,
+            "{method} {path} mutated idempotency reservations"
+        );
+        assert_eq!(
+            after.idempotency_results,
+            before.idempotency_results,
+            "{method} {path} mutated idempotency results"
+        );
+        assert_eq!(
+            after.consumed_events,
+            before.consumed_events,
+            "{method} {path} mutated consumed events"
+        );
+        assert_eq!(
+            after.consumer_effects,
+            before.consumer_effects,
+            "{method} {path} mutated consumer effects"
+        );
+        assert_eq!(
+            after.worker_stop_acks,
+            before.worker_stop_acks,
+            "{method} {path} mutated worker stop acknowledgements"
+        );
+        assert_eq!(
+            after.audit,
+            before.audit + 1,
+            "{method} {path} must commit exactly one final audit row"
+        );
+        assert_eq!(
+            handler_calls.load(Ordering::SeqCst),
+            0,
+            "{method} {path} executed the mutation handler"
+        );
+
+        evidence.record(
+            stage,
+            json!({
+                "method": method,
+                "path": path,
+                "status": status,
+                "response_data": body.get("data"),
+                "error": body.get("error"),
+                "audit_delta": after.audit - before.audit,
+                "counts_before": {
+                    "items": before.items,
+                    "jobs": before.jobs,
+                    "cancellation_generation_total": before.cancellation_generation_total,
+                    "outbox": before.outbox,
+                    "idempotency_records": before.idempotency_records,
+                    "idempotency_reservations": before.idempotency_reservations,
+                    "idempotency_results": before.idempotency_results,
+                    "worker_stop_acks": before.worker_stop_acks,
+                },
+                "counts_after": {
+                    "items": after.items,
+                    "jobs": after.jobs,
+                    "cancellation_generation_total": after.cancellation_generation_total,
+                    "outbox": after.outbox,
+                    "idempotency_records": after.idempotency_records,
+                    "idempotency_reservations": after.idempotency_reservations,
+                    "idempotency_results": after.idempotency_results,
+                    "worker_stop_acks": after.worker_stop_acks,
+                },
+                "mutation_handler_calls": handler_calls.load(Ordering::SeqCst),
+            }),
+        );
+        body
+    }
+
+    #[tokio::test]
+    async fn http_postgres_reads_are_tenant_scoped_audited_and_read_only() {
+        let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").unwrap();
+        let schema = "e002_v01_http_reads";
+        let store = Arc::new(
+            V01PostgresStore::connect_with_schema(&dsn, schema, 4)
+                .await
+                .unwrap(),
+        );
+        store.reset_for_testing().await.unwrap();
+        let postgres_version = store.server_version_for_testing().await.unwrap();
+        let mut evidence = LifecycleEvidence::new(
+            "http_postgres_reads_are_tenant_scoped_audited_and_read_only",
+            schema,
+            postgres_version,
+        );
+        let setup_dependencies = Arc::new(V01HttpDependencies {
+            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+            authorizer: Arc::new(V01CapabilityAuthorizer),
+            validator: Arc::new(V01RequestValidator),
+            handler: Arc::new(V01CommandHandler),
+            store: store.clone(),
+        });
+        let expiry =
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
+        let item_create_token = signed_test_bearer_for(
+            expiry,
+            "items.create",
+            "principal-a",
+            "tenant-a",
+            "/items",
+        );
+        let item_created = request_status_to(
+            Arc::clone(&setup_dependencies),
+            "POST",
+            "/items",
+            Some(&item_create_token),
+            Some("http-pg-read-item-create"),
+            r#"{"name":"widget"}"#,
+        )
+        .await;
+        assert_eq!(item_created.0, 201, "{}", item_created.1);
+        evidence.record(
+            "fixture_item_created",
+            json!({"status": item_created.0, "name": "widget"}),
+        );
+
+        let job_submit_token = signed_test_bearer_for(
+            expiry,
+            "jobs.submit",
+            "principal-a",
+            "tenant-a",
+            "/items/rebuild",
+        );
+        let job_created = request_status_to(
+            setup_dependencies,
+            "POST",
+            "/items/rebuild",
+            Some(&job_submit_token),
+            Some("http-pg-read-job-submit"),
+            "{}",
+        )
+        .await;
+        assert_eq!(job_created.0, 202, "{}", job_created.1);
+        let job_body: Value =
+            serde_json::from_str(job_created.1.split("\r\n\r\n").last().unwrap()).unwrap();
+        let job_id = job_body["data"]["id"].as_str().unwrap().to_owned();
+        evidence.record(
+            "fixture_job_created",
+            json!({"status": job_created.0, "job_id": job_id}),
+        );
+
+        let handler_calls = Arc::new(AtomicUsize::new(0));
+        let read_dependencies = Arc::new(V01HttpDependencies {
+            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+            authorizer: Arc::new(V01CapabilityAuthorizer),
+            validator: Arc::new(V01RequestValidator),
+            handler: Arc::new(CountingHandler(Arc::clone(&handler_calls))),
+            store: store.clone(),
+        });
+        let item_read_token = signed_test_bearer_for(
+            expiry,
+            "items.read",
+            "principal-a",
+            "tenant-a",
+            "/items",
+        );
+        let job_read_token = signed_test_bearer_for(
+            expiry,
+            "jobs.read",
+            "principal-a",
+            "tenant-a",
+            "/jobs",
+        );
+        let tenant_b_item_read_token = signed_test_bearer_for(
+            expiry,
+            "items.read",
+            "principal-b",
+            "tenant-b",
+            "/items",
+        );
+        let tenant_b_job_read_token = signed_test_bearer_for(
+            expiry,
+            "jobs.read",
+            "principal-b",
+            "tenant-b",
+            "/jobs",
+        );
+
+        let by_name = assert_read_request(
+            &store,
+            Arc::clone(&read_dependencies),
+            "GET",
+            "/items/by-name/widget",
+            &item_read_token,
+            200,
+            None,
+            &handler_calls,
+            &mut evidence,
+            "item_read_by_name",
+        )
+        .await;
+        assert_eq!(by_name["data"]["name"], "widget");
+        let item_id = by_name["data"]["id"].as_str().unwrap().to_owned();
+
+        assert_read_request(
+            &store,
+            Arc::clone(&read_dependencies),
+            "GET",
+            &format!("/items/{item_id}"),
+            &item_read_token,
+            200,
+            Some(json!({"id": item_id, "name": "widget"})),
+            &handler_calls,
+            &mut evidence,
+            "item_read_by_id",
+        )
+        .await;
+        assert_read_request(
+            &store,
+            Arc::clone(&read_dependencies),
+            "GET",
+            &format!("/jobs/{job_id}"),
+            &job_read_token,
+            200,
+            Some(json!({"id": job_id, "state": "queued"})),
+            &handler_calls,
+            &mut evidence,
+            "job_read_by_id",
+        )
+        .await;
+        assert_read_request(
+            &store,
+            Arc::clone(&read_dependencies),
+            "GET",
+            &format!("/items/{item_id}"),
+            &tenant_b_item_read_token,
+            403,
+            None,
+            &handler_calls,
+            &mut evidence,
+            "item_cross_tenant_denied",
+        )
+        .await;
+        assert_read_request(
+            &store,
+            Arc::clone(&read_dependencies),
+            "GET",
+            "/items/by-name/widget",
+            &tenant_b_item_read_token,
+            403,
+            None,
+            &handler_calls,
+            &mut evidence,
+            "item_name_cross_tenant_denied",
+        )
+        .await;
+        assert_read_request(
+            &store,
+            Arc::clone(&read_dependencies),
+            "GET",
+            "/items/00000000-0000-4000-8000-000000000001",
+            &item_read_token,
+            404,
+            None,
+            &handler_calls,
+            &mut evidence,
+            "item_missing",
+        )
+        .await;
+        assert_read_request(
+            &store,
+            Arc::clone(&read_dependencies),
+            "GET",
+            "/items/by-name/missing-widget",
+            &item_read_token,
+            404,
+            None,
+            &handler_calls,
+            &mut evidence,
+            "item_name_missing",
+        )
+        .await;
+        assert_read_request(
+            &store,
+            Arc::clone(&read_dependencies),
+            "GET",
+            "/items/not-a-uuid",
+            &item_read_token,
+            404,
+            None,
+            &handler_calls,
+            &mut evidence,
+            "item_malformed_id",
+        )
+        .await;
+        assert_read_request(
+            &store,
+            Arc::clone(&read_dependencies),
+            "GET",
+            &format!("/jobs/{job_id}"),
+            &tenant_b_job_read_token,
+            403,
+            None,
+            &handler_calls,
+            &mut evidence,
+            "job_cross_tenant_denied",
+        )
+        .await;
+        assert_read_request(
+            &store,
+            Arc::clone(&read_dependencies),
+            "GET",
+            "/jobs/00000000-0000-4000-8000-000000000002",
+            &job_read_token,
+            404,
+            None,
+            &handler_calls,
+            &mut evidence,
+            "job_missing",
+        )
+        .await;
+        assert_read_request(
+            &store,
+            Arc::clone(&read_dependencies),
+            "GET",
+            "/jobs/not-a-uuid",
+            &job_read_token,
+            404,
+            None,
+            &handler_calls,
+            &mut evidence,
+            "job_malformed_id",
+        )
+        .await;
+
+        assert_eq!(handler_calls.load(Ordering::SeqCst), 0);
+        let final_counts = store.counts().await.unwrap();
+        assert_eq!(final_counts.items, 1);
+        assert_eq!(final_counts.jobs, 1);
+        assert_eq!(final_counts.outbox, 1);
+        assert_eq!(final_counts.idempotency_records, 2);
+        assert_eq!(final_counts.idempotency_results, 2);
+        assert_eq!(final_counts.cancellation_generation_total, 0);
+        assert_eq!(final_counts.audit, 13);
+        evidence.record(
+            "read_matrix_complete",
+            json!({
+                "requests": 10,
+                "mutation_handler_calls": handler_calls.load(Ordering::SeqCst),
+                "final_counts": {
+                    "items": final_counts.items,
+                    "jobs": final_counts.jobs,
+                    "cancellation_generation_total": final_counts.cancellation_generation_total,
+                    "outbox": final_counts.outbox,
+                    "idempotency_records": final_counts.idempotency_records,
+                    "idempotency_results": final_counts.idempotency_results,
+                    "audit": final_counts.audit,
+                }
+            }),
+        );
+        evidence.flush().unwrap();
     }
 
 }
