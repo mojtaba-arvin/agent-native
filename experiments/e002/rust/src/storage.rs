@@ -1366,6 +1366,15 @@ impl PostgresAdapter {
                     }
                 }
             };
+        let result = if http_status == 404 {
+            "not_found"
+        } else if http_status == 409 {
+            "terminal_conflict"
+        } else if target_state.as_deref() == Some("cancelled") {
+            "already_cancelled"
+        } else {
+            "applied"
+        };
         let effect = json!({
             "event_id": event.event_id,
             "command_job_id": event.job_id,
@@ -1373,7 +1382,7 @@ impl PostgresAdapter {
             "tenant_id": event.tenant_id,
             "target_state": target_state,
             "http_status": http_status,
-            "result": if http_status == 404 { "not_found" } else if http_status == 409 { "terminal_conflict" } else if target_state.as_deref() == Some("cancelled") { "already_cancelled" } else { "applied" }
+            "result": result
         });
         let audit = V01AuditEvent {
             request_id: Uuid::new_v4().to_string(),
