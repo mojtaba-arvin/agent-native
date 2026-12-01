@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -99,6 +100,13 @@ func (adapter *PostgresAdapter) initialize(ctx context.Context) error {
 			state TEXT NOT NULL CHECK (state IN ('queued','completed','failed')),
 			created_at BIGINT NOT NULL
 		)`, adapter.table("e002_jobs")),
+		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
+			item_id UUID PRIMARY KEY,
+			tenant_id TEXT NOT NULL,
+			name TEXT NOT NULL,
+			created_at BIGINT NOT NULL,
+			UNIQUE (tenant_id, name)
+		)`, adapter.table("e002_v01_items")),
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			tenant_id TEXT NOT NULL,
 			operation_id TEXT NOT NULL,
@@ -461,6 +469,321 @@ func (adapter *PostgresAdapter) ReadJob(ctx context.Context, jobID string) (*Job
 	}
 	job.Payload, err = decodeObject(payloadJSON)
 	return &job, err
+}
+
+
+func (adapter *PostgresAdapter) CreateItem(ctx context.Context, request ItemCreateRequest) (*Item, int64, error) {
+	if err := validateText(request.TenantID, "tenant_id"); err != nil {
+		return nil, 0, err
+	}
+	if err := validateText(request.Name, "item_name"); err != nil {
+		return nil, 0, err
+	}
+	if request.AuditEvent.OperationID != "" && request.AuditEvent.OperationID != "items.create" {
+		return nil, 0, fmt.Errorf("%w: audit_operation_mismatch", ErrInvalid)
+	}
+	if err := adapter.fault("before_v01_item_begin"); err != nil {
+		return nil, 0, err
+	}
+	tx, err := adapter.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := setDurableCommit(ctx, tx); err != nil {
+		return nil, 0, err
+	}
+	if err := adapter.fault("before_v01_item_insert"); err != nil {
+		return nil, 0, err
+	}
+	itemID, err := newID()
+	if err != nil {
+		return nil, 0, err
+	}
+	item := &Item{ItemID: itemID, TenantID: request.TenantID, Name: request.Name, CreatedAt: request.AuditEvent.CreatedAt}
+	err = tx.QueryRowContext(ctx, fmt.Sprintf(`INSERT INTO %s
+		(item_id, tenant_id, name, created_at)
+		VALUES ($1,$2,$3,$4)
+		ON CONFLICT (tenant_id, name) DO NOTHING
+		RETURNING item_id::text`, adapter.table("e002_v01_items")),
+		itemID, request.TenantID, request.Name, request.AuditEvent.CreatedAt,
+	).Scan(&item.ItemID)
+	if errors.Is(err, sql.ErrNoRows) {
+		event := request.AuditEvent
+		event.TenantID = request.TenantID
+		event.OperationID = "items.create"
+		event.Decision = "deny"
+		event.ReasonCode = "ITEM_NAME_CONFLICT"
+		event.Outcome = map[string]any{"name": request.Name, "status": "conflict"}
+		if err := adapter.fault("before_v01_item_audit"); err != nil {
+			return nil, 0, err
+		}
+		sequence, auditErr := adapter.insertAuditTx(ctx, tx, event)
+		if auditErr != nil {
+			return nil, 0, auditErr
+		}
+		if err := adapter.fault("after_v01_item_audit"); err != nil {
+			return nil, 0, err
+		}
+		if err := adapter.fault("before_v01_item_commit"); err != nil {
+			return nil, 0, err
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, 0, err
+		}
+		return nil, sequence, ErrConflict
+	}
+	if err != nil {
+		var postgresError *pgconn.PgError
+		if errors.As(err, &postgresError) && postgresError.Code == "23505" {
+			return nil, 0, ErrConflict
+		}
+		return nil, 0, err
+	}
+	if err := adapter.fault("after_v01_item_insert"); err != nil {
+		return nil, 0, err
+	}
+	event := request.AuditEvent
+	event.TenantID = request.TenantID
+	event.OperationID = "items.create"
+	event.Decision = "allow"
+	event.ReasonCode = "ITEM_CREATED"
+	event.Outcome = map[string]any{"item_id": item.ItemID, "name": item.Name}
+	if err := adapter.fault("before_v01_item_audit"); err != nil {
+		return nil, 0, err
+	}
+	sequence, err := adapter.insertAuditTx(ctx, tx, event)
+	if err != nil {
+		return nil, 0, err
+	}
+	if err := adapter.fault("after_v01_item_audit"); err != nil {
+		return nil, 0, err
+	}
+	if err := adapter.fault("before_v01_item_commit"); err != nil {
+		return nil, 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, 0, err
+	}
+	if err := adapter.fault("after_v01_item_commit"); err != nil {
+		return nil, sequence, err
+	}
+	return item, sequence, nil
+}
+
+func (adapter *PostgresAdapter) insertResourceReadAuditTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	event AuditEvent,
+	tenantID string,
+	operationID string,
+	status string,
+	outcome map[string]any,
+) (int64, error) {
+	if event.OperationID != "" && event.OperationID != operationID {
+		return 0, fmt.Errorf("%w: audit_operation_mismatch", ErrInvalid)
+	}
+	event.TenantID = tenantID
+	event.OperationID = operationID
+	event.Outcome = outcome
+	switch status {
+	case "found":
+		event.Decision, event.ReasonCode = "allow", "AUTHORIZED"
+	case "tenant_mismatch":
+		event.Decision, event.ReasonCode = "deny", "TENANT_SCOPE_MISMATCH"
+	default:
+		event.Decision, event.ReasonCode = "deny", "RESOURCE_NOT_FOUND"
+	}
+	return adapter.insertAuditTx(ctx, tx, event)
+}
+
+func (adapter *PostgresAdapter) ReadItemForTenant(
+	ctx context.Context,
+	tenantID string,
+	itemID string,
+	event AuditEvent,
+) (ResourceReadResult, error) {
+	if !uuidPattern.MatchString(itemID) {
+		return adapter.readItem(ctx, tenantID, itemID, false, event)
+	}
+	return adapter.readItem(ctx, tenantID, itemID, false, event)
+}
+
+func (adapter *PostgresAdapter) ReadItemByNameForTenant(
+	ctx context.Context,
+	tenantID string,
+	name string,
+	event AuditEvent,
+) (ResourceReadResult, error) {
+	if err := validateText(name, "item_name"); err != nil {
+		return ResourceReadResult{}, err
+	}
+	return adapter.readItem(ctx, tenantID, name, true, event)
+}
+
+func (adapter *PostgresAdapter) readItem(
+	ctx context.Context,
+	tenantID string,
+	lookup string,
+	byName bool,
+	event AuditEvent,
+) (ResourceReadResult, error) {
+	if err := validateText(tenantID, "tenant_id"); err != nil {
+		return ResourceReadResult{}, err
+	}
+	if err := adapter.fault("before_v01_read_begin"); err != nil {
+		return ResourceReadResult{}, err
+	}
+	tx, err := adapter.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return ResourceReadResult{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := setDurableCommit(ctx, tx); err != nil {
+		return ResourceReadResult{}, err
+	}
+
+	result := ResourceReadResult{Status: "not_found"}
+	if byName {
+		var item Item
+		err := tx.QueryRowContext(ctx, fmt.Sprintf(`SELECT item_id::text, tenant_id, name, created_at
+			FROM %s WHERE tenant_id=$1 AND name=$2 ORDER BY created_at,item_id LIMIT 1`,
+			adapter.table("e002_v01_items")), tenantID, lookup,
+		).Scan(&item.ItemID, &item.TenantID, &item.Name, &item.CreatedAt)
+		if err == nil {
+			result.Status, result.Item = "found", &item
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return ResourceReadResult{}, err
+		} else {
+			var exists bool
+			if err := tx.QueryRowContext(ctx, fmt.Sprintf(
+				"SELECT EXISTS(SELECT 1 FROM %s WHERE name=$1 AND tenant_id<>$2)",
+				adapter.table("e002_v01_items")), lookup, tenantID,
+			).Scan(&exists); err != nil {
+				return ResourceReadResult{}, err
+			}
+			if exists {
+				result.Status = "tenant_mismatch"
+			}
+		}
+	} else if uuidPattern.MatchString(lookup) {
+		var owner string
+		err := tx.QueryRowContext(ctx, fmt.Sprintf(
+			"SELECT tenant_id FROM %s WHERE item_id=$1::uuid",
+			adapter.table("e002_v01_items")), lookup,
+		).Scan(&owner)
+		if err == nil {
+			if owner != tenantID {
+				result.Status = "tenant_mismatch"
+			} else {
+				var item Item
+				if err := tx.QueryRowContext(ctx, fmt.Sprintf(`SELECT item_id::text, tenant_id, name, created_at
+					FROM %s WHERE item_id=$1::uuid AND tenant_id=$2`,
+					adapter.table("e002_v01_items")), lookup, tenantID,
+				).Scan(&item.ItemID, &item.TenantID, &item.Name, &item.CreatedAt); err != nil {
+					return ResourceReadResult{}, err
+				}
+				result.Status, result.Item = "found", &item
+			}
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return ResourceReadResult{}, err
+		}
+	}
+	outcome := map[string]any{"status": result.Status}
+	if byName {
+		outcome["name"] = lookup
+	} else {
+		outcome["item_id"] = lookup
+	}
+	if result.Item != nil {
+		outcome["item_id"] = result.Item.ItemID
+		outcome["name"] = result.Item.Name
+	}
+	if err := adapter.fault("before_v01_read_audit"); err != nil {
+		return ResourceReadResult{}, err
+	}
+	sequence, err := adapter.insertResourceReadAuditTx(ctx, tx, event, tenantID, "items.read", result.Status, outcome)
+	if err != nil {
+		return ResourceReadResult{}, err
+	}
+	if err := adapter.fault("after_v01_read_audit"); err != nil {
+		return ResourceReadResult{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return ResourceReadResult{}, err
+	}
+	result.AuditSequence = sequence
+	return result, nil
+}
+
+func (adapter *PostgresAdapter) ReadJobForTenant(
+	ctx context.Context,
+	tenantID string,
+	jobID string,
+	event AuditEvent,
+) (ResourceReadResult, error) {
+	if err := validateText(tenantID, "tenant_id"); err != nil {
+		return ResourceReadResult{}, err
+	}
+	if err := adapter.fault("before_v01_read_begin"); err != nil {
+		return ResourceReadResult{}, err
+	}
+	tx, err := adapter.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return ResourceReadResult{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := setDurableCommit(ctx, tx); err != nil {
+		return ResourceReadResult{}, err
+	}
+	result := ResourceReadResult{Status: "not_found"}
+	if uuidPattern.MatchString(jobID) {
+		var owner string
+		err := tx.QueryRowContext(ctx, fmt.Sprintf(
+			"SELECT tenant_id FROM %s WHERE job_id=$1::uuid",
+			adapter.table("e002_jobs")), jobID,
+		).Scan(&owner)
+		if err == nil {
+			if owner != tenantID {
+				result.Status = "tenant_mismatch"
+			} else {
+				var job Job
+				var payloadJSON string
+				if err := tx.QueryRowContext(ctx, fmt.Sprintf(`SELECT job_id::text, tenant_id, operation_id,
+					payload_json, state, created_at FROM %s WHERE job_id=$1::uuid AND tenant_id=$2`,
+					adapter.table("e002_jobs")), jobID, tenantID,
+				).Scan(&job.JobID, &job.TenantID, &job.OperationID, &payloadJSON, &job.State, &job.CreatedAt); err != nil {
+					return ResourceReadResult{}, err
+				}
+				job.Payload, err = decodeObject(payloadJSON)
+				if err != nil {
+					return ResourceReadResult{}, err
+				}
+				result.Status, result.Job = "found", &job
+			}
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return ResourceReadResult{}, err
+		}
+	}
+	outcome := map[string]any{"status": result.Status, "job_id": jobID}
+	if result.Job != nil {
+		outcome["state"] = result.Job.State
+	}
+	if err := adapter.fault("before_v01_read_audit"); err != nil {
+		return ResourceReadResult{}, err
+	}
+	sequence, err := adapter.insertResourceReadAuditTx(ctx, tx, event, tenantID, "jobs.read", result.Status, outcome)
+	if err != nil {
+		return ResourceReadResult{}, err
+	}
+	if err := adapter.fault("after_v01_read_audit"); err != nil {
+		return ResourceReadResult{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return ResourceReadResult{}, err
+	}
+	result.AuditSequence = sequence
+	return result, nil
 }
 
 func scanOutbox(scanner interface{ Scan(...any) error }) (*OutboxEvent, error) {
