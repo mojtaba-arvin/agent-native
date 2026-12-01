@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::v01::{
     DurableEffect, DurableStore, FinalAuditRecord, IdempotencyCommit, IdempotencyScope,
-    LifecycleCommit, V01AuditEvent,
+    LifecycleCommit,
 };
 
 pub const CANONICALIZATION_VERSION: &str = "json-sort-keys-compact-utf8-v1";
