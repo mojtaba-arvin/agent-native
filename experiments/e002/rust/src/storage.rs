@@ -121,8 +121,9 @@ pub struct Metadata {
     pub durability_profile: String,
 }
 
-/// A single-connection adapter. PostgreSQL advisory locks provide cross-process
-/// idempotency linearizability; the mutex only serializes this client's transactions.
+/// A single-connection adapter. The legacy admission path uses PostgreSQL advisory
+/// locks; the v0.1 path arbitrates ownership with a unique reservation insert.
+/// The mutex only serializes this client's transactions.
 pub struct PostgresAdapter {
     client: Mutex<Client>,
     schema: String,
