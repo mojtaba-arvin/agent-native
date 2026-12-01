@@ -106,10 +106,11 @@ type OutboxEvent struct {
 
 type RecoveryCounts struct {
 	Jobs            int64 `json:"jobs"`
-	ItemIdempotency int64 `json:"item_idempotency"`
 	StopCommands    int64 `json:"stop_commands"`
 	StopAcks        int64 `json:"stop_acks"`
 	CancellationKeys int64 `json:"cancellation_keys"`
+	IdempotencyReservations int64 `json:"idempotency_reservations"`
+	IdempotencyResults int64 `json:"idempotency_results"`
 	Outbox          int64 `json:"outbox"`
 	Idempotency     int64 `json:"idempotency"`
 	Audit           int64 `json:"audit"`
