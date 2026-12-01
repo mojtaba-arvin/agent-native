@@ -622,7 +622,7 @@ mod tests {
             handler: Arc::new(CountingHandler(Arc::clone(&calls))),
             store: Arc::new(TestStore::default()),
         });
-        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 3600;
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
         let token = signed_test_bearer(expiry, "items.create");
 
         let (first_status, first_raw) = request_status_with(
@@ -764,7 +764,7 @@ mod tests {
             handler: Arc::new(V01CommandHandler),
             store: store.clone(),
         });
-        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 3600;
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
         let create_token = signed_test_bearer_for(
             expiry, "jobs.submit", "principal-a", "tenant-a", "/items/rebuild",
         );
@@ -855,7 +855,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_secs() as i64
-            + 3600;
+            + 60;
         let submit_token = signed_test_bearer_for(
             expiry, "jobs.submit", "principal-a", "tenant-a", "/items/rebuild",
         );
@@ -1039,7 +1039,7 @@ mod tests {
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
                 .as_secs() as i64
-                + 3600;
+                + 60;
             let submit_token = signed_test_bearer_for(
                 expiry, "jobs.submit", "principal-a", "tenant-a", "/items/rebuild",
             );
@@ -1115,7 +1115,7 @@ mod tests {
             handler: Arc::new(V01CommandHandler),
             store: store.clone(),
         });
-        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 3600;
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
         let tenant_b_token = signed_test_bearer_for(
             expiry,
             "jobs.submit",
