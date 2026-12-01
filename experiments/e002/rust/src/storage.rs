@@ -715,7 +715,7 @@ impl PostgresAdapter {
                     return Ok(None);
                 };
                 let row = client.query_opt(
-                    &format!("SELECT item_id::text,name FROM {} WHERE tenant_id=$1 AND item_id=$2::text::uuid", self.table("e002_v01_items")),
+                    &format!("SELECT item_id::text,name,description,created_at FROM {} WHERE tenant_id=$1 AND item_id=$2::text::uuid", self.table("e002_v01_items")),
                     &[&tenant_id, &item_id],
                 ).await?;
                 row.map(|row| {
@@ -731,7 +731,7 @@ impl PostgresAdapter {
                     return Ok(None);
                 };
                 let row = client.query_opt(
-                    &format!("SELECT item_id::text,name FROM {} WHERE tenant_id=$1 AND name=$2 ORDER BY created_at,item_id LIMIT 1", self.table("e002_v01_items")),
+                    &format!("SELECT item_id::text,name,description,created_at FROM {} WHERE tenant_id=$1 AND name=$2 ORDER BY created_at,item_id LIMIT 1", self.table("e002_v01_items")),
                     &[&tenant_id, &name],
                 ).await?;
                 row.map(|row| {
@@ -1946,7 +1946,7 @@ mod tests {
     fn v01_scope() -> IdempotencyScope {
         IdempotencyScope {
             tenant_id: "tenant-a".to_owned(),
-            operation_id: "items.create".to_owned(),
+            operation_id: "jobs.submit".to_owned(),
             key: "v01-key-1".to_owned(),
             request_hash: "a".repeat(64),
         }
@@ -1963,7 +1963,7 @@ mod tests {
                 request_id: request_id.to_owned(),
                 principal_id: Some("principal-a".to_owned()),
                 tenant_id: Some("tenant-a".to_owned()),
-                route: Some("/items".to_owned()),
+                route: Some("/items/rebuild".to_owned()),
                 method: Some("POST".to_owned()),
                 authz_decision: "allow",
                 validation_result: "pass",
@@ -1981,7 +1981,7 @@ mod tests {
     fn v01_lifecycle_commit() -> LifecycleCommit {
         LifecycleCommit {
             status: 202,
-            body: json!({"data":{"accepted":true,"operation":"items.create"}}),
+            body: json!({"data":{"state":"queued"}}),
             record: v01_record(
                 "00000000-0000-4000-8000-000000000001",
                 "admitted",
@@ -1990,7 +1990,7 @@ mod tests {
             ),
             effect: Some(DurableEffect::JobAdmission {
                 tenant_id: "tenant-a".to_owned(),
-                operation_id: "items.create".to_owned(),
+                operation_id: "jobs.submit".to_owned(),
                 idempotency_key: "v01-key-1".to_owned(),
                 payload: json!({"name":"lamp"}),
             }),
@@ -2114,7 +2114,7 @@ mod tests {
                 idempotency_reservations: 1,
                 idempotency_results: 1,
                 audit: 3,
-                items: 1,
+                items: 0,
             }
         );
         Ok(())
@@ -2138,7 +2138,7 @@ mod tests {
             .unwrap();
         let job_id = match result {
             IdempotencyCommit::Executed { body, .. } => {
-                body["data"]["job_id"].as_str().unwrap().to_owned()
+                body["data"]["id"].as_str().unwrap().to_owned()
             }
             other => panic!("expected job admission, got {other:?}"),
         };
