@@ -711,7 +711,7 @@ mod tests {
             V01PostgresStore::connect_with_fault_hook(
                 &dsn,
                 "e002_v01_http_rollback",
-                |stage| stage == "after_cancellation_audit",
+                |stage| stage == "after_v01_audit",
             )
             .await
             .unwrap(),
