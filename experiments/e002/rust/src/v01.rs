@@ -936,7 +936,7 @@ mod tests {
         let store = Store { fail:true, ..Store::default() };
         let response = process_request(req(br#"{"name":"x"}"#), &Resolver(Some(principal())),
             &Policy(Authorization::Allow), &Validator(Ok(serde_json::json!({"name":"x"}))),
-            &handler(), &store).await;
+            Arc::new(handler()), &store).await;
         assert_eq!(response.status, 500);
         assert_eq!(response.body["error"]["code"], "AUDIT_UNAVAILABLE");
         assert_eq!(response.state.audit_written_at, None);
