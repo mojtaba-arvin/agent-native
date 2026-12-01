@@ -317,7 +317,7 @@ pub async fn handle(
         dependencies.validator.as_ref(),
         dependencies.handler.as_ref(),
         dependencies.store.as_ref(),
-    );
+    ).await;
     lifecycle_response(result, trace_id.as_deref())
 }
 
