@@ -811,6 +811,66 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn http_postgres_item_read_model_rolls_back_and_retries_after_restart() {
+        let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").unwrap();
+        let schema = "e002_v01_http_item_rollback";
+        let failing_store = Arc::new(
+            V01PostgresStore::connect_with_fault_hook(&dsn, schema, |stage| stage == "after_item")
+                .await
+                .unwrap(),
+        );
+        failing_store.reset_for_testing().await.unwrap();
+        let expiry = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 + 60;
+        let token = signed_test_bearer_for(
+            expiry, "items.create", "principal-a", "tenant-a", "/items",
+        );
+        let failing_dependencies = Arc::new(V01HttpDependencies {
+            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+            authorizer: Arc::new(V01CapabilityAuthorizer),
+            validator: Arc::new(V01RequestValidator),
+            handler: Arc::new(V01CommandHandler),
+            store: failing_store.clone(),
+        });
+        let failed = request_status_to(
+            failing_dependencies, "POST", "/items", Some(&token),
+            Some("item-rollback-retry-1"), r#"{"name":"lamp","description":"desk lamp"}"#,
+        ).await;
+        assert_eq!(failed.0, 500, "{}", failed.1);
+        let rolled_back = failing_store.counts().await.unwrap();
+        assert_eq!(rolled_back.items, 0);
+        assert_eq!(rolled_back.jobs, 0);
+        assert_eq!(rolled_back.outbox, 0);
+        assert_eq!(rolled_back.idempotency_reservations, 0);
+        assert_eq!(rolled_back.idempotency_results, 0);
+        assert_eq!(rolled_back.audit, 0);
+
+        let restarted = Arc::new(
+            V01PostgresStore::connect_with_schema(&dsn, schema, 1)
+                .await
+                .unwrap(),
+        );
+        let dependencies = Arc::new(V01HttpDependencies {
+            resolver: Arc::new(HmacBearerPrincipalResolver::new(TEST_KEY.to_vec()).unwrap()),
+            authorizer: Arc::new(V01CapabilityAuthorizer),
+            validator: Arc::new(V01RequestValidator),
+            handler: Arc::new(V01CommandHandler),
+            store: restarted.clone(),
+        });
+        let retried = request_status_to(
+            dependencies, "POST", "/items", Some(&token),
+            Some("item-rollback-retry-1"), r#"{"name":"lamp","description":"desk lamp"}"#,
+        ).await;
+        assert_eq!(retried.0, 202, "{}", retried.1);
+        let committed = restarted.counts().await.unwrap();
+        assert_eq!(committed.items, 1);
+        assert_eq!(committed.jobs, 1);
+        assert_eq!(committed.outbox, 1);
+        assert_eq!(committed.idempotency_reservations, 1);
+        assert_eq!(committed.idempotency_results, 1);
+        assert_eq!(committed.audit, 1);
+    }
+
+    #[tokio::test]
     async fn http_postgres_item_and_job_read_models_are_tenant_scoped() {
         let dsn = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN").unwrap();
         let store = Arc::new(
