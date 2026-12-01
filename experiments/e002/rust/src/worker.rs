@@ -13,7 +13,6 @@ use std::{
 use async_trait::async_trait;
 use serde_json::Value;
 use tokio::{sync::watch, time::{sleep, timeout}};
-use uuid::Uuid;
 
 use crate::{
     storage::{OutboxEvent, StorageResult, V01PostgresStore},
@@ -238,7 +237,10 @@ impl AuthenticatedWorkerAdapter {
                 Ok(Err(error)) => return Err(WorkerError::Execution(error)),
             }
         }
-        let acknowledgement_id = Uuid::new_v4().to_string();
+        // One stop event has exactly one stable acknowledgement identity. Reusing
+        // the event UUID makes a retry after a lost response idempotent across
+        // worker process restarts, not merely within one in-memory attempt.
+        let acknowledgement_id = event.event_id.clone();
         self.store.acknowledge_stop(
             &event.event_id, &principal.tenant_id, job_id, generation,
             &principal.principal_id, event.lease_token, &acknowledgement_id, now_millis()?,
@@ -328,7 +330,7 @@ mod tests {
 
     struct TestStore {
         commands: Mutex<Vec<OutboxEvent>>,
-        acknowledgements: Mutex<Vec<(String, String, String, i64, String, i64)>>,
+        acknowledgements: Mutex<Vec<(String, String, String, i64, String, i64, String)>>,
         renewals: AtomicUsize,
         claims: AtomicUsize,
     }
@@ -357,7 +359,7 @@ mod tests {
         }
 
         async fn acknowledge_stop(&self, event: &str, tenant: &str, job: &str, generation: i64, worker: &str, token: i64, _ack: &str, _now: i64) -> StorageResult<Value> {
-            self.acknowledgements.lock().await.push((event.to_owned(), tenant.to_owned(), job.to_owned(), generation, worker.to_owned(), token));
+            self.acknowledgements.lock().await.push((event.to_owned(), tenant.to_owned(), job.to_owned(), generation, worker.to_owned(), token, _ack.to_owned()));
             Ok(json!({"acknowledged":true}))
         }
     }
@@ -421,6 +423,7 @@ mod tests {
         assert_eq!(acknowledgements[0].3,7);
         assert_eq!(acknowledgements[0].4,"worker-authenticated");
         assert_eq!(acknowledgements[0].5,4);
+        assert_eq!(acknowledgements[0].6,acknowledgements[0].0);
     }
 
     #[tokio::test]
