@@ -22,6 +22,24 @@ pub struct AuditEvent {
     pub outcome: Value,
     pub created_at: i64,
 }
+/// Canonical v0.1 final-audit record, separate from the legacy E-002 event.
+#[derive(Debug, Clone)]
+pub struct V01AuditEvent {
+    pub request_id: String,
+    pub principal_id: Option<String>,
+    pub tenant_id: Option<String>,
+    pub route: Option<String>,
+    pub method: Option<String>,
+    pub authz_decision: String,
+    pub authz_reason_code: Option<String>,
+    pub validation_result: String,
+    pub validation_error_code: Option<String>,
+    pub admission_outcome: String,
+    pub execution_outcome: String,
+    pub execution_error_code: Option<String>,
+    pub http_status: i32,
+}
+
 #[derive(Debug, Clone)]
 pub struct AdmissionRequest {
     pub tenant_id: String,
@@ -182,12 +200,30 @@ impl PostgresAdapter {
             format!("CREATE TABLE IF NOT EXISTS {idem} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, job_id UUID NOT NULL REFERENCES {jobs}(job_id), outcome_json TEXT NOT NULL, PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {outbox} (event_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, job_id UUID NOT NULL UNIQUE REFERENCES {jobs}(job_id), payload_json TEXT NOT NULL, created_at BIGINT NOT NULL, lease_owner TEXT, lease_token BIGINT NOT NULL DEFAULT 0, lease_until BIGINT, delivered_at BIGINT)"),
             format!("CREATE TABLE IF NOT EXISTS {audit} (sequence BIGSERIAL PRIMARY KEY, event_id UUID NOT NULL UNIQUE, request_id TEXT NOT NULL, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, decision TEXT NOT NULL CHECK(decision IN ('allow','deny')), reason_code TEXT NOT NULL, outcome_json TEXT NOT NULL, created_at BIGINT NOT NULL)"),
+            format!("CREATE TABLE IF NOT EXISTS {} (sequence BIGSERIAL PRIMARY KEY, request_id UUID NOT NULL UNIQUE, principal_id TEXT NULL, tenant_id TEXT NULL, route TEXT NULL, method TEXT NULL, authz_decision TEXT NOT NULL CHECK(authz_decision IN ('allow','deny','error','not_evaluated')), authz_reason_code TEXT NULL, validation_result TEXT NOT NULL CHECK(validation_result IN ('pass','fail','skipped')), validation_error_code TEXT NULL, admission_outcome TEXT NOT NULL CHECK(admission_outcome IN ('admitted','rejected_parse','rejected_principal','rejected_authz','rejected_validation')), execution_outcome TEXT NOT NULL CHECK(execution_outcome IN ('not_executed','completed','failed')), execution_error_code TEXT NULL, http_status INTEGER NOT NULL CHECK(http_status BETWEEN 100 AND 599), audit_written_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp())", self.table("e002_v01_audit")),
             format!("CREATE TABLE IF NOT EXISTS {consumed} (consumer TEXT NOT NULL, event_id UUID NOT NULL REFERENCES {outbox}(event_id), consumed_at BIGINT NOT NULL, PRIMARY KEY(consumer,event_id))"),
             format!("CREATE TABLE IF NOT EXISTS {effects} (consumer TEXT NOT NULL, event_id UUID NOT NULL, effect_json TEXT NOT NULL, PRIMARY KEY(consumer,event_id), FOREIGN KEY(consumer,event_id) REFERENCES {consumed}(consumer,event_id))"),
             format!("CREATE OR REPLACE FUNCTION {trigger_fn}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'audit_append_only'; END; $$"),
         ];
         for statement in statements {
             tx.batch_execute(&statement).await?;
+        }
+        let v01_audit = self.table("e002_v01_audit");
+        let v01_audit_relation = format!(
+            "{}.{}",
+            quote_identifier(&self.schema),
+            quote_identifier("e002_v01_audit")
+        );
+        for (name, ddl) in [
+            ("e002_v01_audit_no_update", format!("CREATE TRIGGER e002_v01_audit_no_update BEFORE UPDATE ON {v01_audit} FOR EACH ROW EXECUTE FUNCTION {trigger_fn}()")),
+            ("e002_v01_audit_no_delete", format!("CREATE TRIGGER e002_v01_audit_no_delete BEFORE DELETE ON {v01_audit} FOR EACH ROW EXECUTE FUNCTION {trigger_fn}()")),
+            ("e002_v01_audit_no_truncate", format!("CREATE TRIGGER e002_v01_audit_no_truncate BEFORE TRUNCATE ON {v01_audit} FOR EACH STATEMENT EXECUTE FUNCTION {trigger_fn}()")),
+        ] {
+            let exists: bool = tx.query_one(
+                "SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname=$1 AND tgrelid=$2::text::regclass AND NOT tgisinternal)",
+                &[&name, &v01_audit_relation],
+            ).await?.get(0);
+            if !exists { tx.batch_execute(&ddl).await?; }
         }
         let audit_relation = format!(
             "{}.{}",
@@ -256,6 +292,55 @@ impl PostgresAdapter {
             .await?;
         Ok(row.get(0))
     }
+    async fn insert_v01_audit_tx(
+        &self,
+        tx: &Transaction<'_>,
+        event: &V01AuditEvent,
+    ) -> StorageResult<i64> {
+        validate_text(&event.request_id, "request_id")?;
+        for (value, field) in [
+            (event.authz_decision.as_str(), "authz_decision"),
+            (event.validation_result.as_str(), "validation_result"),
+            (event.admission_outcome.as_str(), "admission_outcome"),
+            (event.execution_outcome.as_str(), "execution_outcome"),
+        ] { validate_text(value, field)?; }
+        for (value, field) in [
+            (event.principal_id.as_deref(), "principal_id"),
+            (event.tenant_id.as_deref(), "tenant_id"),
+            (event.route.as_deref(), "route"),
+            (event.method.as_deref(), "method"),
+            (event.authz_reason_code.as_deref(), "authz_reason_code"),
+            (event.validation_error_code.as_deref(), "validation_error_code"),
+            (event.execution_error_code.as_deref(), "execution_error_code"),
+        ] {
+            if let Some(value) = value { validate_text(value, field)?; }
+        }
+        if event.http_status < 100 || event.http_status > 599 {
+            return Err(invalid("invalid_http_status"));
+        }
+        let sql = format!(
+            "INSERT INTO {} (request_id,principal_id,tenant_id,route,method,authz_decision,authz_reason_code,validation_result,validation_error_code,admission_outcome,execution_outcome,execution_error_code,http_status) VALUES ($1::text::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING sequence",
+            self.table("e002_v01_audit")
+        );
+        let row = tx.query_one(&sql, &[
+            &event.request_id, &event.principal_id, &event.tenant_id, &event.route,
+            &event.method, &event.authz_decision, &event.authz_reason_code,
+            &event.validation_result, &event.validation_error_code,
+            &event.admission_outcome, &event.execution_outcome,
+            &event.execution_error_code, &event.http_status,
+        ]).await?;
+        Ok(row.get(0))
+    }
+
+    pub async fn append_v01_audit(&self, event: V01AuditEvent) -> StorageResult<i64> {
+        let mut client = self.client.lock().await;
+        let tx = client.transaction().await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
+        let sequence = self.insert_v01_audit_tx(&tx, &event).await?;
+        tx.commit().await?;
+        Ok(sequence)
+    }
+
     pub async fn append_audit(&self, event: AuditEvent) -> StorageResult<i64> {
         self.fault("before_audit_begin")?;
         let mut client = self.client.lock().await;
