@@ -26,7 +26,7 @@ from lifecycle_evidence import record as record_lifecycle_evidence
 def record_parity_evidence(test_name, postgres, stage, details):
     metadata = postgres.metadata()
     record_lifecycle_evidence(
-        test_name,
+        "cross_engine." + test_name,
         "public",
         metadata["engine_version"],
         stage,
