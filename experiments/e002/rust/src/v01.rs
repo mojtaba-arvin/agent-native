@@ -488,7 +488,7 @@ pub async fn process_request(
             &request.method,
             &request.route,
             &request.path_parameters,
-            &validated,
+            &parsed.0,
         ) {
             Ok(value) => value,
             Err(()) => {
@@ -532,7 +532,6 @@ pub async fn process_request(
         let path_parameters = request.path_parameters.clone();
         let owner_state = state.clone();
         let owner_authz_reason = authz_reason.clone();
-        let owner_stages = stages.clone();
         let execute = Box::new(move || {
             let mut committed_state = owner_state;
             committed_state.admission_outcome = "admitted";
@@ -555,7 +554,6 @@ pub async fn process_request(
                     body = serde_json::json!({"error":{"code":code}});
                 }
             }
-            let _ = owner_stages;
             let record = FinalAuditRecord {
                 state: committed_state,
                 authz_reason_code: owner_authz_reason,
