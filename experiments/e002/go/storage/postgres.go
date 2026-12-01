@@ -108,7 +108,6 @@ func (adapter *PostgresAdapter) initialize(ctx context.Context) error {
 			created_at BIGINT NOT NULL,
 			UNIQUE (tenant_id, name)
 		)`, adapter.table("e002_v01_items")),
-adapter.table("e002_v01_items")),
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			tenant_id TEXT NOT NULL,
 			operation_id TEXT NOT NULL,
