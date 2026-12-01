@@ -27,7 +27,13 @@ package_root = source_root / "agent_native"
 
 if package_root.is_dir():
     sys.path.insert(0, str(source_root))
-    importlib.import_module("agent_native")
+    package = importlib.import_module("agent_native")
+    package_file = Path(package.__file__).resolve()
+    if not package_file.is_relative_to(package_root.resolve()):
+        raise ImportError(
+            "agent_native resolved outside the installable src package: "
+            + str(package_file)
+        )
 
 suite = unittest.defaultTestLoader.discover(
     start_dir=str(start_dir),
