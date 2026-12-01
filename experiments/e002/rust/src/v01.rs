@@ -738,7 +738,7 @@ mod tests {
             scope: &IdempotencyScope,
             replay_record: &FinalAuditRecord,
             conflict_record: &FinalAuditRecord,
-            execute: Box<dyn FnOnce() -> Result<LifecycleCommit, ()> + Send + '_>,
+            execute: Box<dyn FnOnce() -> Result<LifecycleCommit, ()> + Send + 'static>,
         ) -> Result<IdempotencyCommit, ()> {
             if self.fail {
                 return Err(());
