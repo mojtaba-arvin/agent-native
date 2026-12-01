@@ -28,8 +28,16 @@ impl HmacBearerPrincipalResolver {
     /// Build a resolver from the deployment-provided hexadecimal secret.
     /// Missing or invalid server configuration is an infrastructure error.
     pub fn from_env() -> Result<Self, &'static str> {
-        let encoded = env::var(SIGNING_KEY_ENV).map_err(|_| "signing_key_unavailable")?;
-        let key = decode_hex(&encoded).map_err(|_| "invalid_signing_key")?;
+        let encoded = env::var(SIGNING_KEY_ENV).ok();
+        Self::from_encoded(encoded.as_deref())
+    }
+
+    /// Validate an optional deployment-provided hexadecimal secret.
+    /// Keeping this separate makes the missing-key fail-closed contract testable
+    /// without mutating process-global environment variables in parallel tests.
+    fn from_encoded(encoded: Option<&str>) -> Result<Self, &'static str> {
+        let encoded = encoded.ok_or("signing_key_unavailable")?;
+        let key = decode_hex(encoded).map_err(|_| "invalid_signing_key")?;
         Self::new(key)
     }
 }
@@ -152,6 +160,8 @@ mod tests {
     #[test]
     fn rejects_short_signing_key_and_missing_server_secret() {
         assert!(HmacBearerPrincipalResolver::new(vec![0; 31]).is_err());
+        assert!(HmacBearerPrincipalResolver::from_encoded(None).is_err());
+        assert!(HmacBearerPrincipalResolver::from_encoded(Some("not-hex")).is_err());
     }
 
     #[test]
