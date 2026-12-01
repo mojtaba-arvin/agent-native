@@ -47,7 +47,7 @@ class ResearchTestSuiteIsolationTests(unittest.TestCase):
 
             self.assertEqual(run(context, root), 0)
 
-    def test_installable_package_is_registered_for_isolated_subprocesses(self):
+    def test_package_is_installed_in_venv_used_by_isolated_test_processes(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "pyproject.toml").write_text(
@@ -64,13 +64,24 @@ class ResearchTestSuiteIsolationTests(unittest.TestCase):
             )
 
             completed = subprocess.CompletedProcess(args=[], returncode=0)
-            with patch("run_research_test_suites.subprocess.run", return_value=completed) as mocked:
+            with (
+                patch("run_research_test_suites.tempfile.TemporaryDirectory") as temporary_directory,
+                patch("run_research_test_suites.venv.EnvBuilder") as environment_builder,
+                patch("run_research_test_suites.subprocess.run", return_value=completed) as mocked,
+            ):
+                temporary_directory.return_value.__enter__.return_value = "/tmp/agent-native-test-venv"
                 self.assertEqual(run(context, root), 0)
 
+            environment_builder.assert_called_once_with(
+                with_pip=True,
+                system_site_packages=True,
+            )
             install_command = mocked.call_args_list[0].args[0]
             self.assertEqual(install_command[1:4], ["-m", "pip", "install"])
             self.assertIn("--no-deps", install_command)
             self.assertIn("-e", install_command)
+            test_command = mocked.call_args_list[1].args[0]
+            self.assertEqual(test_command[0], "/tmp/agent-native-test-venv/bin/python")
             self.assertEqual(len(mocked.call_args_list), 2)
 
     def test_changed_python_test_roots_are_deduplicated(self):
