@@ -62,10 +62,7 @@ class ProductionCorePostgresTests(unittest.TestCase):
             try:
                 counts = self.repository.counts()
                 outcome = getattr(self, "_outcome", None)
-                result = getattr(outcome, "result", None)
-                failed = bool(result) and any(
-                    test is self for test, _traceback in result.failures + result.errors
-                )
+                failed = outcome is not None and not outcome.success
                 self.record("test_finished", {
                     "status": "failed" if failed else "passed",
                     "counts": counts,
