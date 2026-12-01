@@ -534,7 +534,8 @@ impl PostgresAdapter {
                         &[&item_id, &scope.tenant_id, &name, &description, &now],
                     )
                     .await?;
-                    if let Some(data) = response_body.get_mut("data").and_then(Value::as_object_mut) {
+                    if let Some(data) = response_body.get_mut("data").and_then(Value::as_object_mut)
+                    {
                         data.insert("id".to_owned(), Value::String(item_id));
                     } else {
                         return Err(invalid("item_response_data_missing"));
