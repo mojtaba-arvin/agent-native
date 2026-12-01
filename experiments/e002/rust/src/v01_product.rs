@@ -206,13 +206,13 @@ impl RequestHandler for V01CommandHandler {
                 status: 200,
                 durable_effect: None,
             }),
-            // These query routes are deliberately fail-closed until the
-            // asynchronous PostgreSQL read-model adapter is implemented.
-            "/items/{id}" | "/items/by-name/{name}" | "/jobs/{id}" => Ok(HandlerResult {
-                data: json!({"code":"READ_MODEL_NOT_IMPLEMENTED"}),
-                status: 501,
-                durable_effect: None,
-            }),
+            // Read routes are dispatched by the shared lifecycle directly
+            // to DurableStore::read_resource before this command handler runs.
+            // Keep a defensive error here so a future routing regression can
+            // never turn a placeholder response into a successful HTTP 501.
+            "/items/{id}" | "/items/by-name/{name}" | "/jobs/{id}" => {
+                Err("read_routes_must_use_postgres_durable_store")
+            },
             _ => Err("route_not_implemented"),
         }
     }
