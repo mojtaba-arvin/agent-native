@@ -303,7 +303,7 @@ jobs:
             experiments/e002/go/go.mod
           retention-days: 7
       - name: Check T41 Rust storage formatting
-        run: rustfmt --check --edition 2021 experiments/e002/rust/src/storage.rs
+        run: rustfmt --check --edition 2021 experiments/e002/rust/src/storage.rs experiments/e002/rust/src/lifecycle_evidence.rs experiments/e002/rust/src/lib.rs
       - name: E-002 Rust runtime
         env:
           # Public test-only key: production deployments must supply their own secret.
