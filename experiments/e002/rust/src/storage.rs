@@ -556,6 +556,7 @@ impl PostgresAdapter {
                         {
                             data.insert("item_id".to_owned(), Value::String(item_id));
                         }
+                        self.fault("after_item")?;
                     }
                     tx.execute(
                         &format!(
