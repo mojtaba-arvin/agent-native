@@ -115,6 +115,76 @@ class V01ConformanceTests(unittest.TestCase):
         observation["state"]["execution_outcome"] = "completed"
         self.assertIn("handler_must_not_execute_after_validation_failure", violations(observation))
 
+    def test_idempotency_owner_runs_only_after_reservation(self):
+        observation = self.valid_observation()
+        observation["state"]["validation_result"] = "pass"
+        observation["state"]["admission_outcome"] = "admitted"
+        observation["state"]["execution_outcome"] = "completed"
+        observation["stage_events"] = [
+            "bounded_parse", "principal_resolution", "authorization", "validation",
+            "idempotency_reservation_if_required",
+            "handler_execution_if_reservation_owner",
+            "single_durable_audit", "response",
+        ]
+        observation["audit_records"] = [{
+            **observation["state"], "committed": True,
+        }]
+        observation["idempotency_required"] = True
+        observation["idempotency_outcome"] = "owner"
+        self.assertEqual(violations(observation), [])
+
+    def test_idempotency_replay_skips_handler_but_commits_its_own_audit(self):
+        observation = self.valid_observation()
+        observation["state"]["admission_outcome"] = "replayed"
+        observation["state"]["execution_outcome"] = "not_executed"
+        observation["stage_events"] = [
+            "bounded_parse", "principal_resolution", "authorization", "validation",
+            "idempotency_reservation_if_required", "single_durable_audit", "response",
+        ]
+        observation["audit_records"] = [{
+            **observation["state"], "committed": True,
+        }]
+        observation["idempotency_required"] = True
+        observation["idempotency_outcome"] = "replayed"
+        self.assertEqual(violations(observation), [])
+
+    def test_idempotency_replay_cannot_execute_handler(self):
+        observation = self.valid_observation()
+        observation["state"]["admission_outcome"] = "replayed"
+        observation["state"]["execution_outcome"] = "not_executed"
+        observation["stage_events"] = [
+            "bounded_parse", "principal_resolution", "authorization", "validation",
+            "idempotency_reservation_if_required",
+            "handler_execution_if_reservation_owner",
+            "single_durable_audit", "response",
+        ]
+        observation["audit_records"] = [{
+            **observation["state"], "committed": True,
+        }]
+        observation["idempotency_required"] = True
+        observation["idempotency_outcome"] = "replayed"
+        self.assertIn("replay_or_conflict_must_not_execute_handler", violations(observation))
+
+    def test_audit_failure_is_valid_only_without_durable_record_or_response(self):
+        observation = self.valid_observation()
+        observation["state"]["execution_outcome"] = "failed"
+        observation["state"]["audit_written_at"] = None
+        observation["stage_events"] = [
+            "bounded_parse", "principal_resolution", "authorization", "validation",
+            "handler_execution", "single_durable_audit",
+        ]
+        observation["audit_records"] = []
+        observation["audit_commit_acknowledged"] = False
+        observation["response_sent"] = False
+        self.assertEqual(violations(observation), [])
+
+    def test_audit_failure_cannot_send_success_response(self):
+        observation = self.valid_observation()
+        observation["state"]["audit_written_at"] = None
+        observation["audit_records"] = []
+        observation["audit_commit_acknowledged"] = False
+        self.assertIn("response_sent_before_durable_audit", violations(observation))
+
 
 if __name__ == "__main__":
     unittest.main()
