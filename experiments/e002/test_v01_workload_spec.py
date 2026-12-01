@@ -103,7 +103,7 @@ class V01WorkloadSpecTests(unittest.TestCase):
         replay = contract["replay_path"]
         self.assertEqual(replay["handler_invocations"], 0)
         self.assertEqual(replay["business_mutations"], 0)
-        self.assertIn("stored_original_result", replay["same_digest"])
+        self.assertIn("original_result", replay["same_digest"])
         self.assertIn("409_CONFLICT", replay["different_digest"])
         self.assertIn("without handler execution", replay["different_digest"])
         self.assertIn("replay", replay["audit"])
