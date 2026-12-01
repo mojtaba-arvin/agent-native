@@ -3671,6 +3671,29 @@ mod tests {
             .await?
             .get(0);
         assert_eq!(command_state, "completed");
+        let audit = client
+            .query_one(
+                &format!(
+                    "SELECT principal_id,tenant_id,route,method,authz_reason_code,execution_outcome,http_status FROM {} WHERE request_id=$1::text::uuid",
+                    adapter.table("e002_v01_audit")
+                ),
+                &[&ack_id],
+            )
+            .await?;
+        let principal: Option<String> = audit.get(0);
+        let audit_tenant: Option<String> = audit.get(1);
+        let route: Option<String> = audit.get(2);
+        let method: Option<String> = audit.get(3);
+        let reason: Option<String> = audit.get(4);
+        let execution: String = audit.get(5);
+        let status: i32 = audit.get(6);
+        assert_eq!(principal.as_deref(), Some("worker:worker-a"));
+        assert_eq!(audit_tenant.as_deref(), Some("tenant-a"));
+        assert!(route.is_none());
+        assert!(method.is_none());
+        assert_eq!(reason.as_deref(), Some("WORKER_STOP_ACKNOWLEDGED"));
+        assert_eq!(execution, "completed");
+        assert_eq!(status, 200);
         Ok(())
     }
 
