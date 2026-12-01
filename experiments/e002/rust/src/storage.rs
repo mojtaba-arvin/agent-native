@@ -216,6 +216,7 @@ impl PostgresAdapter {
         let statements = vec![
             format!("CREATE TABLE IF NOT EXISTS {jobs} (job_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, payload_json TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('queued','completed','failed')), created_at BIGINT NOT NULL)"),
             format!("CREATE TABLE IF NOT EXISTS {} (item_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT NULL, created_at BIGINT NOT NULL)", self.table("e002_v01_items")),
+            format!("CREATE INDEX IF NOT EXISTS e002_v01_items_tenant_name_idx ON {} (tenant_id,name,created_at,item_id)", self.table("e002_v01_items")),
             format!("CREATE TABLE IF NOT EXISTS {idem} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, job_id UUID NOT NULL REFERENCES {jobs}(job_id), outcome_json TEXT NOT NULL, PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {reservations} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {outbox} (event_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, job_id UUID NOT NULL UNIQUE REFERENCES {jobs}(job_id), payload_json TEXT NOT NULL, created_at BIGINT NOT NULL, lease_owner TEXT, lease_token BIGINT NOT NULL DEFAULT 0, lease_until BIGINT, delivered_at BIGINT)"),
