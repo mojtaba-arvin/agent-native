@@ -4,7 +4,7 @@
 //! protocol ordering explicit and isolates durable commit behind one interface
 //! so job admission and its final audit can share one database transaction.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use sha2::{Digest, Sha256};
 
@@ -190,7 +190,7 @@ pub trait DurableStore: Send + Sync {
         scope: &IdempotencyScope,
         replay_record: &FinalAuditRecord,
         conflict_record: &FinalAuditRecord,
-        execute: Box<dyn FnOnce() -> Result<LifecycleCommit, ()> + Send + '_>,
+        execute: Box<dyn FnOnce() -> Result<LifecycleCommit, ()> + Send + 'static>,
     ) -> Result<IdempotencyCommit, ()>;
 }
 
@@ -371,7 +371,7 @@ pub async fn process_request(
     resolver: &dyn PrincipalResolver,
     authorizer: &dyn Authorizer,
     validator: &dyn RequestValidator,
-    handler: &dyn RequestHandler,
+    handler: Arc<dyn RequestHandler>,
     store: &dyn DurableStore,
 ) -> Response {
     let request_id = Uuid::new_v4().to_string();
@@ -825,7 +825,7 @@ mod tests {
             &Resolver(Some(principal())),
             &Policy(Authorization::Allow),
             &Validator(Ok(serde_json::json!({"name":"lamp"}))),
-            &handler,
+            Arc::clone(&handler),
             &store,
         ).await;
         let replay = process_request(
@@ -833,7 +833,7 @@ mod tests {
             &Resolver(Some(principal())),
             &Policy(Authorization::Allow),
             &Validator(Ok(serde_json::json!({"name":"lamp"}))),
-            &handler,
+            Arc::clone(&handler),
             &store,
         ).await;
 
@@ -851,7 +851,7 @@ mod tests {
             &Resolver(Some(principal())),
             &Policy(Authorization::Allow),
             &Validator(Ok(serde_json::json!({"name":"desk"}))),
-            &handler,
+            Arc::clone(&handler),
             &store,
         ).await;
         assert_eq!(conflict.status, 409);
@@ -865,7 +865,7 @@ mod tests {
     async fn authz_deny_skips_validation_and_commits_one_final_audit() {
         let store = Store::default();
         let response = process_request(req(br#"{"name":"x"}"#), &Resolver(Some(principal())),
-            &Policy(Authorization::Deny), &Validator(Ok(Value::Null)), &handler(), &store).await;
+            &Policy(Authorization::Deny), &Validator(Ok(Value::Null)), Arc::new(handler()), &store).await;
         assert_eq!(response.status, 403);
         assert_eq!(response.state.authz_decision, "deny");
         assert_eq!(response.state.validation_result, "skipped");
@@ -878,7 +878,7 @@ mod tests {
     async fn authorization_allow_validation_failure_is_a_valid_rejected_state() {
         let store = Store::default();
         let response = process_request(req(br#"{"name":""}"#), &Resolver(Some(principal())),
-            &Policy(Authorization::Allow), &Validator(Err("INVALID_INPUT")), &handler(), &store).await;
+            &Policy(Authorization::Allow), &Validator(Err("INVALID_INPUT")), Arc::new(handler()), &store).await;
         assert_eq!(response.status, 400);
         assert_eq!(response.state.authz_decision, "allow");
         assert_eq!(response.state.validation_result, "fail");
@@ -890,7 +890,7 @@ mod tests {
     async fn missing_principal_never_evaluates_authorization_or_validation() {
         let store = Store::default();
         let response = process_request(req(br#"{"name":"x"}"#), &Resolver(None),
-            &Policy(Authorization::Allow), &Validator(Ok(Value::Null)), &handler(), &store).await;
+            &Policy(Authorization::Allow), &Validator(Ok(Value::Null)), Arc::new(handler()), &store).await;
         assert_eq!(response.status, 401);
         assert_eq!(response.state.authz_decision, "not_evaluated");
         assert_eq!(response.state.validation_result, "skipped");
@@ -901,7 +901,7 @@ mod tests {
     async fn parse_failure_is_audited_once_without_identity_or_validation() {
         let store = Store::default();
         let response = process_request(req(br#"{"name":"x","name":"y"}"#), &Resolver(Some(principal())),
-            &Policy(Authorization::Allow), &Validator(Ok(Value::Null)), &handler(), &store).await;
+            &Policy(Authorization::Allow), &Validator(Ok(Value::Null)), Arc::new(handler()), &store).await;
         assert_eq!(response.status, 400);
         assert_eq!(response.state.admission_outcome, "rejected_parse");
         assert_eq!(store.records.lock().unwrap().len(), 1);
@@ -924,7 +924,7 @@ mod tests {
         }));
         let response = process_request(req(br#"{"name":"x"}"#), &Resolver(Some(principal())),
             &Policy(Authorization::Allow), &Validator(Ok(serde_json::json!({"name":"x"}))),
-            &handler, &store).await;
+            Arc::new(handler), &store).await;
         assert_eq!(response.status, 202);
         assert_eq!(store.records.lock().unwrap().len(), 1);
         assert_eq!(store.effects.lock().unwrap()[0], Some(effect));
