@@ -547,7 +547,7 @@ func (adapter *PostgresAdapter) CreateItem(ctx context.Context, request ItemCrea
 	event.TenantID = request.TenantID
 	event.OperationID = "items.create"
 	event.Decision = "allow"
-	event.ReasonCode = "ITEM_CREATED"
+	event.ReasonCode = "AUTHORIZED"
 	event.Outcome = map[string]any{"item_id": item.ItemID, "name": item.Name}
 	if err := adapter.fault("before_v01_item_audit"); err != nil {
 		return nil, 0, err
@@ -590,7 +590,7 @@ func (adapter *PostgresAdapter) insertResourceReadAuditTx(
 	case "found":
 		event.Decision, event.ReasonCode = "allow", "AUTHORIZED"
 	case "tenant_mismatch":
-		event.Decision, event.ReasonCode = "deny", "TENANT_SCOPE_MISMATCH"
+		event.Decision, event.ReasonCode = "deny", "TENANT_MISMATCH"
 	default:
 		event.Decision, event.ReasonCode = "deny", "RESOURCE_NOT_FOUND"
 	}
