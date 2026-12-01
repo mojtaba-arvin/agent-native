@@ -1853,16 +1853,6 @@ impl PostgresAdapter {
         let count = |name: &str| format!("SELECT COUNT(*) FROM {}", self.table(name));
         Ok(RecoveryCounts {
             jobs: client.query_one(&count("e002_jobs"), &[]).await?.get(0),
-            cancellation_generation_total: client
-                .query_one(
-                    &format!(
-                        "SELECT COALESCE(SUM(cancellation_generation), 0) FROM {}",
-                        adapter.table("e002_jobs")
-                    ),
-                    &[],
-                )
-                .await?
-                .get(0),
             outbox: client.query_one(&count("e002_outbox"), &[]).await?.get(0),
             idempotency: client
                 .query_one(&count("e002_idempotency_records"), &[])
@@ -1927,6 +1917,7 @@ fn v01_audit_event(record: &FinalAuditRecord) -> V01AuditEvent {
 pub struct V01StorageCounts {
     pub items: i64,
     pub jobs: i64,
+    pub cancellation_generation_total: i64,
     pub outbox: i64,
     pub idempotency_records: i64,
     pub idempotency_reservations: i64,
@@ -2131,6 +2122,16 @@ impl V01PostgresStore {
                 .await?
                 .get(0),
             jobs: client.query_one(&count("e002_jobs"), &[]).await?.get(0),
+            cancellation_generation_total: client
+                .query_one(
+                    &format!(
+                        "SELECT COALESCE(SUM(cancellation_generation), 0) FROM {}",
+                        adapter.table("e002_jobs")
+                    ),
+                    &[],
+                )
+                .await?
+                .get(0),
             outbox: client.query_one(&count("e002_outbox"), &[]).await?.get(0),
             idempotency_records: client
                 .query_one(&count("e002_idempotency_records"), &[])
