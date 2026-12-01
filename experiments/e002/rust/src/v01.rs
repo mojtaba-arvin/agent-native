@@ -815,7 +815,7 @@ mod tests {
     async fn idempotency_replay_skips_handler_and_conflicting_digest_is_409() {
         let store = Store::default();
         let calls = Arc::new(AtomicUsize::new(0));
-        let handler = CountingHandler(Arc::clone(&calls));
+        let handler: Arc<dyn RequestHandler> = Arc::new(CountingHandler(Arc::clone(&calls)));
         let mut request = req(br#"{"name":"lamp"}"#);
         request.idempotency_operation = Some("items.create".to_owned());
         request.idempotency_key = Some("create-lamp-1".to_owned());
