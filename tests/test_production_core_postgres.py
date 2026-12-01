@@ -480,7 +480,15 @@ host.dispatch(
             self.repository.read("stock", "VALID-001", tenant_id="tenant-a")["quantity"],
             12,
         )
-        self.assertEqual(len(self.repository.outbox_events(tenant_id="tenant-a")), 1)
+        outbox_count = len(self.repository.outbox_events(tenant_id="tenant-a"))
+        self.assertEqual(outbox_count, 1)
+        self.record("inventory_minimum_rejection", {
+            "invalid_create_status": invalid_create.status_code,
+            "valid_create_status": created.status_code,
+            "invalid_update_status": invalid_update.status_code,
+            "quantity_after_rejected_update": self.repository.read("stock", "VALID-001", tenant_id="tenant-a")["quantity"],
+            "outbox_count": outbox_count,
+        })
 
 
 if __name__ == "__main__":
