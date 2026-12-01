@@ -13,8 +13,8 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::v01::{
-    process_request, Authorizer, DurableStore, IdempotencyCommit, IdempotencyScope,
-    LifecycleCommit, PrincipalResolver, RawRequest, RequestHandler, RequestValidator,
+    process_request, Authorizer, DurableStore, PrincipalResolver, RawRequest,
+    RequestHandler, RequestValidator,
     Response as LifecycleResponse,
     MAX_REQUEST_BODY_BYTES,
 };
