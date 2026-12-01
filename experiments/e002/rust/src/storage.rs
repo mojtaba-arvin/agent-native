@@ -19,8 +19,8 @@ use tokio_postgres::{Client, NoTls, Row, Transaction};
 use uuid::Uuid;
 
 use crate::v01::{
-    DurableEffect, DurableStore, FinalAuditRecord, IdempotencyCommit, IdempotencyScope,
-    LifecycleCommit, ResourceAuthorization,
+    DurableEffect, DurableStore, FinalAuditRecord, FinalCommitResult, IdempotencyCommit,
+    IdempotencyScope, LifecycleCommit, ResourceAuthorization,
 };
 
 pub const CANONICALIZATION_VERSION: &str = "json-sort-keys-compact-utf8-v1";
@@ -392,6 +392,135 @@ impl PostgresAdapter {
             )
             .await?;
         Ok(row.get(0))
+    }
+
+    async fn commit_v01_final_response(
+        &self,
+        record: &FinalAuditRecord,
+        effect: Option<&DurableEffect>,
+    ) -> StorageResult<FinalCommitResult> {
+        match effect {
+            Some(DurableEffect::JobCancellation {
+                tenant_id,
+                target_job_id,
+            }) => self.commit_v01_job_cancellation(record, tenant_id, target_job_id).await,
+            _ => {
+                let committed_at = self.commit_v01_final(record, effect).await?;
+                Ok(FinalCommitResult {
+                    committed_at,
+                    status: record.http_status,
+                    body: None,
+                    state: record.state.clone(),
+                })
+            }
+        }
+    }
+
+    async fn commit_v01_job_cancellation(
+        &self,
+        record: &FinalAuditRecord,
+        tenant_id: &str,
+        target_job_id: &str,
+    ) -> StorageResult<FinalCommitResult> {
+        validate_text(tenant_id, "tenant_id")?;
+        Uuid::parse_str(target_job_id)
+            .map_err(|_| invalid("cancellation_target_job_id_invalid"))?;
+        if record.state.tenant_id.as_deref() != Some(tenant_id) {
+            return Err(invalid("cancellation_tenant_scope_mismatch"));
+        }
+
+        let mut client = self.client.lock().await;
+        let tx = client.transaction().await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
+        let target = tx
+            .query_opt(
+                &format!(
+                    "SELECT state FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid FOR UPDATE",
+                    self.table("e002_jobs")
+                ),
+                &[&tenant_id, &target_job_id],
+            )
+            .await?
+            .ok_or_else(|| invalid("cancellation_target_not_found"))?;
+        let current_state: String = target.get(0);
+        let (next_state, enqueue_command) = match current_state.as_str() {
+            "queued" => ("cancelled", true),
+            "running" => ("cancellation_requested", true),
+            "cancellation_requested" => ("cancellation_requested", false),
+            "completed" | "failed" | "cancelled" => (current_state.as_str(), false),
+            _ => return Err(invalid("unsupported_cancellation_target_state")),
+        };
+
+        if enqueue_command {
+            let updated = tx
+                .execute(
+                    &format!(
+                        "UPDATE {} SET state=$1 WHERE tenant_id=$2 AND job_id=$3::text::uuid AND state=$4",
+                        self.table("e002_jobs")
+                    ),
+                    &[&next_state, &tenant_id, &target_job_id, &current_state],
+                )
+                .await?;
+            if updated != 1 {
+                return Err(invalid("cancellation_target_state_changed"));
+            }
+            self.fault("after_cancellation_target_update")?;
+
+            let command_job_id = Uuid::new_v4().to_string();
+            let event_id = Uuid::new_v4().to_string();
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_err(|_| invalid("system_clock_before_epoch"))?
+                .as_millis() as i64;
+            let command_payload = json!({"job_id":target_job_id});
+            let command_payload_json = encode_json(&command_payload)?;
+            let outbox_payload = json!({
+                "topic": "jobs.cancel",
+                "payload": command_payload,
+            });
+            let outbox_payload_json = encode_json(&outbox_payload)?;
+            tx.execute(
+                &format!(
+                    "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,$2,'jobs.cancel',$3,'queued',$4)",
+                    self.table("e002_jobs")
+                ),
+                &[&command_job_id, &tenant_id, &command_payload_json, &now],
+            )
+            .await?;
+            self.fault("after_cancellation_command_job")?;
+            tx.execute(
+                &format!(
+                    "INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,$2,'jobs.cancel',$3::text::uuid,$4,$5)",
+                    self.table("e002_outbox")
+                ),
+                &[&event_id, &tenant_id, &command_job_id, &outbox_payload_json, &now],
+            )
+            .await?;
+            self.fault("after_cancellation_outbox")?;
+        }
+
+        let mut committed_record = record.clone();
+        committed_record.http_status = 200;
+        committed_record.state.execution_outcome = "completed";
+        self.insert_v01_audit_tx(&tx, &v01_audit_event(&committed_record))
+            .await?;
+        self.fault("after_v01_audit")?;
+        let committed_at: String = tx
+            .query_one("SELECT clock_timestamp()::text", &[])
+            .await?
+            .get(0);
+        tx.commit().await?;
+        Ok(FinalCommitResult {
+            committed_at,
+            status: 200,
+            body: Some(json!({
+                "data": {
+                    "id": target_job_id,
+                    "state": next_state,
+                }
+            })),
+            state: committed_record.state,
+        })
     }
 
     async fn commit_v01_final(
@@ -1463,6 +1592,17 @@ impl DurableStore for V01PostgresStore {
     ) -> Result<String, ()> {
         self.next_adapter()
             .commit_v01_final(record, effect)
+            .await
+            .map_err(|_| ())
+    }
+
+    async fn commit_final_response(
+        &self,
+        record: &FinalAuditRecord,
+        effect: Option<&DurableEffect>,
+    ) -> Result<FinalCommitResult, ()> {
+        self.next_adapter()
+            .commit_v01_final_response(record, effect)
             .await
             .map_err(|_| ())
     }
