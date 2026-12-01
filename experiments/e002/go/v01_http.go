@@ -360,7 +360,7 @@ func (s *v01Service) handle(w http.ResponseWriter, r *http.Request, route v01Rou
 		}
 		writeV01Response(w,http.StatusCreated,requestID,traceID,"",map[string]any{"id":item.ItemID,"name":item.Name})
 	case "/items/rebuild":
-		payload := map[string]any{}
+		payload := map[string]any{"operation": "items.rebuild"}
 		result, submitErr := s.store.AdmitJob(r.Context(), storage.AdmissionRequest{
 			TenantID:principal.tenantID,OperationID:"jobs.submit",IdempotencyKey:key,
 			Payload:payload,OutboxPayload:map[string]any{"topic":"jobs.submit","payload":payload},AuditEvent:event,
