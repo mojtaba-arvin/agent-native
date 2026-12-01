@@ -433,3 +433,38 @@ mod tests {
         assert!(store.acknowledgements.lock().await.is_empty());
     }
 }
+
+
+    #[tokio::test]
+    async fn postgres_fake_executor_confirms_termination_before_durable_ack() {
+        let Ok(dsn) = std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN") else {
+            return;
+        };
+        let store = Arc::new(V01PostgresStore::connect_with_schema(
+            &dsn, "e002_v01_worker_adapter_test", 1,
+        ).await.expect("connect PostgreSQL worker adapter test store"));
+        store.reset_for_testing().await.expect("reset worker adapter test schema");
+        let (job_id, _event_id) = store.insert_worker_stop_fixture_for_testing("tenant-a", 1_000)
+            .await.expect("insert durable stop fixture");
+        let registry = Arc::new(InMemoryExecutionRegistry::default());
+        let handle = Arc::new(TestHandle {
+            wait_calls: AtomicUsize::new(0),
+            terminate_after: 2,
+            stop_requested: AtomicUsize::new(0),
+        });
+        registry.register("tenant-a".to_owned(), job_id.clone(), 1, handle.clone()).unwrap();
+        let worker = AuthenticatedWorkerAdapter::new(
+            store.clone(),
+            Arc::new(TestResolver),
+            Arc::new(TestAuthorizer),
+            registry,
+        ).with_limits(1, 900).unwrap();
+        let report = worker.poll_once("Bearer worker-token").await.expect("poll PostgreSQL stop command");
+        assert_eq!(report.claimed, 1);
+        assert_eq!(report.acknowledged, 1);
+        assert_eq!(handle.stop_requested.load(Ordering::SeqCst), 1);
+        let state = store.job_state_for_testing("tenant-a", &job_id).await.expect("read job state");
+        assert_eq!(state.as_deref(), Some("cancelled"));
+        let counts = store.counts().await.expect("read durable PostgreSQL counts");
+        assert_eq!(counts.worker_stop_acks, 1);
+    }
