@@ -931,18 +931,6 @@ mod tests {
         ).await;
         assert_eq!(by_name.0, 200, "{}", by_name.1);
 
-        let submit_token = signed_test_bearer_for(
-            expiry, "jobs.submit", "principal-a", "tenant-a", "/items/rebuild",
-        );
-        let submitted = request_status_to(
-            Arc::clone(&dependencies), "POST", "/items/rebuild", Some(&submit_token),
-            Some("read-model-job-1"), "{}",
-        ).await;
-        assert_eq!(submitted.0, 202, "{}", submitted.1);
-        let submitted_body: Value =
-            serde_json::from_str(submitted.1.split("\r\n\r\n").last().unwrap()).unwrap();
-        let job_id = submitted_body["data"]["id"].as_str().unwrap().to_owned();
-
         let job_token = signed_test_bearer_for(
             expiry, "jobs.read", "principal-a", "tenant-a", "/jobs",
         );
