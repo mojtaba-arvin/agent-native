@@ -292,8 +292,12 @@ pub async fn handle(
     // A malformed Authorization scheme/header is a malformed HTTP request
     // (400). A syntactically valid Bearer credential with a missing, invalid,
     // or expired signature reaches the resolver and is unauthenticated (401).
-    let malformed_authorization = headers.get("authorization")
-        .is_some_and(|value| !value.starts_with("Bearer ") || value.len() <= "Bearer ".len());
+    let malformed_authorization = headers.get("authorization").is_some_and(|value| {
+        let Some(token) = value.strip_prefix("Bearer ") else { return true; };
+        token.is_empty() || !token.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'|' | b'.' | b'~' | b'-' | b'_' | b',' | b'/')
+        })
+    });
     if malformed_authorization {
         headers.remove("authorization");
     }
@@ -473,6 +477,8 @@ mod tests {
     #[tokio::test]
     async fn malformed_authorization_header_returns_http_400() {
         let (status, _) = request_status(Some("Basic abc")).await;
+        assert_eq!(status, 400);
+        let (status, _) = request_status(Some("Bearer ???")).await;
         assert_eq!(status, 400);
     }
 
