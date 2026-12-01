@@ -73,7 +73,7 @@ class V01WorkloadSpecTests(unittest.TestCase):
         contract = self.spec["idempotency_execution"]
         self.assertEqual(
             contract["required_for_operations"],
-            ["create_item", "submit_rebuild"],
+            ["items.create", "jobs.submit", "jobs.cancel"],
         )
         self.assertEqual(
             contract["key_scope"],
@@ -120,6 +120,26 @@ class V01WorkloadSpecTests(unittest.TestCase):
             "rejected_idempotency_conflict",
             self.spec["request_state_schema"]["admission_outcome"],
         )
+
+    def test_stored_http_response_and_tenant_resource_guard_are_normative(self):
+        contract = self.spec["idempotency_execution"]
+        stored = contract["stored_http_response"]
+        self.assertEqual(stored["table"], "e002_v01_idempotency_results")
+        self.assertEqual(
+            stored["primary_key"],
+            ["tenant_id", "operation_id", "idempotency_key"],
+        )
+        self.assertIn("response_status", stored["stored_fields"])
+        self.assertIn("response_body_json", stored["stored_fields"])
+        tenant_cases = {item["case"]: item for item in self.spec["tenant_and_denial_cases"]}
+        mismatch = tenant_cases["resource_owner_tenant_mismatch"]
+        self.assertEqual(mismatch["authz_reason_code"], "TENANT_MISMATCH")
+        self.assertEqual(mismatch["http_status"], 403)
+        self.assertEqual(mismatch["execution_outcome"], "not_executed")
+        tables = {item["name"]: item for item in self.spec["storage_tables"]}
+        self.assertTrue(tables["e002_v01_idempotency_results"]["immutable"])
+        self.assertTrue(tables["e002_v01_audit"]["append_only"])
+        self.assertTrue(self.spec["production_wiring"]["fail_closed_if_required_environment_missing"])
 
     def test_idempotency_crash_recovery_and_cross_candidate_parity_are_explicit(self):
         contract = self.spec["idempotency_execution"]
