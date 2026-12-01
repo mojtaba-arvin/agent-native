@@ -599,6 +599,7 @@ func (adapter *PostgresAdapter) insertResourceReadAuditTx(
 
 // ReadItemForTenant commits the read outcome and its final audit row together.
 // Malformed identifiers are recorded as not-found without issuing a UUID cast.
+// This keeps caller-controlled path values out of PostgreSQL UUID parsing.
 func (adapter *PostgresAdapter) ReadItemForTenant(
 	ctx context.Context,
 	tenantID string,
