@@ -149,6 +149,23 @@ func TestRecoverCommittedState(t *testing.T) {
 }
 
 
+
+func assertV01Audit(t *testing.T, adapter *PostgresAdapter, requestID, decision, reason string) {
+	t.Helper()
+	var gotDecision, gotReason string
+	err := adapter.db.QueryRowContext(
+		context.Background(),
+		"SELECT decision, reason_code FROM "+adapter.table("e002_audit")+" WHERE request_id=$1",
+		requestID,
+	).Scan(&gotDecision, &gotReason)
+	if err != nil {
+		t.Fatalf("read audit %s: %v", requestID, err)
+	}
+	if gotDecision != decision || gotReason != reason {
+		t.Fatalf("audit %s = (%s,%s), want (%s,%s)", requestID, gotDecision, gotReason, decision, reason)
+	}
+}
+
 func TestV01ItemCreateReadTenantScopeAndAudit(t *testing.T) {
 	adapter := openTestAdapter(t, true)
 	ctx := context.Background()
@@ -160,6 +177,7 @@ func TestV01ItemCreateReadTenantScopeAndAudit(t *testing.T) {
 	if err != nil || created == nil || created.ItemID == "" || createSequence < 1 {
 		t.Fatalf("create item: item=%+v sequence=%d err=%v", created, createSequence, err)
 	}
+	assertV01Audit(t, adapter, "v01-item-create", "allow", "AUTHORIZED")
 
 	byID, err := adapter.ReadItemForTenant(ctx, "tenant-a", created.ItemID, AuditEvent{
 		RequestID: "v01-item-read-id", CreatedAt: 101,
@@ -167,6 +185,7 @@ func TestV01ItemCreateReadTenantScopeAndAudit(t *testing.T) {
 	if err != nil || byID.Status != "found" || byID.Item == nil || byID.Item.Name != "lamp" {
 		t.Fatalf("read item by id: result=%+v err=%v", byID, err)
 	}
+	assertV01Audit(t, adapter, "v01-item-read-id", "allow", "AUTHORIZED")
 	byName, err := adapter.ReadItemByNameForTenant(ctx, "tenant-a", "lamp", AuditEvent{
 		RequestID: "v01-item-read-name", CreatedAt: 102,
 	})
@@ -179,6 +198,7 @@ func TestV01ItemCreateReadTenantScopeAndAudit(t *testing.T) {
 	if err != nil || crossTenantID.Status != "tenant_mismatch" || crossTenantID.Item != nil {
 		t.Fatalf("cross-tenant item id read leaked data: result=%+v err=%v", crossTenantID, err)
 	}
+	assertV01Audit(t, adapter, "v01-item-cross-tenant-id", "deny", "TENANT_MISMATCH")
 	crossTenantName, err := adapter.ReadItemByNameForTenant(ctx, "tenant-b", "lamp", AuditEvent{
 		RequestID: "v01-item-cross-tenant-name", CreatedAt: 104,
 	})
@@ -191,6 +211,7 @@ func TestV01ItemCreateReadTenantScopeAndAudit(t *testing.T) {
 	if err != nil || missing.Status != "not_found" || missing.Item != nil {
 		t.Fatalf("missing item result: result=%+v err=%v", missing, err)
 	}
+	assertV01Audit(t, adapter, "v01-item-missing", "deny", "RESOURCE_NOT_FOUND")
 	malformed, err := adapter.ReadItemForTenant(ctx, "tenant-a", "not-a-uuid", AuditEvent{
 		RequestID: "v01-item-malformed", CreatedAt: 106,
 	})
@@ -205,6 +226,7 @@ func TestV01ItemCreateReadTenantScopeAndAudit(t *testing.T) {
 	if !errors.Is(err, ErrConflict) || conflictSequence < 1 {
 		t.Fatalf("duplicate tenant/name was not audited as a conflict: sequence=%d err=%v", conflictSequence, err)
 	}
+	assertV01Audit(t, adapter, "v01-item-conflict", "deny", "ITEM_NAME_CONFLICT")
 
 	var itemCount int64
 	if err := adapter.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+adapter.table("e002_v01_items")).Scan(&itemCount); err != nil {
