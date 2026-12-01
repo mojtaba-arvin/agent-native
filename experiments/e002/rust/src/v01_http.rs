@@ -1652,7 +1652,7 @@ mod tests {
         evidence.record(
             "read_matrix_complete",
             json!({
-                "requests": 10,
+                "requests": 11,
                 "mutation_handler_calls": handler_calls.load(Ordering::SeqCst),
                 "final_counts": {
                     "items": final_counts.items,
