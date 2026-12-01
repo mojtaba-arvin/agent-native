@@ -3205,6 +3205,7 @@ mod tests {
             })
             .await?;
         store.reset_for_testing().await?;
+        let mut trace = lifecycle_trace(&store, "v01_postgres_crash_after_commit_replays_without_reexecuting_handler", "e002_v01_after_commit").await?;
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_for_handler = Arc::clone(&calls);
         assert!(store
@@ -3220,7 +3221,15 @@ mod tests {
             .await
             .is_err());
         assert_eq!(calls.load(Ordering::SeqCst), 1);
-        assert_eq!(store.counts().await?.jobs, 1);
+        let committed_counts = store.counts().await?;
+        assert_eq!(committed_counts.jobs, 1);
+        trace.record("commit_before_response_crash", json!({
+            "handler_calls": calls.load(Ordering::SeqCst),
+            "jobs": committed_counts.jobs,
+            "audit": committed_counts.audit,
+            "outbox": committed_counts.outbox,
+            "response_observed": false,
+        }));
 
         // Re-open without the crash hook to simulate a process restart.
         let reopened =
@@ -3234,11 +3243,21 @@ mod tests {
             )
             .await
             .unwrap();
-        assert!(matches!(
+        let replayed = matches!(
             replay,
             IdempotencyCommit::Replayed { status: 202, .. }
-        ));
-        assert_eq!(reopened.counts().await?.audit, 2);
+        );
+        assert!(replayed);
+        let recovered_counts = reopened.counts().await?;
+        assert_eq!(recovered_counts.audit, 2);
+        trace.record("replay_after_restart", json!({
+            "replayed": replayed,
+            "handler_calls": calls.load(Ordering::SeqCst),
+            "jobs": recovered_counts.jobs,
+            "audit": recovered_counts.audit,
+            "outbox": recovered_counts.outbox,
+        }));
+        trace.flush().expect("write PostgreSQL crash recovery evidence");
         Ok(())
     }
 
