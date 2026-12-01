@@ -3444,7 +3444,7 @@ mod tests {
         failing.reset_for_testing().await?;
         let now = 3_000_i64;
         let (target_id, _, event_id) =
-            insert_cancellation_fixture(&failing, "tenant-a", Some("queued"), now).await?;
+            insert_cancellation_fixture(&failing, "tenant-a", Some("running"), now).await?;
         assert!(failing
             .consume_cancellation_commands("cancel-worker", 10, 30_000, now + 1)
             .await
@@ -3472,7 +3472,7 @@ mod tests {
             )
             .await?;
         let delivered_at: Option<i64> = outbox_row.get(0);
-        assert_eq!(target_state, "queued");
+        assert_eq!(target_state, "running");
         assert!(delivered_at.is_none());
         drop(client);
         let failed_counts = failing.counts().await?;
@@ -3490,7 +3490,17 @@ mod tests {
             .consume_cancellation_commands("cancel-worker", 10, 30_000, now + 31_002)
             .await?;
         assert_eq!(retried.len(), 1);
-        assert_eq!(retried[0]["target_state"], "cancelled");
+        assert_eq!(retried[0]["target_state"], "cancellation_requested");
+        assert_eq!(retried[0]["http_status"], 202);
+        assert_eq!(
+            restarted.job_state_for_testing("tenant-a", &target_id).await?,
+            Some("cancellation_requested".to_owned())
+        );
+        let stop_events = restarted
+            .claim_worker_stop_commands("stop-worker", 10, 30_000, now + 31_003)
+            .await?;
+        assert_eq!(stop_events.len(), 1);
+        assert_eq!(stop_events[0].payload["payload"]["cancellation_generation"], 1);
         let final_counts = restarted.counts().await?;
         assert_eq!(
             (
