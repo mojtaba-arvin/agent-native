@@ -34,7 +34,7 @@ def run(args, check=True, capture=False, env=None, cwd=None):
     started = time.monotonic()
     shown = []
     for item in args:
-        if item.startswith(("T16_READ_TOKEN=", "T16_DENY_TOKEN=", "T16_SIGNING_KEY=", "T16_PSQL_DSN=")) or item.startswith(("postgresql://", "postgres://")):
+        if item.startswith(("T16_READ_TOKEN=", "T16_DENY_TOKEN=", "T16_SIGNING_KEY=", "AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=", "T16_PSQL_DSN=")) or item.startswith(("postgresql://", "postgres://")):
             shown.append(item.split("=", 1)[0] + "=[REDACTED]")
         else:
             shown.append(item)
@@ -92,7 +92,7 @@ def stream_process(args, log_path, cwd=None, env=None):
                                    text=True, bufsize=1, cwd=cwd, env=env)
         for line in process.stdout:
             safe = re.sub(
-                r"(T16_READ_TOKEN|T16_DENY_TOKEN|T16_SIGNING_KEY|T16_PSQL_DSN)=[^ '\"]+",
+                r"(T16_READ_TOKEN|T16_DENY_TOKEN|T16_SIGNING_KEY|AGENT_NATIVE_TOKEN_HMAC_KEY_HEX|T16_PSQL_DSN)=[^ '\"]+",
                 r"\1=[REDACTED]", line,
             )
             safe = re.sub(r"postgres(?:ql)?://[^\s'\"]+", "postgresql://[REDACTED]", safe)
