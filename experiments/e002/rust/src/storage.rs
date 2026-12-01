@@ -3654,6 +3654,17 @@ mod tests {
         let lease_owner: Option<String> = outbox.get(1);
         assert!(delivered_at.is_some());
         assert!(lease_owner.is_none());
+        let command_state: String = client
+            .query_one(
+                &format!(
+                    "SELECT state FROM {} WHERE job_id=$1::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&event.job_id],
+            )
+            .await?
+            .get(0);
+        assert_eq!(command_state, "completed");
         Ok(())
     }
 
