@@ -1569,6 +1569,39 @@ impl PostgresAdapter {
         Ok(events)
     }
 
+    async fn renew_worker_stop_lease(
+        &self,
+        event_id: &str,
+        tenant_id: &str,
+        worker_id: &str,
+        lease_token: i64,
+        lease_millis: i64,
+        now_millis: i64,
+    ) -> StorageResult<bool> {
+        validate_text(event_id, "worker_stop_event_id")?;
+        validate_text(tenant_id, "tenant_id")?;
+        validate_text(worker_id, "worker_id")?;
+        Uuid::parse_str(event_id).map_err(|_| invalid("worker_stop_event_id_invalid"))?;
+        if lease_token < 1 || lease_millis < 1 || now_millis < 0 {
+            return Err(invalid("invalid_worker_stop_lease_renewal"));
+        }
+        let lease_until = now_millis
+            .checked_add(lease_millis)
+            .ok_or_else(|| invalid("worker_stop_lease_overflow"))?;
+        let mut client = self.client.lock().await;
+        let tx = client.transaction().await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
+        let updated = tx.execute(
+            &format!(
+                "UPDATE {} SET lease_until=$1 WHERE event_id=$2::text::uuid AND tenant_id=$3 AND lease_owner=$4 AND lease_token=$5 AND lease_until>$6 AND delivered_at IS NULL",
+                self.table("e002_outbox")
+            ),
+            &[&lease_until, &event_id, &tenant_id, &worker_id, &lease_token, &now_millis],
+        ).await?;
+        tx.commit().await?;
+        Ok(updated == 1)
+    }
+
     async fn acknowledge_worker_stop(
         &self,
         event_id: &str,
@@ -1995,6 +2028,27 @@ impl V01PostgresStore {
     ) -> StorageResult<Vec<OutboxEvent>> {
         self.next_adapter()
             .claim_worker_stop_outbox(tenant_id, worker_id, limit, lease_millis, now_millis)
+            .await
+    }
+
+    pub async fn renew_worker_stop_lease(
+        &self,
+        event_id: &str,
+        tenant_id: &str,
+        worker_id: &str,
+        lease_token: i64,
+        lease_millis: i64,
+        now_millis: i64,
+    ) -> StorageResult<bool> {
+        self.next_adapter()
+            .renew_worker_stop_lease(
+                event_id,
+                tenant_id,
+                worker_id,
+                lease_token,
+                lease_millis,
+                now_millis,
+            )
             .await
     }
 
