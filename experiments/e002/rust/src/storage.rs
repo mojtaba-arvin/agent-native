@@ -3903,6 +3903,19 @@ mod tests {
             .unwrap();
         assert_eq!(second.event_id, first.event_id);
         assert!(second.lease_token > first.lease_token);
+        assert!(restarted
+            .acknowledge_worker_stop(
+                &first.event_id,
+                "tenant-a",
+                &target_id,
+                generation,
+                "worker-a",
+                first.lease_token,
+                &Uuid::new_v4().to_string(),
+                now + 31_003,
+            )
+            .await
+            .is_err());
         let ack_id = Uuid::new_v4().to_string();
         let accepted = restarted
             .acknowledge_worker_stop(
