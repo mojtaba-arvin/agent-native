@@ -302,7 +302,8 @@
       "rejected_principal",
       "rejected_authz",
       "rejected_validation",
-      "replayed"
+      "replayed",
+      "rejected_idempotency_conflict"
     ],
     "execution_outcome": [
       "not_executed",
@@ -353,7 +354,8 @@
         "rejected_principal",
         "rejected_authz",
         "rejected_validation",
-        "replayed"
+        "replayed",
+        "rejected_idempotency_conflict"
       ],
       "execution_outcome": [
         "not_executed",
@@ -474,6 +476,18 @@
       "business_mutations": 0,
       "returned_result": "stored_original_result",
       "audit": "commit_one_final_audit_for_this_replay_request_before_response"
+    },
+    {
+      "case": "idempotency_key_reused_with_different_request",
+      "authz_decision": "allow",
+      "validation_result": "pass",
+      "admission_outcome": "rejected_idempotency_conflict",
+      "execution_outcome": "not_executed",
+      "http_status": 409,
+      "error_code": "CONFLICT",
+      "handler_invocations": 0,
+      "business_mutations": 0,
+      "audit": "commit_one_final_audit_for_this_request_before_response"
     }
   ],
   "operations": [
@@ -1129,10 +1143,10 @@
         "return_stored_original_result"
       ],
       "same_digest": "return_original_result_without_handler_execution_or_business_mutation",
-      "different_digest": "return_409_CONFLICT_without_handler_execution_or_business_mutation",
+      "different_digest": "return_409_CONFLICT_without_handler_execution_or_business_mutation; commit_one_final_audit_for_conflict_request",
       "handler_invocations": 0,
       "business_mutations": 0,
-      "audit": "one_final_audit_for_replay_request; no duplicate original audit"
+      "audit": "one_final_audit_for_each replay or conflict request; no duplicate original audit"
     },
     "crash_recovery": {
       "before_commit": "reservation_and_all_transactional_effects_rollback; waiting_duplicate_may_become_owner",
