@@ -6,13 +6,13 @@ The Rust v0.1 production path serves `GET /items/{id}`, `GET /items/by-name/{nam
 
 ## Atomic item admission
 
-`POST /items` creates the item read-model row in the same PostgreSQL transaction as its idempotency reservation/result and final audit, matching the registered `repository.write` operation (it does not enqueue a job or outbox event). The committed response stores the stable item ID and name. Same-key/same-payload replay returns the original identifier and response body without creating another item.
+`POST /items` creates the item read-model row in the same PostgreSQL transaction as its idempotency reservation/result and final audit, matching the registered `repository.write` operation (it does not enqueue a job or outbox event). The committed response stores only the registered Item fields: stable ID and name. Same-key/same-payload replay returns the original identifier and response body without creating another item.
 
 Injected failure after the item write rolls back the item, idempotency reservation/result, and audit together. Retrying after reopening the store creates one complete committed item. Job admission remains a separate `POST /items/rebuild` operation and is covered independently through its durable job/outbox/idempotency path.
 
 ## Regression coverage
 
-Real PostgreSQL HTTP tests exercise item lookup by ID and name, job lookup, not-found, cross-tenant denial, same-key replay identity, and item-admission rollback/restart. The read projections include the persisted item description and creation timestamp; tenant filters remain in the SQL query even after the authorization guard.
+Real PostgreSQL HTTP tests exercise item lookup by ID and name, job lookup, not-found, cross-tenant denial, same-key replay identity, and item-admission rollback/restart. The read projections expose only the registered Item fields (ID and name); tenant filters remain in the SQL query even after the authorization guard.
 
 ## Scope boundary
 
