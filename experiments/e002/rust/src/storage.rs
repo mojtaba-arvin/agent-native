@@ -4172,5 +4172,4 @@ mod tests {
         trace.flush().expect("write worker stop restart evidence");
         Ok(())
     }
-
 }
