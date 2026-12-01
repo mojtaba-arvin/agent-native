@@ -847,6 +847,14 @@ mod tests {
                 committed_at: "2026-11-30T00:00:00Z".to_owned(),
             })
         }
+        async fn authorize_resource(
+            &self,
+            _tenant_id: &str,
+            _route: &str,
+            _path_parameters: &BTreeMap<String, String>,
+        ) -> Result<ResourceAuthorization, ()> {
+            Ok(ResourceAuthorization::NotApplicable)
+        }
     }
 
     fn req(body: &[u8]) -> RawRequest {
