@@ -209,6 +209,12 @@ impl PostgresAdapter {
             tx.batch_execute(&statement).await?;
         }
         let v01_audit = self.table("e002_v01_audit");
+        // CREATE TABLE IF NOT EXISTS does not evolve an existing audit table.
+        // Reinstall the canonical admission-outcome constraint transactionally
+        // so upgraded databases accept replay/conflict audit records too.
+        tx.batch_execute(&format!(
+            "ALTER TABLE {v01_audit} DROP CONSTRAINT IF EXISTS e002_v01_audit_admission_outcome_check; ALTER TABLE {v01_audit} ADD CONSTRAINT e002_v01_audit_admission_outcome_check CHECK(admission_outcome IN ('admitted','replayed','rejected_parse','rejected_principal','rejected_authz','rejected_validation','rejected_idempotency_conflict'))"
+        )).await?;
         let v01_audit_relation = format!(
             "{}.{}",
             quote_identifier(&self.schema),
