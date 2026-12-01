@@ -136,7 +136,11 @@ func (adapter *PostgresAdapter) RequestCancellation(ctx context.Context, request
 			return CancellationResult{}, err
 		}
 		result.Replayed = true
-		audit := AuditEvent{RequestID: request.AuditEvent.RequestID, TenantID: request.TenantID, OperationID: "jobs.cancel", Decision: "allow", ReasonCode: "IDEMPOTENCY_REPLAY", Outcome: map[string]any{"job_id": request.JobID, "status": "replayed"}, CreatedAt: request.AuditEvent.CreatedAt}
+		decision, reason := "allow", "IDEMPOTENCY_REPLAY"
+		if result.Status == "not_cancellable" {
+			decision, reason = "deny", "JOB_NOT_CANCELLABLE"
+		}
+		audit := AuditEvent{RequestID: request.AuditEvent.RequestID, TenantID: request.TenantID, OperationID: "jobs.cancel", Decision: decision, ReasonCode: reason, Outcome: map[string]any{"job_id": request.JobID, "status": result.Status, "replayed": true}, CreatedAt: request.AuditEvent.CreatedAt}
 		if _, err := adapter.insertAuditTx(ctx, tx, audit); err != nil {
 			return CancellationResult{}, err
 		}
@@ -292,6 +296,10 @@ func (adapter *PostgresAdapter) AcknowledgeStop(ctx context.Context, request Sto
 	if request.CancellationGeneration<1 || request.LeaseToken<1 || request.Now<0{return nil,fmt.Errorf("%w: invalid_stop_ack_fields",ErrInvalid)}
 	outcomeJSON,err:=encodeObject(request.Outcome,"stop_ack_outcome")
 	if err!=nil{return nil,err}
+	confirmed, ok := request.Outcome["termination_confirmed"].(bool)
+	if !ok || !confirmed {
+		return nil, fmt.Errorf("%w: worker_termination_not_confirmed", ErrInvalid)
+	}
 	tx,err:=adapter.db.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelSerializable})
 	if err!=nil{return nil,err}
 	defer func(){_ = tx.Rollback()}()
