@@ -2179,6 +2179,26 @@ impl V01PostgresStore {
         self.adapters.len()
     }
 
+    pub async fn claim_jobs(
+        &self, worker_id: &str, limit: i64, lease_millis: i64, now_millis: i64,
+    ) -> StorageResult<Vec<OutboxEvent>> {
+        self.next_adapter().claim_job_events(worker_id, limit, lease_millis, now_millis).await
+    }
+
+    pub async fn renew_job_lease(
+        &self, event_id: &str, tenant_id: &str, worker_id: &str,
+        lease_token: i64, lease_millis: i64, now_millis: i64,
+    ) -> StorageResult<bool> {
+        self.next_adapter().renew_job_lease(event_id, tenant_id, worker_id, lease_token, lease_millis, now_millis).await
+    }
+
+    pub async fn finish_job(
+        &self, event_id: &str, tenant_id: &str, worker_id: &str,
+        lease_token: i64, outcome: &str, now_millis: i64,
+    ) -> StorageResult<bool> {
+        self.next_adapter().finish_job(event_id, tenant_id, worker_id, lease_token, outcome, now_millis).await
+    }
+
     pub async fn claim_worker_stop_commands(
         &self,
         tenant_id: &str,
