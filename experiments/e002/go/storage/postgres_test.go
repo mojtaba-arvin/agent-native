@@ -443,3 +443,96 @@ func TestV01JobSubmissionOptionAReplaysAfterCommitBeforeResponse(t *testing.T) {
 		t.Fatalf("post-commit retry duplicated effects or lost audit: %+v", counts)
 	}
 }
+
+func TestV01JobSubmissionOptionAConflictingDigestDoesNotAdmitSecondJob(t *testing.T) {
+	adapter := openTestAdapter(t, true)
+	first := testAdmission("v01-submit-conflict-owner", "tenant-a", "jobs.submit", "v01-submit-conflict-key", "rebuild")
+	created, err := adapter.AdmitJob(context.Background(), first)
+	if err != nil || created.Status != "created" {
+		t.Fatalf("initial job admission failed: result=%+v err=%v", created, err)
+	}
+	conflicting := testAdmission("v01-submit-conflict-retry", "tenant-a", "jobs.submit", "v01-submit-conflict-key", "different-operation")
+	result, err := adapter.AdmitJob(context.Background(), conflicting)
+	if err != nil || result.Status != "conflict" {
+		t.Fatalf("different digest was not rejected: result=%+v err=%v", result, err)
+	}
+	counts, err := adapter.Recover(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts.Jobs != 1 || counts.Outbox != 1 || counts.Idempotency != 1 ||
+		counts.IdempotencyReservations != 1 || counts.IdempotencyResults != 1 || counts.Audit != 2 {
+		t.Fatalf("conflicting retry mutated business state or missed audit: %+v", counts)
+	}
+}
+
+func TestV01JobSubmissionOptionAMigratesLegacyCommittedKey(t *testing.T) {
+	adapter := openTestAdapter(t, true)
+	ctx := context.Background()
+	request := testAdmission("legacy-submit-replay", "tenant-a", "jobs.submit", "legacy-submit-key", "rebuild")
+	requestHash, err := canonicalHash(map[string]any{"operation_id": request.OperationID, "payload": request.Payload})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobID, err := newID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventID, err := newID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	payloadJSON, err := encodeObject(request.Payload, "legacy_job_payload")
+	if err != nil {
+		t.Fatal(err)
+	}
+	outboxJSON, err := encodeObject(request.OutboxPayload, "legacy_outbox_payload")
+	if err != nil {
+		t.Fatal(err)
+	}
+	outcome := map[string]any{"job_id": jobID, "state": "queued"}
+	outcomeJSON, err := encodeObject(outcome, "legacy_job_outcome")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := adapter.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		"INSERT INTO "+adapter.table("e002_jobs")+" (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::uuid,$2,$3,$4,'queued',$5)",
+		jobID, request.TenantID, request.OperationID, payloadJSON, request.AuditEvent.CreatedAt,
+	); err != nil {
+		_ = tx.Rollback()
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		"INSERT INTO "+adapter.table("e002_outbox")+" (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::uuid,$2,$3,$4::uuid,$5,$6)",
+		eventID, request.TenantID, request.OperationID, jobID, outboxJSON, request.AuditEvent.CreatedAt,
+	); err != nil {
+		_ = tx.Rollback()
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		"INSERT INTO "+adapter.table("e002_idempotency_records")+" (tenant_id,operation_id,idempotency_key,request_hash,job_id,outcome_json) VALUES ($1,$2,$3,$4,$5::uuid,$6)",
+		request.TenantID, request.OperationID, request.IdempotencyKey, requestHash, jobID, outcomeJSON,
+	); err != nil {
+		_ = tx.Rollback()
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	result, err := adapter.AdmitJob(ctx, request)
+	if err != nil || result.Status != "replayed" || result.Outcome["job_id"] != jobID {
+		t.Fatalf("legacy job key was not replayed: result=%+v err=%v", result, err)
+	}
+	counts, err := adapter.Recover(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts.Jobs != 1 || counts.Outbox != 1 || counts.Idempotency != 1 ||
+		counts.IdempotencyReservations != 1 || counts.IdempotencyResults != 1 || counts.Audit != 1 {
+		t.Fatalf("legacy job migration duplicated or lost state: %+v", counts)
+	}
+}
