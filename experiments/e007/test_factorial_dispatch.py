@@ -61,6 +61,18 @@ class FactorialDispatchTests(unittest.TestCase):
             with self.assertRaisesRegex(DispatchValidationError, "identity_or_settings_mismatch"):
                 validate_dispatch(root, manifest_path)
 
+
+    def test_case_content_must_match_pre_registered_git_blob_sha(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root, manifest_path = self._copy_fixture(temporary)
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            case_path = root / manifest["cases"][0]["case_path"]
+            case = json.loads(case_path.read_text(encoding="utf-8"))
+            case["purpose"] = "tampered after preregistration"
+            case_path.write_text(json.dumps(case, indent=2), encoding="utf-8")
+            with self.assertRaisesRegex(DispatchValidationError, "case_blob_sha_mismatch"):
+                validate_dispatch(root, manifest_path)
+
     def test_duplicate_factorial_cell_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
             root, manifest_path = self._copy_fixture(temporary)
