@@ -42,7 +42,7 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 		  AND j.state IN ('queued','running')
 		ORDER BY o.created_at,o.event_id
 		LIMIT $2
-		FOR UPDATE OF o,j SKIP LOCKED`,
+		FOR UPDATE OF j,o SKIP LOCKED`,
 		adapter.table("e002_outbox"), adapter.table("e002_jobs")),
 		now, limit,
 	)
