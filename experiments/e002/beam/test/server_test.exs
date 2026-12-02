@@ -68,12 +68,12 @@ defmodule AgentNativeE002Beam.ServerTest do
       )
 
     assert_receive {:request_accepted, ^pid}, 1_000
-    stop_task = Task.async(fn -> Server.stop(pid) end)
+    stop_result = Server.stop(pid)
     response = receive_response(client, [])
 
     assert response =~ "200 OK"
     assert response =~ "completed:150"
-    assert Task.await(stop_task, 8_000) == :ok
+    assert stop_result == :ok
     :gen_tcp.close(client)
   end
 
