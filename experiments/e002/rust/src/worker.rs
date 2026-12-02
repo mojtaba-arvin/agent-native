@@ -117,7 +117,11 @@ impl InMemoryExecutionRegistry {
             return Err("invalid_execution_handle_key");
         }
         let mut handles = self.handles.write().map_err(|_| "execution_registry_poisoned")?;
-        handles.insert((tenant_id, job_id, generation), handle);
+        let key = (tenant_id, job_id, generation);
+        if handles.contains_key(&key) {
+            return Err("execution_handle_already_registered");
+        }
+        handles.insert(key, handle);
         Ok(())
     }
 
@@ -441,6 +445,20 @@ mod tests {
             Arc::new(TestAuthorizer),
             registry,
         ).with_limits(1, 900).unwrap()
+    }
+
+    #[test]
+    fn execution_registry_rejects_duplicate_live_generation() {
+        let registry = InMemoryExecutionRegistry::default();
+        let handle = Arc::new(TestHandle {
+            wait_calls: AtomicUsize::new(0),
+            terminate_after: 1,
+            stop_requested: AtomicUsize::new(0),
+        });
+        registry.register("tenant-a".into(), "job-a".into(), 1, handle.clone()).unwrap();
+        let duplicate = registry.register("tenant-a".into(), "job-a".into(), 1, handle);
+        assert_eq!(duplicate, Err("execution_handle_already_registered"));
+        assert!(registry.resolve("tenant-a", "job-a", 1).is_some());
     }
 
     #[tokio::test]
