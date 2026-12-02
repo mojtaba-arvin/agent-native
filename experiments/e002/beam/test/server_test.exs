@@ -82,19 +82,20 @@ defmodule AgentNativeE002Beam.ServerTest do
 
     for _index <- 1..70 do
       {:ok, client} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false])
-      :ok = :gen_tcp.send(client, "GET /health HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n")
+      :ok = :gen_tcp.send(client, "GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
       response = receive_response(client, [])
       assert response =~ "200 OK"
       :gen_tcp.close(client)
     end
 
     {:ok, final_client} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false])
-    :ok = :gen_tcp.send(final_client, "GET /health HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n")
+    :ok = :gen_tcp.send(final_client, "GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
     final_response = receive_response(final_client, [])
     assert final_response =~ "200 OK"
     :gen_tcp.close(final_client)
     assert Server.stop(pid) == :ok
   end
+
   test "server shutdown drains a disconnected client without waiting for its work deadline" do
     {:ok, pid, port} = Server.start_link(0)
     {:ok, client} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false])
