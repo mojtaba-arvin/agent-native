@@ -45,6 +45,18 @@ defmodule AgentNativeE002Beam.ServerTest do
     assert Server.await_work(server, 1_000) == :cancelled
   end
 
+  test "work is cancelled when a client sends unexpected pipelined data" do
+    {listener, client, server} = socket_pair()
+    on_exit(fn ->
+      :gen_tcp.close(listener)
+      :gen_tcp.close(client)
+      :gen_tcp.close(server)
+    end)
+
+    :ok = :gen_tcp.send(client, "unexpected")
+    assert Server.await_work(server, 1_000) == :cancelled
+  end
+
   defp socket_pair do
     {:ok, listener} =
       :gen_tcp.listen(0, [:binary, active: false, reuseaddr: true, ip: {127, 0, 0, 1}])
