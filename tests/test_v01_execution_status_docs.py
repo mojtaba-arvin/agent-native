@@ -9,7 +9,7 @@ class V01ExecutionStatusDocumentationTests(unittest.TestCase):
     def test_readme_uses_current_rust_gate_checkpoint(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("Attempt 1 (Rust) is recorded at 5/7 gates", readme)
-        self.assertIn("Gate 4 — PostgreSQL production wiring", readme)
+        self.assertIn("PR #515 wired production PostgreSQL", readme)
         self.assertIn("merged PR #515", readme)
 
     def test_candidate_attempts_are_sequential_and_candidate_local(self):
