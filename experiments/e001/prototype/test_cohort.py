@@ -1,5 +1,10 @@
 import copy
+import sys
 import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from cohort import analyze, build_schedule, validate_manifest, wilson
 
 def manifest():
