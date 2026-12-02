@@ -27,3 +27,19 @@
 This is a controlled one-vCPU cgroup-v2 container measurement on an ephemeral GitHub-hosted VM. The candidate cgroup and load-generator CPU are isolated from each other, and the candidate CPU quota/accounting is enforced and recorded. It is **not dedicated bare-metal evidence**: the workflow cannot establish exclusive physical-host tenancy or remove hypervisor/neighbor noise.
 
 The workload remains the existing trivial in-memory HTTP endpoint. It does not exercise the authenticated control-plane lifecycle, durable audit, PostgreSQL, outbox/idempotency, or the product workload design. Results are a controlled-cgroup diagnostic for the current E-002 probes, not a product SLO or decision-grade runtime selection. **no runtime is selected.**
+
+
+## Run acceptance record (filled by the workflow artifact, not by hand)
+
+The pull-request workflow is configured to run the controlled matrix when this file changes. Do not copy CI values into this section unless the exact run completed and its artifact was inspected.
+
+Required evidence to accept the execution:
+
+- Workflow run URL and exact PR head SHA.
+- Artifact ID and SHA-256 for the complete `e002-controlled-cgroup-matrix` archive.
+- `matrix.json` reports `all_functional_runs_passed=true` and exactly 40 completed runs.
+- Every candidate has exactly 10 successful repetitions; all 40 per-run raw JSONL files contain 5,000 indexed observations with no transport errors or unexpected status/body.
+- `host.json` and `protocol.json` identify the runner, toolchains, container image digest, CPU affinity, CPU quota, cpuset, memory cap, randomization seed, and workload parameters.
+- The report retains the stated limitations: GitHub-hosted VM is not dedicated bare metal, and this in-memory endpoint is not a product workload. The result cannot select a production runtime.
+
+If the matrix fails or is skipped, preserve the partial artifact/logs and keep T09 open. A passing run validates this registered diagnostic only; it does not satisfy #15 oracle custody, disposable evaluator isolation, or second-contributor acceptance.
