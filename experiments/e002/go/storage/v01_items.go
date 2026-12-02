@@ -68,6 +68,61 @@ func (adapter *PostgresAdapter) CreateItemIdempotent(ctx context.Context, reques
 	event.TenantID = request.TenantID
 	event.OperationID = "items.create"
 
+	if owner {
+		// Preserve keys created by the previous advisory-lock implementation.
+		// The first Option A request upgrades the old result inside this same
+		// transaction instead of accidentally admitting a second item.
+		var previousHash, previousItemID string
+		var previousOutcome string
+		legacyErr := tx.QueryRowContext(ctx,
+			"SELECT request_hash,item_id::text,outcome_json FROM "+adapter.table("e002_v01_item_idempotency")+" WHERE tenant_id=$1 AND idempotency_key=$2",
+			request.TenantID, request.IdempotencyKey,
+		).Scan(&previousHash, &previousItemID, &previousOutcome)
+		if legacyErr == nil {
+			item := &Item{}
+			if err := tx.QueryRowContext(ctx,
+				"SELECT item_id::text,tenant_id,name,created_at FROM "+adapter.table("e002_v01_items")+" WHERE item_id=$1::uuid AND tenant_id=$2",
+				previousItemID, request.TenantID,
+			).Scan(&item.ItemID, &item.TenantID, &item.Name, &item.CreatedAt); err != nil {
+				return nil, 0, err
+			}
+			var legacy map[string]any
+			if err := json.Unmarshal([]byte(previousOutcome), &legacy); err != nil {
+				return nil, 0, err
+			}
+			body := map[string]any{"id": item.ItemID, "name": item.Name}
+			if _, err := tx.ExecContext(ctx,
+				"UPDATE "+adapter.table("e002_idempotency_reservations")+" SET request_hash=$3 WHERE tenant_id=$1 AND operation_id=$2 AND idempotency_key=$4",
+				request.TenantID, "items.create", previousHash, request.IdempotencyKey,
+			); err != nil {
+				return nil, 0, err
+			}
+			if err := storeV01IdempotencyResultTx(ctx, tx, adapter, request.TenantID, "items.create", request.IdempotencyKey, previousHash, http.StatusCreated, body); err != nil {
+				return nil, 0, err
+			}
+			if previousHash == requestHash {
+				event.Decision, event.ReasonCode, event.Outcome = "allow", "IDEMPOTENCY_REPLAY", body
+			} else {
+				event.Decision, event.ReasonCode = "deny", "IDEMPOTENCY_PAYLOAD_CONFLICT"
+				event.Outcome = map[string]any{"error": "idempotency_payload_conflict"}
+			}
+			sequence, auditErr := insertAuditTx(ctx, tx, adapter, event)
+			if auditErr != nil {
+				return nil, 0, auditErr
+			}
+			if err := tx.Commit(); err != nil {
+				return nil, 0, err
+			}
+			if previousHash != requestHash {
+				return nil, sequence, ErrConflict
+			}
+			return item, sequence, nil
+		}
+		if !errors.Is(legacyErr, sql.ErrNoRows) {
+			return nil, 0, legacyErr
+		}
+	}
+
 	if !owner {
 		if stored.RequestHash != requestHash {
 			event.Decision = "deny"
