@@ -65,7 +65,7 @@ The prior exact-base comparison found these branches substantially diverged from
 
 ### Repository branch hygiene
 
-A fresh compare on 2026-12-02 shows `research/reboot-core` is 504 commits ahead and 1 commit behind `main`; the refs are diverged. The repository has 159 branches and no open PRs at this audit. This is not a fast-forward migration. The branch-policy document's stale 131-ahead count has been corrected. Issue #572 now tracks lossless main-default migration, ruleset/workflow verification, full ref inventory, and evidence-based branch retirement. Do not switch the default, rewrite either ref, or delete historical branches as part of v0.1. Historical branch names are not automatically approved for new work.
+Issue [#572](https://github.com/mojtaba-arvin/agent-native/issues/572) tracks the lossless default-branch migration and legacy-ref retirement as a separate, non-blocking governance workstream. A fresh compare on 2026-12-02 shows `research/reboot-core` is 504 commits ahead and 1 commit behind `main`; the refs are diverged. The repository has 159 branches and no open PRs at this audit. This is not a fast-forward migration. The branch-policy document's stale 131-ahead count has been corrected. Issue #572 now tracks lossless main-default migration, ruleset/workflow verification, full ref inventory, and evidence-based branch retirement. Do not switch the default, rewrite either ref, or delete historical branches as part of v0.1. Historical branch names are not automatically approved for new work.
 
 ## Scheduled CI evidence
 
