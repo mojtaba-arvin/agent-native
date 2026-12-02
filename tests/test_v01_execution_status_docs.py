@@ -34,7 +34,7 @@ class V01ExecutionStatusDocumentationTests(unittest.TestCase):
             "#556 Rust supervisor branch",
             "#565 Go supervisor branch",
             "PR #574",
-            "issue #565 was reopened",
+            "Issue #565 was reopened",
             "#571",
             "#572",
             "528 commits ahead",
