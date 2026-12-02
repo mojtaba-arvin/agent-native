@@ -86,6 +86,7 @@ defmodule AgentNativeE002Beam.ServerTest do
       response = receive_response(client, [])
       assert response =~ "200 OK"
       :gen_tcp.close(client)
+      Process.sleep(5)
     end
 
     {:ok, final_client} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false])
