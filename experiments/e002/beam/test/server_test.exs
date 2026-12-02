@@ -77,6 +77,25 @@ defmodule AgentNativeE002Beam.ServerTest do
     :gen_tcp.close(client)
   end
 
+  test "server shutdown drains a disconnected client without waiting for its work deadline" do
+    {:ok, pid, port} = Server.start_link(0)
+    {:ok, client} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false])
+
+    :ok =
+      :gen_tcp.send(
+        client,
+        "GET /work?ms=600 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+      )
+
+    assert_receive {:request_accepted, ^pid}, 1_000
+    :ok = :gen_tcp.close(client)
+
+    started = System.monotonic_time(:millisecond)
+    assert Server.stop(pid) == :ok
+    elapsed = System.monotonic_time(:millisecond) - started
+    assert elapsed < 400
+  end
+
   defp receive_response(socket, chunks) do
     case :gen_tcp.recv(socket, 0, 3_000) do
       {:ok, chunk} -> receive_response(socket, [chunk | chunks])
