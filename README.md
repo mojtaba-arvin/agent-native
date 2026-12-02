@@ -108,3 +108,10 @@ Evidence and current decisions are indexed in [research/evidence-index.md](resea
 ## Branch naming for contributors and agents
 
 Create or reuse a real repository Issue before creating a task branch. New human-authored branches must use `<type>/issue-<number>-<lowercase-kebab-slug>` with one of `feat`, `fix`, `test`, `docs`, `refactor`, `perf`, `ci`, `build`, `chore`, `audit`, or `quality`. Example: `feat/issue-123-add-audio-ingestion`. Validate locally with `python3 scripts/validate_branch_name.py "$(git branch --show-current)"`. See [the canonical policy](docs/governance/branch-naming.md) and [legacy inventory](docs/governance/branch-naming-legacy-audit.md). The CI check runs at PR time; it does not prevent branch creation.
+
+
+## Current execution priority — v0.1 runtime selection (2 December 2026)
+
+The immediate priority is to complete the **v0.1 Rust/Go product lifecycle before selecting a runtime**. Both candidates must have equivalent PostgreSQL-backed job claim/lease/fencing, bounded execution, generation-bound cancellation, crash/restart recovery, graceful shutdown, and low-cardinality operational health. #556 (Rust), #565 (Go), and #566 (observability) are critical child issues of #514. #483 is the fresh matched product workload; #484 remains blocked until both the workload and v0.1 lifecycle are accepted with exact source-SHA-pinned evidence. D-0016 remains **No Selection** until the preregistered decision rule is satisfied.
+
+See [v0.1 runtime-selection completion gates](docs/V01_RUNTIME_COMPLETION.md) for the shared lifecycle contract and research basis. See [branch hygiene and safe cleanup](docs/BRANCH_HYGIENE.md) for the one-authoritative-branch-per-issue policy and read-only cleanup commands. GitHub Issues remain the task-status source of truth; these documents record architecture and operating rules, not a parallel task board.
