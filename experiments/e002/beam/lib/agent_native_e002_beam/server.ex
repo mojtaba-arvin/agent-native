@@ -130,6 +130,7 @@ defmodule AgentNativeE002Beam.Server do
         case :gen_tcp.accept(listener, @accept_poll_ms) do
           {:ok, socket} ->
             if parent, do: send(parent, {:request_accepted, self()})
+            active = collect_finished(active)
 
             if map_size(active) >= @max_concurrent do
               send_response(socket, 503, "overloaded")
@@ -171,7 +172,8 @@ defmodule AgentNativeE002Beam.Server do
 
   defp collect_finished(active) do
     receive do
-      {:DOWN, ref, :process, _pid, _reason} -> Map.delete(active, ref)
+      {:DOWN, ref, :process, _pid, _reason} ->
+        collect_finished(Map.delete(active, ref))
     after
       0 -> active
     end
