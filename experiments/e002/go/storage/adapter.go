@@ -156,7 +156,7 @@ type Adapter interface {
 	ReadJobForTenant(context.Context, string, string, AuditEvent) (ResourceReadResult, error)
 	ReadOutboxForJob(context.Context, string) (*OutboxEvent, error)
 	ClaimOutbox(context.Context, string, int, int64, int64) ([]OutboxEvent, error)
-	ClaimJobEvents(context.Context, string, int, int64, int64) ([]OutboxEvent, error)
+	ClaimJobEvents(context.Context, string, string, int, int64, int64) ([]OutboxEvent, error)
 	RenewJobLease(context.Context, string, string, string, int64, int64, int64) (bool, error)
 	FinishJob(context.Context, string, string, string, int64, string, int64) (bool, error)
 	AckOutbox(context.Context, string, string, int64, int64) (bool, error)
