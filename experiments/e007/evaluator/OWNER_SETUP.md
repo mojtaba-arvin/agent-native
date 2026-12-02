@@ -28,7 +28,7 @@ create secrets, configure GitHub settings, approve spending, or enable dispatch.
 ## 3. Runner and image
 
 - [x] Initial topology smoke run #44493638711 passed separate ephemeral GitHub-hosted agent/evaluator jobs; do not reuse a persistent self-hosted runner shared with the agent job.
-- [ ] Rerun after runtime probes are added and verify non-root, read-only root, noexec tmpfs, no-new-privileges, zero capabilities, blocked network, and cgroup limits.
+- [x] Rerun after runtime probes were added and verify non-root, read-only root, noexec tmpfs, no-new-privileges, zero capabilities, blocked network, and cgroup limits — [run #46981151958](https://github.com/mojtaba-arvin/agent-native/actions/runs/46981151958).
 - [x] Pin the topology-smoke Python container image by immutable multi-platform digest.
 - [ ] Configure and verify actual protected Environment approval rules and evaluator-only oracle custody.
 - [ ] Pin the OS, Python/runtime versions, evaluator dependencies, and scoring
@@ -68,14 +68,14 @@ create secrets, configure GitHub settings, approve spending, or enable dispatch.
 - [ ] Verify `no_apply=true` and prove no apply endpoint or handler is invoked.
 - [x] Implement a synthetic-oracle topology smoke with no paid provider calls.
 - [x] Initial smoke run #44493638711 completed successfully; agent artifact contained only candidate/trace and evaluator artifact contained only score.json.
-- [ ] Run the updated sandbox-attestation version after merge and preserve its score artifact.
+- [x] Run the updated sandbox-attestation version after merge and preserve its score artifact — score artifact `15659493637`; agent artifact `15659356881`.
 - [ ] Verify protected environment configuration, oracle custody, and separate runner trust zones.
 - [ ] Have an independent reviewer inspect the workflow, environment boundary, artifact handling, and zero-cost controls.
 - [ ] Keep the real model cohort disabled until every required checkbox has evidence; paid execution is not authorized.
 
 ## Current status
 
-The repository now contains boundary preflight checks and a synthetic topology-smoke workflow scaffold. The smoke uses separate ephemeral jobs, a no-network agent container, a synthetic evaluator-only oracle, and allowlisted artifacts; it has not yet been executed on the integrated research branch. Actual protected Environment rules, hidden-oracle provisioning, model selection, frozen preregistration, and real cohort execution remain unimplemented. The owner-approved spend ceiling is zero paid spend. Keep `execution_allowed=false` until the owner gates above are verified.
+The integrated synthetic topology smoke completed successfully on the research branch in [run #46981151958](https://github.com/mojtaba-arvin/agent-native/actions/runs/46981151958). Its agent and evaluator jobs ran on separate ephemeral GitHub-hosted runners and both runtime probes reported non-root UID 1001, read-only root, noexec `/tmp`, no-new-privileges, zero effective capabilities, blocked outbound networking, 2 GiB memory, one CPU, and 64 PIDs. The agent artifact contained only `candidate.json` and `trace.jsonl`; the evaluator artifact contained only `score.json`. The score artifact reports `passed=true`, `no_apply=true`, and no oracle path/content disclosure. This is synthetic topology evidence only: actual protected Environment approval rules, real hidden-oracle provisioning, independent reviewer verification, model selection, frozen preregistration, and real cohort execution remain unimplemented. The owner-approved spend ceiling is zero paid spend. Keep `execution_allowed=false` until the remaining owner gates above are verified.
 
 
 ## Runtime-attestation regression coverage
