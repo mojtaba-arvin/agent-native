@@ -6,8 +6,8 @@ Tracking issue: [#569](https://github.com/mojtaba-arvin/agent-native/issues/569)
 
 - Integration/default branch: `research/reboot-core`
 - Audited base SHA: `e94c8ccda800dbf32457bbbef5ddbd0d712562e9`
-- Open pull requests: 0
-- Branches: 159 (100 on page 1, 59 on page 2)
+- Initial pre-PR inventory: 0 open PRs and 159 branches (100 on page 1, 59 on page 2).
+- Current after opening this documentation PR: 1 open PR (#570) and 160 branches; the additional ref is `docs/issue-569-reconcile-v01-execution-status`.
 - No runtime is selected. D-0016 remains **No Selection**; D-0015 and all registered thresholds are unchanged.
 
 ## Work remaining
@@ -34,7 +34,7 @@ Tracking issue: [#569](https://github.com/mojtaba-arvin/agent-native/issues/569)
 
 ## Branch disposition
 
-No branch was deleted, force-updated, or merged merely because its name matched an issue. There are no open PRs, so none of these branches is currently under active PR review.
+No branch was deleted, force-updated, or merged merely because its name matched an issue. The initial inventory had no open PRs; after the documentation work, #570 is the sole open PR. The audited #483/#484/#556/#565 branches are not under active PR review.
 
 ### #556 Rust supervisor branch
 
@@ -66,7 +66,7 @@ The prior exact-base comparison found these branches substantially diverged from
 
 ### Repository branch hygiene
 
-Issue [#572](https://github.com/mojtaba-arvin/agent-native/issues/572) tracks the lossless default-branch migration and legacy-ref retirement as a separate, non-blocking governance workstream. A fresh compare on 2026-12-02 shows `research/reboot-core` is 504 commits ahead and 1 commit behind `main`; the refs are diverged. The repository has 159 branches and no open PRs at this audit. Both refs have active rulesets, but they differ: `research/reboot-core` requires PRs, resolved review threads, and required `gate` + `acceptance` checks; `main` currently blocks only deletion and non-fast-forward updates. This is not a fast-forward migration. The branch-policy document's stale 131-ahead count has been corrected. Issue #572 now tracks lossless main-default migration, ruleset/workflow verification, full ref inventory, and evidence-based branch retirement. Do not switch the default, rewrite either ref, or delete historical branches as part of v0.1. Historical branch names are not automatically approved for new work.
+Issue [#572](https://github.com/mojtaba-arvin/agent-native/issues/572) tracks the lossless default-branch migration and legacy-ref retirement as a separate, non-blocking governance workstream. A fresh compare on 2026-12-02 shows `research/reboot-core` is 504 commits ahead and 1 commit behind `main`; the refs are diverged. The pre-PR inventory had 159 branches and no open PRs; current inventory is 160 branches and one open PR (#570). Both refs have active rulesets, but they differ: `research/reboot-core` requires PRs, resolved review threads, and required `gate` + `acceptance` checks; `main` currently blocks only deletion and non-fast-forward updates. This is not a fast-forward migration. The branch-policy document's stale 131-ahead count has been corrected. Issue #572 now tracks lossless main-default migration, ruleset/workflow verification, full ref inventory, and evidence-based branch retirement. Do not switch the default, rewrite either ref, or delete historical branches as part of v0.1. Historical branch names are not automatically approved for new work.
 
 ## Scheduled CI evidence
 
