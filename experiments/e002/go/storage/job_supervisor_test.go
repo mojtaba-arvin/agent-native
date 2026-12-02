@@ -1,0 +1,65 @@
+package storage
+
+import (
+	"context"
+	"testing"
+)
+
+func TestClaimJobEventsReclaimFencesStaleWorkerAndCommitsTerminalAudit(t *testing.T) {
+	adapter := openTestAdapter(t, true)
+	ctx := context.Background()
+
+	admitted, err := adapter.AdmitJob(ctx, testAdmission(
+		"go-worker-admission", "tenant-a", "jobs.submit", "go-worker-key", "rebuild",
+	))
+	if err != nil {
+		t.Fatalf("admit job: %v", err)
+	}
+	jobID, _ := admitted.Outcome["job_id"].(string)
+	if jobID == "" {
+		t.Fatalf("admission omitted job id: %+v", admitted)
+	}
+	event, err := adapter.ReadOutboxForJob(ctx, jobID)
+	if err != nil || event == nil {
+		t.Fatalf("read durable outbox event: event=%+v err=%v", event, err)
+	}
+
+	first, err := adapter.ClaimJobEvents(ctx, "worker-a", 1, 300, 100)
+	if err != nil || len(first) != 1 {
+		t.Fatalf("first claim: events=%+v err=%v", first, err)
+	}
+	if first[0].LeaseToken != 1 || first[0].LeaseOwner != "worker-a" {
+		t.Fatalf("unexpected first lease: %+v", first[0])
+	}
+	if events, err := adapter.ClaimJobEvents(ctx, "worker-b", 1, 300, 200); err != nil || len(events) != 0 {
+		t.Fatalf("live lease must not be stolen: events=%+v err=%v", events, err)
+	}
+
+	reclaimed, err := adapter.ClaimJobEvents(ctx, "worker-b", 1, 300, 401)
+	if err != nil || len(reclaimed) != 1 {
+		t.Fatalf("expired lease reclaim: events=%+v err=%v", reclaimed, err)
+	}
+	if reclaimed[0].LeaseToken <= first[0].LeaseToken || reclaimed[0].LeaseOwner != "worker-b" {
+		t.Fatalf("reclaim did not advance fencing token: first=%+v reclaimed=%+v", first[0], reclaimed[0])
+	}
+
+	if renewed, err := adapter.RenewJobLease(ctx, event.EventID, "tenant-a", "worker-a", first[0].LeaseToken, 300, 402); err != nil || renewed {
+		t.Fatalf("stale worker renewed a reclaimed lease: renewed=%v err=%v", renewed, err)
+	}
+	if finished, err := adapter.FinishJob(ctx, event.EventID, "tenant-a", "worker-a", first[0].LeaseToken, "completed", 402); err != nil || finished {
+		t.Fatalf("stale worker committed a terminal state: finished=%v err=%v", finished, err)
+	}
+	if finished, err := adapter.FinishJob(ctx, event.EventID, "tenant-a", "worker-b", reclaimed[0].LeaseToken, "completed", 402); err != nil || !finished {
+		t.Fatalf("current worker failed to commit terminal state: finished=%v err=%v", finished, err)
+	}
+
+	job, err := adapter.ReadJob(ctx, jobID)
+	if err != nil || job == nil || job.State != "completed" {
+		t.Fatalf("job did not reach durable terminal state: job=%+v err=%v", job, err)
+	}
+	delivered, err := adapter.ReadOutboxForJob(ctx, jobID)
+	if err != nil || delivered == nil || delivered.DeliveredAt == nil {
+		t.Fatalf("outbox was not acknowledged with terminal state: event=%+v err=%v", delivered, err)
+	}
+	assertV01Audit(t, adapter, "worker-"+event.EventID, "allow", "JOB_COMPLETED")
+}
