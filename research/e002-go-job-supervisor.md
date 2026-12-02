@@ -12,7 +12,7 @@ Implement the Go/net/http execution host for admitted, server-authored `jobs.sub
 
 1. Claim only eligible durable job/outbox work for the authenticated tenant using PostgreSQL row locking (`FOR UPDATE SKIP LOCKED`), a bounded lease, worker ownership, and a monotonically increasing fencing token.
 2. Validate the server-authored operation against a code-owned allowlist before execution. Stored request payloads are data, never shell commands or executable instructions.
-3. Register a live execution handle keyed by tenant, job ID, and execution generation before starting the executor. Reject duplicate/stale registrations; unregister only after the goroutine/task is joined.
+3. Register a generation-bound live execution handle keyed by tenant, job ID, and execution generation before starting the executor. Reject duplicate/stale registrations; unregister only after the goroutine/task is joined.
 4. Renew leases while work is active. Fence every completion/failure transition by event ID, worker identity, lease token, and execution generation.
 5. Connect #537 stop commands to the exact registered handle. A stop acknowledgement and terminal cancelled state may commit only after the executor confirms termination.
 6. Bound worker concurrency, per-job runtime, retries/backoff, and shutdown/drain time. HTTP admission must remain available when the worker is unavailable.
