@@ -2288,7 +2288,6 @@ impl V01PostgresStore {
                 tenant_id,
                 worker_id,
                 lease_token,
-.
                 lease_millis,
             )
             .await
