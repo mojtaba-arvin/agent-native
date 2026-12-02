@@ -1217,7 +1217,7 @@ impl PostgresAdapter {
         Ok(Some(Self::outbox_from_row(&row)?))
     }
     pub async fn read_outbox(&self, event_id: &str) -> StorageResult<Option<OutboxEvent>> {
-        let sql = format!("SELECT event_id::text,tenant_id,operation_id,job_id::text,payload_json,created_at,lease_owner,lease_token,lease_until,delivered_at FROM {} WHERE event_id=$1::text::uuid AND tenant_id=$2",self.table("e002_outbox"));
+        let sql = format!("SELECT event_id::text,tenant_id,operation_id,job_id::text,payload_json,created_at,lease_owner,lease_token,lease_until,delivered_at FROM {} WHERE event_id=$1::text::uuid",self.table("e002_outbox"));
         let client = self.client.lock().await;
         let Some(row) = client.query_opt(&sql, &[&event_id]).await? else {
             return Ok(None);
@@ -1254,7 +1254,7 @@ impl PostgresAdapter {
         let mut result = Vec::with_capacity(ids.len());
         for id in ids {
             tx.execute(&update, &[&consumer, &lease_until, &id]).await?;
-            result.push(Self::outbox_from_row(&tx.query_one(&read, &[&id, &tenant_id]).await?)?);
+            result.push(Self::outbox_from_row(&tx.query_one(&read, &[&id]).await?)?);
         }
         tx.commit().await?;
         Ok(result)
@@ -1307,15 +1307,14 @@ impl PostgresAdapter {
             self.table("e002_jobs"), self.table("e002_outbox")
         );
         let read = format!(
-            "SELECT event_id::text,tenant_id,operation_id,job_id::text,payload_json,created_at,lease_owner,lease_token,lease_until,delivered_at FROM {} WHERE event_id=$1::text::uuid",
-
+            "SELECT event_id::text,tenant_id,operation_id,job_id::text,payload_json,created_at,lease_owner,lease_token,lease_until,delivered_at FROM {} WHERE event_id=$1::text::uuid AND tenant_id=$2",
             self.table("e002_outbox")
         );
         let mut claimed = Vec::with_capacity(ids.len());
         for id in ids {
             tx.execute(&lease, &[&worker_id, &lease_until, &id, &tenant_id]).await?;
             tx.execute(&start, &[&id, &tenant_id]).await?;
-            claimed.push(Self::outbox_from_row(&tx.query_one(&read, &[&id]).await?)?);
+            claimed.push(Self::outbox_from_row(&tx.query_one(&read, &[&id, &tenant_id]).await?)?);
         }
         tx.commit().await?;
         Ok(claimed)
