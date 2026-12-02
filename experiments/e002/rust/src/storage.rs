@@ -3276,6 +3276,9 @@ mod tests {
         assert_eq!(first.len(), 1);
         assert_eq!(first[0].lease_token, 1);
         assert!(adapter
+            .renew_job_lease(&event_id, "tenant-a", "worker-a", first[0].lease_token, 300)
+            .await?);
+        assert!(adapter
             .claim_job_events("tenant-b", "worker-b", 1, 300)
             .await?
             .is_empty());
@@ -3293,6 +3296,9 @@ mod tests {
         let reclaimed = adapter.claim_job_events("tenant-a", "worker-b", 1, 300).await?;
         assert_eq!(reclaimed.len(), 1);
         assert!(reclaimed[0].lease_token > first[0].lease_token);
+        assert!(!adapter
+            .renew_job_lease(&event_id, "tenant-a", "worker-a", first[0].lease_token, 300)
+            .await?);
         assert!(
             !adapter
                 .finish_job(
