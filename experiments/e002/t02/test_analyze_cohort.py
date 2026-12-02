@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Regression tests for the analysis-only T02 cohort evaluator."""
+
+from __future__ import annotations
+
+import unittest
+
+from analyze_cohort import CANDIDATES, analyze, validate_input
+
+
+def evidence() -> dict:
+    prereg = {
+        "bootstrap_seed": 71,
+        "bootstrap_resamples": 10000,
+        "weights": {
+            "p99_ms": 25, "completed_rps": 20, "peak_memory_bytes": 15,
+            "cpu_seconds": 10, "ecosystem_score": 10, "failure_semantics": 10,
+            "startup_ms": 5, "artifact_size_bytes": 5,
+        },
+        "repetitions_per_candidate": 10,
+        "measured_requests_per_repetition": 5000,
+        "warmup_requests_per_repetition": 250,
+        "concurrency": 32,
+        "target_rps": 100,
+        "host_fingerprint": "host-sha256",
+        "storage_config_digest": "storage-sha256",
+        "fixture_digest": "fixture-sha256",
+        "request_schedule_digest": "schedule-sha256",
+    }
+    candidates = {}
+    for index, name in enumerate(CANDIDATES):
+        runs = []
+        for repetition in range(10):
+            runs.append({
+                "run_id": f"{index}-{repetition}",
+                "pair_id": f"pair-{repetition}",
+                "seed": 1000 + repetition,
+                "completed_rps": 110 - index * 5,
+                "p99_ms": 90 + index * 5,
+                "peak_memory_bytes": 500_000_000 + index * 50_000_000,
+                "cpu_seconds": 20 + index,
+                "startup_ms": 100 + index * 10,
+                "completed_requests": 5000,
+                "functional_conformance_pass": True,
+                "integrity_violations": 0,
+                "failure_assertions_passed": 12,
+                "failure_assertions_total": 12,
+                "oom_events": 0,
+                "raw_trace_sha256": "a" * 64,
+                "ledger_entry": f"ledger/{index}/{repetition}",
+                "host_fingerprint": prereg["host_fingerprint"],
+                "storage_config_digest": prereg["storage_config_digest"],
+                "fixture_digest": prereg["fixture_digest"],
+                "request_schedule_digest": prereg["request_schedule_digest"],
+            })
+        candidates[name] = {
+            "source_sha": f"{index + 1:040x}",
+            "image_digest": "sha256:" + (str(index + 1) * 64),
+            "toolchain_version": "pinned-toolchain",
+            "artifact_size_bytes": 2_000_000 + index * 100_000,
+            "artifact_scope": "complete_linux_amd64_deployable_payload",
+            "artifact_evidence": f"artifacts/{index}",
+            "ecosystem_score": 4.0 - index * 0.5,
+            "ecosystem_evidence": [f"evidence-{index}-{n}" for n in range(5)],
+            "runs": runs,
+        }
+    return {"schema_version": 1, "preregistration": prereg, "candidates": candidates}
+
+
+class T02AnalyzerTests(unittest.TestCase):
+    def test_complete_matched_evidence_is_accepted(self):
+        valid, errors, _ = validate_input(evidence())
+        self.assertTrue(valid)
+        self.assertEqual(errors, [])
+
+    def test_boolean_cannot_masquerade_as_throughput(self):
+        data = evidence()
+        data["candidates"][CANDIDATES[0]]["runs"][0]["completed_rps"] = True
+        report = analyze(data)
+        self.assertFalse(report["evidence_complete"])
+        self.assertEqual(report["selection"], "no_selection")
+        self.assertIsNone(report["scores"])
+
+    def test_integer_cannot_masquerade_as_boolean_conformance(self):
+        data = evidence()
+        data["candidates"][CANDIDATES[0]]["runs"][0]["functional_conformance_pass"] = 1
+        report = analyze(data)
+        self.assertFalse(report["evidence_complete"])
+        self.assertEqual(report["selection"], "no_selection")
+
+    def test_mutable_or_malformed_image_digest_is_rejected(self):
+        data = evidence()
+        data["candidates"][CANDIDATES[0]]["image_digest"] = "sha256:latest"
+        report = analyze(data)
+        self.assertFalse(report["evidence_complete"])
+        self.assertEqual(report["selection"], "no_selection")
+
+    def test_one_candidate_failing_a_hard_gate_is_sole_eligible_without_score(self):
+        data = evidence()
+        for run in data["candidates"][CANDIDATES[1]]["runs"]:
+            run["p99_ms"] = 101
+        report = analyze(data)
+        self.assertTrue(report["evidence_complete"])
+        self.assertEqual(report["selection"], CANDIDATES[0])
+        self.assertIsNone(report["scores"])
+        self.assertIsNone(report["bootstrap"])
+
+    def test_both_candidates_failing_hard_gates_selects_neither(self):
+        data = evidence()
+        for run in data["candidates"][CANDIDATES[0]]["runs"]:
+            run["p99_ms"] = 101
+        for run in data["candidates"][CANDIDATES[1]]["runs"]:
+            run["completed_rps"] = 99
+        report = analyze(data)
+        self.assertEqual(report["selection"], "select_neither")
+        self.assertIsNone(report["scores"])
+
+    def test_incomplete_candidate_evidence_never_becomes_a_hard_gate_failure(self):
+        data = evidence()
+        del data["candidates"][CANDIDATES[1]]["runs"][-1]
+        report = analyze(data)
+        self.assertFalse(report["evidence_complete"])
+        self.assertEqual(report["selection"], "no_selection")
+        self.assertIsNone(report["scores"])
+
+
+if __name__ == "__main__":
+    unittest.main()
