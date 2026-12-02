@@ -14,48 +14,32 @@ func reserveV01IdempotencyTx(
 	adapter *PostgresAdapter,
 	tenantID, operationID, key, requestHash string,
 ) (bool, *V01StoredHTTPResult, error) {
-	if _, err := tx.ExecContext(
+	result, err := tx.ExecContext(
 		ctx,
 		"INSERT INTO "+adapter.table("e002_idempotency_reservations")+" (tenant_id,operation_id,idempotency_key,request_hash) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING",
 		tenantID, operationID, key, requestHash,
-	); err != nil {
-		return false, nil, err
-	}
-	var result V01StoredHTTPResult
-	err := tx.QueryRowContext(
-		ctx,
-		"SELECT request_hash,response_status,response_body_json FROM "+adapter.table("e002_v01_idempotency_results")+" WHERE tenant_id=$1 AND operation_id=$2 AND idempotency_key=$3",
-		tenantID, operationID, key,
-	).Scan(&result.RequestHash, &result.Status, new(string))
-	if errors.Is(err, sql.ErrNoRows) {
-		// The caller still needs to know whether this transaction inserted the
-		// reservation. A second INSERT is harmless because the unique key is
-		// transaction-scoped and the first insert is visible to this transaction.
-		var count int64
-		if err := tx.QueryRowContext(
-			ctx,
-			"SELECT COUNT(*) FROM "+adapter.table("e002_idempotency_reservations")+" WHERE tenant_id=$1 AND operation_id=$2 AND idempotency_key=$3 AND request_hash=$4",
-			tenantID, operationID, key, requestHash,
-		).Scan(&count); err != nil {
-			return false, nil, err
-		}
-		if count == 1 {
-			var exists int
-			if err := tx.QueryRowContext(ctx,
-				"SELECT 1 FROM "+adapter.table("e002_v01_idempotency_results")+" WHERE tenant_id=$1 AND operation_id=$2 AND idempotency_key=$3",
-				tenantID, operationID, key,
-			).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
-				return true, nil, nil
-			} else if err != nil {
-				return false, nil, err
-			}
-		}
-		return false, nil, fmt.Errorf("idempotency_reservation_without_result")
-	}
+	)
 	if err != nil {
 		return false, nil, err
 	}
-	return false, &result, nil
+	inserted, err := result.RowsAffected()
+	if err != nil {
+		return false, nil, err
+	}
+	if inserted == 1 {
+		return true, nil, nil
+	}
+	// The conflicting INSERT waits for the current owner. This fresh
+	// READ COMMITTED statement sees its committed result, or detects a
+	// broken invariant if the owner committed without storing one.
+	stored, err := loadV01IdempotencyResultTx(ctx, tx, adapter, tenantID, operationID, key)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil, fmt.Errorf("idempotency_reservation_without_committed_result")
+		}
+		return false, nil, err
+	}
+	return false, stored, nil
 }
 
 func loadV01IdempotencyResultTx(
