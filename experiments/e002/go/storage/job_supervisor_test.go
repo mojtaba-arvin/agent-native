@@ -24,18 +24,18 @@ func TestClaimJobEventsReclaimFencesStaleWorkerAndCommitsTerminalAudit(t *testin
 		t.Fatalf("read durable outbox event: event=%+v err=%v", event, err)
 	}
 
-	first, err := adapter.ClaimJobEvents(ctx, "worker-a", 1, 300, 100)
+	first, err := adapter.ClaimJobEvents(ctx, "tenant-a", "worker-a", 1, 300, 100)
 	if err != nil || len(first) != 1 {
 		t.Fatalf("first claim: events=%+v err=%v", first, err)
 	}
 	if first[0].LeaseToken != 1 || first[0].LeaseOwner != "worker-a" {
 		t.Fatalf("unexpected first lease: %+v", first[0])
 	}
-	if events, err := adapter.ClaimJobEvents(ctx, "worker-b", 1, 300, 200); err != nil || len(events) != 0 {
+	if events, err := adapter.ClaimJobEvents(ctx, "tenant-a", "worker-b", 1, 300, 200); err != nil || len(events) != 0 {
 		t.Fatalf("live lease must not be stolen: events=%+v err=%v", events, err)
 	}
 
-	reclaimed, err := adapter.ClaimJobEvents(ctx, "worker-b", 1, 300, 401)
+	reclaimed, err := adapter.ClaimJobEvents(ctx, "tenant-a", "worker-b", 1, 300, 401)
 	if err != nil || len(reclaimed) != 1 {
 		t.Fatalf("expired lease reclaim: events=%+v err=%v", reclaimed, err)
 	}
