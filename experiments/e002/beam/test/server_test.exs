@@ -33,10 +33,11 @@ defmodule AgentNativeE002Beam.ServerTest do
     :ok = :gen_tcp.send(socket, "GET /work?ms=180 HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n")
     monitor = Process.monitor(server)
 
+    Process.sleep(30)
     Server.shutdown(server)
 
     assert_receive {:DOWN, ^monitor, :process, ^server, _reason}, 2_000
-    assert {:ok, response} = :gen_tcp.recv(socket, 0, 1_000)
+    response = recv_all(socket, [])
     assert response =~ "200 OK"
     assert response =~ "completed:180"
     :gen_tcp.close(socket)
@@ -45,12 +46,20 @@ defmodule AgentNativeE002Beam.ServerTest do
   test "client disconnect cancels work and does not hold graceful drain", %{server: server, port: port} do
     socket = connect(port)
     :ok = :gen_tcp.send(socket, "GET /work?ms=600 HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n")
+    Process.sleep(30)
     :ok = :gen_tcp.close(socket)
 
     monitor = Process.monitor(server)
     Server.shutdown(server)
 
     assert_receive {:DOWN, ^monitor, :process, ^server, _reason}, 400
+  end
+
+  defp recv_all(socket, chunks) do
+    case :gen_tcp.recv(socket, 0, 1_000) do
+      {:ok, chunk} -> recv_all(socket, [chunk | chunks])
+      {:error, :closed} -> IO.iodata_to_binary(Enum.reverse(chunks))
+    end
   end
 
   defp connect(port) do
