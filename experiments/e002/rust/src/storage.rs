@@ -1280,7 +1280,7 @@ impl PostgresAdapter {
         let tx = client.transaction().await?;
         tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
         let select = format!(
-            "SELECT o.event_id::text FROM {} o JOIN {} j ON j.job_id=o.job_id AND j.tenant_id=o.tenant_id WHERE o.operation_id='jobs.submit' AND o.delivered_at IS NULL AND (o.lease_until IS NULL OR o.lease_until <= $1) AND j.state IN ('queued','running') ORDER BY o.created_at,o.event_id LIMIT $2 FOR UPDATE OF o,j SKIP LOCKED",
+            "SELECT o.event_id::text FROM {} o JOIN {} j ON j.job_id=o.job_id AND j.tenant_id=o.tenant_id WHERE o.operation_id='jobs.submit' AND o.delivered_at IS NULL AND (o.lease_until IS NULL OR o.lease_until <= $1) AND j.state IN ('queued','running') ORDER BY o.created_at,o.event_id LIMIT $2 FOR UPDATE OF j,o SKIP LOCKED",
             self.table("e002_outbox"), self.table("e002_jobs")
         );
         let ids: Vec<String> = tx.query(&select, &[&now_millis, &limit]).await?
