@@ -3140,6 +3140,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn v01_job_claim_reclaim_fences_stale_worker_and_commits_terminal_audit() -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let adapter = open(true).await?;
+        let job_id = Uuid::new_v4().to_string();
+        let event_id = Uuid::new_v4().to_string();
+        {
+            let client = adapter.client.lock().await;
+            client.execute(
+                &format!("INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::uuid,'tenant-a','jobs.submit','{{}}','queued',100)", adapter.table("e002_jobs")),
+                &[&job_id],
+            ).await?;
+            client.execute(
+                &format!("INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::uuid,'tenant-a','jobs.submit',$2::uuid,'{{}}',100)", adapter.table("e002_outbox")),
+                &[&event_id, &job_id],
+            ).await?;
+        }
+        let first = adapter.claim_job_events("worker-a", 1, 300, 100).await?;
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].lease_token, 1);
+        assert!(adapter.claim_job_events("worker-b", 1, 300, 200).await?.is_empty());
+        let reclaimed = adapter.claim_job_events("worker-b", 1, 300, 401).await?;
+        assert_eq!(reclaimed.len(), 1);
+        assert!(reclaimed[0].lease_token > first[0].lease_token);
+        assert!(!adapter.finish_job(&event_id, "tenant-a", "worker-a", first[0].lease_token, "completed", 402).await?);
+        assert!(adapter.finish_job(&event_id, "tenant-a", "worker-b", reclaimed[0].lease_token, "completed", 402).await?);
+        let job = adapter.read_job(&job_id).await?.expect("job remains durable");
+        assert_eq!(job.state, "completed");
+        let event = adapter.read_outbox(&event_id).await?.expect("outbox remains durable");
+        assert!(event.delivered_at.is_some());
+        let client = adapter.client.lock().await;
+        let audit_count: i64 = client.query_one(
+            &format!("SELECT COUNT(*) FROM {} WHERE request_id=$1", adapter.table("e002_audit")),
+            &[&format!("worker-{event_id}")],
+        ).await?.get(0);
+        assert_eq!(audit_count, 1);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn test_consumer_deduplicates_local_effect() -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
         let a = open(true).await?;
