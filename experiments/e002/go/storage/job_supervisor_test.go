@@ -31,6 +31,9 @@ func TestClaimJobEventsReclaimFencesStaleWorkerAndCommitsTerminalAudit(t *testin
 	if first[0].LeaseToken != 1 || first[0].LeaseOwner != "worker-a" {
 		t.Fatalf("unexpected first lease: %+v", first[0])
 	}
+	if renewed, err := adapter.RenewJobLease(ctx, event.EventID, "tenant-a", "worker-a", first[0].LeaseToken, 300); err != nil || !renewed {
+		t.Fatalf("live worker could not renew lease: renewed=%v err=%v", renewed, err)
+	}
 	if events, err := adapter.ClaimJobEvents(ctx, "tenant-b", "worker-b", 1, 300); err != nil || len(events) != 0 {
 		t.Fatalf("live lease must not be stolen: events=%+v err=%v", events, err)
 	}
