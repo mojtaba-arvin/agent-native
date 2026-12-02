@@ -3280,7 +3280,7 @@ mod tests {
         assert_eq!(first.len(), 1);
         assert_eq!(first[0].lease_token, 1);
         assert!(adapter
-            .claim_job_events("worker-b", 1, 300, 200)
+            .claim_job_events("tenant-a", "worker-b", 1, 300, 200)
             .await?
             .is_empty());
         let reclaimed = adapter.claim_job_events("tenant-a", "worker-b", 1, 300, 401).await?;
