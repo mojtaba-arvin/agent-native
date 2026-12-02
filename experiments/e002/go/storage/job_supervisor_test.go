@@ -24,18 +24,22 @@ func TestClaimJobEventsReclaimFencesStaleWorkerAndCommitsTerminalAudit(t *testin
 		t.Fatalf("read durable outbox event: event=%+v err=%v", event, err)
 	}
 
-	first, err := adapter.ClaimJobEvents(ctx, "tenant-a", "worker-a", 1, 300, 100)
+	first, err := adapter.ClaimJobEvents(ctx, "tenant-a", "worker-a", 1, 300)
 	if err != nil || len(first) != 1 {
 		t.Fatalf("first claim: events=%+v err=%v", first, err)
 	}
 	if first[0].LeaseToken != 1 || first[0].LeaseOwner != "worker-a" {
 		t.Fatalf("unexpected first lease: %+v", first[0])
 	}
-	if events, err := adapter.ClaimJobEvents(ctx, "tenant-b", "worker-b", 1, 300, 200); err != nil || len(events) != 0 {
+	if events, err := adapter.ClaimJobEvents(ctx, "tenant-b", "worker-b", 1, 300); err != nil || len(events) != 0 {
 		t.Fatalf("live lease must not be stolen: events=%+v err=%v", events, err)
 	}
 
-	reclaimed, err := adapter.ClaimJobEvents(ctx, "tenant-a", "worker-b", 1, 300, 401)
+	if _, err := adapter.db.ExecContext(ctx, "UPDATE "+adapter.table("e002_outbox")+" SET lease_until=(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint - 1 WHERE event_id=$1", event.EventID); err != nil {
+		t.Fatalf("expire lease using database clock: %v", err)
+	}
+
+	reclaimed, err := adapter.ClaimJobEvents(ctx, "tenant-a", "worker-b", 1, 300)
 	if err != nil || len(reclaimed) != 1 {
 		t.Fatalf("expired lease reclaim: events=%+v err=%v", reclaimed, err)
 	}
@@ -43,13 +47,13 @@ func TestClaimJobEventsReclaimFencesStaleWorkerAndCommitsTerminalAudit(t *testin
 		t.Fatalf("reclaim did not advance fencing token: first=%+v reclaimed=%+v", first[0], reclaimed[0])
 	}
 
-	if renewed, err := adapter.RenewJobLease(ctx, event.EventID, "tenant-a", "worker-a", first[0].LeaseToken, 300, 402); err != nil || renewed {
+	if renewed, err := adapter.RenewJobLease(ctx, event.EventID, "tenant-a", "worker-a", first[0].LeaseToken, 300); err != nil || renewed {
 		t.Fatalf("stale worker renewed a reclaimed lease: renewed=%v err=%v", renewed, err)
 	}
-	if finished, err := adapter.FinishJob(ctx, event.EventID, "tenant-a", "worker-a", first[0].LeaseToken, "completed", 402); err != nil || finished {
+	if finished, err := adapter.FinishJob(ctx, event.EventID, "tenant-a", "worker-a", first[0].LeaseToken, "completed"); err != nil || finished {
 		t.Fatalf("stale worker committed a terminal state: finished=%v err=%v", finished, err)
 	}
-	if finished, err := adapter.FinishJob(ctx, event.EventID, "tenant-a", "worker-b", reclaimed[0].LeaseToken, "completed", 402); err != nil || !finished {
+	if finished, err := adapter.FinishJob(ctx, event.EventID, "tenant-a", "worker-b", reclaimed[0].LeaseToken, "completed"); err != nil || !finished {
 		t.Fatalf("current worker failed to commit terminal state: finished=%v err=%v", finished, err)
 	}
 
