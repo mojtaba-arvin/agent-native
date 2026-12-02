@@ -63,17 +63,25 @@ defmodule AgentNativeE002Beam.Server do
   def route(_method, _target), do: {:response, 405, "method not allowed"}
 
   @doc false
-  def await_work(_socket, remaining_ms) when remaining_ms <= 0, do: :ok
+  def await_work(socket, remaining_ms) when remaining_ms <= 0, do: :ok
 
   def await_work(socket, remaining_ms) do
-    interval = min(remaining_ms, @cancellation_poll_ms)
-    Process.sleep(interval)
+    deadline = System.monotonic_time(:millisecond) + remaining_ms
+    await_work_until(socket, deadline)
+  end
 
-    case :gen_tcp.recv(socket, 0, 0) do
-      {:error, :timeout} -> await_work(socket, remaining_ms - interval)
-      {:error, :closed} -> :cancelled
-      {:ok, _unexpected_data} -> :cancelled
-      {:error, _reason} -> :cancelled
+  defp await_work_until(socket, deadline) do
+    remaining = deadline - System.monotonic_time(:millisecond)
+
+    if remaining <= 0 do
+      :ok
+    else
+      case :gen_tcp.recv(socket, 0, min(remaining, @cancellation_poll_ms)) do
+        {:error, :timeout} -> await_work_until(socket, deadline)
+        {:error, :closed} -> :cancelled
+        {:ok, _unexpected_data} -> :cancelled
+        {:error, _reason} -> :cancelled
+      end
     end
   end
 
@@ -89,7 +97,7 @@ defmodule AgentNativeE002Beam.Server do
          {:ok, {{127, 0, 0, 1}, actual_port}} <- :inet.sockname(listener) do
       counter = :atomics.new(1, signed: false)
       if parent, do: send(parent, {:server_started, self(), actual_port})
-      result = accept_loop(listener, counter, parent)
+      result = accept_loop(listener, counter, parent, %{})
       if parent, do: send(parent, {:server_stopped, self(), result})
       result
     else
@@ -112,73 +120,114 @@ defmodule AgentNativeE002Beam.Server do
 
   defp decode_ms(_query), do: :error
 
-  defp accept_loop(listener, counter, parent) do
-    case :gen_tcp.accept(listener, @accept_poll_ms) do
-      {:ok, socket} ->
-        if parent, do: send(parent, {:request_accepted, self()})
-        active = :atomics.add_get(counter, 1, 1)
+  defp accept_loop(listener, counter, parent, active) do
+    receive do
+      :shutdown ->
+        :ok = :gen_tcp.close(listener)
+        drain(active, System.monotonic_time(:millisecond) + @drain_timeout_ms)
+    after
+      0 ->
+        case :gen_tcp.accept(listener, @accept_poll_ms) do
+          {:ok, socket} ->
+            if parent, do: send(parent, {:request_accepted, self()})
 
-        cond do
-          active > @max_concurrent ->
-            :atomics.sub(counter, 1, 1)
-            send_response(socket, 503, "overloaded")
-            :gen_tcp.close(socket)
+            if map_size(active) >= @max_concurrent do
+              send_response(socket, 503, "overloaded")
+              :gen_tcp.close(socket)
+              accept_loop(listener, counter, parent, collect_finished(active))
+            else
+              {pid, ref} =
+                spawn_monitor(fn ->
+                  receive do
+                    {:serve, owned_socket} -> handle(owned_socket, counter)
+                  end
+                end)
 
-          true ->
-            case Task.start(fn -> handle(socket, counter) end) do
-              {:ok, _pid} -> :ok
-              {:error, _reason} ->
-                :atomics.sub(counter, 1, 1)
-                send_response(socket, 503, "overloaded")
-                :gen_tcp.close(socket)
+              case :gen_tcp.controlling_process(socket, pid) do
+                :ok ->
+                  send(pid, {:serve, socket})
+                  accept_loop(listener, counter, parent, Map.put(active, ref, pid))
+
+                {:error, _reason} ->
+                  Process.exit(pid, :kill)
+                  :gen_tcp.close(socket)
+                  accept_loop(listener, counter, parent, active)
+              end
             end
+
+          {:error, :timeout} ->
+            accept_loop(listener, counter, parent, collect_finished(active))
+
+          {:error, :closed} ->
+            drain(active, System.monotonic_time(:millisecond) + @drain_timeout_ms)
+
+          {:error, reason} ->
+            :gen_tcp.close(listener)
+            drain(active, System.monotonic_time(:millisecond) + @drain_timeout_ms)
+            raise "accept failed: #{inspect(reason)}"
         end
-
-        accept_loop(listener, counter, parent)
-
-      {:error, :timeout} ->
-        receive do
-          :shutdown ->
-            :ok = :gen_tcp.close(listener)
-            wait_for_drain(counter, System.monotonic_time(:millisecond) + @drain_timeout_ms)
-        after
-          0 -> accept_loop(listener, counter, parent)
-        end
-
-      {:error, :closed} ->
-        :ok
-
-      {:error, reason} ->
-        raise "accept failed: #{inspect(reason)}"
     end
   end
 
-  defp wait_for_drain(counter, deadline) do
-    cond do
-      :atomics.get(counter, 1) == 0 ->
-        :ok
+  defp collect_finished(active) do
+    receive do
+      {:DOWN, ref, :process, _pid, _reason} -> Map.delete(active, ref)
+    after
+      0 -> active
+    end
+  end
 
-      System.monotonic_time(:millisecond) >= deadline ->
-        {:error, :drain_timeout}
+  defp drain(active, _deadline) when map_size(active) == 0, do: :ok
 
-      true ->
-        Process.sleep(10)
-        wait_for_drain(counter, deadline)
+  defp drain(active, deadline) do
+    remaining = deadline - System.monotonic_time(:millisecond)
+
+    if remaining <= 0 do
+      Enum.each(active, fn {_ref, pid} -> Process.exit(pid, :kill) end)
+      await_terminated(active)
+      {:error, :drain_timeout}
+    else
+      receive do
+        {:DOWN, ref, :process, _pid, _reason} ->
+          drain(Map.delete(active, ref), deadline)
+      after
+        min(remaining, 50) ->
+          drain(active, deadline)
+      end
+    end
+  end
+
+  defp await_terminated(active) when map_size(active) == 0, do: :ok
+
+  defp await_terminated(active) do
+    receive do
+      {:DOWN, ref, :process, _pid, _reason} ->
+        await_terminated(Map.delete(active, ref))
+    after
+      1_000 -> :ok
     end
   end
 
   defp handle(socket, counter) do
-    try do
-      with {:ok, request_line} <- :gen_tcp.recv(socket, 0, 5000),
-           :ok <- read_headers(socket),
-           [method, target, _version] <- String.split(String.trim(request_line), " ", parts: 3) do
-        dispatch(socket, route(method, target))
-      else
-        _ -> send_response(socket, 400, "invalid request")
-      end
-    after
+    active = :atomics.add_get(counter, 1, 1)
+
+    if active > @max_concurrent do
       :atomics.sub(counter, 1, 1)
+      send_response(socket, 503, "overloaded")
       :gen_tcp.close(socket)
+    else
+      try do
+        with {:ok, request_line} <- :gen_tcp.recv(socket, 0, 5000),
+             :ok <- read_headers(socket),
+             [method, target, _version] <- String.split(String.trim(request_line), " ", parts: 3) do
+          dispatch(socket, route(method, target))
+        else
+          _ -> send_response(socket, 400, "invalid request")
+        end
+      after
+        :atomics.sub(counter, 1, 1)
+        :gen_tcp.close(socket)
+      end
     end
   end
 
