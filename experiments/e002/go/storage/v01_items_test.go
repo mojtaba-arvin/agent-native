@@ -171,3 +171,37 @@ func TestCreateItemIdempotentMigratesLegacyCommittedKey(t *testing.T) {
 		t.Fatalf("legacy key migration duplicated or lost state: %+v", counts)
 	}
 }
+
+func TestCreateItemIdempotentReplaysStoredBusinessConflict(t *testing.T) {
+	adapter := openTestAdapter(t, true)
+	ctx := context.Background()
+	_, _, err := adapter.CreateItem(ctx, ItemCreateRequest{
+		TenantID: "tenant-a",
+		Name: "already-present",
+		AuditEvent: AuditEvent{RequestID: "existing-item-create", CreatedAt: 600},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := IdempotentItemCreateRequest{
+		TenantID: "tenant-a",
+		Name: "already-present",
+		IdempotencyKey: "stored-name-conflict",
+		AuditEvent: AuditEvent{RequestID: "name-conflict-owner", CreatedAt: 601},
+	}
+	if _, _, err := adapter.CreateItemIdempotent(ctx, request); !errors.Is(err, ErrConflict) {
+		t.Fatalf("expected name conflict, got %v", err)
+	}
+	request.AuditEvent.RequestID = "name-conflict-replay"
+	if _, _, err := adapter.CreateItemIdempotent(ctx, request); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stored conflict was not replayed, got %v", err)
+	}
+	counts, err := adapter.Recover(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts.Jobs != 0 || counts.ItemIdempotency != 0 || counts.IdempotencyReservations != 1 ||
+		counts.IdempotencyResults != 1 || counts.Audit != 3 {
+		t.Fatalf("stored conflict replay changed business state or missed audit: %+v", counts)
+	}
+}
