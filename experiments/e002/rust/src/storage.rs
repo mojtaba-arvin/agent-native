@@ -1353,7 +1353,7 @@ impl PostgresAdapter {
             None => { tx.rollback().await?; return Ok(false); }
         };
         let update_job = format!(
-            "UPDATE {} SET state=$1 WHERE job_id=$2::uuid AND tenant_id=$3 AND state='running'",
+            "UPDATE {} SET state=$1 WHERE job_id=$2::text::uuid AND tenant_id=$3 AND state='running'",
             self.table("e002_jobs")
         );
         if tx.execute(&update_job, &[&outcome, &job_id, &tenant_id]).await? != 1 {
