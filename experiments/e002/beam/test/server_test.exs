@@ -64,7 +64,7 @@ defmodule AgentNativeE002Beam.ServerTest do
     :ok =
       :gen_tcp.send(
         client,
-        "GET /work?ms=150 HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n"
+        "GET /work?ms=150 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
       )
 
     assert_receive {:request_accepted, ^pid}, 1_000
