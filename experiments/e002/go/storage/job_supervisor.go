@@ -43,7 +43,7 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 		WHERE o.tenant_id=$1
 		  AND o.operation_id='jobs.submit'
 		  AND o.delivered_at IS NULL
-		  AND (o.lease_until IS NULL OR o.lease_until <= $1)
+		  AND (o.lease_until IS NULL OR o.lease_until <= $2)
 		  AND j.state IN ('queued','running')
 		ORDER BY o.created_at,o.event_id
 		LIMIT $3
