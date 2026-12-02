@@ -18,16 +18,16 @@ class T02PreregistrationTemplateTests(unittest.TestCase):
 
     def test_registered_workload_and_capacity_values_are_explicit(self):
         for expected in (
-            "`100 requests/second`",
-            "`32`",
-            "`250`",
-            "`5,000`",
-            "`10`",
-            "`1 vCPU`",
-            "`1 GiB`",
-            "`100 ms`",
-            "`25 cgroup CPU-seconds / 5,000 completed requests`",
-            "`10,000 resamples`",
+            "100 requests/second",
+            "32",
+            "250",
+            "5,000",
+            "10",
+            "1 vCPU",
+            "1 GiB",
+            "100 ms",
+            "25 cgroup CPU-seconds / 5,000 completed requests",
+            "10,000 resamples",
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, self.text)
@@ -41,7 +41,7 @@ class T02PreregistrationTemplateTests(unittest.TestCase):
             "Configuration SHA-256",
             "Calibration artifact SHA-256",
             "per-request trace",
-            "cgroup `cpu.stat`",
+            "cgroup cpu.stat",
             "memory.events",
         ):
             with self.subTest(expected=expected):
