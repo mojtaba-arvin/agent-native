@@ -1312,9 +1312,12 @@ impl PostgresAdapter {
         );
         let mut claimed = Vec::with_capacity(ids.len());
         for id in ids {
-            tx.execute(&lease, &[&worker_id, &lease_until, &id, &tenant_id]).await?;
+            tx.execute(&lease, &[&worker_id, &lease_until, &id, &tenant_id])
+                .await?;
             tx.execute(&start, &[&id, &tenant_id]).await?;
-            claimed.push(Self::outbox_from_row(&tx.query_one(&read, &[&id, &tenant_id]).await?)?);
+            claimed.push(Self::outbox_from_row(
+                &tx.query_one(&read, &[&id, &tenant_id]).await?,
+            )?);
         }
         tx.commit().await?;
         Ok(claimed)
@@ -1342,7 +1345,13 @@ impl PostgresAdapter {
         Ok(client
             .execute(
                 &sql,
-                &[&lease_millis, &event_uuid, &tenant_id, &worker_id, &lease_token],
+                &[
+                    &lease_millis,
+                    &event_uuid,
+                    &tenant_id,
+                    &worker_id,
+                    &lease_token,
+                ],
             )
             .await?
             == 1)
@@ -1366,7 +1375,8 @@ impl PostgresAdapter {
             .to_string();
         let mut client = self.client.lock().await;
         let tx = client.transaction().await?;
-        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on")
+            .await?;
         let now_millis: i64 = tx
             .query_one(
                 "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint",
@@ -2282,13 +2292,7 @@ impl V01PostgresStore {
         lease_millis: i64,
     ) -> StorageResult<bool> {
         self.next_adapter()
-            .renew_job_lease(
-                event_id,
-                tenant_id,
-                worker_id,
-                lease_token,
-                lease_millis,
-            )
+            .renew_job_lease(event_id, tenant_id, worker_id, lease_token, lease_millis)
             .await
     }
 
@@ -2301,13 +2305,7 @@ impl V01PostgresStore {
         outcome: &str,
     ) -> StorageResult<bool> {
         self.next_adapter()
-            .finish_job(
-                event_id,
-                tenant_id,
-                worker_id,
-                lease_token,
-                outcome,
-            )
+            .finish_job(event_id, tenant_id, worker_id, lease_token, outcome)
             .await
     }
 
@@ -3271,12 +3269,16 @@ mod tests {
                 &[&event_id, &job_id],
             ).await?;
         }
-        let first = adapter.claim_job_events("tenant-a", "worker-a", 1, 300).await?;
+        let first = adapter
+            .claim_job_events("tenant-a", "worker-a", 1, 300)
+            .await?;
         assert_eq!(first.len(), 1);
         assert_eq!(first[0].lease_token, 1);
-        assert!(adapter
-            .renew_job_lease(&event_id, "tenant-a", "worker-a", first[0].lease_token, 300)
-            .await?);
+        assert!(
+            adapter
+                .renew_job_lease(&event_id, "tenant-a", "worker-a", first[0].lease_token, 300)
+                .await?
+        );
         assert!(adapter
             .claim_job_events("tenant-b", "worker-b", 1, 300)
             .await?
@@ -3292,12 +3294,16 @@ mod tests {
                 &[&event_id],
             ).await?;
         }
-        let reclaimed = adapter.claim_job_events("tenant-a", "worker-b", 1, 300).await?;
+        let reclaimed = adapter
+            .claim_job_events("tenant-a", "worker-b", 1, 300)
+            .await?;
         assert_eq!(reclaimed.len(), 1);
         assert!(reclaimed[0].lease_token > first[0].lease_token);
-        assert!(!adapter
-            .renew_job_lease(&event_id, "tenant-a", "worker-a", first[0].lease_token, 300)
-            .await?);
+        assert!(
+            !adapter
+                .renew_job_lease(&event_id, "tenant-a", "worker-a", first[0].lease_token, 300)
+                .await?
+        );
         assert!(
             !adapter
                 .finish_job(
