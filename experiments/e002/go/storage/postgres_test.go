@@ -3,7 +3,9 @@ package storage
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"sync"
 	"testing"
 	"time"
 )
@@ -324,5 +326,120 @@ func TestV01ItemAndAuditRollbackAtEveryBoundary(t *testing.T) {
 				t.Fatalf("partial item/audit state survived %s: items=%d audits=%d", stage, items, audits)
 			}
 		})
+	}
+}
+
+func TestV01JobSubmissionOptionAHasOneOwnerAcrossConnections(t *testing.T) {
+	adapter := openTestAdapter(t, true)
+	const contenders = 32
+	start := make(chan struct{})
+	results := make([]AdmissionResult, contenders)
+	errs := make([]error, contenders)
+	var wait sync.WaitGroup
+	wait.Add(contenders)
+	for index := 0; index < contenders; index++ {
+		go func(index int) {
+			defer wait.Done()
+			<-start
+			request := testAdmission(
+				fmt.Sprintf("v01-submit-concurrent-%02d", index),
+				"tenant-a", "jobs.submit", "v01-submit-concurrent-key", "rebuild",
+			)
+			results[index], errs[index] = adapter.AdmitJob(context.Background(), request)
+		}(index)
+	}
+	close(start)
+	wait.Wait()
+	var jobID string
+	for index := range results {
+		if errs[index] != nil {
+			t.Fatalf("contender %d failed: %v", index, errs[index])
+		}
+		if results[index].Status != "created" && results[index].Status != "replayed" {
+			t.Fatalf("contender %d returned unexpected result: %+v", index, results[index])
+		}
+		got, ok := results[index].Outcome["job_id"].(string)
+		if !ok || got == "" {
+			t.Fatalf("contender %d returned no job id: %+v", index, results[index])
+		}
+		if jobID == "" {
+			jobID = got
+		}
+		if got != jobID {
+			t.Fatalf("contender %d observed another job: got=%s want=%s", index, got, jobID)
+		}
+	}
+	counts, err := adapter.Recover(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts.Jobs != 1 || counts.Outbox != 1 || counts.Idempotency != 1 ||
+		counts.IdempotencyReservations != 1 || counts.IdempotencyResults != 1 || counts.Audit != contenders {
+		t.Fatalf("Option A atomicity/cardinality mismatch: %+v", counts)
+	}
+}
+
+func TestV01JobSubmissionOptionARollsBackReservationAndEffectsBeforeCommit(t *testing.T) {
+	injected := errors.New("injected v0.1 pre-commit failure")
+	fired := false
+	adapter := openTestAdapter(t, true, withFaultHook(func(stage string) error {
+		if stage == "before_commit" && !fired {
+			fired = true
+			return injected
+		}
+		return nil
+	}))
+	request := testAdmission("v01-submit-rollback", "tenant-a", "jobs.submit", "v01-submit-rollback-key", "rebuild")
+	if _, err := adapter.AdmitJob(context.Background(), request); !errors.Is(err, injected) {
+		t.Fatalf("expected injected pre-commit failure, got %v", err)
+	}
+	counts, err := adapter.Recover(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts.Jobs != 0 || counts.Outbox != 0 || counts.Idempotency != 0 ||
+		counts.IdempotencyReservations != 0 || counts.IdempotencyResults != 0 || counts.Audit != 0 {
+		t.Fatalf("pre-commit rollback left partial state: %+v", counts)
+	}
+	request.AuditEvent.RequestID = "v01-submit-rollback-retry"
+	result, err := adapter.AdmitJob(context.Background(), request)
+	if err != nil || result.Status != "created" {
+		t.Fatalf("retry did not become reservation owner after rollback: result=%+v err=%v", result, err)
+	}
+	counts, err = adapter.Recover(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts.Jobs != 1 || counts.Outbox != 1 || counts.IdempotencyReservations != 1 || counts.IdempotencyResults != 1 || counts.Audit != 1 {
+		t.Fatalf("retry did not commit one complete transaction: %+v", counts)
+	}
+}
+
+func TestV01JobSubmissionOptionAReplaysAfterCommitBeforeResponse(t *testing.T) {
+	injected := errors.New("response lost after v0.1 job commit")
+	fired := false
+	adapter := openTestAdapter(t, true, withFaultHook(func(stage string) error {
+		if stage == "after_commit" && !fired {
+			fired = true
+			return injected
+		}
+		return nil
+	}))
+	request := testAdmission("v01-submit-commit", "tenant-a", "jobs.submit", "v01-submit-commit-key", "rebuild")
+	if _, err := adapter.AdmitJob(context.Background(), request); !errors.Is(err, injected) {
+		t.Fatalf("expected post-commit ambiguity, got %v", err)
+	}
+	request.AuditEvent.RequestID = "v01-submit-commit-retry"
+	result, err := adapter.AdmitJob(context.Background(), request)
+	if err != nil || result.Status != "replayed" {
+		t.Fatalf("retry did not replay committed response: result=%+v err=%v", result, err)
+	}
+	counts, err := adapter.Recover(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts.Jobs != 1 || counts.Outbox != 1 || counts.Idempotency != 1 ||
+		counts.IdempotencyReservations != 1 || counts.IdempotencyResults != 1 || counts.Audit != 2 {
+		t.Fatalf("post-commit retry duplicated effects or lost audit: %+v", counts)
 	}
 }
