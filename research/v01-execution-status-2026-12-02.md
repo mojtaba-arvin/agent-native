@@ -65,7 +65,7 @@ The prior exact-base comparison found these branches substantially diverged from
 
 ### Repository branch hygiene
 
-The repository still uses `research/reboot-core` as its default branch while the branch policy document requires eventual migration to `main`. Do not switch the default or rewrite either ref as part of this v0.1 work. Treat lossless default-branch migration and a full legacy-branch inventory/reconciliation as a separate governance task. Historical branch names are not automatically approved for new work.
+A fresh compare on 2026-12-02 shows `research/reboot-core` is 504 commits ahead and 1 commit behind `main`; the refs are diverged. The repository has 159 branches and no open PRs at this audit. This is not a fast-forward migration. The branch-policy document's stale 131-ahead count has been corrected. Issue #572 now tracks lossless main-default migration, ruleset/workflow verification, full ref inventory, and evidence-based branch retirement. Do not switch the default, rewrite either ref, or delete historical branches as part of v0.1. Historical branch names are not automatically approved for new work.
 
 ## Scheduled CI evidence
 
