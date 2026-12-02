@@ -1,6 +1,6 @@
 # T09 controlled-cgroup matrix — 2026-12-02
 
-<badge>Execution passed</badge>
+**Result: PASS — 40/40 candidate runs**
 
 - Workflow run: https://github.com/mojtaba-arvin/agent-native/actions/runs/46965243604
 - Workflow job: Layer 1 · native, container, and database validation — success
