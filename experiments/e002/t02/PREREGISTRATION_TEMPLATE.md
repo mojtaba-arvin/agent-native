@@ -36,7 +36,7 @@ Record observed values, not intended configuration.
 | Physical/virtual CPU model | `<value>` |
 | Architecture | `x86_64` |
 | Kernel and distribution | `<exact versions>` |
-| cgroup mode | `v2; attach evidence>` |
+| cgroup mode | `v2` (attach evidence) |
 | CPU quota | `1 vCPU; cpu.max=<exact value>` |
 | Memory limit | `1073741824 bytes; memory.max=<exact value>` |
 | Swap limit | `<exact memory.swap.max>` |
@@ -72,7 +72,7 @@ Any difference that can affect latency, durability, CPU, memory, or I/O invalida
 |---|---|
 | Generator source SHA and version | `<exact pin>` |
 | Runtime/toolchain | `<exact pin>` |
-| Open-loop mode | `rate-controlled; no closed-loop substitution>` |
+| Open-loop mode | `rate-controlled` (no closed-loop substitution) |
 | Target arrival rate | `100 requests/second` |
 | Concurrency | `32` |
 | Calibration duration and repetitions | `<predeclared>` |
