@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 )
 
 func invalid(code string) error {
@@ -41,37 +42,34 @@ func (adapter *PostgresAdapter) CreateItemIdempotent(ctx context.Context, reques
 	if request.AuditEvent.OperationID != "" && request.AuditEvent.OperationID != "items.create" {
 		return nil, 0, invalid("item_create_operation_mismatch")
 	}
+	if err := validateText(request.AuditEvent.RequestID, "request_id"); err != nil {
+		return nil, 0, err
+	}
 	requestHash, err := canonicalHash(map[string]any{"name": request.Name})
 	if err != nil {
 		return nil, 0, err
 	}
-	scope, err := canonicalJSON([]string{request.TenantID, request.IdempotencyKey})
+	if err := adapter.fault("before_v01_item_begin"); err != nil {
+		return nil, 0, err
+	}
+	tx, err := adapter.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return nil, 0, err
 	}
-	tx, err := adapter.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
-	if err != nil {
-		return nil, 0, err
-	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if err := setDurable(ctx, tx); err != nil {
 		return nil, 0, err
 	}
-	if err := lockIdempotencyScope(ctx, tx, scope); err != nil {
+	owner, stored, err := reserveV01IdempotencyTx(ctx, tx, adapter, request.TenantID, "items.create", request.IdempotencyKey, requestHash)
+	if err != nil {
 		return nil, 0, err
 	}
+	event := request.AuditEvent
+	event.TenantID = request.TenantID
+	event.OperationID = "items.create"
 
-	var existingHash, existingItemID string
-	var existingOutcome string
-	err = tx.QueryRowContext(ctx,
-		"SELECT request_hash,item_id::text,outcome_json FROM "+adapter.table("e002_v01_item_idempotency")+" WHERE tenant_id=$1 AND idempotency_key=$2",
-		request.TenantID, request.IdempotencyKey,
-	).Scan(&existingHash, &existingItemID, &existingOutcome)
-	if err == nil {
-		if existingHash != requestHash {
-			event := request.AuditEvent
-			event.TenantID = request.TenantID
-			event.OperationID = "items.create"
+	if !owner {
+		if stored.RequestHash != requestHash {
 			event.Decision = "deny"
 			event.ReasonCode = "IDEMPOTENCY_PAYLOAD_CONFLICT"
 			event.Outcome = map[string]any{"error": "idempotency_payload_conflict"}
@@ -84,23 +82,33 @@ func (adapter *PostgresAdapter) CreateItemIdempotent(ctx context.Context, reques
 			}
 			return nil, sequence, ErrConflict
 		}
+		if stored.Status != http.StatusCreated {
+			event.Decision = "deny"
+			event.ReasonCode = "IDEMPOTENCY_REPLAY"
+			event.Outcome = map[string]any{"error": "stored_conflict"}
+			sequence, auditErr := insertAuditTx(ctx, tx, adapter, event)
+			if auditErr != nil {
+				return nil, 0, auditErr
+			}
+			if err := tx.Commit(); err != nil {
+				return nil, 0, err
+			}
+			return nil, sequence, ErrConflict
+		}
+		itemID, ok := stored.Body["id"].(string)
+		if !ok || itemID == "" {
+			return nil, 0, fmt.Errorf("stored_item_create_result_missing_id")
+		}
 		item := &Item{}
 		if err := tx.QueryRowContext(ctx,
 			"SELECT item_id::text,tenant_id,name,created_at FROM "+adapter.table("e002_v01_items")+" WHERE item_id=$1::uuid AND tenant_id=$2",
-			existingItemID, request.TenantID,
+			itemID, request.TenantID,
 		).Scan(&item.ItemID, &item.TenantID, &item.Name, &item.CreatedAt); err != nil {
 			return nil, 0, err
 		}
-		var outcome map[string]any
-		if err := json.Unmarshal([]byte(existingOutcome), &outcome); err != nil {
-			return nil, 0, err
-		}
-		event := request.AuditEvent
-		event.TenantID = request.TenantID
-		event.OperationID = "items.create"
 		event.Decision = "allow"
 		event.ReasonCode = "IDEMPOTENCY_REPLAY"
-		event.Outcome = outcome
+		event.Outcome = stored.Body
 		sequence, auditErr := insertAuditTx(ctx, tx, adapter, event)
 		if auditErr != nil {
 			return nil, 0, auditErr
@@ -109,9 +117,6 @@ func (adapter *PostgresAdapter) CreateItemIdempotent(ctx context.Context, reques
 			return nil, 0, err
 		}
 		return item, sequence, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return nil, 0, err
 	}
 
 	itemID, err := newID()
@@ -124,15 +129,19 @@ func (adapter *PostgresAdapter) CreateItemIdempotent(ctx context.Context, reques
 		itemID, request.TenantID, request.Name, request.AuditEvent.CreatedAt,
 	).Scan(&item.ItemID)
 	if errors.Is(err, sql.ErrNoRows) {
-		event := request.AuditEvent
-		event.TenantID = request.TenantID
-		event.OperationID = "items.create"
+		conflictBody := map[string]any{"error": "CONFLICT"}
+		if err := storeV01IdempotencyResultTx(ctx, tx, adapter, request.TenantID, "items.create", request.IdempotencyKey, requestHash, http.StatusConflict, conflictBody); err != nil {
+			return nil, 0, err
+		}
 		event.Decision = "deny"
 		event.ReasonCode = "ITEM_NAME_CONFLICT"
-		event.Outcome = map[string]any{"error": "item_name_conflict", "name": request.Name}
+		event.Outcome = conflictBody
 		sequence, auditErr := insertAuditTx(ctx, tx, adapter, event)
 		if auditErr != nil {
 			return nil, 0, auditErr
+		}
+		if err := adapter.fault("before_v01_item_commit"); err != nil {
+			return nil, 0, err
 		}
 		if err := tx.Commit(); err != nil {
 			return nil, 0, err
@@ -142,8 +151,8 @@ func (adapter *PostgresAdapter) CreateItemIdempotent(ctx context.Context, reques
 	if err != nil {
 		return nil, 0, err
 	}
-	outcome := map[string]any{"item_id": item.ItemID, "name": item.Name}
-	outcomeJSON, err := encodeObject(outcome, "item_create_outcome")
+	outcome := map[string]any{"id": item.ItemID, "name": item.Name}
+	outcomeJSON, err := encodeObject(map[string]any{"item_id": item.ItemID, "name": item.Name}, "item_create_outcome")
 	if err != nil {
 		return nil, 0, err
 	}
@@ -153,9 +162,9 @@ func (adapter *PostgresAdapter) CreateItemIdempotent(ctx context.Context, reques
 	); err != nil {
 		return nil, 0, fmt.Errorf("persist_item_create_idempotency: %w", err)
 	}
-	event := request.AuditEvent
-	event.TenantID = request.TenantID
-	event.OperationID = "items.create"
+	if err := storeV01IdempotencyResultTx(ctx, tx, adapter, request.TenantID, "items.create", request.IdempotencyKey, requestHash, http.StatusCreated, outcome); err != nil {
+		return nil, 0, err
+	}
 	event.Decision = "allow"
 	event.ReasonCode = "AUTHORIZED"
 	event.Outcome = outcome
@@ -163,12 +172,15 @@ func (adapter *PostgresAdapter) CreateItemIdempotent(ctx context.Context, reques
 	if err != nil {
 		return nil, 0, err
 	}
+	if err := adapter.fault("before_v01_item_commit"); err != nil {
+		return nil, 0, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, 0, err
 	}
 	if adapter.faultHook != nil {
 		if err := adapter.faultHook("after_item_create_commit"); err != nil {
-			return nil, sequence, err
+			return item, sequence, err
 		}
 	}
 	return item, sequence, nil
