@@ -117,7 +117,11 @@ impl InMemoryExecutionRegistry {
             return Err("invalid_execution_handle_key");
         }
         let mut handles = self.handles.write().map_err(|_| "execution_registry_poisoned")?;
-        handles.insert((tenant_id, job_id, generation), handle);
+        let key = (tenant_id, job_id, generation);
+        if handles.contains_key(&key) {
+            return Err("execution_handle_already_registered");
+        }
+        handles.insert(key, handle);
         Ok(())
     }
 
