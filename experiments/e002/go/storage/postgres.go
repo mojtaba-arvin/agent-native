@@ -393,48 +393,115 @@ func (adapter *PostgresAdapter) AdmitJob(ctx context.Context, request AdmissionR
 	if err := setDurableCommit(ctx, tx); err != nil {
 		return AdmissionResult{}, err
 	}
-	// A transaction-scoped advisory lock makes the tenant/operation/key tuple
-	// linearizable without serializing unrelated idempotency scopes.
-	if _, err := tx.ExecContext(ctx,
-		"SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", string(scope),
-	); err != nil {
-		return AdmissionResult{}, err
-	}
-
-	var previousHash, previousOutcome string
-	err = tx.QueryRowContext(ctx, fmt.Sprintf(`SELECT request_hash, outcome_json FROM %s
-		WHERE tenant_id=$1 AND operation_id=$2 AND idempotency_key=$3`, adapter.table("e002_idempotency_records")),
-		request.TenantID, request.OperationID, request.IdempotencyKey,
-	).Scan(&previousHash, &previousOutcome)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return AdmissionResult{}, err
-	}
-	if err == nil {
-		result := AdmissionResult{}
-		audit := AuditEvent{
-			RequestID: request.AuditEvent.RequestID, TenantID: request.TenantID,
-			OperationID: request.OperationID, CreatedAt: request.AuditEvent.CreatedAt,
+	if request.OperationID == "jobs.submit" {
+		owner, stored, reserveErr := reserveV01IdempotencyTx(ctx, tx, adapter, request.TenantID, request.OperationID, request.IdempotencyKey, requestHash)
+		if reserveErr != nil {
+			return AdmissionResult{}, reserveErr
 		}
-		if previousHash == requestHash {
-			result.Status = "replayed"
-			if err := json.Unmarshal([]byte(previousOutcome), &result.Outcome); err != nil {
+		if owner {
+			// Migrate an existing pre-Option-A admission record on first use.
+			// This prevents a deployment transition from admitting a duplicate job.
+			var previousHash, previousOutcome string
+			legacyErr := tx.QueryRowContext(ctx, fmt.Sprintf(`SELECT request_hash, outcome_json FROM %s
+				WHERE tenant_id=$1 AND operation_id=$2 AND idempotency_key=$3`, adapter.table("e002_idempotency_records")),
+				request.TenantID, request.OperationID, request.IdempotencyKey,
+			).Scan(&previousHash, &previousOutcome)
+			if legacyErr == nil {
+				var legacyBody map[string]any
+				if err := json.Unmarshal([]byte(previousOutcome), &legacyBody); err != nil {
+					return AdmissionResult{}, err
+				}
+				if _, err := tx.ExecContext(ctx, "UPDATE "+adapter.table("e002_idempotency_reservations")+" SET request_hash=$4 WHERE tenant_id=$1 AND operation_id=$2 AND idempotency_key=$3",
+					request.TenantID, request.OperationID, request.IdempotencyKey, previousHash); err != nil {
+					return AdmissionResult{}, err
+				}
+				if err := storeV01IdempotencyResultTx(ctx, tx, adapter, request.TenantID, request.OperationID, request.IdempotencyKey, previousHash, 202, legacyBody); err != nil {
+					return AdmissionResult{}, err
+				}
+				result := AdmissionResult{Outcome: legacyBody}
+				audit := AuditEvent{RequestID: request.AuditEvent.RequestID, TenantID: request.TenantID, OperationID: request.OperationID, CreatedAt: request.AuditEvent.CreatedAt}
+				if previousHash == requestHash {
+					result.Status = "replayed"
+					audit.Decision, audit.ReasonCode, audit.Outcome = "allow", "IDEMPOTENCY_REPLAY", legacyBody
+				} else {
+					result.Status = "conflict"
+					result.Outcome = map[string]any{"code": "IDEMPOTENCY_PAYLOAD_CONFLICT"}
+					audit.Decision, audit.ReasonCode, audit.Outcome = "deny", "IDEMPOTENCY_PAYLOAD_CONFLICT", result.Outcome
+				}
+				if _, err := adapter.insertAuditTx(ctx, tx, audit); err != nil {
+					return AdmissionResult{}, err
+				}
+				if err := tx.Commit(); err != nil {
+					return AdmissionResult{}, err
+				}
+				return result, nil
+			}
+			if !errors.Is(legacyErr, sql.ErrNoRows) {
+				return AdmissionResult{}, legacyErr
+			}
+		} else {
+			result := AdmissionResult{}
+			audit := AuditEvent{
+				RequestID: request.AuditEvent.RequestID, TenantID: request.TenantID,
+				OperationID: request.OperationID, CreatedAt: request.AuditEvent.CreatedAt,
+			}
+			if stored.RequestHash == requestHash {
+				result.Status = "replayed"
+				result.Outcome = stored.Body
+				audit.Decision, audit.ReasonCode, audit.Outcome = "allow", "IDEMPOTENCY_REPLAY", stored.Body
+			} else {
+				result.Status = "conflict"
+				result.Outcome = map[string]any{"code": "IDEMPOTENCY_PAYLOAD_CONFLICT"}
+				audit.Decision, audit.ReasonCode, audit.Outcome = "deny", "IDEMPOTENCY_PAYLOAD_CONFLICT", result.Outcome
+			}
+			if _, err := adapter.insertAuditTx(ctx, tx, audit); err != nil {
 				return AdmissionResult{}, err
 			}
-			audit.Decision, audit.ReasonCode = "allow", "IDEMPOTENCY_REPLAY"
-			audit.Outcome = result.Outcome
-		} else {
-			result.Status = "conflict"
-			result.Outcome = map[string]any{"code": "IDEMPOTENCY_PAYLOAD_CONFLICT"}
-			audit.Decision, audit.ReasonCode = "deny", "IDEMPOTENCY_PAYLOAD_CONFLICT"
-			audit.Outcome = result.Outcome
+			if err := tx.Commit(); err != nil {
+				return AdmissionResult{}, err
+			}
+			return result, nil
 		}
-		if _, err := adapter.insertAuditTx(ctx, tx, audit); err != nil {
+	} else {
+		// Legacy E-002 operations retain their original idempotency protocol.
+		if _, err := tx.ExecContext(ctx,
+			"SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", string(scope),
+		); err != nil {
 			return AdmissionResult{}, err
 		}
-		if err := tx.Commit(); err != nil {
+		var previousHash, previousOutcome string
+		err = tx.QueryRowContext(ctx, fmt.Sprintf(`SELECT request_hash, outcome_json FROM %s
+			WHERE tenant_id=$1 AND operation_id=$2 AND idempotency_key=$3`, adapter.table("e002_idempotency_records")),
+			request.TenantID, request.OperationID, request.IdempotencyKey,
+		).Scan(&previousHash, &previousOutcome)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return AdmissionResult{}, err
 		}
-		return result, nil
+		if err == nil {
+			result := AdmissionResult{}
+			audit := AuditEvent{
+				RequestID: request.AuditEvent.RequestID, TenantID: request.TenantID,
+				OperationID: request.OperationID, CreatedAt: request.AuditEvent.CreatedAt,
+			}
+			if previousHash == requestHash {
+				result.Status = "replayed"
+				if err := json.Unmarshal([]byte(previousOutcome), &result.Outcome); err != nil {
+					return AdmissionResult{}, err
+				}
+				audit.Decision, audit.ReasonCode, audit.Outcome = "allow", "IDEMPOTENCY_REPLAY", result.Outcome
+			} else {
+				result.Status = "conflict"
+				result.Outcome = map[string]any{"code": "IDEMPOTENCY_PAYLOAD_CONFLICT"}
+				audit.Decision, audit.ReasonCode, audit.Outcome = "deny", "IDEMPOTENCY_PAYLOAD_CONFLICT", result.Outcome
+			}
+			if _, err := adapter.insertAuditTx(ctx, tx, audit); err != nil {
+				return AdmissionResult{}, err
+			}
+			if err := tx.Commit(); err != nil {
+				return AdmissionResult{}, err
+			}
+			return result, nil
+		}
 	}
 
 	jobID, err := newID()
@@ -481,6 +548,11 @@ func (adapter *PostgresAdapter) AdmitJob(ctx context.Context, request AdmissionR
 	}
 	if err := adapter.fault("after_idempotency"); err != nil {
 		return AdmissionResult{}, err
+	}
+	if request.OperationID == "jobs.submit" {
+		if err := storeV01IdempotencyResultTx(ctx, tx, adapter, request.TenantID, request.OperationID, request.IdempotencyKey, requestHash, 202, outcome); err != nil {
+			return AdmissionResult{}, err
+		}
 	}
 	admissionAudit := AuditEvent{
 		RequestID: request.AuditEvent.RequestID, TenantID: request.TenantID,
