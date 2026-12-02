@@ -48,10 +48,10 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 		  AND (o.lease_until IS NULL OR o.lease_until <= $2)
 		  AND j.state IN ('queued','running')
 		ORDER BY o.created_at,o.event_id
-		LIMIT $2
+		LIMIT $3
 		FOR UPDATE OF j,o SKIP LOCKED`,
 		adapter.table("e002_outbox"), adapter.table("e002_jobs")),
-		tenantID, limit,
+		tenantID, now, limit,
 	)
 	if err != nil {
 		return nil, err
