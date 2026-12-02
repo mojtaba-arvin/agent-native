@@ -21,4 +21,77 @@ defmodule AgentNativeE002Beam.ServerTest do
     assert Server.route("GET", "/missing") == {:response, 404, "not found"}
     assert Server.route("POST", "/health") == {:response, 405, "method not allowed"}
   end
+
+  test "work completes while the client remains connected" do
+    {listener, client, server} = socket_pair()
+    on_exit(fn ->
+      :gen_tcp.close(listener)
+      :gen_tcp.close(client)
+      :gen_tcp.close(server)
+    end)
+
+    assert Server.await_work(server, 20) == :ok
+  end
+
+  test "work is cancelled promptly after client disconnect" do
+    {listener, client, server} = socket_pair()
+    on_exit(fn ->
+      :gen_tcp.close(listener)
+      :gen_tcp.close(client)
+      :gen_tcp.close(server)
+    end)
+
+    :gen_tcp.close(client)
+    assert Server.await_work(server, 1_000) == :cancelled
+  end
+
+  test "work is cancelled when a client sends unexpected pipelined data" do
+    {listener, client, server} = socket_pair()
+    on_exit(fn ->
+      :gen_tcp.close(listener)
+      :gen_tcp.close(client)
+      :gen_tcp.close(server)
+    end)
+
+    :ok = :gen_tcp.send(client, "unexpected")
+    assert Server.await_work(server, 1_000) == :cancelled
+  end
+
+  test "graceful stop waits for an accepted request to finish" do
+    {:ok, pid, port} = Server.start_link(0)
+    {:ok, client} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false])
+
+    :ok =
+      :gen_tcp.send(
+        client,
+        "GET /work?ms=150 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+      )
+
+    assert_receive {:request_accepted, ^pid}, 1_000
+    stop_result = Server.stop(pid)
+    response = receive_response(client, [])
+
+    assert response =~ "200 OK"
+    assert response =~ "completed:150"
+    assert stop_result == :ok
+    :gen_tcp.close(client)
+  end
+
+  defp receive_response(socket, chunks) do
+    case :gen_tcp.recv(socket, 0, 3_000) do
+      {:ok, chunk} -> receive_response(socket, [chunk | chunks])
+      {:error, :closed} -> chunks |> Enum.reverse() |> IO.iodata_to_binary()
+      {:error, reason} -> flunk("HTTP response did not complete: #{inspect(reason)}")
+    end
+  end
+
+  defp socket_pair do
+    {:ok, listener} =
+      :gen_tcp.listen(0, [:binary, active: false, reuseaddr: true, ip: {127, 0, 0, 1}])
+
+    {:ok, {{127, 0, 0, 1}, port}} = :inet.sockname(listener)
+    {:ok, client} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false])
+    {:ok, server} = :gen_tcp.accept(listener)
+    {listener, client, server}
+  end
 end
