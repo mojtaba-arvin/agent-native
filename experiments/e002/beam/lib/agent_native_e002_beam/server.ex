@@ -89,7 +89,7 @@ defmodule AgentNativeE002Beam.Server do
          {:ok, {{127, 0, 0, 1}, actual_port}} <- :inet.sockname(listener) do
       counter = :atomics.new(1, signed: false)
       if parent, do: send(parent, {:server_started, self(), actual_port})
-      result = accept_loop(listener, counter)
+      result = accept_loop(listener, counter, parent)
       if parent, do: send(parent, {:server_stopped, self(), result})
       result
     else
@@ -112,9 +112,10 @@ defmodule AgentNativeE002Beam.Server do
 
   defp decode_ms(_query), do: :error
 
-  defp accept_loop(listener, counter) do
+  defp accept_loop(listener, counter, parent) do
     case :gen_tcp.accept(listener, @accept_poll_ms) do
       {:ok, socket} ->
+        if parent, do: send(parent, {:request_accepted, self()})
         active = :atomics.add_get(counter, 1, 1)
 
         cond do
@@ -133,7 +134,7 @@ defmodule AgentNativeE002Beam.Server do
             end
         end
 
-        accept_loop(listener, counter)
+        accept_loop(listener, counter, parent)
 
       {:error, :timeout} ->
         receive do
@@ -141,7 +142,7 @@ defmodule AgentNativeE002Beam.Server do
             :ok = :gen_tcp.close(listener)
             wait_for_drain(counter, System.monotonic_time(:millisecond) + @drain_timeout_ms)
         after
-          0 -> accept_loop(listener, counter)
+          0 -> accept_loop(listener, counter, parent)
         end
 
       {:error, :closed} ->
