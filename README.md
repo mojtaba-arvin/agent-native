@@ -80,6 +80,7 @@ The project advances through evidence gates, not a calendar deadline or a presum
    - #58 remains the broader four-candidate durable-adapter/conformance research. #478 (WASI P2), #479 (BEAM), and #480 (shared trace conformance) remain separate from the v0.1 Rust/Go decision. #471 (WASI P3) stays blocked until the upstream host API is stable.
    - #13 (agent-facing protocol) and #15/#2 (agent evaluation corpus, trace and oracle) inform the Agent Native product claim; #3 remains an external-framework baseline, not an implementation foundation.
    - #290 and #61 remain separate zero-paid-spend local-model feasibility/evaluation work. They must not alter runtime benchmark evidence or authorize paid inference.
+   - #572 tracks the separate, non-blocking lossless migration from the diverged `research/reboot-core` default to `main` and the commit-level legacy-branch retirement audit.
    - E-011 remains gated on accepted E-007 real-agent evidence and the E-010 sandbox-apply review.
 7. **Preserve scope and claim discipline.** WASI/BEAM are outside v0.1 runtime selection; Attempt Budget stays at three; all six Gate 4 proofs remain mandatory; #483 forbids scoring; failed/ineligible runs remain visible; missing evidence is recorded as not measured, never a pass or zero. Production-readiness claims require EVALUATION.md G0–G6 evidence.
 
