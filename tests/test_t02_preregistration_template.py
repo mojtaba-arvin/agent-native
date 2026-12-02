@@ -41,7 +41,7 @@ class T02PreregistrationTemplateTests(unittest.TestCase):
             "Configuration SHA-256",
             "Calibration artifact SHA-256",
             "per-request trace",
-            "cgroup cpu.stat",
+            "cgroup `cpu.stat`,
             "memory.events",
         ):
             with self.subTest(expected=expected):
