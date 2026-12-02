@@ -1,6 +1,6 @@
 # v0.1 execution and branch disposition — 2026-12-02
 
-This is a dated audit snapshot, not a second task tracker. GitHub Issues remain authoritative for task status; exact run manifests and merged source SHAs remain authoritative for acceptance evidence.
+Tracking issue: [#569](https://github.com/mojtaba-arvin/agent-native/issues/569). This is a dated audit snapshot, not a second task tracker. GitHub Issues remain authoritative for task status; exact run manifests and merged source SHAs remain authoritative for acceptance evidence.
 
 ## Verified integration state
 
