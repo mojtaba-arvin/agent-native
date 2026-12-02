@@ -119,3 +119,55 @@ func TestCreateItemIdempotentUsesSingleReservationOwnerAcrossConnections(t *test
 		t.Fatalf("Option A reservation/effect/audit cardinality mismatch: %+v", counts)
 	}
 }
+
+func TestCreateItemIdempotentMigratesLegacyCommittedKey(t *testing.T) {
+	adapter := openTestAdapter(t, true)
+	ctx := context.Background()
+	itemID, err := newID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestHash, err := canonicalHash(map[string]any{"name": "legacy-lamp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyOutcome, err := encodeObject(map[string]any{"item_id": itemID, "name": "legacy-lamp"}, "legacy_item_outcome")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := adapter.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		"INSERT INTO "+adapter.table("e002_v01_items")+" (item_id,tenant_id,name,created_at) VALUES ($1::uuid,$2,$3,$4)",
+		itemID, "tenant-a", "legacy-lamp", 100,
+	); err != nil {
+		_ = tx.Rollback()
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		"INSERT INTO "+adapter.table("e002_v01_item_idempotency")+" (tenant_id,idempotency_key,request_hash,item_id,outcome_json,created_at) VALUES ($1,$2,$3,$4::uuid,$5,$6)",
+		"tenant-a", "legacy-item-key", requestHash, itemID, legacyOutcome, 100,
+	); err != nil {
+		_ = tx.Rollback()
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	item, _, err := adapter.CreateItemIdempotent(ctx, IdempotentItemCreateRequest{
+		TenantID: "tenant-a", Name: "legacy-lamp", IdempotencyKey: "legacy-item-key",
+		AuditEvent: AuditEvent{RequestID: "legacy-item-replay", CreatedAt: 200},
+	})
+	if err != nil || item == nil || item.ItemID != itemID {
+		t.Fatalf("legacy key was not replayed: item=%+v err=%v", item, err)
+	}
+	counts, err := adapter.Recover(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts.Jobs != 0 || counts.ItemIdempotency != 1 || counts.IdempotencyReservations != 1 || counts.IdempotencyResults != 1 || counts.Audit != 1 {
+		t.Fatalf("legacy key migration duplicated or lost state: %+v", counts)
+	}
+}
