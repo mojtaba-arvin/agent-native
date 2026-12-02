@@ -55,6 +55,49 @@ class SandboxProbeUnitTests(unittest.TestCase):
         with self.assertRaises(SandboxProbeError):
             validate_sandbox_report(report)
 
+
+    def test_rejects_root_and_nonzero_effective_capabilities(self):
+        for field, value in (("effective_uid", 0), ("effective_capabilities_hex", "1")):
+            report = self._valid_report()
+            report[field] = value
+            with self.subTest(field=field), self.assertRaises(SandboxProbeError):
+                validate_sandbox_report(report)
+
+    def test_rejects_each_missing_runtime_restriction(self):
+        for field in (
+            "root_read_only",
+            "tmp_noexec",
+            "no_new_privileges",
+            "outbound_network_blocked",
+            "output_mount_writable",
+        ):
+            report = self._valid_report()
+            report[field] = False
+            with self.subTest(field=field), self.assertRaises(SandboxProbeError):
+                validate_sandbox_report(report)
+
+    def test_rejects_resource_limits_outside_smoke_contract(self):
+        invalid_reports = (
+            {"memory_limit_bytes": 2 * 1024**3 + 1},
+            {"memory_limit_bytes": 0},
+            {"cpu_quota_cores": 1.02},
+            {"cpu_quota_cores": True},
+            {"pids_limit": 65},
+            {"pids_limit": 0},
+        )
+        for changes in invalid_reports:
+            report = self._valid_report()
+            report.update(changes)
+            with self.subTest(changes=changes), self.assertRaises(SandboxProbeError):
+                validate_sandbox_report(report)
+
+    def test_rejects_malformed_capability_masks(self):
+        for value in ("", "not-hex", "-1"):
+            report = self._valid_report()
+            report["effective_capabilities_hex"] = value
+            with self.subTest(value=value), self.assertRaises(SandboxProbeError):
+                validate_sandbox_report(report)
+
     def test_evaluator_score_contains_both_sandbox_attestations(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
