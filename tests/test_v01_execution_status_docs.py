@@ -34,6 +34,8 @@ class V01ExecutionStatusDocumentationTests(unittest.TestCase):
             "#556 Rust supervisor branch",
             "#565 Go supervisor branch",
             "#571",
+            "#572",
+            "504 commits ahead",
             "46745893255",
             "46743910415",
             "D-0016",
