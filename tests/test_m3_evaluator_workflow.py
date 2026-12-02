@@ -224,6 +224,15 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertIn("retention-days: 1", self.workflow)
         self.assertNotIn("oracle.json", self.workflow)
 
+
+    def test_owner_setup_records_synthetic_smoke_without_authorizing_real_cohorts(self):
+        owner_setup = (EVALUATOR_DIR / "OWNER_SETUP.md").read_text(encoding="utf-8")
+        self.assertIn("[x] Rerun after runtime probes were added", owner_setup)
+        self.assertIn("run #46981151958", owner_setup)
+        self.assertIn("score artifact `15659493637`", owner_setup)
+        self.assertIn("actual protected Environment approval rules", owner_setup)
+        self.assertIn("Keep `execution_allowed=false`", owner_setup)
+
     def test_topology_smoke_has_no_provider_or_oracle_secrets(self):
         for secret_name in ("M3_ORACLE_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "secrets."):
             self.assertNotIn(secret_name, self.workflow)
