@@ -1091,8 +1091,10 @@ impl PostgresAdapter {
         // atomically with that reservation.
         self.fault("after_reservation")?;
         handler()?;
-        let job_id = Uuid::new_v4().to_string();
-        let event_id = Uuid::new_v4().to_string();
+        let job_uuid = Uuid::new_v4();
+        let event_uuid = Uuid::new_v4();
+        let job_id = job_uuid.to_string();
+        let event_id = event_uuid.to_string();
         let outcome = json!({"job_id":job_id,"state":"queued"});
         let outcome_json = encode_json(&outcome)?;
         let now = request.audit.created_at;
@@ -1279,10 +1281,10 @@ impl PostgresAdapter {
         let tx = client.transaction().await?;
         tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
         let select = format!(
-            "SELECT o.event_id::text FROM {} o JOIN {} j ON j.job_id=o.job_id AND j.tenant_id=o.tenant_id WHERE o.operation_id='jobs.submit' AND o.delivered_at IS NULL AND (o.lease_until IS NULL OR o.lease_until <= $1) AND j.state IN ('queued','running') ORDER BY o.created_at,o.event_id LIMIT $2 FOR UPDATE OF o,j SKIP LOCKED",
+            "SELECT o.event_id FROM {} o JOIN {} j ON j.job_id=o.job_id AND j.tenant_id=o.tenant_id WHERE o.operation_id='jobs.submit' AND o.delivered_at IS NULL AND (o.lease_until IS NULL OR o.lease_until <= $1) AND j.state IN ('queued','running') ORDER BY o.created_at,o.event_id LIMIT $2 FOR UPDATE OF o,j SKIP LOCKED",
             self.table("e002_outbox"), self.table("e002_jobs")
         );
-        let ids: Vec<String> = tx.query(&select, &[&now_millis, &limit]).await?
+        let ids: Vec<Uuid> = tx.query(&select, &[&now_millis, &limit]).await?
             .iter().map(|row| row.get(0)).collect();
         let lease = format!(
             "UPDATE {} SET lease_owner=$1,lease_token=lease_token+1,lease_until=$2 WHERE event_id=$3::uuid AND operation_id='jobs.submit' AND delivered_at IS NULL",
@@ -1293,7 +1295,8 @@ impl PostgresAdapter {
             self.table("e002_jobs"), self.table("e002_outbox")
         );
         let read = format!(
-            "SELECT event_id::text,tenant_id,operation_id,job_id::text,payload_json,created_at,lease_owner,lease_token,lease_until,delivered_at FROM {} WHERE event_id=$1::uuid",
+            "SELECT event_id::text,tenant_id,operation_id,job_id::text,payload_json,created_at,lease_owner,lease_token,lease_until,delivered_at FROM {} WHERE event_id=$1",
+
             self.table("e002_outbox")
         );
         let mut claimed = Vec::with_capacity(ids.len());
@@ -1313,6 +1316,7 @@ impl PostgresAdapter {
         if lease_token < 1 || lease_millis < 300 || now_millis < 0 {
             return Err(invalid("invalid_job_lease_renewal"));
         }
+        let event_uuid = Uuid::parse_str(event_id).map_err(|_| invalid("invalid_job_event_id"))?;
         let until = now_millis.checked_add(lease_millis)
             .ok_or_else(|| invalid("job_lease_overflow"))?;
         let sql = format!(
@@ -1320,7 +1324,7 @@ impl PostgresAdapter {
             self.table("e002_outbox"), self.table("e002_jobs")
         );
         let client = self.client.lock().await;
-        Ok(client.execute(&sql, &[&until, &event_id, &tenant_id, &worker_id, &lease_token, &now_millis]).await? == 1)
+        Ok(client.execute(&sql, &[&until, &event_uuid, &tenant_id, &worker_id, &lease_token, &now_millis]).await? == 1)
     }
 
     /// Commit a terminal outcome only while the caller still owns the live
@@ -1332,6 +1336,7 @@ impl PostgresAdapter {
         if lease_token < 1 || now_millis < 0 || !matches!(outcome, "completed" | "failed") {
             return Err(invalid("invalid_job_terminal_outcome"));
         }
+        let event_uuid = Uuid::parse_str(event_id).map_err(|_| invalid("invalid_job_event_id"))?;
         let mut client = self.client.lock().await;
         let tx = client.transaction().await?;
         tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
@@ -1339,7 +1344,7 @@ impl PostgresAdapter {
             "SELECT job_id::text FROM {} WHERE event_id=$1::uuid AND tenant_id=$2 AND operation_id='jobs.submit' AND lease_owner=$3 AND lease_token=$4 AND lease_until>$5 AND delivered_at IS NULL FOR UPDATE",
             self.table("e002_outbox")
         );
-        let job_id: String = match tx.query_opt(&event_sql, &[&event_id, &tenant_id, &worker_id, &lease_token, &now_millis]).await? {
+        let job_id: String = match tx.query_opt(&event_sql, &[&event_uuid, &tenant_id, &worker_id, &lease_token, &now_millis]).await? {
             Some(row) => row.get(0),
             None => { tx.rollback().await?; return Ok(false); }
         };
@@ -3149,11 +3154,11 @@ mod tests {
             let client = adapter.client.lock().await;
             client.execute(
                 &format!("INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::uuid,'tenant-a','jobs.submit','{{}}','queued',100)", adapter.table("e002_jobs")),
-                &[&job_id],
+                &[&job_uuid],
             ).await?;
             client.execute(
                 &format!("INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::uuid,'tenant-a','jobs.submit',$2::uuid,'{{}}',100)", adapter.table("e002_outbox")),
-                &[&event_id, &job_id],
+                &[&event_uuid, &job_uuid],
             ).await?;
         }
         let first = adapter.claim_job_events("worker-a", 1, 300, 100).await?;
