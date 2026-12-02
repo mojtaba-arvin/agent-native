@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 from pathlib import Path
@@ -32,7 +33,7 @@ MANIFEST_FIELDS = {
     "schema_version", "dispatch_id", "status", "model_id", "repetitions",
     "arm", "model_settings", "cases", "randomization_seed", "randomization_method", "execution_order", "no_apply", "purpose",
 }
-CASE_ENTRY_FIELDS = {"case_path", "eval_id", "proposal_mode", "base_disclosure"}
+CASE_ENTRY_FIELDS = {"case_path", "case_git_blob_sha", "eval_id", "proposal_mode", "base_disclosure"}
 
 
 class DispatchValidationError(ValueError):
@@ -121,6 +122,11 @@ def validate_dispatch(root: Path, manifest_path: Path) -> tuple[dict, list[dict]
         case_path = (root / relative).resolve()
         if root not in case_path.parents or not case_path.is_file():
             raise DispatchValidationError("dispatch_case_file_missing_or_outside_repository")
+        case_bytes = case_path.read_bytes()
+        blob_header = f"blob {len(case_bytes)}\\0".encode("ascii")
+        actual_blob_sha = hashlib.sha1(blob_header + case_bytes).hexdigest()
+        if item["case_git_blob_sha"] != actual_blob_sha:
+            raise DispatchValidationError("dispatch_case_blob_sha_mismatch")
         case = _read_json(case_path)
         expected_task_file = (
             "experiments/e009/AGENT_TASK_DELTA.md"
