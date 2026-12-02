@@ -1271,12 +1271,9 @@ impl PostgresAdapter {
     ) -> StorageResult<Vec<OutboxEvent>> {
         validate_text(tenant_id, "tenant_id")?;
         validate_text(worker_id, "worker_id")?;
-        if !(1..=64).contains(&limit) || lease_millis < 300 || now_millis < 0 {
+        if !(1..=64).contains(&limit) || lease_millis < 300 {
             return Err(invalid("invalid_job_claim"));
         }
-        let lease_until = now_millis
-            .checked_add(lease_millis)
-            .ok_or_else(|| invalid("job_lease_overflow"))?;
         let mut client = self.client.lock().await;
         let tx = client.transaction().await?;
         tx.batch_execute("SET LOCAL synchronous_commit = on")
@@ -1288,6 +1285,9 @@ impl PostgresAdapter {
             )
             .await?
             .get(0);
+        let lease_until = now_millis
+            .checked_add(lease_millis)
+            .ok_or_else(|| invalid("job_lease_overflow"))?;
         let select = format!(
             "SELECT o.event_id::text FROM {} o JOIN {} j ON j.job_id=o.job_id AND j.tenant_id=o.tenant_id WHERE o.tenant_id=$1 AND o.operation_id='jobs.submit' AND o.delivered_at IS NULL AND (o.lease_until IS NULL OR o.lease_until <= $2) AND j.state IN ('queued','running') ORDER BY o.created_at,o.event_id LIMIT $3 FOR UPDATE OF j,o SKIP LOCKED",
             self.table("e002_outbox"), self.table("e002_jobs")
@@ -3277,13 +3277,20 @@ mod tests {
         assert_eq!(first.len(), 1);
         assert_eq!(first[0].lease_token, 1);
         assert!(adapter
-            .claim_job_events("tenant-b", "worker-b", 1, 300, 200)
+            .claim_job_events("tenant-b", "worker-b", 1, 300)
             .await?
             .is_empty());
         assert!(adapter
-            .claim_job_events("tenant-a", "worker-b", 1, 300, 200)
+            .claim_job_events("tenant-a", "worker-b", 1, 300)
             .await?
             .is_empty());
+        {
+            let client = adapter.client.lock().await;
+            client.execute(
+                &format!("UPDATE {} SET lease_until=(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint - 1 WHERE event_id=$1::text::uuid", adapter.table("e002_outbox")),
+                &[&event_id],
+            ).await?;
+        }
         let reclaimed = adapter.claim_job_events("tenant-a", "worker-b", 1, 300).await?;
         assert_eq!(reclaimed.len(), 1);
         assert!(reclaimed[0].lease_token > first[0].lease_token);
@@ -3294,8 +3301,7 @@ mod tests {
                     "tenant-a",
                     "worker-a",
                     first[0].lease_token,
-                    "completed",
-                    402
+                    "completed"
                 )
                 .await?
         );
