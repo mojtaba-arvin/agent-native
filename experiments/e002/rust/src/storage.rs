@@ -1294,7 +1294,7 @@ impl PostgresAdapter {
             self.table("e002_jobs"), self.table("e002_outbox")
         );
         let read = format!(
-            "SELECT event_id::text,tenant_id,operation_id,job_id::text,payload_json,created_at,lease_owner,lease_token,lease_until,delivered_at FROM {} WHERE event_id=$1",
+            "SELECT event_id::text,tenant_id,operation_id,job_id::text,payload_json,created_at,lease_owner,lease_token,lease_until,delivered_at FROM {} WHERE event_id=$1::text::uuid",
 
             self.table("e002_outbox")
         );
