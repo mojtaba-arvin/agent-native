@@ -57,6 +57,34 @@ defmodule AgentNativeE002Beam.ServerTest do
     assert Server.await_work(server, 1_000) == :cancelled
   end
 
+  test "graceful stop waits for an accepted request to finish" do
+    {:ok, pid, port} = Server.start_link(0)
+    {:ok, client} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false])
+
+    :ok =
+      :gen_tcp.send(
+        client,
+        "GET /work?ms=150 HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n"
+      )
+
+    assert_receive {:request_accepted, ^pid}, 1_000
+    stop_task = Task.async(fn -> Server.stop(pid) end)
+    response = receive_response(client, [])
+
+    assert response =~ "200 OK"
+    assert response =~ "completed:150"
+    assert Task.await(stop_task, 8_000) == :ok
+    :gen_tcp.close(client)
+  end
+
+  defp receive_response(socket, chunks) do
+    case :gen_tcp.recv(socket, 0, 3_000) do
+      {:ok, chunk} -> receive_response(socket, [chunk | chunks])
+      {:error, :closed} -> chunks |> Enum.reverse() |> IO.iodata_to_binary()
+      {:error, reason} -> flunk("HTTP response did not complete: #{inspect(reason)}")
+    end
+  end
+
   defp socket_pair do
     {:ok, listener} =
       :gen_tcp.listen(0, [:binary, active: false, reuseaddr: true, ip: {127, 0, 0, 1}])
