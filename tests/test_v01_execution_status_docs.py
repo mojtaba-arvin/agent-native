@@ -37,6 +37,7 @@ class V01ExecutionStatusDocumentationTests(unittest.TestCase):
             "#572",
             "504 commits ahead",
             "main` currently blocks only deletion",
+            "160 branches and one open PR (#570)",
             "46745893255",
             "46743910415",
             "D-0016",
