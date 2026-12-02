@@ -76,3 +76,10 @@ create secrets, configure GitHub settings, approve spending, or enable dispatch.
 ## Current status
 
 The repository now contains boundary preflight checks and a synthetic topology-smoke workflow scaffold. The smoke uses separate ephemeral jobs, a no-network agent container, a synthetic evaluator-only oracle, and allowlisted artifacts; it has not yet been executed on the integrated research branch. Actual protected Environment rules, hidden-oracle provisioning, model selection, frozen preregistration, and real cohort execution remain unimplemented. The owner-approved spend ceiling is zero paid spend. Keep `execution_allowed=false` until the owner gates above are verified.
+
+
+## Runtime-attestation regression coverage
+
+The synthetic smoke's runtime probe is implemented in `sandbox_probe.py`. The regression suite now explicitly exercises fail-closed behavior for every reported restriction: non-root UID, read-only root, noexec tmpfs, no-new-privileges, zero effective capabilities, blocked outbound networking, writable allowlisted output, and bounded memory/CPU/PID cgroups. Malformed capability masks and boolean/unbounded resource values are rejected.
+
+Changes under `experiments/e007/evaluator/**` and `tests/test_m3_evaluator_workflow.py` trigger the integrated `m3-evaluator` synthetic topology smoke after merge to `research/reboot-core`. That run validates only the disposable two-job smoke topology; it does not provision the real hidden oracle, configure Environment protection, or authorize model cohorts.
