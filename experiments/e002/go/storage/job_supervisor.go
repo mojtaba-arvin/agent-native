@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"math"
 	"strings"
 )
 
@@ -17,7 +16,6 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 	workerID string,
 	limit int,
 	leaseMillis int64,
-	now int64,
 ) ([]OutboxEvent, error) {
 	if err := validateText(tenantID, "tenant_id"); err != nil {
 		return nil, err
@@ -25,7 +23,7 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 	if err := validateText(workerID, "worker_id"); err != nil {
 		return nil, err
 	}
-	if limit < 1 || limit > 64 || leaseMillis < 300 || now < 0 || leaseMillis > math.MaxInt64-now {
+	if limit < 1 || limit > 64 || leaseMillis < 300 {
 		return nil, invalid("invalid_job_claim")
 	}
 	tx, err := adapter.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
@@ -34,6 +32,10 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := setDurableCommit(ctx, tx); err != nil {
+		return nil, err
+	}
+	var now int64
+	if err := tx.QueryRowContext(ctx, "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint").Scan(&now); err != nil {
 		return nil, err
 	}
 
@@ -46,10 +48,10 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 		  AND (o.lease_until IS NULL OR o.lease_until <= $2)
 		  AND j.state IN ('queued','running')
 		ORDER BY o.created_at,o.event_id
-		LIMIT $3
+		LIMIT $2
 		FOR UPDATE OF j,o SKIP LOCKED`,
 		adapter.table("e002_outbox"), adapter.table("e002_jobs")),
-		tenantID, now, limit,
+		tenantID, limit,
 	)
 	if err != nil {
 		return nil, err
@@ -73,9 +75,9 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 	for _, eventID := range eventIDs {
 		result, err := tx.ExecContext(ctx, fmt.Sprintf(`UPDATE %s
 			SET lease_owner=$1,lease_token=lease_token+1,lease_until=$2
-			WHERE event_id=$3 AND operation_id='jobs.submit' AND delivered_at IS NULL`,
+			WHERE event_id=$3 AND tenant_id=$4 AND operation_id='jobs.submit' AND delivered_at IS NULL`,
 			adapter.table("e002_outbox")),
-			workerID, now+leaseMillis, eventID,
+			workerID, now+leaseMillis, eventID, tenantID,
 		)
 		if err != nil {
 			return nil, err
@@ -115,14 +117,26 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 func (adapter *PostgresAdapter) RenewJobLease(
 	ctx context.Context,
 	eventID, tenantID, workerID string,
-	leaseToken, leaseMillis, now int64,
+	leaseToken, leaseMillis int64,
 ) (bool, error) {
 	if !uuidPattern.MatchString(eventID) || validateText(tenantID, "tenant_id") != nil ||
 		validateText(workerID, "worker_id") != nil || leaseToken < 1 ||
-		leaseMillis < 300 || now < 0 || leaseMillis > math.MaxInt64-now {
+		leaseMillis < 300 {
 		return false, invalid("invalid_job_lease_renewal")
 	}
-	result, err := adapter.db.ExecContext(ctx, fmt.Sprintf(`UPDATE %s o
+	tx, err := adapter.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := setDurableCommit(ctx, tx); err != nil {
+		return false, err
+	}
+	var now int64
+	if err := tx.QueryRowContext(ctx, "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint").Scan(&now); err != nil {
+		return false, err
+	}
+	result, err := tx.ExecContext(ctx, fmt.Sprintf(`UPDATE %s o
 		SET lease_until=$1
 		FROM %s j
 		WHERE o.event_id=$2 AND o.tenant_id=$3 AND o.lease_owner=$4
@@ -136,7 +150,13 @@ func (adapter *PostgresAdapter) RenewJobLease(
 		return false, err
 	}
 	affected, err := result.RowsAffected()
-	return affected == 1, err
+	if err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return affected == 1, nil
 }
 
 // FinishJob atomically commits the terminal state, outbox acknowledgement,
@@ -146,10 +166,9 @@ func (adapter *PostgresAdapter) FinishJob(
 	eventID, tenantID, workerID string,
 	leaseToken int64,
 	outcome string,
-	now int64,
 ) (bool, error) {
 	if !uuidPattern.MatchString(eventID) || validateText(tenantID, "tenant_id") != nil ||
-		validateText(workerID, "worker_id") != nil || leaseToken < 1 || now < 0 ||
+		validateText(workerID, "worker_id") != nil || leaseToken < 1 ||
 		(outcome != "completed" && outcome != "failed") {
 		return false, invalid("invalid_job_terminal_outcome")
 	}
@@ -159,6 +178,10 @@ func (adapter *PostgresAdapter) FinishJob(
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := setDurableCommit(ctx, tx); err != nil {
+		return false, err
+	}
+	var now int64
+	if err := tx.QueryRowContext(ctx, "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint").Scan(&now); err != nil {
 		return false, err
 	}
 	var jobID string
