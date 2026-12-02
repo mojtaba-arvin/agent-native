@@ -123,7 +123,7 @@ def validate_dispatch(root: Path, manifest_path: Path) -> tuple[dict, list[dict]
         if root not in case_path.parents or not case_path.is_file():
             raise DispatchValidationError("dispatch_case_file_missing_or_outside_repository")
         case_bytes = case_path.read_bytes()
-        blob_header = f"blob {len(case_bytes)}\\0".encode("ascii")
+        blob_header = f"blob {len(case_bytes)}\0".encode("ascii")
         actual_blob_sha = hashlib.sha1(blob_header + case_bytes).hexdigest()
         if item["case_git_blob_sha"] != actual_blob_sha:
             raise DispatchValidationError("dispatch_case_blob_sha_mismatch")
