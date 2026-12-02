@@ -1275,7 +1275,8 @@ impl PostgresAdapter {
         if !(1..=64).contains(&limit) || lease_millis < 300 || now_millis < 0 {
             return Err(invalid("invalid_job_claim"));
         }
-        let lease_until = now_millis.checked_add(lease_millis)
+        let lease_until = now_millis
+            .checked_add(lease_millis)
             .ok_or_else(|| invalid("job_lease_overflow"))?;
         let mut client = self.client.lock().await;
         let tx = client.transaction().await?;
@@ -1316,8 +1317,10 @@ impl PostgresAdapter {
         if lease_token < 1 || lease_millis < 300 || now_millis < 0 {
             return Err(invalid("invalid_job_lease_renewal"));
         }
-        let event_uuid = Uuid::parse_str(event_id).map_err(|_| invalid("invalid_job_event_id"))?;
-        let until = now_millis.checked_add(lease_millis)
+        let event_uuid = Uuid::parse_str(event_id)
+            .map_err(|_| invalid("invalid_job_event_id"))?;
+        let until = now_millis
+            .checked_add(lease_millis)
             .ok_or_else(|| invalid("job_lease_overflow"))?;
         let sql = format!(
             "UPDATE {} o SET lease_until=$1 FROM {} j WHERE o.event_id=$2::uuid AND o.tenant_id=$3 AND o.lease_owner=$4 AND o.lease_token=$5 AND o.lease_until>$6 AND o.delivered_at IS NULL AND o.operation_id='jobs.submit' AND j.job_id=o.job_id AND j.tenant_id=o.tenant_id AND j.state='running'",
@@ -1336,7 +1339,8 @@ impl PostgresAdapter {
         if lease_token < 1 || now_millis < 0 || !matches!(outcome, "completed" | "failed") {
             return Err(invalid("invalid_job_terminal_outcome"));
         }
-        let event_uuid = Uuid::parse_str(event_id).map_err(|_| invalid("invalid_job_event_id"))?;
+        let event_uuid = Uuid::parse_str(event_id)
+            .map_err(|_| invalid("invalid_job_event_id"))?;
         let mut client = self.client.lock().await;
         let tx = client.transaction().await?;
         tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
@@ -1360,11 +1364,11 @@ impl PostgresAdapter {
             "UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE event_id=$2::uuid AND tenant_id=$3 AND lease_owner=$4 AND lease_token=$5 AND lease_until>$1 AND delivered_at IS NULL",
             self.table("e002_outbox")
         );
-        if tx.execute(&mark, &[&now_millis, &event_id, &tenant_id, &worker_id, &lease_token]).await? != 1 {
+        if tx.execute(&mark, &[&now_millis, &event_uuid, &tenant_id, &worker_id, &lease_token]).await? != 1 {
             tx.rollback().await?;
             return Ok(false);
         }
-        let audit_id = Uuid::new_v4().to_string();
+        let audit_id = Uuid::new_v4();
         let audit = format!(
             "INSERT INTO {} (event_id,request_id,tenant_id,operation_id,decision,reason_code,outcome_json,created_at) VALUES ($1::uuid,$2,$3,'jobs.submit','allow',$4,$5,$6)",
             self.table("e002_audit")
@@ -3148,8 +3152,10 @@ mod tests {
     async fn v01_job_claim_reclaim_fences_stale_worker_and_commits_terminal_audit() -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
         let adapter = open(true).await?;
-        let job_id = Uuid::new_v4().to_string();
-        let event_id = Uuid::new_v4().to_string();
+        let job_uuid = Uuid::new_v4();
+        let event_uuid = Uuid::new_v4();
+        let job_id = job_uuid.to_string();
+        let event_id = event_uuid.to_string();
         {
             let client = adapter.client.lock().await;
             client.execute(
