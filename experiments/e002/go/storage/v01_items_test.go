@@ -3,6 +3,8 @@ package storage
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sync"
 	"testing"
 )
 
@@ -69,4 +71,51 @@ func TestTenantJobReadReturnsCancellationGeneration(t *testing.T) {
 	if err!=nil{t.Fatal(err)}
 	result,err:=adapter.ReadJobForTenant(ctx,"tenant-a",jobID,AuditEvent{RequestID:"read-generation",CreatedAt:401})
 	if err!=nil||result.Status!="found"||result.Job==nil||result.Job.CancellationGeneration!=1{t.Fatalf("tenant job read lost cancellation generation: %+v err=%v",result,err)}
+}
+
+func TestCreateItemIdempotentUsesSingleReservationOwnerAcrossConnections(t *testing.T) {
+	adapter := openTestAdapter(t, true)
+	const contenders = 32
+	start := make(chan struct{})
+	results := make([]*Item, contenders)
+	errs := make([]error, contenders)
+	var wait sync.WaitGroup
+	wait.Add(contenders)
+	for index := 0; index < contenders; index++ {
+		go func(index int) {
+			defer wait.Done()
+			<-start
+			result, _, err := adapter.CreateItemIdempotent(context.Background(), IdempotentItemCreateRequest{
+				TenantID: "tenant-a",
+				Name: "concurrent-lamp",
+				IdempotencyKey: "concurrent-item-key",
+				AuditEvent: AuditEvent{RequestID: fmt.Sprintf("concurrent-item-%02d", index), CreatedAt: 500 + int64(index)},
+			})
+			results[index], errs[index] = result, err
+		}(index)
+	}
+	close(start)
+	wait.Wait()
+	var itemID string
+	for index := range results {
+		if errs[index] != nil {
+			t.Fatalf("contender %d failed: %v", index, errs[index])
+		}
+		if results[index] == nil {
+			t.Fatalf("contender %d returned no item", index)
+		}
+		if itemID == "" {
+			itemID = results[index].ItemID
+		}
+		if results[index].ItemID != itemID {
+			t.Fatalf("contender %d observed a different item: got=%s want=%s", index, results[index].ItemID, itemID)
+		}
+	}
+	counts, err := adapter.Recover(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts.ItemIdempotency != 1 || counts.IdempotencyReservations != 1 || counts.IdempotencyResults != 1 || counts.Audit != contenders {
+		t.Fatalf("Option A reservation/effect/audit cardinality mismatch: %+v", counts)
+	}
 }
