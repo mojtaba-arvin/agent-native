@@ -1,6 +1,7 @@
 defmodule AgentNativeE002Beam.Server do
   @max_concurrent 64
   @deadline_ms 750
+  @cancellation_poll_ms 10
 
   def main do
     {:ok, listener} =
@@ -34,6 +35,21 @@ defmodule AgentNativeE002Beam.Server do
   end
 
   def route(_method, _target), do: {:response, 405, "method not allowed"}
+
+  @doc false
+  def await_work(_socket, remaining_ms) when remaining_ms <= 0, do: :ok
+
+  def await_work(socket, remaining_ms) do
+    interval = min(remaining_ms, @cancellation_poll_ms)
+    Process.sleep(interval)
+
+    case :gen_tcp.recv(socket, 0, 0) do
+      {:error, :timeout} -> await_work(socket, remaining_ms - interval)
+      {:error, :closed} -> :cancelled
+      {:ok, _unexpected_data} -> :cancelled
+      {:error, _reason} -> :cancelled
+    end
+  end
 
   defp decode_ms("ms=" <> value) when value != "" do
     if String.match?(value, ~r/^[0-9]+$/) do
@@ -96,13 +112,17 @@ defmodule AgentNativeE002Beam.Server do
   defp dispatch(socket, {:response, status, body}), do: send_response(socket, status, body)
 
   defp dispatch(socket, {:work, ms}) when ms > @deadline_ms do
-    Process.sleep(@deadline_ms)
-    send_response(socket, 504, "deadline exceeded")
+    case await_work(socket, @deadline_ms) do
+      :ok -> send_response(socket, 504, "deadline exceeded")
+      :cancelled -> :cancelled
+    end
   end
 
   defp dispatch(socket, {:work, ms}) do
-    Process.sleep(ms)
-    send_response(socket, 200, "completed:#{ms}")
+    case await_work(socket, ms) do
+      :ok -> send_response(socket, 200, "completed:#{ms}")
+      :cancelled -> :cancelled
+    end
   end
 
   defp dispatch(socket, :stream) do
