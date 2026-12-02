@@ -18,7 +18,7 @@ Tracking issue: [#569](https://github.com/mojtaba-arvin/agent-native/issues/569)
 | #483 Go Attempt 2 | Not started. | Start only after Rust reaches 7/7 and the escalation rules permit continuation. Repeat all seven gates; then paired Rust/Go semantic and trace parity. |
 | #568 Go Option A | Open; Go implementation has not yet been shown to conform to the normative atomic reservation/callback contract. | Trace both mutation routes; implement/prove unique reservation, owner-only transaction-bound callback, replay/conflict audit, concurrency, rollback and crash/retry. Must be resolved before Go Gate 5 acceptance. |
 | #514 lifecycle readiness | 7/10 children complete. Remaining #556, #565, #566. | Implement both real supervisors and live execution-handle registries; then equivalent health/readiness/metrics/redaction. Close parent only after exact-head evidence is merged. |
-| #484 controlled cohort | Blocked. | Requires accepted #483, completed #514, dedicated 1-vCPU/1-GiB host, and committed preregistration. Then run the unchanged 10 × 5,000-request cohort and apply D-0015. |
+| #484 controlled cohort | Blocked. | Requires accepted #483, completed #514, and #571's controlled host, equivalent PostgreSQL setup, generator calibration, and immutable preregistration. Then run the unchanged 10 × 5,000-request cohort and apply D-0015. |\n| #571 host/preregistration | Newly tracked; not started. | Prepare host and draft preregistration in parallel, but freeze exact source SHAs and dispatch only after #483 and #514 are accepted. |
 | #476 nightly | Open; scheduled startup failures continue. Latest paired scheduled runs created zero jobs. | Restore scheduled job startup, then collect seven consecutive successful nightly runs on exact source SHAs. Push CI does not count. |
 
 ## Correct execution order
@@ -55,6 +55,13 @@ No branch was deleted, force-updated, or merged merely because its name matched 
 ### Historical #483 implementation branches
 
 The prior exact-base comparison found these branches substantially diverged from the integration line: `feat/issue-483-harness` (5 ahead / 170 behind), `feat/issue-483-pr-a-current-base` (41 / 111), `feat/issue-483-pr-b-postgres-production-wiring` (36 / 107), `feat/issue-483-postgres-async-lifecycle` (20 / 128), `feat/issue-483-rust-control-plane` (14 / 134), `research/issue-483-lifecycle-idempotency-slice` (7 / 141), and `test/issue-483-harness-current` (1 / 170). The accepted work is already represented by merged PRs #513, #515, #553, #561 and #562. **Disposition:** do not merge or delete these historical branches by pattern. The next Gate 5–7 work must start from the current base; any additional cherry-pick requires commit-level review and proof it is not already merged.
+
+### #484 cohort-preparation branches
+
+- `feat/issue-484-analysis-prep`: 5 commits ahead / 142 behind; changes only `experiments/e002/t02/README.md` and `analyze_cohort.py`.
+- `prep/issue-484-analysis-current-base`: 6 ahead / 120 behind; changes the T02 README, analyzer, and analyzer tests.
+- The analysis validator and regression work were already merged through #508/#509. These branches are therefore historical preparation branches, not controlled-host or preregistration evidence.
+- **Disposition:** do not merge wholesale. Preserve until commit-level reconciliation proves every unique commit is already represented by merged #508/#509; only then may a separate cleanup decision retire them. No branch deletion or history rewrite is part of this task.
 
 ### Repository branch hygiene
 
