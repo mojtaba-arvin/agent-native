@@ -5,8 +5,19 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from controlled_host_matrix import cpu_quota_cores, distribution, parse_cpu_list, parse_cpu_stat, unified_cgroup_path, write_json
+from controlled_host_matrix import candidate_environment_arguments, cpu_quota_cores, distribution, parse_cpu_list, parse_cpu_stat, unified_cgroup_path, write_json
 
+
+class TestCandidateEnvironment(unittest.TestCase):
+    def test_native_candidates_receive_explicit_test_identity_and_database(self):
+        arguments = candidate_environment_arguments("postgresql://postgres:postgres@127.0.0.1:5432/agent_native")
+        self.assertIn("AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=3031323334353637383961626364656630313233343536373839616263646566", arguments)
+        self.assertIn("AGENT_NATIVE_E002_POSTGRES_DSN=postgresql://postgres:postgres@127.0.0.1:5432/agent_native", arguments)
+        self.assertIn("AGENT_NATIVE_V01_POSTGRES_POOL_SIZE=1", arguments)
+
+    def test_candidate_environment_fails_closed_without_database_dsn(self):
+        with self.assertRaisesRegex(RuntimeError, "AGENT_NATIVE_E002_POSTGRES_DSN"):
+            candidate_environment_arguments(None)
 
 class TestParseCPUStat(unittest.TestCase):
     def test_parse_cpu_stat(self):
