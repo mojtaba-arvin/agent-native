@@ -1264,11 +1264,13 @@ impl PostgresAdapter {
     /// while cancellation-requested jobs are never reclaimed as ordinary work.
     pub async fn claim_job_events(
         &self,
+        tenant_id: &str,
         worker_id: &str,
         limit: i64,
         lease_millis: i64,
         now_millis: i64,
     ) -> StorageResult<Vec<OutboxEvent>> {
+        validate_text(tenant_id, "tenant_id")?;
         validate_text(worker_id, "worker_id")?;
         if !(1..=64).contains(&limit) || lease_millis < 300 || now_millis < 0 {
             return Err(invalid("invalid_job_claim"));
@@ -1281,11 +1283,11 @@ impl PostgresAdapter {
         tx.batch_execute("SET LOCAL synchronous_commit = on")
             .await?;
         let select = format!(
-            "SELECT o.event_id::text FROM {} o JOIN {} j ON j.job_id=o.job_id AND j.tenant_id=o.tenant_id WHERE o.operation_id='jobs.submit' AND o.delivered_at IS NULL AND (o.lease_until IS NULL OR o.lease_until <= $1) AND j.state IN ('queued','running') ORDER BY o.created_at,o.event_id LIMIT $2 FOR UPDATE OF j,o SKIP LOCKED",
+            "SELECT o.event_id::text FROM {} o JOIN {} j ON j.job_id=o.job_id AND j.tenant_id=o.tenant_id WHERE o.tenant_id=$1 AND o.operation_id='jobs.submit' AND o.delivered_at IS NULL AND (o.lease_until IS NULL OR o.lease_until <= $2) AND j.state IN ('queued','running') ORDER BY o.created_at,o.event_id LIMIT $3 FOR UPDATE OF j,o SKIP LOCKED",
             self.table("e002_outbox"), self.table("e002_jobs")
         );
         let ids: Vec<String> = tx
-            .query(&select, &[&now_millis, &limit])
+            .query(&select, &[&tenant_id, &now_millis, &limit])
             .await?
             .iter()
             .map(|row| row.get(0))
@@ -2261,13 +2263,14 @@ impl V01PostgresStore {
 
     pub async fn claim_jobs(
         &self,
+        tenant_id: &str,
         worker_id: &str,
         limit: i64,
         lease_millis: i64,
         now_millis: i64,
     ) -> StorageResult<Vec<OutboxEvent>> {
         self.next_adapter()
-            .claim_job_events(worker_id, limit, lease_millis, now_millis)
+            .claim_job_events(tenant_id, worker_id, limit, lease_millis, now_millis)
             .await
     }
 
@@ -3273,14 +3276,14 @@ mod tests {
                 &[&event_id, &job_id],
             ).await?;
         }
-        let first = adapter.claim_job_events("worker-a", 1, 300, 100).await?;
+        let first = adapter.claim_job_events("tenant-a", "worker-a", 1, 300, 100).await?;
         assert_eq!(first.len(), 1);
         assert_eq!(first[0].lease_token, 1);
         assert!(adapter
             .claim_job_events("worker-b", 1, 300, 200)
             .await?
             .is_empty());
-        let reclaimed = adapter.claim_job_events("worker-b", 1, 300, 401).await?;
+        let reclaimed = adapter.claim_job_events("tenant-a", "worker-b", 1, 300, 401).await?;
         assert_eq!(reclaimed.len(), 1);
         assert!(reclaimed[0].lease_token > first[0].lease_token);
         assert!(
