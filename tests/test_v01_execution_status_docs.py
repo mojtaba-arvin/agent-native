@@ -36,6 +36,7 @@ class V01ExecutionStatusDocumentationTests(unittest.TestCase):
             "#571",
             "#572",
             "504 commits ahead",
+            "main` currently blocks only deletion",
             "46745893255",
             "46743910415",
             "D-0016",
