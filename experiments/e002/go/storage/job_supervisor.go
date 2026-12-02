@@ -90,16 +90,16 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 		}
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`UPDATE %s
 			SET state='running'
-			WHERE job_id=(SELECT job_id FROM %s WHERE event_id=$1)
-			  AND state IN ('queued','running')`,
+			WHERE job_id=(SELECT job_id FROM %s WHERE event_id=$1 AND tenant_id=$2)
+			  AND tenant_id=$2 AND state IN ('queued','running')`,
 			adapter.table("e002_jobs"), adapter.table("e002_outbox")),
-			eventID,
+			eventID, tenantID,
 		); err != nil {
 			return nil, err
 		}
 		event, err := scanOutbox(tx.QueryRowContext(ctx,
-			fmt.Sprintf("SELECT %s FROM %s WHERE event_id=$1", outboxColumns, adapter.table("e002_outbox")),
-			eventID,
+			fmt.Sprintf("SELECT %s FROM %s WHERE event_id=$1 AND tenant_id=$2", outboxColumns, adapter.table("e002_outbox")),
+			eventID, tenantID,
 		))
 		if err != nil {
 			return nil, err
