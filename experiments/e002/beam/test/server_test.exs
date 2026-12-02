@@ -21,4 +21,37 @@ defmodule AgentNativeE002Beam.ServerTest do
     assert Server.route("GET", "/missing") == {:response, 404, "not found"}
     assert Server.route("POST", "/health") == {:response, 405, "method not allowed"}
   end
+
+  test "work completes while the client remains connected" do
+    {listener, client, server} = socket_pair()
+    on_exit(fn ->
+      :gen_tcp.close(listener)
+      :gen_tcp.close(client)
+      :gen_tcp.close(server)
+    end)
+
+    assert Server.await_work(server, 20) == :ok
+  end
+
+  test "work is cancelled promptly after client disconnect" do
+    {listener, client, server} = socket_pair()
+    on_exit(fn ->
+      :gen_tcp.close(listener)
+      :gen_tcp.close(client)
+      :gen_tcp.close(server)
+    end)
+
+    :gen_tcp.close(client)
+    assert Server.await_work(server, 1_000) == :cancelled
+  end
+
+  defp socket_pair do
+    {:ok, listener} =
+      :gen_tcp.listen(0, [:binary, active: false, reuseaddr: true, ip: {127, 0, 0, 1}])
+
+    {:ok, {{127, 0, 0, 1}, port}} = :inet.sockname(listener)
+    {:ok, client} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false])
+    {:ok, server} = :gen_tcp.accept(listener)
+    {listener, client, server}
+  end
 end
