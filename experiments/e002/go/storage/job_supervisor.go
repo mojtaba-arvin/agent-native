@@ -13,11 +13,15 @@ import (
 // to reclaim a job whose cancellation has already won the state transition.
 func (adapter *PostgresAdapter) ClaimJobEvents(
 	ctx context.Context,
+	tenantID string,
 	workerID string,
 	limit int,
 	leaseMillis int64,
 	now int64,
 ) ([]OutboxEvent, error) {
+	if err := validateText(tenantID, "tenant_id"); err != nil {
+		return nil, err
+	}
 	if err := validateText(workerID, "worker_id"); err != nil {
 		return nil, err
 	}
@@ -36,15 +40,16 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 	rows, err := tx.QueryContext(ctx, fmt.Sprintf(`SELECT o.event_id::text
 		FROM %s o
 		JOIN %s j ON j.job_id=o.job_id AND j.tenant_id=o.tenant_id
-		WHERE o.operation_id='jobs.submit'
+		WHERE o.tenant_id=$1
+		  AND o.operation_id='jobs.submit'
 		  AND o.delivered_at IS NULL
 		  AND (o.lease_until IS NULL OR o.lease_until <= $1)
 		  AND j.state IN ('queued','running')
 		ORDER BY o.created_at,o.event_id
-		LIMIT $2
+		LIMIT $3
 		FOR UPDATE OF j,o SKIP LOCKED`,
 		adapter.table("e002_outbox"), adapter.table("e002_jobs")),
-		now, limit,
+		tenantID, now, limit,
 	)
 	if err != nil {
 		return nil, err
