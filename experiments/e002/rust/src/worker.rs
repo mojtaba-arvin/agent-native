@@ -447,6 +447,20 @@ mod tests {
         ).with_limits(1, 900).unwrap()
     }
 
+    #[test]
+    fn execution_registry_rejects_duplicate_live_generation() {
+        let registry = InMemoryExecutionRegistry::default();
+        let handle = Arc::new(TestHandle {
+            wait_calls: AtomicUsize::new(0),
+            terminate_after: 1,
+            stop_requested: AtomicUsize::new(0),
+        });
+        registry.register("tenant-a".into(), "job-a".into(), 1, handle.clone()).unwrap();
+        let duplicate = registry.register("tenant-a".into(), "job-a".into(), 1, handle);
+        assert_eq!(duplicate, Err("execution_handle_already_registered"));
+        assert!(registry.resolve("tenant-a", "job-a", 1).is_some());
+    }
+
     #[tokio::test]
     async fn authenticated_worker_stops_exact_generation_and_acknowledges_after_confirmation() {
         let store = Arc::new(TestStore::new(vec![stop_event()]));
