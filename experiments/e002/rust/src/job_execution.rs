@@ -207,8 +207,8 @@ async fn run_claimed_job(
         execution_generation,
     });
 
-    // Generation zero is the active-handle slot. The handle independently
-    // verifies the current durable cancellation generation before signalling.
+    // Register by the exact durable execution generation so a stop command
+    // cannot resolve a stale handle from an earlier claim of the same job.
     if registry.register(tenant_id.clone(), job_id.clone(), execution_generation, handle).is_err() {
         eprintln!("v0.1 execution handle registration failed");
         let _ = done_tx.send(true);
