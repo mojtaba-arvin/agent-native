@@ -11,6 +11,7 @@ use agent_native_e002_rust::{
     handle_with_product,
     product::ProductConfig,
     storage::V01PostgresStore,
+    v01::{PrincipalResolver},
     v01_http::{self, V01HttpDependencies},
     v01_identity::HmacBearerPrincipalResolver,
     v01_product::{V01CapabilityAuthorizer, V01CommandHandler, V01RequestValidator},
@@ -22,7 +23,7 @@ use hyper::{server::conn::http1, service::service_fn};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::{
     net::{TcpListener, TcpStream},
-    sync::{OwnedSemaphorePermit, Semaphore},
+    sync::{watch, OwnedSemaphorePermit, Semaphore},
     task::JoinSet,
     time::{sleep, timeout},
 };
@@ -111,9 +112,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // or worker ID. Keep the sender alive for the lifetime of the service.
     let _worker_shutdown = if let Ok(token) = env::var("AGENT_NATIVE_WORKER_BEARER_TOKEN") {
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        let worker_resolver: Arc<dyn PrincipalResolver> = principal_resolver.clone();
         let supervisor = JobExecutionSupervisor::new(
             Arc::clone(&store),
-            Arc::clone(&principal_resolver),
+            worker_resolver,
             Arc::new(InMemoryExecutionRegistry::default()),
             token,
         )?;
