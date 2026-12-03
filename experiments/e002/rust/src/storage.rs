@@ -100,6 +100,13 @@ pub struct OutboxEvent {
     pub lease_until: Option<i64>,
     pub delivered_at: Option<i64>,
 }
+
+#[derive(Debug, Clone)]
+pub struct ClaimedJobEvent {
+    pub event: OutboxEvent,
+    pub execution_generation: i64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RecoveryCounts {
     pub jobs: i64,
@@ -234,6 +241,11 @@ impl PostgresAdapter {
         }
         tx.batch_execute(&format!(
             "ALTER TABLE {jobs} ADD COLUMN IF NOT EXISTS cancellation_generation BIGINT NOT NULL DEFAULT 0 CHECK(cancellation_generation >= 0)"
+        )).await?;
+        // A job generation is independent from the outbox lease token. Reclaim
+        // advances both so a fresh lease cannot revive a stale execution.
+        tx.batch_execute(&format!(
+            "ALTER TABLE {jobs} ADD COLUMN IF NOT EXISTS execution_generation BIGINT NOT NULL DEFAULT 0 CHECK(execution_generation >= 0); ALTER TABLE {jobs} ADD COLUMN IF NOT EXISTS attempt_count BIGINT NOT NULL DEFAULT 0 CHECK(attempt_count >= 0)"
         )).await?;
         // Evolve the original job-state check for durable cancellation transitions.
         tx.batch_execute(&format!(
@@ -1268,7 +1280,7 @@ impl PostgresAdapter {
         worker_id: &str,
         limit: i64,
         lease_millis: i64,
-    ) -> StorageResult<Vec<OutboxEvent>> {
+    ) -> StorageResult<Vec<ClaimedJobEvent>> {
         validate_text(tenant_id, "tenant_id")?;
         validate_text(worker_id, "worker_id")?;
         if !(1..=64).contains(&limit) || lease_millis < 300 {
@@ -1303,7 +1315,7 @@ impl PostgresAdapter {
             self.table("e002_outbox")
         );
         let start = format!(
-            "UPDATE {} SET state='running' WHERE job_id=(SELECT job_id FROM {} WHERE event_id=$1::text::uuid AND tenant_id=$2) AND tenant_id=$2 AND state IN ('queued','running')",
+            "UPDATE {} SET state='running',execution_generation=execution_generation+1,attempt_count=attempt_count+1 WHERE job_id=(SELECT job_id FROM {} WHERE event_id=$1::text::uuid AND tenant_id=$2) AND tenant_id=$2 AND state IN ('queued','running') RETURNING execution_generation",
             self.table("e002_jobs"), self.table("e002_outbox")
         );
         let read = format!(
@@ -1314,10 +1326,9 @@ impl PostgresAdapter {
         for id in ids {
             tx.execute(&lease, &[&worker_id, &lease_until, &id, &tenant_id])
                 .await?;
-            tx.execute(&start, &[&id, &tenant_id]).await?;
-            claimed.push(Self::outbox_from_row(
-                &tx.query_one(&read, &[&id, &tenant_id]).await?,
-            )?);
+            let execution_generation: i64 = tx.query_one(&start, &[&id, &tenant_id]).await?.get(0);
+            let event = Self::outbox_from_row(&tx.query_one(&read, &[&id, &tenant_id]).await?)?;
+            claimed.push(ClaimedJobEvent { event, execution_generation });
         }
         tx.commit().await?;
         Ok(claimed)
@@ -1329,16 +1340,17 @@ impl PostgresAdapter {
         tenant_id: &str,
         worker_id: &str,
         lease_token: i64,
+        execution_generation: i64,
         lease_millis: i64,
     ) -> StorageResult<bool> {
-        if lease_token < 1 || lease_millis < 300 {
+        if lease_token < 1 || execution_generation < 1 || lease_millis < 300 {
             return Err(invalid("invalid_job_lease_renewal"));
         }
         let event_uuid = Uuid::parse_str(event_id)
             .map_err(|_| invalid("invalid_job_event_id"))?
             .to_string();
         let sql = format!(
-            "UPDATE {} o SET lease_until=((EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint + $1) FROM {} j WHERE o.event_id=$2::text::uuid AND o.tenant_id=$3 AND o.lease_owner=$4 AND o.lease_token=$5 AND o.lease_until>((EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint) AND o.delivered_at IS NULL AND o.operation_id='jobs.submit' AND j.job_id=o.job_id AND j.tenant_id=o.tenant_id AND j.state='running'",
+            "UPDATE {} o SET lease_until=((EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint + $1) FROM {} j WHERE o.event_id=$2::text::uuid AND o.tenant_id=$3 AND o.lease_owner=$4 AND o.lease_token=$5 AND o.lease_until>((EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint) AND o.delivered_at IS NULL AND o.operation_id='jobs.submit' AND j.job_id=o.job_id AND j.tenant_id=o.tenant_id AND j.state='running' AND j.execution_generation=$6",
             self.table("e002_outbox"), self.table("e002_jobs")
         );
         let client = self.client.lock().await;
@@ -1351,6 +1363,7 @@ impl PostgresAdapter {
                     &tenant_id,
                     &worker_id,
                     &lease_token,
+                    &execution_generation,
                 ],
             )
             .await?
@@ -1365,9 +1378,10 @@ impl PostgresAdapter {
         tenant_id: &str,
         worker_id: &str,
         lease_token: i64,
+        execution_generation: i64,
         outcome: &str,
     ) -> StorageResult<bool> {
-        if lease_token < 1 || !matches!(outcome, "completed" | "failed") {
+        if lease_token < 1 || execution_generation < 1 || !matches!(outcome, "completed" | "failed") {
             return Err(invalid("invalid_job_terminal_outcome"));
         }
         let event_uuid = Uuid::parse_str(event_id)
@@ -1385,8 +1399,8 @@ impl PostgresAdapter {
             .await?
             .get(0);
         let event_sql = format!(
-            "SELECT job_id::text FROM {} WHERE event_id=$1::text::uuid AND tenant_id=$2 AND operation_id='jobs.submit' AND lease_owner=$3 AND lease_token=$4 AND lease_until>$5 AND delivered_at IS NULL FOR UPDATE",
-            self.table("e002_outbox")
+            "SELECT o.job_id::text FROM {} o JOIN {} j ON j.job_id=o.job_id AND j.tenant_id=o.tenant_id WHERE o.event_id=$1::text::uuid AND o.tenant_id=$2 AND o.operation_id='jobs.submit' AND o.lease_owner=$3 AND o.lease_token=$4 AND o.lease_until>$5 AND o.delivered_at IS NULL AND j.execution_generation=$6 AND j.state='running' FOR UPDATE OF o,j",
+            self.table("e002_outbox"), self.table("e002_jobs")
         );
         let job_id: String = match tx
             .query_opt(
@@ -1397,6 +1411,7 @@ impl PostgresAdapter {
                     &worker_id,
                     &lease_token,
                     &now_millis,
+                    &execution_generation,
                 ],
             )
             .await?
@@ -1408,11 +1423,11 @@ impl PostgresAdapter {
             }
         };
         let update_job = format!(
-            "UPDATE {} SET state=$1 WHERE job_id=$2::text::uuid AND tenant_id=$3 AND state='running'",
+            "UPDATE {} SET state=$1 WHERE job_id=$2::text::uuid AND tenant_id=$3 AND execution_generation=$4 AND state='running'",
             self.table("e002_jobs")
         );
         if tx
-            .execute(&update_job, &[&outcome, &job_id, &tenant_id])
+            .execute(&update_job, &[&outcome, &job_id, &tenant_id, &execution_generation])
             .await?
             != 1
         {
@@ -1445,7 +1460,7 @@ impl PostgresAdapter {
             "INSERT INTO {} (event_id,request_id,tenant_id,operation_id,decision,reason_code,outcome_json,created_at) VALUES ($1::text::uuid,$2,$3,'jobs.submit','allow',$4,$5,$6)",
             self.table("e002_audit")
         );
-        let details = json!({"job_id":job_id,"event_id":event_id,"worker_id":worker_id,"outcome":outcome,"lease_token":lease_token});
+        let details = json!({"job_id":job_id,"event_id":event_id,"worker_id":worker_id,"outcome":outcome,"lease_token":lease_token,"execution_generation":execution_generation});
         tx.execute(
             &audit,
             &[
@@ -2277,7 +2292,7 @@ impl V01PostgresStore {
         worker_id: &str,
         limit: i64,
         lease_millis: i64,
-    ) -> StorageResult<Vec<OutboxEvent>> {
+    ) -> StorageResult<Vec<ClaimedJobEvent>> {
         self.next_adapter()
             .claim_job_events(tenant_id, worker_id, limit, lease_millis)
             .await
@@ -2289,10 +2304,11 @@ impl V01PostgresStore {
         tenant_id: &str,
         worker_id: &str,
         lease_token: i64,
+        execution_generation: i64,
         lease_millis: i64,
     ) -> StorageResult<bool> {
         self.next_adapter()
-            .renew_job_lease(event_id, tenant_id, worker_id, lease_token, lease_millis)
+            .renew_job_lease(event_id, tenant_id, worker_id, lease_token, execution_generation, lease_millis)
             .await
     }
 
@@ -2302,10 +2318,11 @@ impl V01PostgresStore {
         tenant_id: &str,
         worker_id: &str,
         lease_token: i64,
+        execution_generation: i64,
         outcome: &str,
     ) -> StorageResult<bool> {
         self.next_adapter()
-            .finish_job(event_id, tenant_id, worker_id, lease_token, outcome)
+            .finish_job(event_id, tenant_id, worker_id, lease_token, execution_generation, outcome)
             .await
     }
 
@@ -3273,10 +3290,11 @@ mod tests {
             .claim_job_events("tenant-a", "worker-a", 1, 300)
             .await?;
         assert_eq!(first.len(), 1);
-        assert_eq!(first[0].lease_token, 1);
+        assert_eq!(first[0].event.lease_token, 1);
+        assert_eq!(first[0].execution_generation, 1);
         assert!(
             adapter
-                .renew_job_lease(&event_id, "tenant-a", "worker-a", first[0].lease_token, 300)
+                .renew_job_lease(&event_id, "tenant-a", "worker-a", first[0].event.lease_token, first[0].execution_generation, 300)
                 .await?
         );
         assert!(adapter
@@ -3298,10 +3316,16 @@ mod tests {
             .claim_job_events("tenant-a", "worker-b", 1, 300)
             .await?;
         assert_eq!(reclaimed.len(), 1);
-        assert!(reclaimed[0].lease_token > first[0].lease_token);
+        assert!(reclaimed[0].event.lease_token > first[0].event.lease_token);
+        assert!(reclaimed[0].execution_generation > first[0].execution_generation);
         assert!(
             !adapter
-                .renew_job_lease(&event_id, "tenant-a", "worker-a", first[0].lease_token, 300)
+                .renew_job_lease(&event_id, "tenant-a", "worker-b", reclaimed[0].event.lease_token, first[0].execution_generation, 300)
+                .await?
+        );
+        assert!(
+            !adapter
+                .renew_job_lease(&event_id, "tenant-a", "worker-a", first[0].event.lease_token, first[0].execution_generation, 300)
                 .await?
         );
         assert!(
@@ -3310,7 +3334,8 @@ mod tests {
                     &event_id,
                     "tenant-a",
                     "worker-a",
-                    first[0].lease_token,
+                    first[0].event.lease_token,
+                    first[0].execution_generation,
                     "completed"
                 )
                 .await?
@@ -3321,7 +3346,8 @@ mod tests {
                     &event_id,
                     "tenant-a",
                     "worker-b",
-                    reclaimed[0].lease_token,
+                    reclaimed[0].event.lease_token,
+                    reclaimed[0].execution_generation,
                     "completed"
                 )
                 .await?
