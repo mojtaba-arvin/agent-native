@@ -5065,6 +5065,21 @@ impl PostgresAdapter {
         })
     }
 
+    pub async fn execution_generation_for_cancellation(
+        &self,
+        tenant_id: &str,
+        job_id: &str,
+        cancellation_generation: i64,
+    ) -> StorageResult<Option<i64>> {
+        let sql = format!(
+            "SELECT execution_generation FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid AND state='cancellation_requested' AND cancellation_generation=$3 AND execution_generation>0",
+            self.table("e002_jobs")
+        );
+        let client = self.client.lock().await;
+        let row = client.query_opt(&sql, &[&tenant_id, &job_id, &cancellation_generation]).await?;
+        Ok(row.map(|value| value.get(0)))
+    }
+
     pub async fn current_cancellation_generation(
         &self,
         tenant_id: &str,
@@ -5107,6 +5122,17 @@ impl PostgresAdapter {
 }
 
 impl V01PostgresStore {
+    pub async fn execution_generation_for_cancellation(
+        &self,
+        tenant_id: &str,
+        job_id: &str,
+        cancellation_generation: i64,
+    ) -> StorageResult<Option<i64>> {
+        self.next_adapter()
+            .execution_generation_for_cancellation(tenant_id, job_id, cancellation_generation)
+            .await
+    }
+
     pub async fn run_items_rebuild_page(
         &self,
         event: &OutboxEvent,
