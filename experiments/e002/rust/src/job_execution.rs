@@ -134,8 +134,9 @@ impl JobExecutionSupervisor {
                             let registry = Arc::clone(&self.registry);
                             let tenant_id = principal.tenant_id.clone();
                             let worker = worker_id.clone();
+                            let task_shutdown = shutdown.clone();
                             tasks.spawn(async move {
-                                run_claimed_job(store, registry, tenant_id, worker, claim).await;
+                                run_claimed_job(store, registry, tenant_id, worker, claim, task_shutdown).await;
                             });
                         }
                     }
@@ -171,6 +172,7 @@ async fn run_claimed_job(
     tenant_id: String,
     worker_id: String,
     claim: ClaimedJobEvent,
+    shutdown: watch::Receiver<bool>,
 ) {
     let job_id = claim.event.job_id.clone();
     let execution_generation = claim.execution_generation;
@@ -194,7 +196,7 @@ async fn run_claimed_job(
     }
 
     loop {
-        if *cancel_rx.borrow() {
+        if *shutdown.borrow() || *cancel_rx.borrow() {
             break;
         }
         let page = store.run_items_rebuild_page(&claim.event, &worker_id, execution_generation).await;
