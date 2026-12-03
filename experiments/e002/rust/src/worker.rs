@@ -476,7 +476,7 @@ mod tests {
     }
 
     #[test]
-    fn active_execution_slot_resolves_and_unregisters_after_stop_ack() {
+    fn execution_registry_resolves_and_unregisters_exact_generation() {
         let registry = InMemoryExecutionRegistry::default();
         let handle = Arc::new(TestHandle {
             wait_calls: AtomicUsize::new(0),
@@ -583,7 +583,7 @@ mod tests {
         registry.register(
             "tenant-a".to_owned(),
             "00000000-0000-4000-8000-000000000003".to_owned(),
-            7,
+            1,
             handle,
         ).unwrap();
         let worker = adapter(store.clone(), registry);
@@ -599,7 +599,7 @@ mod tests {
         registry.register(
             "tenant-a".to_owned(),
             "00000000-0000-4000-8000-000000000003".to_owned(),
-            7,
+            1,
             Arc::new(PendingRequestHandle),
         ).unwrap();
         let worker = adapter(store.clone(), registry);
