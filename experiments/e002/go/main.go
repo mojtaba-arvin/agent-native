@@ -178,8 +178,12 @@ func main() {
 		}
 	}
 
+	bindAddress := os.Getenv("AGENT_NATIVE_BIND_ADDR")
+	if bindAddress == "" {
+		bindAddress = "127.0.0.1:8080"
+	}
 	server := &http.Server{
-		Addr:              "127.0.0.1:8080",
+		Addr:              bindAddress,
 		Handler:           handler,
 		ReadHeaderTimeout: 2 * time.Second,
 		IdleTimeout:       30 * time.Second,
