@@ -158,11 +158,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         None
     };
     let cancellation_store = Arc::clone(&store);
-    tokio::spawn(async move {
+    let cancellation_task = tokio::spawn(async move {
         let consumer = format!("v01-cancellation-{}", std::process::id());
         let mut poll = tokio::time::interval(Duration::from_secs(1));
         loop {
+            if SHUTDOWN_REQUESTED.load(Ordering::SeqCst) { break; }
             poll.tick().await;
+            if SHUTDOWN_REQUESTED.load(Ordering::SeqCst) { break; }
             let now_millis = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
