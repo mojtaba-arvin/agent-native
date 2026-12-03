@@ -100,3 +100,45 @@ func TestItemsRebuildPagesResumeAndFenceTenantAndExecutionGeneration(t *testing.
 		t.Fatalf("terminal audit missing: count=%d err=%v", projection, err)
 	}
 }
+
+func TestExecutionGenerationForCancellationUsesExactDurableGeneration(t *testing.T) {
+	dsn := os.Getenv("AGENT_NATIVE_E002_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("requires AGENT_NATIVE_E002_POSTGRES_DSN and PostgreSQL 16.4")
+	}
+	ctx := context.Background()
+	schema := fmt.Sprintf("e002_go_cancel_generation_%d", time.Now().UnixNano())
+	adapter, err := NewPostgresAdapter(ctx, dsn, WithSchema(schema))
+	if err != nil {
+		t.Fatalf("open cancellation generation adapter: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = adapter.Close()
+		db, openErr := sql.Open("pgx", dsn)
+		if openErr == nil {
+			_, _ = db.ExecContext(context.Background(), "DROP SCHEMA IF EXISTS "+quoteIdentifier(schema)+" CASCADE")
+			_ = db.Close()
+		}
+	})
+
+	jobID, err := newID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adapter.db.ExecContext(ctx, fmt.Sprintf(
+		"INSERT INTO %s(job_id,tenant_id,operation_id,payload_json,state,created_at,cancellation_generation,execution_generation) VALUES($1::text::uuid,'tenant-a','jobs.submit','{}','cancellation_requested',1,7,3)",
+		adapter.table("e002_jobs"),
+	), jobID); err != nil {
+		t.Fatalf("insert cancellation fixture: %v", err)
+	}
+
+	generation, current, err := adapter.ExecutionGenerationForCancellation(ctx, "tenant-a", jobID, 7)
+	if err != nil || !current || generation != 3 {
+		t.Fatalf("current cancellation lookup = (%d,%v,%v), want (3,true,nil)", generation, current, err)
+	}
+	generation, current, err = adapter.ExecutionGenerationForCancellation(ctx, "tenant-a", jobID, 8)
+	if err != nil || current || generation != 0 {
+		t.Fatalf("stale cancellation lookup = (%d,%v,%v), want (0,false,nil)", generation, current, err)
+	}
+}
+
