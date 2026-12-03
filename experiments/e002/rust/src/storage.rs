@@ -2251,8 +2251,8 @@ impl V01PostgresStore {
             .transpose()
             .map_err(|_| invalid("invalid_v01_postgres_pool_size"))?
             .unwrap_or(16);
-        let schema = env::var("AGENT_NATIVE_E002_POSTGRES_SCHEMA")
-            .unwrap_or_else(|_| "e002_v01".to_owned());
+        let schema =
+            env::var("AGENT_NATIVE_E002_POSTGRES_SCHEMA").unwrap_or_else(|_| "e002_v01".to_owned());
         Self::connect_with_schema(&dsn, &schema, pool_size).await
     }
 
