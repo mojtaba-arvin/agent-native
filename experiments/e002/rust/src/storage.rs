@@ -5034,3 +5034,136 @@ impl V01PostgresStore {
         self.next_adapter().current_cancellation_generation(tenant_id,job_id,requested_generation,execution_generation).await
     }
 }
+
+
+#[cfg(test)]
+mod job_execution_storage_tests {
+    use super::*;
+    use serde_json::Value;
+
+    #[tokio::test]
+    async fn items_rebuild_is_bounded_resumable_tenant_scoped_and_fenced() -> StorageResult<()> {
+        let Ok(dsn) = env::var("AGENT_NATIVE_E002_POSTGRES_DSN") else {
+            return Ok(());
+        };
+        let suffix = SystemTime::now().duration_since(UNIX_EPOCH)
+            .map_err(|_| invalid("system_clock_before_epoch"))?.as_nanos();
+        let schema = format!("e002_rebuild_{suffix}");
+        let store = V01PostgresStore::connect_with_schema(&dsn, &schema, 1).await?;
+        let adapter = store.adapters[0].as_ref();
+        let job_id = Uuid::new_v4().to_string();
+        let event_id = Uuid::new_v4().to_string();
+        let now = SystemTime::now().duration_since(UNIX_EPOCH)
+            .map_err(|_| invalid("system_clock_before_epoch"))?.as_millis() as i64;
+        let payload = json!({"operation":"items.rebuild"});
+        let outbox_payload = json!({"topic":"jobs.submit","payload":{"operation":"items.rebuild"}});
+        let payload_json = encode_json(&payload)?;
+        let outbox_json = encode_json(&outbox_payload)?;
+        {
+            let mut client = adapter.client.lock().await;
+            let tx = client.transaction().await?;
+            tx.execute(
+                &format!("INSERT INTO {}(job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES($1::text::uuid,'tenant-a','jobs.submit',$2,'queued',$3)", adapter.table("e002_jobs")),
+                &[&job_id,&payload_json,&now],
+            ).await?;
+            tx.execute(
+                &format!("INSERT INTO {}(event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES($1::text::uuid,'tenant-a','jobs.submit',$2::text::uuid,$3,$4)", adapter.table("e002_outbox")),
+                &[&event_id,&job_id,&outbox_json,&now],
+            ).await?;
+            for index in 0..250_i64 {
+                let item_id = Uuid::new_v4().to_string();
+                let name = format!("item-{index:03}");
+                tx.execute(
+                    &format!("INSERT INTO {}(item_id,tenant_id,name,created_at) VALUES($1::text::uuid,'tenant-a',$2,$3)", adapter.table("e002_v01_items")),
+                    &[&item_id,&name,&(now+index)],
+                ).await?;
+            }
+            let foreign_item = Uuid::new_v4().to_string();
+            tx.execute(
+                &format!("INSERT INTO {}(item_id,tenant_id,name,created_at) VALUES($1::text::uuid,'tenant-b','foreign-item',$2)", adapter.table("e002_v01_items")),
+                &[&foreign_item,&now],
+            ).await?;
+            tx.commit().await?;
+        }
+
+        let first = store.claim_jobs("tenant-a","worker-a",1,30_000).await?;
+        assert_eq!(first.len(),1);
+        assert_eq!(first[0].execution_generation,1);
+        let stale = store.run_items_rebuild_page(&first[0].event,"worker-a",2).await?;
+        assert!(!stale.finished);
+        assert_eq!(stale.processed_items,0);
+
+        let page1 = store.run_items_rebuild_page(&first[0].event,"worker-a",first[0].execution_generation).await?;
+        assert!(!page1.finished);
+        assert_eq!(page1.processed_items,100);
+
+        // Simulate process death after a committed page. Reclaim must advance
+        // both durable fences while resuming the same revision and cursor.
+        {
+            let client = adapter.client.lock().await;
+            client.execute(
+                &format!("UPDATE {} SET lease_until=(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint-1 WHERE event_id=$1::text::uuid", adapter.table("e002_outbox")),
+                &[&event_id],
+            ).await?;
+        }
+        let reclaimed = store.claim_jobs("tenant-a","worker-b",1,30_000).await?;
+        assert_eq!(reclaimed.len(),1);
+        assert!(reclaimed[0].execution_generation > first[0].execution_generation);
+        assert!(reclaimed[0].event.lease_token > first[0].event.lease_token);
+        let stale_worker = store.run_items_rebuild_page(&first[0].event,"worker-a",first[0].execution_generation).await?;
+        assert!(!stale_worker.finished);
+
+        loop {
+            let page = store.run_items_rebuild_page(&reclaimed[0].event,"worker-b",reclaimed[0].execution_generation).await?;
+            if page.finished {
+                assert_eq!(page.processed_items,250);
+                assert_eq!(page.published,Some(true));
+                break;
+            }
+            assert!(store.renew_job_lease(
+                &event_id,"tenant-a","worker-b",reclaimed[0].event.lease_token,
+                reclaimed[0].execution_generation,30_000,
+            ).await?);
+        }
+
+        let client = adapter.client.lock().await;
+        let projection: i64 = client.query_one(
+            &format!("SELECT COUNT(*) FROM {} WHERE tenant_id='tenant-a'", adapter.table("e002_v01_item_catalog_projection")),
+            &[],
+        ).await?.get(0);
+        let foreign_projection: i64 = client.query_one(
+            &format!("SELECT COUNT(*) FROM {} WHERE tenant_id='tenant-b'", adapter.table("e002_v01_item_catalog_projection")),
+            &[],
+        ).await?.get(0);
+        let active_revision: i64 = client.query_one(
+            &format!("SELECT active_revision FROM {} WHERE tenant_id='tenant-a'", adapter.table("e002_v01_item_catalog_state")),
+            &[],
+        ).await?.get(0);
+        let result_json: String = client.query_one(
+            &format!("SELECT result_json FROM {} WHERE tenant_id='tenant-a' AND job_id=$1::text::uuid", adapter.table("e002_worker_job_results")),
+            &[&job_id],
+        ).await?.get(0);
+        let result: Value = serde_json::from_str(&result_json)?;
+        let state: String = client.query_one(
+            &format!("SELECT state FROM {} WHERE tenant_id='tenant-a' AND job_id=$1::text::uuid", adapter.table("e002_jobs")),
+            &[&job_id],
+        ).await?.get(0);
+        let delivered: Option<i64> = client.query_one(
+            &format!("SELECT delivered_at FROM {} WHERE event_id=$1::text::uuid", adapter.table("e002_outbox")),
+            &[&event_id],
+        ).await?.get(0);
+        let audit_count: i64 = client.query_one(
+            &format!("SELECT COUNT(*) FROM {} WHERE request_id=$1", adapter.table("e002_audit")),
+            &[&format!("worker-{event_id}")],
+        ).await?.get(0);
+        assert_eq!(projection,250);
+        assert_eq!(foreign_projection,0);
+        assert_eq!(active_revision,1);
+        assert_eq!(result["processed_items"],250);
+        assert_eq!(result["published"],true);
+        assert_eq!(state,"completed");
+        assert!(delivered.is_some());
+        assert_eq!(audit_count,1);
+        Ok(())
+    }
+}
