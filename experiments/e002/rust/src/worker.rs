@@ -461,6 +461,22 @@ mod tests {
     }
 
     #[test]
+    fn active_execution_slot_resolves_and_unregisters_after_stop_ack() {
+        let registry = InMemoryExecutionRegistry::default();
+        let handle = Arc::new(TestHandle {
+            wait_calls: AtomicUsize::new(0),
+            terminate_after: 1,
+            stop_requested: AtomicUsize::new(0),
+        });
+        registry
+            .register("tenant-a".into(), "job-a".into(), 0, handle)
+            .unwrap();
+        assert!(registry.resolve("tenant-a", "job-a", 7).is_some());
+        ExecutionRegistry::unregister(&registry, "tenant-a", "job-a", 7);
+        assert!(registry.resolve("tenant-a", "job-a", 7).is_none());
+    }
+
+    #[test]
     fn execution_registry_rejects_duplicate_live_generation() {
         let registry = InMemoryExecutionRegistry::default();
         let handle = Arc::new(TestHandle {
