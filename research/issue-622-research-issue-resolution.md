@@ -33,3 +33,10 @@ This PR merges the trusted resolver and its behavioral tests first. The workflow
 
 
 Current-base follow-up: this resolver/test slice is rebased after Rust generation-fencing PR #621 merged. The task-acceptance workflow wiring remains the next staged change.
+
+
+## Stage 2 — workflow wiring
+
+The trusted resolver and behavioral tests merged in PR #627. This follow-up now loads that helper from the trusted base checkout in `.github/workflows/task-acceptance.yml` and removes the ambiguous `issue.pull_request` classification. The workflow contract test verifies the trusted-base path and guards against reintroducing the old check.
+
+After this PR merges, an integration smoke PR will use the exact `Research issue: #556` reference to prove the formerly rejected child issue is accepted without a workaround.
