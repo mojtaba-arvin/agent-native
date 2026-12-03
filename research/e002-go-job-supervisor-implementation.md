@@ -25,7 +25,7 @@ The accompanying PostgreSQL test covers first claim, live-lease exclusion, expir
 - Metrics and restart/crash recovery evidence.
 
 
-## Independent execution-generation fence — PR #617
+## Independent execution-generation fence — PR #619
 
 The Go storage API now persists `execution_generation` separately from the outbox `lease_token`, plus an `attempt_count`. Additive schema evolution keeps existing databases upgradeable. Every successful claim/reclaim increments both job counters in the same transaction that changes the job to running; the claimed event carries the generation.
 
