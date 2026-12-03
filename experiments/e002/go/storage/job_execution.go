@@ -202,7 +202,7 @@ func (adapter *PostgresAdapter) RunItemsRebuildPage(
 func (adapter *PostgresAdapter) ExecutionGenerationForCancellation(ctx context.Context, tenantID, jobID string, cancellationGeneration int64) (int64, bool, error) {
 	var executionGeneration int64
 	err := adapter.db.QueryRowContext(ctx, fmt.Sprintf(
-		"SELECT execution_generation FROM %s WHERE tenant_id=$1 AND job_id=$2 AND state='cancellation_requested' AND cancellation_generation=$3 AND execution_generation>0",
+		"SELECT execution_generation FROM %s WHERE tenant_id=$1 AND job_id=$2::text::uuid AND state='cancellation_requested' AND cancellation_generation=$3 AND execution_generation>0",
 		adapter.table("e002_jobs"),
 	), tenantID, jobID, cancellationGeneration).Scan(&executionGeneration)
 	if errors.Is(err, sql.ErrNoRows) {
