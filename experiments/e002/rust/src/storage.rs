@@ -2263,9 +2263,9 @@ impl V01PostgresStore {
         }
         let mut adapters = Vec::with_capacity(pool_size);
         for _ in 0..pool_size {
-            adapters.push(Arc::new(
-                PostgresAdapter::connect_with_schema(dsn, schema).await?,
-            ));
+            let adapter = PostgresAdapter::connect_with_schema(dsn, schema).await?;
+            adapter.ensure_job_execution_schema().await?;
+            adapters.push(Arc::new(adapter));
         }
         Ok(Self {
             adapters,
@@ -4853,5 +4853,183 @@ mod tests {
         );
         trace.flush().expect("write worker stop restart evidence");
         Ok(())
+    }
+}
+
+
+/// Progress returned by one bounded items.rebuild page transaction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RebuildPageOutcome {
+    pub processed_items: i64,
+    pub finished: bool,
+    pub published: Option<bool>,
+}
+
+impl PostgresAdapter {
+    async fn ensure_job_execution_schema(&self) -> StorageResult<()> {
+        let statements = [
+            format!("CREATE TABLE IF NOT EXISTS {} (tenant_id TEXT PRIMARY KEY, next_revision BIGINT NOT NULL DEFAULT 0 CHECK(next_revision >= 0), active_revision BIGINT NOT NULL DEFAULT 0 CHECK(active_revision >= 0))", self.table("e002_v01_item_catalog_state")),
+            format!("CREATE TABLE IF NOT EXISTS {} (tenant_id TEXT NOT NULL, job_id UUID NOT NULL, revision BIGINT NOT NULL CHECK(revision > 0), cursor UUID, processed_items BIGINT NOT NULL DEFAULT 0 CHECK(processed_items >= 0), state TEXT NOT NULL CHECK(state IN ('running','completed','failed','cancelled')), created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, PRIMARY KEY(tenant_id,job_id))", self.table("e002_v01_item_catalog_rebuild_runs")),
+            format!("CREATE TABLE IF NOT EXISTS {} (tenant_id TEXT NOT NULL, revision BIGINT NOT NULL, item_id UUID NOT NULL, name TEXT NOT NULL, name_key TEXT NOT NULL, source_created_at BIGINT NOT NULL, PRIMARY KEY(tenant_id,revision,item_id))", self.table("e002_v01_item_catalog_projection")),
+            format!("CREATE INDEX IF NOT EXISTS e002_v01_item_catalog_active_idx ON {} (tenant_id,revision,item_id)", self.table("e002_v01_item_catalog_projection")),
+            format!("CREATE TABLE IF NOT EXISTS {} (tenant_id TEXT NOT NULL, job_id UUID NOT NULL, result_json TEXT NOT NULL, created_at BIGINT NOT NULL, PRIMARY KEY(tenant_id,job_id))", self.table("e002_worker_job_results")),
+        ];
+        let client = self.client.lock().await;
+        for statement in statements {
+            client.batch_execute(&statement).await?;
+        }
+        Ok(())
+    }
+
+    /// Execute at most one 100-row page, with the job, event, lease and
+    /// execution-generation fence checked inside the same transaction.
+    pub async fn run_items_rebuild_page(
+        &self,
+        event: &OutboxEvent,
+        worker_id: &str,
+        execution_generation: i64,
+    ) -> StorageResult<RebuildPageOutcome> {
+        validate_text(worker_id, "worker_id")?;
+        if event.operation_id != "jobs.submit"
+            || event.payload.get("topic").and_then(Value::as_str) != Some("jobs.submit")
+            || event.payload.get("payload").and_then(|v| v.get("operation")).and_then(Value::as_str) != Some("items.rebuild")
+            || execution_generation < 1
+            || event.lease_token < 1
+        {
+            return Err(invalid("invalid_job_payload"));
+        }
+        let mut client = self.client.lock().await;
+        let tx = client.transaction().await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
+        let now: i64 = tx.query_one(
+            "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint", &[]
+        ).await?.get(0);
+        let fence = format!(
+            "SELECT 1 FROM {} o JOIN {} j ON j.job_id=o.job_id AND j.tenant_id=o.tenant_id WHERE o.event_id=$1::text::uuid AND o.job_id=$2::text::uuid AND o.tenant_id=$3 AND o.operation_id='jobs.submit' AND o.lease_owner=$4 AND o.lease_token=$5 AND o.lease_until>$6 AND o.delivered_at IS NULL AND j.state='running' AND j.execution_generation=$7 FOR UPDATE OF o,j",
+            self.table("e002_outbox"), self.table("e002_jobs")
+        );
+        if tx.query_opt(&fence, &[&event.event_id, &event.job_id, &event.tenant_id, &worker_id, &event.lease_token, &now, &execution_generation]).await?.is_none() {
+            tx.rollback().await?;
+            return Ok(RebuildPageOutcome { processed_items: 0, finished: false, published: None });
+        }
+        let state_table = self.table("e002_v01_item_catalog_state");
+        tx.execute(
+            &format!("INSERT INTO {state_table}(tenant_id,next_revision,active_revision) VALUES($1,0,0) ON CONFLICT(tenant_id) DO NOTHING"),
+            &[&event.tenant_id],
+        ).await?;
+        let runs = self.table("e002_v01_item_catalog_rebuild_runs");
+        let existing = tx.query_opt(
+            &format!("SELECT revision,cursor::text,processed_items FROM {runs} WHERE tenant_id=$1 AND job_id=$2::text::uuid FOR UPDATE"),
+            &[&event.tenant_id, &event.job_id],
+        ).await?;
+        let (revision, cursor, processed_before) = if let Some(row) = existing {
+            (row.get::<_,i64>(0), row.get::<_,Option<String>>(1), row.get::<_,i64>(2))
+        } else {
+            let revision: i64 = tx.query_one(
+                &format!("UPDATE {state_table} SET next_revision=next_revision+1 WHERE tenant_id=$1 RETURNING next_revision"),
+                &[&event.tenant_id],
+            ).await?.get(0);
+            tx.execute(
+                &format!("INSERT INTO {runs}(tenant_id,job_id,revision,cursor,processed_items,state,created_at,updated_at) VALUES($1,$2::text::uuid,$3,NULL,0,'running',$4,$4)"),
+                &[&event.tenant_id,&event.job_id,&revision,&now],
+            ).await?;
+            (revision, None, 0)
+        };
+        let items = self.table("e002_v01_items");
+        let rows = tx.query(
+            &format!("SELECT item_id::text,name,created_at FROM {items} WHERE tenant_id=$1 AND ($2::text IS NULL OR item_id>$2::text::uuid) ORDER BY item_id ASC LIMIT 100"),
+            &[&event.tenant_id, &cursor],
+        ).await?;
+        if !rows.is_empty() {
+            let projection = self.table("e002_v01_item_catalog_projection");
+            let mut last_id = None;
+            for row in &rows {
+                let item_id: String = row.get(0);
+                let name: String = row.get(1);
+                let created_at: i64 = row.get(2);
+                tx.execute(
+                    &format!("INSERT INTO {projection}(tenant_id,revision,item_id,name,name_key,source_created_at) VALUES($1,$2,$3::text::uuid,$4,lower(btrim($4) COLLATE \"C\"),$5) ON CONFLICT(tenant_id,revision,item_id) DO UPDATE SET name=EXCLUDED.name,name_key=EXCLUDED.name_key,source_created_at=EXCLUDED.source_created_at"),
+                    &[&event.tenant_id,&revision,&item_id,&name,&created_at],
+                ).await?;
+                last_id = Some(item_id);
+            }
+            let count = processed_before + rows.len() as i64;
+            tx.execute(
+                &format!("UPDATE {runs} SET cursor=$1::text::uuid,processed_items=$2,updated_at=$3 WHERE tenant_id=$4 AND job_id=$5::text::uuid AND revision=$6 AND state='running'"),
+                &[&last_id,&count,&now,&event.tenant_id,&event.job_id,&revision],
+            ).await?;
+            tx.commit().await?;
+            return Ok(RebuildPageOutcome { processed_items: count, finished: false, published: None });
+        }
+
+        // Empty page is the publication boundary. The pointer, stable result,
+        // terminal state, outbox delivery, and append-only audit commit together.
+        let active: i64 = tx.query_one(
+            &format!("UPDATE {state_table} SET active_revision=GREATEST(active_revision,$2) WHERE tenant_id=$1 RETURNING active_revision"),
+            &[&event.tenant_id,&revision],
+        ).await?.get(0);
+        let published = active == revision;
+        let result = json!({
+            "operation":"items.rebuild",
+            "status":"completed",
+            "revision":revision,
+            "processed_items":processed_before,
+            "published":published
+        });
+        let result_json = encode_json(&result)?;
+        let results = self.table("e002_worker_job_results");
+        tx.execute(
+            &format!("INSERT INTO {results}(tenant_id,job_id,result_json,created_at) VALUES($1,$2::text::uuid,$3,$4) ON CONFLICT(tenant_id,job_id) DO UPDATE SET result_json=EXCLUDED.result_json,created_at=EXCLUDED.created_at"),
+            &[&event.tenant_id,&event.job_id,&result_json,&now],
+        ).await?;
+        let updated = tx.execute(
+            &format!("UPDATE {} SET state='completed' WHERE job_id=$1::text::uuid AND tenant_id=$2 AND state='running' AND execution_generation=$3", self.table("e002_jobs")),
+            &[&event.job_id,&event.tenant_id,&execution_generation],
+        ).await?;
+        if updated != 1 {
+            tx.rollback().await?;
+            return Ok(RebuildPageOutcome { processed_items: processed_before, finished: false, published: None });
+        }
+        let delivered = tx.execute(
+            &format!("UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE event_id=$2::text::uuid AND tenant_id=$3 AND lease_owner=$4 AND lease_token=$5 AND lease_until>$1 AND delivered_at IS NULL", self.table("e002_outbox")),
+            &[&now,&event.event_id,&event.tenant_id,&worker_id,&event.lease_token],
+        ).await?;
+        if delivered != 1 {
+            tx.rollback().await?;
+            return Ok(RebuildPageOutcome { processed_items: processed_before, finished: false, published: None });
+        }
+        let audit_id = Uuid::new_v4().to_string();
+        tx.execute(
+            &format!("INSERT INTO {}(event_id,request_id,tenant_id,operation_id,decision,reason_code,outcome_json,created_at) VALUES($1::text::uuid,$2,$3,'jobs.submit','allow','JOB_COMPLETED',$4,$5)", self.table("e002_audit")),
+            &[&audit_id,&format!("worker-{}",event.event_id),&event.tenant_id,&result_json,&now],
+        ).await?;
+        tx.execute(
+            &format!("UPDATE {runs} SET state='completed',updated_at=$1 WHERE tenant_id=$2 AND job_id=$3::text::uuid AND revision=$4"),
+            &[&now,&event.tenant_id,&event.job_id,&revision],
+        ).await?;
+        tx.commit().await?;
+        Ok(RebuildPageOutcome { processed_items: processed_before, finished: true, published: Some(published) })
+    }
+
+    pub async fn current_cancellation_generation(
+        &self, tenant_id: &str, job_id: &str, requested_generation: i64,
+    ) -> StorageResult<bool> {
+        let sql = format!("SELECT state='cancellation_requested' AND cancellation_generation=$3 FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid", self.table("e002_jobs"));
+        let client = self.client.lock().await;
+        let row = client.query_opt(&sql,&[&tenant_id,&job_id,&requested_generation]).await?;
+        Ok(row.map(|value| value.get(0)).unwrap_or(false))
+    }
+}
+
+impl V01PostgresStore {
+    pub async fn run_items_rebuild_page(
+        &self, event: &OutboxEvent, worker_id: &str, execution_generation: i64,
+    ) -> StorageResult<RebuildPageOutcome> {
+        self.next_adapter().run_items_rebuild_page(event,worker_id,execution_generation).await
+    }
+    pub async fn current_cancellation_generation(
+        &self, tenant_id: &str, job_id: &str, requested_generation: i64,
+    ) -> StorageResult<bool> {
+        self.next_adapter().current_cancellation_generation(tenant_id,job_id,requested_generation).await
     }
 }
