@@ -1,7 +1,10 @@
 use std::{
     env,
     net::SocketAddr,
-    sync::Arc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -11,16 +14,19 @@ use agent_native_e002_rust::{
     handle_with_product,
     product::ProductConfig,
     storage::V01PostgresStore,
+    v01::{PrincipalResolver},
     v01_http::{self, V01HttpDependencies},
     v01_identity::HmacBearerPrincipalResolver,
     v01_product::{V01CapabilityAuthorizer, V01CommandHandler, V01RequestValidator},
+    job_execution::JobExecutionSupervisor,
+    worker::InMemoryExecutionRegistry,
     MAX_ACTIVE_WORK,
 };
 use hyper::{server::conn::http1, service::service_fn};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::{
     net::{TcpListener, TcpStream},
-    sync::{OwnedSemaphorePermit, Semaphore},
+    sync::{watch, OwnedSemaphorePermit, Semaphore},
     task::JoinSet,
     time::{sleep, timeout},
 };
@@ -84,8 +90,33 @@ async fn serve_connection(
     }
 }
 
+static SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+#[cfg(unix)]
+extern "C" {
+    fn signal(signal_number: i32, handler: usize) -> usize;
+}
+
+#[cfg(unix)]
+extern "C" fn handle_shutdown_signal(_: i32) {
+    SHUTDOWN_REQUESTED.store(true, Ordering::SeqCst);
+}
+
+#[cfg(unix)]
+fn install_shutdown_handlers() {
+    // The signal handler only sets a lock-free flag. Async work stays on Tokio.
+    unsafe {
+        let _ = signal(2, handle_shutdown_signal as usize);
+        let _ = signal(15, handle_shutdown_signal as usize);
+    }
+}
+
+#[cfg(not(unix))]
+fn install_shutdown_handlers() {}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    install_shutdown_handlers();
     // Validate the v0.1 identity signing key before opening the listening socket.
     // Missing or malformed credentials are deployment configuration failures,
     // never a reason to start an unauthenticated service.
@@ -105,12 +136,35 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         }
     };
     eprintln!("v0.1 PostgreSQL store connected");
+    // Worker identity is a signed capability token, never a free-form tenant
+    // or worker ID. Keep the sender alive for the lifetime of the service.
+    let worker_runtime = if let Ok(token) = env::var("AGENT_NATIVE_WORKER_BEARER_TOKEN") {
+        let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        let worker_resolver: Arc<dyn PrincipalResolver> = principal_resolver.clone();
+        let supervisor = JobExecutionSupervisor::new(
+            Arc::clone(&store),
+            worker_resolver,
+            Arc::new(InMemoryExecutionRegistry::default()),
+            token,
+        )?;
+        let worker_task = tokio::spawn(async move {
+            if supervisor.run(shutdown_rx).await.is_err() {
+                eprintln!("v0.1 job supervisor stopped during startup or authentication");
+            }
+        });
+        Some((shutdown_tx, worker_task))
+    } else {
+        eprintln!("v0.1 job supervisor disabled: worker bearer token is not configured");
+        None
+    };
     let cancellation_store = Arc::clone(&store);
-    tokio::spawn(async move {
+    let cancellation_task = tokio::spawn(async move {
         let consumer = format!("v01-cancellation-{}", std::process::id());
         let mut poll = tokio::time::interval(Duration::from_secs(1));
         loop {
+            if SHUTDOWN_REQUESTED.load(Ordering::SeqCst) { break; }
             poll.tick().await;
+            if SHUTDOWN_REQUESTED.load(Ordering::SeqCst) { break; }
             let now_millis = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
@@ -149,6 +203,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     loop {
         tokio::select! {
+            _ = sleep(Duration::from_millis(100)) => {
+                if SHUTDOWN_REQUESTED.load(Ordering::SeqCst) {
+                    break;
+                }
+            }
             accepted = listener.accept() => {
                 let (stream, _) = accepted?;
                 let Some(permit) = try_acquire_connection_slot(&connection_slots) else {
@@ -172,6 +231,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             }
         }
     }
+    // Stop admission first, then stop claims. The supervisor completes or
+    // rolls back its current bounded page and leaves unresolved jobs reclaimable.
+    if let Some((shutdown_tx, mut worker_task)) = worker_runtime {
+        let _ = shutdown_tx.send(true);
+        if timeout(Duration::from_secs(10), &mut worker_task).await.is_err() {
+            eprintln!("v0.1 worker drain timed out; unfinished jobs remain reclaimable");
+            worker_task.abort();
+            let _ = worker_task.await;
+        }
+    }
+    if timeout(Duration::from_secs(5), cancellation_task).await.is_err() {
+        eprintln!("v0.1 cancellation consumer drain timed out");
+    }
+    let drain = async {
+        while connections.join_next().await.is_some() {}
+    };
+    if timeout(Duration::from_secs(10), drain).await.is_err() {
+        connections.abort_all();
+        eprintln!("HTTP request drain timed out");
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]
