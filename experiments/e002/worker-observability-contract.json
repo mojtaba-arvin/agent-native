@@ -1,0 +1,57 @@
+{
+  "contract_version": 1,
+  "readiness": {
+    "signals": [
+      {"name": "process_liveness", "meaning": "event loop responsive; no database or worker claim"},
+      {"name": "http_readiness", "meaning": "listener and durable HTTP admission dependencies ready"},
+      {"name": "database_readiness", "meaning": "bounded PostgreSQL health query succeeds"},
+      {"name": "worker_readiness", "meaning": "worker enabled, database ready, and claim-loop progress is recent"}
+    ],
+    "empty_claim_is_progress": true,
+    "worker_degraded_must_not_disable_http_admission": true,
+    "unresolved_shutdown_work_is_non_terminal": true
+  },
+  "allowed_label_dimensions": {
+    "service": ["agent-native"],
+    "runtime_candidate": ["rust", "go"],
+    "operation_class": ["items.rebuild", "jobs.stop", "other"],
+    "outcome": ["success", "failure", "empty", "deferred", "reclaimed", "unresolved"],
+    "reason_class": ["none", "database", "lease_lost", "cancelled", "timeout", "unsupported_operation", "executor"]
+  },
+  "prohibited_label_dimensions": [
+    "tenant_id", "job_id", "request_id", "event_id", "worker_id",
+    "payload", "credential", "raw_error", "arbitrary_string"
+  ],
+  "metrics": [
+    {"name": "agent_native_worker_claim_total", "type": "counter", "labels": ["service", "runtime_candidate", "outcome", "reason_class"]},
+    {"name": "agent_native_worker_claim_loop_progress_timestamp_seconds", "type": "gauge", "labels": ["service", "runtime_candidate"]},
+    {"name": "agent_native_worker_queue_oldest_eligible_age_seconds", "type": "gauge", "labels": ["service", "runtime_candidate", "operation_class"]},
+    {"name": "agent_native_worker_active_executions", "type": "gauge", "labels": ["service", "runtime_candidate", "operation_class"]},
+    {"name": "agent_native_worker_lease_renewal_total", "type": "counter", "labels": ["service", "runtime_candidate", "outcome", "reason_class"]},
+    {"name": "agent_native_worker_lease_reclaim_total", "type": "counter", "labels": ["service", "runtime_candidate", "operation_class"]},
+    {"name": "agent_native_worker_fencing_rejection_total", "type": "counter", "labels": ["service", "runtime_candidate", "operation_class"]},
+    {"name": "agent_native_worker_execution_duration_seconds", "type": "histogram", "labels": ["service", "runtime_candidate", "operation_class", "outcome"]},
+    {"name": "agent_native_worker_retry_total", "type": "counter", "labels": ["service", "runtime_candidate", "operation_class", "reason_class"]},
+    {"name": "agent_native_worker_cancellation_total", "type": "counter", "labels": ["service", "runtime_candidate", "outcome", "reason_class"]},
+    {"name": "agent_native_worker_drain_duration_seconds", "type": "histogram", "labels": ["service", "runtime_candidate", "outcome"]},
+    {"name": "agent_native_worker_unresolved_handles", "type": "gauge", "labels": ["service", "runtime_candidate"]}
+  ],
+  "fixtures": [
+    "healthy_idle_vs_stalled_claim_loop",
+    "database_unavailable_vs_worker_disabled",
+    "claim_empty_error_renew_reclaim_fencing",
+    "execution_success_failure_retry_bounded_concurrency",
+    "cancellation_requested_confirmed_deferred",
+    "shutdown_drained_cancelled_unresolved"
+  ],
+  "privacy": {
+    "ordinary_logs_must_exclude": ["tenant_id", "job_id", "request_id", "payload", "credentials", "raw_error"],
+    "per_job_diagnostics": "access-controlled audit/evidence only"
+  },
+  "non_goals": [
+    "exactly_once_external_side_effects",
+    "capacity_or_performance_claims",
+    "runtime_selection",
+    "new_executable_job_operations"
+  ]
+}
