@@ -169,6 +169,7 @@ impl PostgresAdapter {
             fault_hook,
         };
         adapter.initialize().await?;
+        adapter.ensure_job_execution_schema().await?;
         let meta = adapter.metadata().await?;
         if meta.fsync != "on" || meta.synchronous_commit != "on" {
             return Err(invalid(format!(
