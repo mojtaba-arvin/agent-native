@@ -1,0 +1,219 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+
+	"agent-native-e002-go/storage"
+)
+
+const (
+	goWorkerClaimLimit = 4
+	goWorkerLease      = int64(30_000)
+	goWorkerPoll       = 500 * time.Millisecond
+)
+
+type runningGoExecution struct {
+	cancel       chan struct{}
+	done         chan struct{}
+	cancelOnce   sync.Once
+	store        *storage.PostgresAdapter
+	tenantID     string
+	jobID        string
+	workerID     string
+	executionGen int64
+}
+
+func (execution *runningGoExecution) requestStop(ctx context.Context, cancellationGeneration int64) bool {
+	current, err := execution.store.CurrentCancellationGeneration(
+		ctx, execution.tenantID, execution.jobID, cancellationGeneration, execution.executionGen,
+	)
+	if err != nil || !current {
+		return false
+	}
+	execution.cancelOnce.Do(func() { close(execution.cancel) })
+	return true
+}
+
+type goJobExecutionSupervisor struct {
+	store       *storage.PostgresAdapter
+	signingKey  []byte
+	bearerToken string
+	mu          sync.Mutex
+	active      map[string]*runningGoExecution
+	wg          sync.WaitGroup
+}
+
+func newGoJobExecutionSupervisor(store *storage.PostgresAdapter, signingKey []byte, bearerToken string) (*goJobExecutionSupervisor, error) {
+	if store == nil || len(signingKey) < 32 || bearerToken == "" {
+		return nil, fmt.Errorf("worker_configuration_invalid")
+	}
+	principal, err := verifyT16Bearer("Bearer "+bearerToken, signingKey, time.Now())
+	if err != nil {
+		return nil, fmt.Errorf("worker_authentication_failed")
+	}
+	if allowed, _ := authorizeT16(principal, "jobs.submit", "/jobs", time.Now()); !allowed {
+		return nil, fmt.Errorf("worker_jobs_submit_capability_required")
+	}
+	if allowed, _ := authorizeT16(principal, "jobs.stop", "/jobs", time.Now()); !allowed {
+		return nil, fmt.Errorf("worker_jobs_stop_capability_required")
+	}
+	return &goJobExecutionSupervisor{
+		store: store, signingKey: append([]byte(nil), signingKey...),
+		bearerToken: bearerToken, active: make(map[string]*runningGoExecution),
+	}, nil
+}
+
+func executionKey(tenantID, jobID string) string { return tenantID + "\x00" + jobID }
+
+func (supervisor *goJobExecutionSupervisor) register(execution *runningGoExecution) bool {
+	key := executionKey(execution.tenantID, execution.jobID)
+	supervisor.mu.Lock()
+	defer supervisor.mu.Unlock()
+	if _, exists := supervisor.active[key]; exists {
+		return false
+	}
+	supervisor.active[key] = execution
+	return true
+}
+
+func (supervisor *goJobExecutionSupervisor) unregister(execution *runningGoExecution) {
+	key := executionKey(execution.tenantID, execution.jobID)
+	supervisor.mu.Lock()
+	defer supervisor.mu.Unlock()
+	if supervisor.active[key] == execution {
+		delete(supervisor.active, key)
+	}
+}
+
+func (supervisor *goJobExecutionSupervisor) resolve(tenantID, jobID string) *runningGoExecution {
+	supervisor.mu.Lock()
+	defer supervisor.mu.Unlock()
+	return supervisor.active[executionKey(tenantID, jobID)]
+}
+
+func (supervisor *goJobExecutionSupervisor) run(ctx context.Context) error {
+	principal, err := verifyT16Bearer("Bearer "+supervisor.bearerToken, supervisor.signingKey, time.Now())
+	if err != nil {
+		return fmt.Errorf("worker_authentication_failed")
+	}
+	workerID, tenantID := principal.principalID, principal.tenantID
+	if workerID == "" || tenantID == "" {
+		return fmt.Errorf("worker_identity_missing")
+	}
+	ticker := time.NewTicker(goWorkerPoll)
+	defer ticker.Stop()
+
+	for {
+		if err := supervisor.processStopCommands(ctx, tenantID, workerID); err != nil && ctx.Err() == nil {
+			// Never log tenant IDs, job IDs, tokens, payloads, or raw database errors.
+			logWorkerFailure("stop_command_poll")
+		}
+		claimed, claimErr := supervisor.store.ClaimJobEvents(ctx, tenantID, workerID, goWorkerClaimLimit, goWorkerLease)
+		if claimErr != nil && ctx.Err() == nil {
+			logWorkerFailure("job_claim")
+		}
+		for _, event := range claimed {
+			supervisor.startClaimedJob(ctx, tenantID, workerID, event)
+		}
+		select {
+		case <-ctx.Done():
+			supervisor.wg.Wait()
+			return nil
+		case <-ticker.C:
+		}
+	}
+}
+
+func logWorkerFailure(stage string) { 
+	// Stable stage-only diagnostic; raw errors may contain DSNs or tenant data.
+	fmt.Printf("v0.1 Go worker operation failed: %s\n", stage)
+}
+
+func (supervisor *goJobExecutionSupervisor) startClaimedJob(ctx context.Context, tenantID, workerID string, event storage.OutboxEvent) {
+	execution := &runningGoExecution{
+		cancel: make(chan struct{}), done: make(chan struct{}), store: supervisor.store,
+		tenantID: tenantID, jobID: event.JobID, workerID: workerID,
+		executionGen: event.ExecutionGeneration,
+	}
+	if !supervisor.register(execution) {
+		return
+	}
+	supervisor.wg.Add(1)
+	go func() {
+		defer supervisor.wg.Done()
+		defer close(execution.done)
+		defer supervisor.unregister(execution)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-execution.cancel:
+				return
+			default:
+			}
+			page, err := supervisor.store.RunItemsRebuildPage(ctx, event, workerID, event.ExecutionGeneration)
+			if err != nil {
+				logWorkerFailure("items_rebuild_page")
+				return
+			}
+			if page.Finished {
+				return
+			}
+			renewed, err := supervisor.store.RenewJobLease(
+				ctx, event.EventID, tenantID, workerID, event.LeaseToken, event.ExecutionGeneration, goWorkerLease,
+			)
+			if err != nil || !renewed {
+				logWorkerFailure("job_lease_renewal")
+				return
+			}
+		}
+	}()
+}
+
+func (supervisor *goJobExecutionSupervisor) processStopCommands(ctx context.Context, tenantID, workerID string) error {
+	now := time.Now().UnixMilli()
+	commands, err := supervisor.store.ClaimStopCommands(ctx, tenantID, workerID, 16, goWorkerLease, now)
+	if err != nil { return err }
+	for _, command := range commands {
+		execution := supervisor.resolve(command.TenantID, command.JobID)
+		if execution == nil || !execution.requestStop(ctx, command.CancellationGeneration) {
+			// An absent or stale handle is not proof of termination. Leave the
+			// command leased only until expiry so another worker can retry.
+			continue
+		}
+		renewTicker := time.NewTicker(time.Duration(goWorkerLease/3) * time.Millisecond)
+		terminated := false
+		leaseValid := true
+		for !terminated && leaseValid {
+			select {
+			case <-ctx.Done():
+				leaseValid = false
+			case <-execution.done:
+				terminated = true
+			case <-renewTicker.C:
+				renewed, renewErr := supervisor.store.RenewStopCommandLease(
+					ctx, command.EventID, tenantID, workerID, command.LeaseToken, goWorkerLease, time.Now().UnixMilli(),
+				)
+				leaseValid = renewErr == nil && renewed
+			}
+		}
+		renewTicker.Stop()
+		if !terminated || !leaseValid || ctx.Err() != nil {
+			continue
+		}
+		ackID, idErr := newV01RequestID()
+		if idErr != nil { continue }
+		_, ackErr := supervisor.store.AcknowledgeStop(ctx, storage.StopAcknowledgement{
+			AcknowledgementID: ackID, EventID: command.EventID, TenantID: tenantID,
+			JobID: command.JobID, CancellationGeneration: command.CancellationGeneration,
+			WorkerID: workerID, LeaseToken: command.LeaseToken,
+			Outcome: map[string]any{"status":"cancelled","execution_generation":execution.executionGen},
+			Now: time.Now().UnixMilli(),
+		})
+		if ackErr != nil { logWorkerFailure("stop_acknowledgement") }
+	}
+	return nil
+}
