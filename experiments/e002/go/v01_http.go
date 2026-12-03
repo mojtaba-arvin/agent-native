@@ -50,7 +50,11 @@ func newV01ServiceFromEnv() (*v01Service, error) {
 	if dsn == "" {
 		return nil, errors.New("AGENT_NATIVE_E002_POSTGRES_DSN is required for v0.1")
 	}
-	store, err := storage.NewPostgresAdapter(context.Background(), dsn)
+	schema := os.Getenv("AGENT_NATIVE_E002_POSTGRES_SCHEMA")
+	if schema == "" {
+		schema = "e002_go"
+	}
+	store, err := storage.NewPostgresAdapter(context.Background(), dsn, storage.WithSchema(schema))
 	if err != nil {
 		return nil, fmt.Errorf("initialize v0.1 PostgreSQL store: %w", err)
 	}
