@@ -1,0 +1,90 @@
+"""Regression tests for the shared Rust/Go worker observability contract."""
+
+import json
+from pathlib import Path
+import unittest
+
+
+CONTRACT_PATH = Path(__file__).with_name("worker-observability-contract.json")
+
+
+class WorkerObservabilityContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.contract = json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
+
+    def test_contract_version_and_readiness_signals_are_explicit(self):
+        self.assertEqual(self.contract["contract_version"], 1)
+        signals = {item["name"] for item in self.contract["readiness"]["signals"]}
+        self.assertEqual(
+            signals,
+            {
+                "process_liveness",
+                "http_readiness",
+                "database_readiness",
+                "worker_readiness",
+            },
+        )
+        self.assertTrue(self.contract["readiness"]["empty_claim_is_progress"])
+        self.assertTrue(
+            self.contract["readiness"]["worker_degraded_must_not_disable_http_admission"]
+        )
+        self.assertTrue(self.contract["readiness"]["unresolved_shutdown_work_is_non_terminal"])
+
+    def test_metric_names_are_unique_and_labels_are_allowlisted(self):
+        allowed = set(self.contract["allowed_label_dimensions"])
+        metrics = self.contract["metrics"]
+        names = [metric["name"] for metric in metrics]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertTrue(metrics)
+        for metric in metrics:
+            self.assertTrue(metric["name"].startswith("agent_native_"))
+            self.assertIn(metric["type"], {"counter", "gauge", "histogram"})
+            self.assertTrue(set(metric["labels"]).issubset(allowed))
+
+    def test_prohibited_high_cardinality_labels_never_appear(self):
+        prohibited = set(self.contract["prohibited_label_dimensions"])
+        for metric in self.contract["metrics"]:
+            self.assertTrue(prohibited.isdisjoint(metric["labels"]), metric["name"])
+
+    def test_each_readiness_signal_has_a_separate_metric(self):
+        metric_names = {metric["name"] for metric in self.contract["metrics"]}
+        self.assertTrue(
+            {
+                "agent_native_process_liveness",
+                "agent_native_http_readiness",
+                "agent_native_database_readiness",
+                "agent_native_worker_readiness",
+            }.issubset(metric_names)
+        )
+
+    def test_lifecycle_fixtures_cover_failure_and_shutdown_boundaries(self):
+        fixtures = set(self.contract["fixtures"])
+        self.assertEqual(
+            fixtures,
+            {
+                "healthy_idle_vs_stalled_claim_loop",
+                "database_unavailable_vs_worker_disabled",
+                "claim_empty_error_renew_reclaim_fencing",
+                "execution_success_failure_retry_bounded_concurrency",
+                "cancellation_requested_confirmed_deferred",
+                "shutdown_drained_cancelled_unresolved",
+            },
+        )
+
+    def test_privacy_boundary_excludes_identifiers_and_secrets_from_logs(self):
+        excluded = set(self.contract["privacy"]["ordinary_logs_must_exclude"])
+        self.assertTrue(
+            {
+                "tenant_id",
+                "job_id",
+                "request_id",
+                "payload",
+                "credentials",
+                "raw_error",
+            }.issubset(excluded)
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
