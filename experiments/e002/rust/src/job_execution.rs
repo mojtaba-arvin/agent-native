@@ -138,7 +138,7 @@ impl JobExecutionSupervisor {
                 Err(_error) => eprintln!("v0.1 job claim failed"),
             }
 
-            while let Some(Some(_)) = tasks.try_join_next() {}
+            while let Some(result) = tasks.try_join_next() { if result.is_err() { eprintln!("v0.1 worker task join failed"); } }
             tokio::select! {
                 _ = sleep(POLL_INTERVAL) => {},
                 changed = shutdown.changed() => {
