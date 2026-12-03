@@ -168,6 +168,19 @@ impl JobExecutionSupervisor {
             // return. Unfinished jobs remain non-terminal and are reclaimed
             // after their leases expire on the next process start.
             while tasks.join_next().await.is_some() {}
+            // A cancellation may have committed just before shutdown. The
+            // completed task keeps its handle registered until this final
+            // authenticated acknowledgement pass.
+            for _ in 0..MAX_ACTIVE_EXECUTIONS {
+                match stop_adapter.poll_once(&self.authorization).await {
+                    Ok(true) => {}
+                    Ok(false) => break,
+                    Err(_error) => {
+                        eprintln!("v0.1 worker final stop acknowledgement failed");
+                        break;
+                    }
+                }
+            }
         }
         Ok(())
     }
