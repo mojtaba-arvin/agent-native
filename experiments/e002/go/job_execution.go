@@ -11,6 +11,7 @@ import (
 
 const (
 	goWorkerClaimLimit = 4
+	goWorkerMaxActive  = 16
 	goWorkerLease      = int64(30_000)
 	goWorkerPoll       = 500 * time.Millisecond
 )
@@ -94,6 +95,12 @@ func (supervisor *goJobExecutionSupervisor) resolve(tenantID, jobID string) *run
 	return supervisor.active[executionKey(tenantID, jobID)]
 }
 
+func (supervisor *goJobExecutionSupervisor) activeCount() int {
+	supervisor.mu.Lock()
+	defer supervisor.mu.Unlock()
+	return len(supervisor.active)
+}
+
 func (supervisor *goJobExecutionSupervisor) run(ctx context.Context) error {
 	principal, err := verifyT16Bearer("Bearer "+supervisor.bearerToken, supervisor.signingKey, time.Now())
 	if err != nil {
@@ -111,12 +118,17 @@ func (supervisor *goJobExecutionSupervisor) run(ctx context.Context) error {
 			// Never log tenant IDs, job IDs, tokens, payloads, or raw database errors.
 			logWorkerFailure("stop_command_poll")
 		}
-		claimed, claimErr := supervisor.store.ClaimJobEvents(ctx, tenantID, workerID, goWorkerClaimLimit, goWorkerLease)
-		if claimErr != nil && ctx.Err() == nil {
-			logWorkerFailure("job_claim")
-		}
-		for _, event := range claimed {
-			supervisor.startClaimedJob(ctx, tenantID, workerID, event)
+		available := goWorkerMaxActive - supervisor.activeCount()
+		if available > 0 {
+			claimLimit := goWorkerClaimLimit
+			if available < claimLimit { claimLimit = available }
+			claimed, claimErr := supervisor.store.ClaimJobEvents(ctx, tenantID, workerID, claimLimit, goWorkerLease)
+			if claimErr != nil && ctx.Err() == nil {
+				logWorkerFailure("job_claim")
+			}
+			for _, event := range claimed {
+				supervisor.startClaimedJob(ctx, tenantID, workerID, event)
+			}
 		}
 		select {
 		case <-ctx.Done():
