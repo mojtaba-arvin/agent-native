@@ -3318,6 +3318,11 @@ mod tests {
         assert_eq!(reclaimed.len(), 1);
         assert!(reclaimed[0].event.lease_token > first[0].event.lease_token);
         assert!(reclaimed[0].execution_generation > first[0].execution_generation);
+        let attempts: i64 = adapter.client.lock().await.query_one(
+            &format!("SELECT attempt_count FROM {} WHERE job_id=$1::text::uuid", adapter.table("e002_jobs")),
+            &[&job_id],
+        ).await?.get(0);
+        assert_eq!(attempts, 2);
         assert!(
             !adapter
                 .renew_job_lease(&event_id, "tenant-a", "worker-b", reclaimed[0].event.lease_token, first[0].execution_generation, 300)
