@@ -290,6 +290,8 @@ jobs:
         env:
           # Public test-only key; production deployments must supply their own secret.
           AGENT_NATIVE_TOKEN_HMAC_KEY_HEX: "3031323334353637383961626364656630313233343536373839616263646566"
+          E002_LIFECYCLE_EVIDENCE_DIR: ${{ runner.temp }}/e002-lifecycle-evidence
+          E002_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           go mod tidy
           go test ./...
@@ -343,6 +345,7 @@ jobs:
           python -m pip install "psycopg[binary]==3.2.9"
           python -m unittest discover -s experiments/e002 -p "test_postgres_reference_adapter.py" -v
           python -m unittest discover -s experiments/e002 -p "test_cross_engine_trace_parity.py" -v
+          python experiments/e002/test_supervisor_lifecycle_parity.py --directory "$RUNNER_TEMP/e002-lifecycle-evidence" --source-sha "$E002_SOURCE_SHA"
           PYTHONPATH="src:experiments/e002${PYTHONPATH:+:$PYTHONPATH}" python -m unittest tests.test_production_core_postgres -v
       - name: Finalize E-002 lifecycle evidence manifest
         if: always()
@@ -355,7 +358,7 @@ jobs:
             --run-id "$GITHUB_RUN_ID" \
             --workflow "$GITHUB_WORKFLOW" \
             --event-name "$GITHUB_EVENT_NAME" \
-            --test-command "cargo test --locked; python -m unittest discover -s experiments/e002 -p test_postgres_reference_adapter.py; python -m unittest discover -s experiments/e002 -p test_cross_engine_trace_parity.py; python -m unittest tests.test_production_core_postgres" \
+            --test-command "go test ./...; cargo test --locked; python -m unittest discover -s experiments/e002 -p test_postgres_reference_adapter.py; python -m unittest discover -s experiments/e002 -p test_cross_engine_trace_parity.py; python experiments/e002/test_supervisor_lifecycle_parity.py; python -m unittest tests.test_production_core_postgres" \
             --require-test v01_postgres_reservation_replay_conflict_and_job_effect_are_atomic \
             --require-test v01_postgres_rolls_back_reservation_job_outbox_idempotency_and_audit_at_each_fault \
             --require-test v01_postgres_crash_after_commit_replays_without_reexecuting_handler \
@@ -364,6 +367,7 @@ jobs:
             --require-test v01_cancellation_consumer_crash_before_ack_rolls_back_and_retries_after_restart \
             --require-test v01_worker_stop_ack_is_tenant_scoped_atomic_and_idempotent \
             --require-test v01_worker_stop_ack_rejects_stale_tenant_and_job_without_mutation \
+            --require-test go_supervisor_postgres_lifecycle \
             --require-test v01_worker_stop_ack_crash_rolls_back_and_retries_after_lease_expiry \
             --require-test reference.test_atomic_admission_and_engine_durability_metadata \
             --require-test reference.test_failure_after_each_precommit_write_rolls_back_all_records \
