@@ -43,7 +43,7 @@ PORT = 8080
 CONCURRENCY = 32
 REQUEST_COUNT = 5000
 SEED = "gate5-rust-attempt1-20261203"
-SCHEMA_RE = re.compile(r"[a-z][a-z0-9_]{0,62}\\Z")
+SCHEMA_RE = re.compile(r"[a-z][a-z0-9_]{0,62}\Z")
 _thread_local = threading.local()
 
 
@@ -366,7 +366,7 @@ def schedule_request(
 
 
 def count_rows(dsn: str, schema: str, table: str, where: str = "", params: tuple = ()) -> int:
-    if not SCHEMA_RE.fullmatch(schema) or not re.fullmatch(r"[a-z][a-z0-9_]{0,62}\\Z", table):
+    if not SCHEMA_RE.fullmatch(schema) or not re.fullmatch(r"[a-z][a-z0-9_]{0,62}\Z", table):
         raise ValueError("invalid_count_query_identifier")
     statement = f'SELECT COUNT(*) AS count FROM "{schema}"."{table}"'
     if where:
