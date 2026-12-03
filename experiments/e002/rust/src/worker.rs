@@ -526,6 +526,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stop_command_never_falls_back_to_a_different_execution_generation() {
+        let store = Arc::new(TestStore::new(vec![stop_event()]));
+        let registry = Arc::new(InMemoryExecutionRegistry::default());
+        let stale_handle = Arc::new(TestHandle {
+            wait_calls: AtomicUsize::new(0),
+            terminate_after: 1,
+            stop_requested: AtomicUsize::new(0),
+        });
+        // The durable cancellation belongs to execution generation 1, but only
+        // generation 2 is registered. A tenant/job-only or generation-zero
+        // fallback would incorrectly stop and acknowledge this stale handle.
+        registry.register(
+            "tenant-a".to_owned(),
+            "00000000-0000-4000-8000-000000000003".to_owned(),
+            2,
+            stale_handle.clone(),
+        ).unwrap();
+
+        let report = adapter(store.clone(), registry).poll_once("Bearer worker-token").await.unwrap();
+        assert_eq!(report, WorkerPollReport { claimed: 1, acknowledged: 0, deferred: 1 });
+        assert_eq!(stale_handle.stop_requested.load(Ordering::SeqCst), 0);
+        assert!(store.acknowledgements.lock().await.is_empty());
+    }
+
+    #[tokio::test]
     async fn worker_renews_fenced_lease_while_waiting_for_real_termination() {
         let store=Arc::new(TestStore::new(vec![stop_event()]));
         let registry=Arc::new(InMemoryExecutionRegistry::default());
