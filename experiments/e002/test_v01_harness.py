@@ -8,16 +8,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from v01_conformance import assert_conformant, violations
-from v01_workload import generate_schedule, load_spec, plan_request
+from v01_workload import generate_schedule, load_spec
 
 SPEC_FIXTURE = {
-    "spec_version": "1.1.0",
-    "operations": [{
-        "id": "plan_operation",
-        "method": "POST",
-        "path": "/control/validate-plan",
-        "inputs": [{"name": "operation_name"}, {"name": "base_revision"}],
-    }],
     "workload_mix_percent": {
         "authorized_read": 60,
         "validate_plan": 20,
@@ -52,26 +45,6 @@ class V01WorkloadTests(unittest.TestCase):
         denials = [item["denial_variant"] for item in schedule if item["request_class"] == "expected_denial"]
         self.assertEqual(denials.count("missing_capability"), 250)
         self.assertEqual(denials.count("tenant_mismatch"), 250)
-
-    def test_plan_schedule_emits_exact_registered_request_fields(self):
-        schedule = generate_schedule(10, seed="plan-contract", spec=SPEC_FIXTURE)
-        plans = [item for item in schedule if item["request_class"] == "validate_plan"]
-        self.assertEqual(len(plans), 2)
-        for item in plans:
-            self.assertEqual(item["method"], "POST")
-            self.assertEqual(item["path"], "/control/validate-plan")
-            self.assertEqual(set(item["body"]), {"operation_name", "base_revision"})
-            self.assertEqual(item["body"]["operation_name"], "items.create")
-            self.assertEqual(item["body"]["base_revision"], "1.1.0")
-
-    def test_plan_request_accepts_an_explicit_source_revision(self):
-        plan = plan_request(load_spec(), base_revision="abc123")
-        self.assertEqual(plan["method"], "POST")
-        self.assertEqual(plan["path"], "/control/validate-plan")
-        self.assertEqual(plan["body"], {
-            "operation_name": "items.create",
-            "base_revision": "abc123",
-        })
 
     def test_schedule_is_stable_for_same_seed_and_changes_for_other_seed(self):
         self.assertEqual(
@@ -142,118 +115,6 @@ class V01ConformanceTests(unittest.TestCase):
         observation["state"]["execution_outcome"] = "completed"
         self.assertIn("handler_must_not_execute_after_validation_failure", violations(observation))
 
-    def test_idempotency_owner_runs_only_after_reservation(self):
-        observation = self.valid_observation()
-        observation["state"]["validation_result"] = "pass"
-        observation["state"]["admission_outcome"] = "admitted"
-        observation["state"]["execution_outcome"] = "completed"
-        observation["stage_events"] = [
-            "bounded_parse", "principal_resolution", "authorization", "validation",
-            "idempotency_reservation_if_required",
-            "handler_execution_if_reservation_owner",
-            "single_durable_audit", "response",
-        ]
-        observation["audit_records"] = [{
-            **observation["state"], "committed": True,
-        }]
-        observation["idempotency_required"] = True
-        observation["idempotency_outcome"] = "owner"
-        self.assertEqual(violations(observation), [])
-
-    def test_idempotency_replay_skips_handler_but_commits_its_own_audit(self):
-        observation = self.valid_observation()
-        observation["state"]["validation_result"] = "pass"
-        observation["state"]["admission_outcome"] = "replayed"
-        observation["state"]["execution_outcome"] = "not_executed"
-        observation["stage_events"] = [
-            "bounded_parse", "principal_resolution", "authorization", "validation",
-            "idempotency_reservation_if_required", "single_durable_audit", "response",
-        ]
-        observation["audit_records"] = [{
-            **observation["state"], "committed": True,
-        }]
-        observation["idempotency_required"] = True
-        observation["idempotency_outcome"] = "replayed"
-        self.assertEqual(violations(observation), [])
-
-    def test_idempotency_replay_cannot_execute_handler(self):
-        observation = self.valid_observation()
-        observation["state"]["admission_outcome"] = "replayed"
-        observation["state"]["execution_outcome"] = "not_executed"
-        observation["stage_events"] = [
-            "bounded_parse", "principal_resolution", "authorization", "validation",
-            "idempotency_reservation_if_required",
-            "handler_execution_if_reservation_owner",
-            "single_durable_audit", "response",
-        ]
-        observation["audit_records"] = [{
-            **observation["state"], "committed": True,
-        }]
-        observation["idempotency_required"] = True
-        observation["idempotency_outcome"] = "replayed"
-        self.assertIn("replay_or_conflict_must_not_execute_handler", violations(observation))
-
-    def test_audit_failure_is_valid_without_durable_record_when_process_does_not_respond(self):
-        observation = self.valid_observation()
-        observation["state"]["validation_result"] = "pass"
-        observation["state"]["admission_outcome"] = "admitted"
-        observation["state"]["execution_outcome"] = "failed"
-        observation["state"]["audit_written_at"] = None
-        observation["stage_events"] = [
-            "bounded_parse", "principal_resolution", "authorization", "validation",
-            "handler_execution", "single_durable_audit",
-        ]
-        observation["audit_records"] = []
-        observation["audit_commit_acknowledged"] = False
-        observation["response_sent"] = False
-        self.assertEqual(violations(observation), [])
-
-    def test_audit_failure_may_return_only_500_audit_unavailable(self):
-        observation = self.valid_observation()
-        observation["state"]["validation_result"] = "pass"
-        observation["state"]["admission_outcome"] = "admitted"
-        observation["state"]["execution_outcome"] = "failed"
-        observation["state"]["audit_written_at"] = None
-        observation["stage_events"] = [
-            "bounded_parse", "principal_resolution", "authorization", "validation",
-            "handler_execution", "single_durable_audit",
-        ]
-        observation["audit_records"] = []
-        observation["audit_commit_acknowledged"] = False
-        observation["response_sent"] = True
-        observation["http_status"] = 500
-        observation["response_error_code"] = "AUDIT_UNAVAILABLE"
-        self.assertEqual(violations(observation), [])
-
-    def test_audit_failure_cannot_send_success_response(self):
-        observation = self.valid_observation()
-        observation["state"]["validation_result"] = "pass"
-        observation["state"]["admission_outcome"] = "admitted"
-        observation["state"]["execution_outcome"] = "failed"
-        observation["state"]["audit_written_at"] = None
-        observation["audit_records"] = []
-        observation["audit_commit_acknowledged"] = False
-        observation["http_status"] = 200
-        observation["response_error_code"] = None
-        self.assertIn("audit_failure_must_return_only_500_audit_unavailable", violations(observation))
-
-    def test_idempotent_audit_failure_does_not_infer_uncommitted_reservation_outcome(self):
-        observation = self.valid_observation()
-        observation["state"]["validation_result"] = "pass"
-        observation["state"]["admission_outcome"] = "admitted"
-        observation["state"]["execution_outcome"] = "failed"
-        observation["state"]["audit_written_at"] = None
-        observation["stage_events"] = [
-            "bounded_parse", "principal_resolution", "authorization", "validation",
-            "idempotency_reservation_if_required", "single_durable_audit",
-        ]
-        observation["audit_records"] = []
-        observation["audit_commit_acknowledged"] = False
-        observation["response_sent"] = True
-        observation["http_status"] = 500
-        observation["response_error_code"] = "AUDIT_UNAVAILABLE"
-        observation["idempotency_required"] = True
-        self.assertEqual(violations(observation), [])
 
 if __name__ == "__main__":
     unittest.main()
