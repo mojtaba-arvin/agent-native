@@ -27,3 +27,16 @@ The companion storage test covers a 250-row source set, 100-row page boundaries,
 ## Evidence boundary
 
 This implementation is one runtime's execution host, not a production runtime selection or an exactly-once external side-effect guarantee. Exact-head PostgreSQL and container CI are required before #565 can close. Cross-runtime health/lifecycle metrics remain in #566.
+
+
+## Exact-generation registry correction (2026-12-03)
+
+The live handle registry is keyed by the exact tuple `(tenant_id, job_id, execution_generation)`. A stop outbox command carries the cancellation generation, which is a separate monotonic value and must not be used as the registry key.
+
+For each stop command, the supervisor resolves the current execution generation from PostgreSQL using tenant, job, pending cancellation state, and the command's cancellation generation. It then resolves only that exact in-memory handle, rechecks the durable cancellation/execution-generation fence, waits for the execution goroutine to terminate, commits the durable acknowledgement while the stop-command lease remains valid, and unregisters only the same execution-generation key.
+
+A missing, stale, or mismatched generation is deferred. It is never treated as proof of termination and never produces an acknowledgement.
+
+Deterministic tests cover distinct generation keys, generation-zero rejection, stale lookup, duplicate registration, and exact unregister. PostgreSQL integration coverage verifies that a cancellation generation resolves only its current execution generation.
+
+This correction closes only the registry-identity gap. #565 remains open until exact-source Go and Rust observations cover successful execution, cancellation/join/ack ordering, lease reclaim, crash/restart, shutdown/drain, and equivalent health/readiness/lifecycle metrics. No capacity score or runtime-selection claim is made.
