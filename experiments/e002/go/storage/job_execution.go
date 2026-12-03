@@ -199,6 +199,18 @@ func (adapter *PostgresAdapter) RunItemsRebuildPage(
 	return RebuildPageOutcome{ProcessedItems:processed,Finished:true,Published:&published}, nil
 }
 
+func (adapter *PostgresAdapter) ExecutionGenerationForCancellation(ctx context.Context, tenantID, jobID string, cancellationGeneration int64) (int64, bool, error) {
+	var executionGeneration int64
+	err := adapter.db.QueryRowContext(ctx, fmt.Sprintf(
+		"SELECT execution_generation FROM %s WHERE tenant_id=$1 AND job_id=$2::text::uuid AND state='cancellation_requested' AND cancellation_generation=$3 AND execution_generation>0",
+		adapter.table("e002_jobs"),
+	), tenantID, jobID, cancellationGeneration).Scan(&executionGeneration)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	return executionGeneration, err == nil, err
+}
+
 func (adapter *PostgresAdapter) CurrentCancellationGeneration(ctx context.Context, tenantID, jobID string, generation, executionGeneration int64) (bool, error) {
 	var current bool
 	err := adapter.db.QueryRowContext(ctx, fmt.Sprintf("SELECT state='cancellation_requested' AND cancellation_generation=$3 AND execution_generation=$4 FROM %s WHERE tenant_id=$1 AND job_id=$2", adapter.table("e002_jobs")), tenantID, jobID, generation, executionGeneration).Scan(&current)

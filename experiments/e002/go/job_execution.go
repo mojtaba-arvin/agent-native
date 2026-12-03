@@ -67,10 +67,15 @@ func newGoJobExecutionSupervisor(store *storage.PostgresAdapter, signingKey []by
 	}, nil
 }
 
-func executionKey(tenantID, jobID string) string { return tenantID + "\x00" + jobID }
+func executionKey(tenantID, jobID string, executionGeneration int64) string {
+	return fmt.Sprintf("%s\x00%s\x00%d", tenantID, jobID, executionGeneration)
+}
 
 func (supervisor *goJobExecutionSupervisor) register(execution *runningGoExecution) bool {
-	key := executionKey(execution.tenantID, execution.jobID)
+	if execution == nil || execution.executionGen < 1 {
+		return false
+	}
+	key := executionKey(execution.tenantID, execution.jobID, execution.executionGen)
 	supervisor.mu.Lock()
 	defer supervisor.mu.Unlock()
 	if _, exists := supervisor.active[key]; exists {
@@ -81,7 +86,10 @@ func (supervisor *goJobExecutionSupervisor) register(execution *runningGoExecuti
 }
 
 func (supervisor *goJobExecutionSupervisor) unregister(execution *runningGoExecution) {
-	key := executionKey(execution.tenantID, execution.jobID)
+	if execution == nil {
+		return
+	}
+	key := executionKey(execution.tenantID, execution.jobID, execution.executionGen)
 	supervisor.mu.Lock()
 	defer supervisor.mu.Unlock()
 	if supervisor.active[key] == execution {
@@ -89,10 +97,10 @@ func (supervisor *goJobExecutionSupervisor) unregister(execution *runningGoExecu
 	}
 }
 
-func (supervisor *goJobExecutionSupervisor) resolve(tenantID, jobID string) *runningGoExecution {
+func (supervisor *goJobExecutionSupervisor) resolve(tenantID, jobID string, executionGeneration int64) *runningGoExecution {
 	supervisor.mu.Lock()
 	defer supervisor.mu.Unlock()
-	return supervisor.active[executionKey(tenantID, jobID)]
+	return supervisor.active[executionKey(tenantID, jobID, executionGeneration)]
 }
 
 func (supervisor *goJobExecutionSupervisor) activeCount() int {
@@ -197,7 +205,17 @@ func (supervisor *goJobExecutionSupervisor) processStopCommands(ctx context.Cont
 	commands, err := supervisor.store.ClaimStopCommands(ctx, tenantID, workerID, 16, goWorkerLease, now)
 	if err != nil { return err }
 	for _, command := range commands {
-		execution := supervisor.resolve(command.TenantID, command.JobID)
+		executionGeneration, current, generationErr := supervisor.store.ExecutionGenerationForCancellation(
+			ctx, command.TenantID, command.JobID, command.CancellationGeneration,
+		)
+		if generationErr != nil {
+			logWorkerFailure("stop_execution_generation_lookup")
+			continue
+		}
+		if !current {
+			continue
+		}
+		execution := supervisor.resolve(command.TenantID, command.JobID, executionGeneration)
 		if execution == nil || !execution.requestStop(ctx, command.CancellationGeneration) {
 			// An absent or stale handle is not proof of termination. Leave the
 			// command leased only until expiry so another worker can retry.
