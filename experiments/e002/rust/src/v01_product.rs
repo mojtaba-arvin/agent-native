@@ -180,7 +180,7 @@ impl RequestHandler for V01CommandHandler {
     ) -> Result<HandlerResult, &'static str> {
         match route {
             "/items" => Self::item_creation(principal, idempotency_key, input),
-            "/items/rebuild" => Self::admission(principal, idempotency_key, "jobs.submit", input),
+            "/items/rebuild" => Self::admission(principal, idempotency_key, "jobs.submit", json!({"operation":"items.rebuild"})),
             "/jobs/{id}/cancel" => {
                 let target_job_id = path_parameters.get("id").ok_or("job_id_required")?;
                 Ok(HandlerResult {
