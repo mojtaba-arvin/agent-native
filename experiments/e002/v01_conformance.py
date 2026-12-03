@@ -5,6 +5,16 @@ The harness consumes observations; it never implements candidate behavior.
 from __future__ import annotations
 
 from typing import Any
+import uuid
+
+
+def _is_uuid(value: str) -> bool:
+    try:
+        parsed = uuid.UUID(value)
+    except (ValueError, TypeError, AttributeError):
+        return False
+    return str(parsed) == value.lower() and parsed.int != 0
+
 
 STAGE_ORDER = (
     "bounded_parse",
@@ -190,5 +200,79 @@ def violations(observation: dict[str, Any]) -> list[str]:
 
 def assert_conformant(observation: dict[str, Any]) -> None:
     errors = violations(observation)
+    if errors:
+        raise AssertionError(";".join(errors))
+
+
+def black_box_violations(observation: dict[str, Any]) -> list[str]:
+    """Validate externally observable HTTP/audit evidence without inventing internal stages."""
+    errors: list[str] = []
+    request_id = observation.get("request_id")
+    trace_id = observation.get("trace_id")
+    status = observation.get("http_status")
+    records = observation.get("audit_records", [])
+    audit_ack = observation.get("audit_commit_acknowledged") is True
+    response_sent = observation.get("response_sent") is True
+
+    if not isinstance(request_id, str) or not _is_uuid(request_id):
+        errors.append("request_id_must_be_server_generated_uuid")
+    if not isinstance(trace_id, str) or not _is_uuid(trace_id):
+        errors.append("trace_id_must_be_valid_uuid")
+    if response_sent is not True:
+        errors.append("http_response_not_observed")
+    if type(status) is not int or not 100 <= status <= 599:
+        errors.append("http_status_must_be_valid")
+    if observation.get("response_request_id") != request_id:
+        errors.append("response_request_id_mismatch")
+    if observation.get("trace_id_echoed") is not True:
+        errors.append("trace_id_not_echoed")
+
+    if audit_ack:
+        if not isinstance(records, list) or len(records) != 1:
+            errors.append("exactly_one_committed_audit_record_required")
+        else:
+            record = records[0]
+            if str(record.get("request_id")) != request_id:
+                errors.append("audit_request_id_mismatch")
+            if record.get("committed") is not True:
+                errors.append("audit_commit_not_observed")
+            for field in (
+                "principal_id", "tenant_id", "route", "method",
+                "authz_decision", "validation_result", "admission_outcome",
+                "execution_outcome", "http_status", "audit_written_at",
+            ):
+                if field not in record or record[field] is None:
+                    errors.append(f"audit_required_field_missing:{field}")
+            if record.get("principal_id") != observation.get("expected_principal_id"):
+                errors.append("audit_principal_mismatch")
+            if record.get("tenant_id") != observation.get("expected_tenant_id"):
+                errors.append("audit_tenant_mismatch")
+            if record.get("method") != observation.get("expected_method"):
+                errors.append("audit_method_mismatch")
+            if type(status) is int and record.get("http_status") != status:
+                errors.append("audit_http_status_mismatch")
+            if record.get("authz_decision") not in {"allow", "deny", "error", "not_evaluated"}:
+                errors.append("audit_authz_decision_invalid")
+            if record.get("validation_result") not in {"pass", "fail", "skipped"}:
+                errors.append("audit_validation_result_invalid")
+            if record.get("admission_outcome") not in {
+                "admitted", "rejected_parse", "rejected_principal",
+                "rejected_authz", "rejected_validation", "replayed",
+                "rejected_idempotency_conflict",
+            }:
+                errors.append("audit_admission_outcome_invalid")
+            if record.get("execution_outcome") not in {"not_executed", "completed", "failed"}:
+                errors.append("audit_execution_outcome_invalid")
+    else:
+        if records:
+            errors.append("audit_records_present_without_commit_acknowledgement")
+        if status != 500 or observation.get("response_error_code") != "AUDIT_UNAVAILABLE":
+            errors.append("missing_audit_may_only_return_audit_unavailable_500")
+
+    return errors
+
+
+def assert_black_box_conformant(observation: dict[str, Any]) -> None:
+    errors = black_box_violations(observation)
     if errors:
         raise AssertionError(";".join(errors))
