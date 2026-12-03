@@ -23,3 +23,12 @@ The accompanying PostgreSQL test covers first claim, live-lease exclusion, expir
 - Authenticated execution worker and bounded task lifecycle.
 - Graceful shutdown, retry/backoff, and live cancellation handle integration.
 - Metrics and restart/crash recovery evidence.
+
+
+## Independent execution-generation fence — PR #617
+
+The Go storage API now persists `execution_generation` separately from the outbox `lease_token`, plus an `attempt_count`. Additive schema evolution keeps existing databases upgradeable. Every successful claim/reclaim increments both job counters in the same transaction that changes the job to running; the claimed event carries the generation.
+
+Renewal and terminal completion require the tenant, worker, live lease token, and current execution generation. The PostgreSQL regression test proves that a worker presenting the newest lease token with an older generation is rejected, and that attempt count advances on reclaim.
+
+This remains a storage/fencing slice. It does not provide the bounded executor, service-owned supervisor loop, live handle registration, cancellation-to-handle integration, bounded shutdown, or crash/restart proof. Exact-head PostgreSQL CI remains required.
