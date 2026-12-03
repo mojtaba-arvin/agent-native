@@ -40,3 +40,12 @@ A missing, stale, or mismatched generation is deferred. It is never treated as p
 Deterministic tests cover distinct generation keys, generation-zero rejection, stale lookup, duplicate registration, and exact unregister. PostgreSQL integration coverage verifies that a cancellation generation resolves only its current execution generation.
 
 This correction closes only the registry-identity gap. #565 remains open until exact-source Go and Rust observations cover successful execution, cancellation/join/ack ordering, lease reclaim, crash/restart, shutdown/drain, and equivalent health/readiness/lifecycle metrics. No capacity score or runtime-selection claim is made.
+
+
+## Live PostgreSQL supervisor lifecycle evidence (2026-12-04)
+
+The Go runtime test `go_supervisor_postgres_lifecycle` now drives the actual supervisor against PostgreSQL. It admits a rebuild through the HTTP handler, verifies terminal completion and exact-generation handle removal, requests cancellation while a rebuild is active, and verifies that the worker joins before the durable stop acknowledgement is committed. It also shuts down during a nonterminal rebuild, verifies that no terminal state is manufactured, expires the durable lease, restarts the supervisor, and verifies the next execution generation completes the job.
+
+The Go worker now unregisters successful executions immediately after terminal completion; cancellation handles remain registered until the authenticated stop consumer commits the acknowledgement. On service shutdown, the HTTP process waits for the worker supervisor to drain within the same bounded 10-second shutdown budget. The bind address is configurable through `AGENT_NATIVE_BIND_ADDR` for isolated candidate testing.
+
+The test emits source-SHA-pinned `e002.lifecycle.v1` JSONL evidence. The CI parity checker compares its execution, cancellation/acknowledgement, shutdown, reclaim, and restart stages with the Rust supervisor trace on the same PostgreSQL service and workflow run.

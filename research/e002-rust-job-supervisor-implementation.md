@@ -85,3 +85,10 @@ The companion storage test covers a 250-row source set, 100-row page boundaries,
 
 This implementation is one runtime's execution host, not a production runtime selection or an exactly-once external side-effect guarantee. Exact-head PostgreSQL and container CI are required before #556 can close. Gate 5–7 T02 workload evidence remains in #483.
 
+
+
+## Live PostgreSQL supervisor lifecycle evidence (2026-12-04)
+
+The Rust runtime test `rust_supervisor_postgres_lifecycle` now drives the actual Tokio supervisor against PostgreSQL with a deterministic worker principal. It verifies successful rebuild completion and exact-generation handle removal; cancellation of a running rebuild with acknowledgement only after termination; bounded shutdown while a job remains nonterminal; lease expiry and reclaim under the next execution generation; and completion after restart.
+
+The supervisor poll cadence is configurable through a builder for deterministic integration tests and controlled deployments; production retains the 500ms default. The test emits source-SHA-pinned `e002.lifecycle.v1` JSONL evidence for paired Go/Rust comparison.
