@@ -205,3 +205,10 @@ func (adapter *PostgresAdapter) CurrentCancellationGeneration(ctx context.Contex
 	if errors.Is(err, sql.ErrNoRows) { return false, nil }
 	return current, err
 }
+
+func (adapter *PostgresAdapter) PendingCancellationGeneration(ctx context.Context, tenantID, jobID string, executionGeneration int64) (int64, bool, error) {
+	var generation int64
+	err := adapter.db.QueryRowContext(ctx, fmt.Sprintf("SELECT cancellation_generation FROM %s WHERE tenant_id=$1 AND job_id=$2 AND state='cancellation_requested' AND execution_generation=$3 AND cancellation_generation>0", adapter.table("e002_jobs")), tenantID, jobID, executionGeneration).Scan(&generation)
+	if errors.Is(err, sql.ErrNoRows) { return 0, false, nil }
+	return generation, err == nil, err
+}
