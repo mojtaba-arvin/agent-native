@@ -18,6 +18,8 @@ Define equivalent, low-cardinality health and lifecycle observations for both v0
 
 ## Metric contract
 
+Export separate boolean readiness gauges for process liveness, HTTP readiness, database readiness, and worker readiness. A readiness gauge is `1` when that signal is healthy and `0` otherwise; worker readiness must not be folded into HTTP readiness.
+
 All metrics are bounded and use only the label dimensions listed in the JSON contract. Implementations must not add labels dynamically.
 
 - Claim loop: total claims by outcome, last successful claim-loop progress timestamp, oldest eligible queue age, and active executions.

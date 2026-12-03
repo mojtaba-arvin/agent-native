@@ -23,6 +23,10 @@
     "payload", "credential", "raw_error", "arbitrary_string"
   ],
   "metrics": [
+    {"name": "agent_native_process_liveness", "type": "gauge", "labels": ["service", "runtime_candidate"]},
+    {"name": "agent_native_http_readiness", "type": "gauge", "labels": ["service", "runtime_candidate"]},
+    {"name": "agent_native_database_readiness", "type": "gauge", "labels": ["service", "runtime_candidate"]},
+    {"name": "agent_native_worker_readiness", "type": "gauge", "labels": ["service", "runtime_candidate"]},
     {"name": "agent_native_worker_claim_total", "type": "counter", "labels": ["service", "runtime_candidate", "outcome", "reason_class"]},
     {"name": "agent_native_worker_claim_loop_progress_timestamp_seconds", "type": "gauge", "labels": ["service", "runtime_candidate"]},
     {"name": "agent_native_worker_queue_oldest_eligible_age_seconds", "type": "gauge", "labels": ["service", "runtime_candidate", "operation_class"]},
