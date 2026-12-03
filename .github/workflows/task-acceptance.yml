@@ -112,13 +112,19 @@ jobs:
               };
             } else {
               const issueNumber = Number(taskId);
-              const { data: issue } = await github.rest.issues.get({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: issueNumber
-              });
-              if (issue.pull_request) {
-                core.setFailed('Research issue reference points to a pull request, not an issue.');
+              const { resolveResearchIssue } = require(
+                path.join(process.env.GITHUB_WORKSPACE, 'base', 'scripts', 'research_issue_lookup.js')
+              );
+              let issue;
+              try {
+                issue = await resolveResearchIssue({
+                  github,
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issueNumber
+                });
+              } catch (error) {
+                core.setFailed(error.message);
                 return;
               }
               const labels = issue.labels.map(label =>
