@@ -3,6 +3,7 @@
 //! This is a runtime spike, not a selected Agent Native production runtime.
 //! The executable listener is provided by the crate binary.
 
+pub mod job_execution;
 pub mod product;
 pub mod storage;
 pub mod t16_auth;
