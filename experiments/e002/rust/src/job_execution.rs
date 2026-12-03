@@ -69,6 +69,7 @@ pub struct JobExecutionSupervisor {
     authorizer: Arc<dyn Authorizer>,
     registry: Arc<InMemoryExecutionRegistry>,
     authorization: String,
+    poll_interval: Duration,
 }
 
 impl JobExecutionSupervisor {
@@ -87,7 +88,17 @@ impl JobExecutionSupervisor {
             authorizer: Arc::new(V01CapabilityAuthorizer),
             registry,
             authorization: format!("Bearer {bearer_token}"),
+            poll_interval: POLL_INTERVAL,
         })
+    }
+
+    /// Override the poll cadence for deterministic integration tests and
+    /// controlled deployments. Production defaults to the fixed 500ms cadence.
+    pub fn with_poll_interval(mut self, interval: Duration) -> Self {
+        if !interval.is_zero() {
+            self.poll_interval = interval;
+        }
+        self
     }
 
     fn authenticated_principal(&self) -> Result<crate::v01::Principal, &'static str> {
@@ -153,7 +164,7 @@ impl JobExecutionSupervisor {
 
             while let Some(result) = tasks.try_join_next() { if result.is_err() { eprintln!("v0.1 worker task join failed"); } }
             tokio::select! {
-                _ = sleep(POLL_INTERVAL) => {},
+                _ = sleep(self.poll_interval) => {},
                 changed = shutdown.changed() => {
                     if changed.is_err() || *shutdown.borrow() {
                         stopped = true;
