@@ -133,6 +133,11 @@ func (supervisor *goJobExecutionSupervisor) run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			supervisor.wg.Wait()
+			// A cancellation may have committed just before shutdown. Active
+			// handles remain registered until this final authenticated ack pass.
+			drainCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			_ = supervisor.processStopCommands(drainCtx, tenantID, workerID)
+			cancel()
 			return nil
 		case <-ticker.C:
 		}
