@@ -27,44 +27,11 @@ def load_spec(path: str | Path = DEFAULT_SPEC) -> dict[str, Any]:
     return value
 
 
-
-def plan_request(
-    spec: dict[str, Any] | None = None,
-    *,
-    base_revision: str | None = None,
-) -> dict[str, Any]:
-    """Build the registered plan_operation request without legacy field aliases."""
-    contract = spec if spec is not None else load_spec()
-    operation = next(
-        (item for item in contract.get("operations", []) if item.get("id") == "plan_operation"),
-        None,
-    )
-    if not isinstance(operation, dict):
-        raise ValueError("registered_plan_operation_missing")
-    input_names = {
-        item.get("name") for item in operation.get("inputs", [])
-        if isinstance(item, dict)
-    }
-    if input_names != {"operation_name", "base_revision"}:
-        raise ValueError("registered_plan_operation_inputs_mismatch")
-    revision = base_revision if base_revision is not None else contract.get("spec_version")
-    if not isinstance(revision, str) or not revision.strip():
-        raise ValueError("plan_base_revision_must_be_non_empty_string")
-    return {
-        "method": operation.get("method"),
-        "path": operation.get("path"),
-        "body": {
-            "operation_name": "items.create",
-            "base_revision": revision,
-        },
-    }
-
 def generate_schedule(
     request_count: int,
     *,
     seed: str,
     spec: dict[str, Any] | None = None,
-    base_revision: str | None = None,
 ) -> list[dict[str, Any]]:
     """Return a seeded schedule with exact per-cycle mix and paired denials.
 
@@ -88,7 +55,6 @@ def generate_schedule(
         "expected_denial": 10,
     }:
         raise ValueError("unsupported_or_mismatched_workload_mix")
-    plan = plan_request(contract, base_revision=base_revision)
     schedule_contract = contract.get("deterministic_schedule", {})
     if schedule_contract.get("cycle_counts") != CYCLE_COUNTS:
         raise ValueError("unsupported_or_mismatched_cycle_counts")
@@ -111,8 +77,6 @@ def generate_schedule(
             }
             if kind == "expected_denial":
                 item["denial_variant"] = denial_variant
-            elif kind == "validate_plan":
-                item.update(plan)
             output.append(item)
 
     counts = Counter(item["request_class"] for item in output)
