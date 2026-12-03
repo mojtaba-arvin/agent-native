@@ -1,3 +1,4 @@
+import re
 import unittest
 from pathlib import Path
 
@@ -26,7 +27,10 @@ class RustExecutionGenerationContractTests(unittest.TestCase):
         )
 
     def test_postgres_regression_covers_new_lease_with_stale_generation(self):
-        self.assertIn("reclaimed[0].event.lease_token, first[0].execution_generation", self.source)
+        self.assertRegex(
+            self.source,
+            r"renew_job_lease\\(\\s*&event_id,\\s*\\"tenant-a\\",\\s*\\"worker-b\\",\\s*reclaimed\\[0\\]\\.event\\.lease_token,\\s*first\\[0\\]\\.execution_generation",
+        )
         self.assertIn("assert_eq!(attempts, 2)", self.source)
         self.assertIn("reclaimed[0].execution_generation > first[0].execution_generation", self.source)
 
