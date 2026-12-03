@@ -277,7 +277,7 @@ mod postgres_supervisor_tests {
         v01::{CapabilityGrant, Principal},
         worker::ExecutionRegistry,
     };
-    use serde_json::{json, Value};
+    use serde_json::json;
     use std::{
         collections::BTreeMap,
         env,
