@@ -20,15 +20,26 @@ async function main() {
     title: "feat(worker): add Rust v0.1 durable job execution supervisor and handle registration",
     state: "open",
     labels: [{ name: "kind:research" }],
-    body: "## Goal\nImplement the supervisor.\n\n## Acceptance\nProve it."
+    body: "## Goal\\nImplement the supervisor.\\n\\n## Acceptance\\nProve it."
+  };
+  const assertRepositoryScope = ({ owner, repo }) => {
+    assert.equal(owner, "mojtaba-arvin");
+    assert.equal(repo, "agent-native");
   };
   const validGithub = {
     rest: {
-      issues: { get: async ({ issue_number }) => {
+      issues: { get: async ({ owner, repo, issue_number }) => {
+        assertRepositoryScope({ owner, repo });
         assert.equal(issue_number, 556);
         return { data: validIssue };
       }},
-      pulls: { get: async () => { const error = new Error("not a pull request"); error.status = 404; throw error; }}
+      pulls: { get: async ({ owner, repo, pull_number }) => {
+        assertRepositoryScope({ owner, repo });
+        assert.equal(pull_number, 556);
+        const error = new Error("not a pull request");
+        error.status = 404;
+        throw error;
+      }}
     }
   };
   assert.equal((await resolveResearchIssue({
@@ -37,8 +48,15 @@ async function main() {
 
   const pullGithub = {
     rest: {
-      issues: { get: async () => ({ data: { ...validIssue, number: 628 } }) },
-      pulls: { get: async () => ({ data: { number: 628 } }) }
+      issues: { get: async ({ owner, repo }) => {
+        assertRepositoryScope({ owner, repo });
+        return { data: { ...validIssue, number: 628 } };
+      }},
+      pulls: { get: async ({ owner, repo, pull_number }) => {
+        assertRepositoryScope({ owner, repo });
+        assert.equal(pull_number, 628);
+        return { data: { number: 628 } };
+      }}
     }
   };
   await assert.rejects(
@@ -48,7 +66,12 @@ async function main() {
 
   const missingGithub = {
     rest: {
-      issues: { get: async () => { const error = new Error("missing"); error.status = 404; throw error; }},
+      issues: { get: async ({ owner, repo }) => {
+        assertRepositoryScope({ owner, repo });
+        const error = new Error("missing");
+        error.status = 404;
+        throw error;
+      }},
       pulls: { get: async () => { throw new Error("must not be called"); }}
     }
   };
@@ -57,9 +80,33 @@ async function main() {
     /not found/
   );
 
+  const foreignOnlyGithub = {
+    rest: {
+      // The fixture exists only in another repository. The task-acceptance
+      // caller must resolve the numeric reference in its own repository.
+      issues: { get: async ({ owner, repo, issue_number }) => {
+        assertRepositoryScope({ owner, repo });
+        assert.equal(issue_number, 556);
+        const error = new Error("not found in the PR repository");
+        error.status = 404;
+        throw error;
+      }},
+      pulls: { get: async () => { throw new Error("must not be called"); }}
+    }
+  };
+  await assert.rejects(
+    resolveResearchIssue({ github: foreignOnlyGithub, owner: "mojtaba-arvin", repo: "agent-native", issueNumber: 556 }),
+    /not found/
+  );
+
   const unavailableGithub = {
     rest: {
-      issues: { get: async () => { const error = new Error("rate limited"); error.status = 403; throw error; }},
+      issues: { get: async ({ owner, repo }) => {
+        assertRepositoryScope({ owner, repo });
+        const error = new Error("rate limited");
+        error.status = 403;
+        throw error;
+      }},
       pulls: { get: async () => { throw new Error("must not be called"); }}
     }
   };
