@@ -29,6 +29,8 @@ WARMUP = 250
 SEED = 20261120
 MEMORY_LIMIT_BYTES = 2 * 1024 * 1024 * 1024
 CPU_MAX = "100000 100000"
+# Public test-only identity key; never use this value in a deployment.
+PUBLIC_TEST_SIGNING_KEY_HEX = "3031323334353637383961626364656630313233343536373839616263646566"
 
 
 def write_json(path: Path, value: dict) -> None:
@@ -209,6 +211,17 @@ def read_cgroup_snapshot(cgroup: Path) -> dict:
     }
 
 
+def candidate_environment_arguments(dsn: str | None) -> list[str]:
+    """Pass explicit test-only identity and database config to each candidate."""
+    if not dsn:
+        raise RuntimeError("AGENT_NATIVE_E002_POSTGRES_DSN is required for the Rust v0.1 startup contract")
+    return [
+        "--env", f"AGENT_NATIVE_TOKEN_HMAC_KEY_HEX={PUBLIC_TEST_SIGNING_KEY_HEX}",
+        "--env", f"AGENT_NATIVE_E002_POSTGRES_DSN={dsn}",
+        "--env", "AGENT_NATIVE_V01_POSTGRES_POOL_SIZE=1",
+    ]
+
+
 def run_loadgen(binary: Path, output_prefix: Path, loadgen_cpu: int, *, warmup_only: bool) -> subprocess.CompletedProcess:
     command = [
         "taskset", "-c", str(loadgen_cpu), str(binary),
@@ -343,7 +356,9 @@ def execute_matrix(args: argparse.Namespace) -> dict:
             container_command = [
                 "docker", "run", "--detach", "--name", name,
                 "--cpus=1", f"--cpuset-cpus={server_cpu}", "--memory=2g",
-                "--network=host", "--mount", f"type=bind,src={bundle},dst=/opt/candidates,readonly",
+                "--network=host",
+                *candidate_environment_arguments(os.getenv("AGENT_NATIVE_E002_POSTGRES_DSN")),
+                "--mount", f"type=bind,src={bundle},dst=/opt/candidates,readonly",
                 args.image, candidate,
             ]
             run_command(container_command, timeout=300)
