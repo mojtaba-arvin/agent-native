@@ -25,13 +25,14 @@ struct RunningExecution {
     store: Arc<V01PostgresStore>,
     tenant_id: String,
     job_id: String,
+    execution_generation: i64,
 }
 
 #[async_trait]
 impl ExecutionHandle for RunningExecution {
     async fn request_stop(&self, cancellation_generation: i64) -> Result<(), String> {
         let current = self.store.current_cancellation_generation(
-            &self.tenant_id, &self.job_id, cancellation_generation,
+            &self.tenant_id, &self.job_id, cancellation_generation, self.execution_generation,
         ).await.map_err(|_| "cancellation_generation_lookup_failed".to_owned())?;
         if !current {
             return Err("stale_cancellation_generation".to_owned());
@@ -177,6 +178,7 @@ async fn run_claimed_job(
         store: Arc::clone(&store),
         tenant_id: tenant_id.clone(),
         job_id: job_id.clone(),
+        execution_generation,
     });
 
     // Generation zero is the active-handle slot. The handle independently
