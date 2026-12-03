@@ -26,7 +26,7 @@ class RustExecutionGenerationContractTests(unittest.TestCase):
         )
 
     def test_postgres_regression_covers_new_lease_with_stale_generation(self):
-        self.assertIn("fresh lease token paired with the previous generation", self.source)
+        self.assertIn("reclaimed[0].event.lease_token, first[0].execution_generation", self.source)
         self.assertIn("assert_eq!(attempts, 2)", self.source)
         self.assertIn("reclaimed[0].execution_generation > first[0].execution_generation", self.source)
 
