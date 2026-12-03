@@ -5029,7 +5029,7 @@ impl V01PostgresStore {
         self.next_adapter().run_items_rebuild_page(event,worker_id,execution_generation).await
     }
     pub async fn current_cancellation_generation(
-        &self, tenant_id: &str, job_id: &str, requested_generation: i64,
+        &self, tenant_id: &str, job_id: &str, requested_generation: i64, execution_generation: i64,
     ) -> StorageResult<bool> {
         self.next_adapter().current_cancellation_generation(tenant_id,job_id,requested_generation,execution_generation).await
     }
