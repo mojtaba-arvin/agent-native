@@ -270,7 +270,7 @@ async fn run_claimed_job(
 
 #[cfg(test)]
 mod postgres_supervisor_tests {
-    use super::*;
+    use super::{InMemoryExecutionRegistry, JobExecutionSupervisor};
     use crate::{
         lifecycle_evidence::LifecycleEvidence,
         storage::{AdmissionRequest, AuditEvent},
