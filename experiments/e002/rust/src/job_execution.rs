@@ -37,7 +37,16 @@ impl ExecutionHandle for RunningExecution {
         if !current {
             return Err("stale_cancellation_generation".to_owned());
         }
-        self.cancel.send(true).map_err(|_| "execution_already_terminated".to_owned())
+        if *self.done.borrow() {
+            return Ok(());
+        }
+        self.cancel.send(true).or_else(|_| {
+            if *self.done.borrow() {
+                Ok(())
+            } else {
+                Err("execution_already_terminated")
+            }
+        }).map_err(str::to_owned)
     }
 
     async fn wait_terminated(&self, _cancellation_generation: i64) -> Result<bool, String> {
@@ -225,5 +234,13 @@ async fn run_claimed_job(
     }
 
     let _ = done_tx.send(true);
-    let _ = registry.unregister(&tenant_id, &job_id, 0);
+    match store.pending_cancellation_generation(&tenant_id, &job_id, execution_generation).await {
+        Ok(Some(_)) | Err(_) => {
+            // Keep the terminal handle registered until the authenticated stop
+            // adapter acknowledges the exact cancellation generation.
+        }
+        Ok(None) => {
+            let _ = registry.unregister(&tenant_id, &job_id, 0);
+        }
+    }
 }
