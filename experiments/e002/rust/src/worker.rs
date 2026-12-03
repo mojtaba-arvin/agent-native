@@ -62,6 +62,9 @@ pub trait WorkerStore: Send + Sync {
         &self, tenant_id: &str, worker_id: &str, limit: i64,
         lease_millis: i64, now_millis: i64,
     ) -> StorageResult<Vec<OutboxEvent>>;
+    async fn execution_generation_for_cancellation(
+        &self, tenant_id: &str, job_id: &str, cancellation_generation: i64,
+    ) -> StorageResult<Option<i64>>;
     async fn renew_stop_lease(
         &self, event_id: &str, tenant_id: &str, worker_id: &str,
         lease_token: i64, lease_millis: i64, now_millis: i64,
@@ -77,6 +80,10 @@ pub trait WorkerStore: Send + Sync {
 impl WorkerStore for V01PostgresStore {
     async fn claim_stop_commands(&self, tenant_id: &str, worker_id: &str, limit: i64, lease_millis: i64, now_millis: i64) -> StorageResult<Vec<OutboxEvent>> {
         self.claim_worker_stop_commands(tenant_id, worker_id, limit, lease_millis, now_millis).await
+    }
+
+    async fn execution_generation_for_cancellation(&self, tenant_id: &str, job_id: &str, cancellation_generation: i64) -> StorageResult<Option<i64>> {
+        V01PostgresStore::execution_generation_for_cancellation(self, tenant_id, job_id, cancellation_generation).await
     }
 
     async fn renew_stop_lease(&self, event_id: &str, tenant_id: &str, worker_id: &str, lease_token: i64, lease_millis: i64, now_millis: i64) -> StorageResult<bool> {
@@ -101,13 +108,11 @@ pub trait ExecutionHandle: Send + Sync {
 }
 
 pub trait ExecutionRegistry: Send + Sync {
-    fn resolve(&self, tenant_id: &str, job_id: &str, cancellation_generation: i64) -> Option<Arc<dyn ExecutionHandle>>;
-    fn unregister(&self, _tenant_id: &str, _job_id: &str, _cancellation_generation: i64) {}
+    fn resolve(&self, tenant_id: &str, job_id: &str, execution_generation: i64) -> Option<Arc<dyn ExecutionHandle>>;
+    fn unregister(&self, _tenant_id: &str, _job_id: &str, _execution_generation: i64) {}
 }
 
-/// Thread-safe registry for active execution handles. Generation zero is the
-/// active tenant/job slot; the handle independently verifies current durable
-/// cancellation and execution generation before stopping.
+/// Thread-safe registry keyed by the exact durable execution generation.
 #[derive(Default)]
 pub struct InMemoryExecutionRegistry {
     handles: RwLock<HashMap<(String, String, i64), Arc<dyn ExecutionHandle>>>,
@@ -115,7 +120,7 @@ pub struct InMemoryExecutionRegistry {
 
 impl InMemoryExecutionRegistry {
     pub fn register(&self, tenant_id: String, job_id: String, generation: i64, handle: Arc<dyn ExecutionHandle>) -> Result<(), &'static str> {
-        if tenant_id.trim().is_empty() || job_id.trim().is_empty() || generation < 0 {
+        if tenant_id.trim().is_empty() || job_id.trim().is_empty() || generation < 1 {
             return Err("invalid_execution_handle_key");
         }
         let mut handles = self.handles.write().map_err(|_| "execution_registry_poisoned")?;
@@ -140,12 +145,11 @@ impl ExecutionRegistry for InMemoryExecutionRegistry {
         handles
             .get(&(tenant_id.to_owned(), job_id.to_owned(), generation))
             .cloned()
-            .or_else(|| handles.get(&(tenant_id.to_owned(), job_id.to_owned(), 0)).cloned())
     }
 
-    fn unregister(&self, tenant_id: &str, job_id: &str, _generation: i64) {
+    fn unregister(&self, tenant_id: &str, job_id: &str, execution_generation: i64) {
         if let Ok(mut handles) = self.handles.write() {
-            handles.remove(&(tenant_id.to_owned(), job_id.to_owned(), 0));
+            handles.remove(&(tenant_id.to_owned(), job_id.to_owned(), execution_generation));
         }
     }
 }
@@ -215,9 +219,16 @@ impl AuthenticatedWorkerAdapter {
         if self.authorizer.authorize(principal, &format!("/jobs/{job_id}/stop"), "jobs.stop") != Authorization::Allow {
             return Err(WorkerError::Forbidden);
         }
-        let Some(handle) = self.registry.resolve(&principal.tenant_id, job_id, generation) else {
-            // The execution may be on another process or already gone. Never
-            // turn an absent handle into a false terminal acknowledgement.
+        let Some(execution_generation) = self.store.execution_generation_for_cancellation(
+            &principal.tenant_id, job_id, generation,
+        ).await.map_err(|error| WorkerError::Storage(error.to_string()))? else {
+            // No current running generation owns this cancellation request.
+            // Never infer termination or acknowledge a stale command.
+            return Ok(false);
+        };
+        let Some(handle) = self.registry.resolve(&principal.tenant_id, job_id, execution_generation) else {
+            // The exact generation may be executing on another process or may
+            // already be gone. An absent handle is not proof of termination.
             return Ok(false);
         };
         let renew_interval =
@@ -284,7 +295,7 @@ impl AuthenticatedWorkerAdapter {
             &event.event_id, &principal.tenant_id, job_id, generation,
             &principal.principal_id, event.lease_token, &acknowledgement_id, now_millis()?,
         ).await.map_err(|error| WorkerError::Storage(error.to_string()))?;
-        self.registry.unregister(&principal.tenant_id, job_id, generation);
+        self.registry.unregister(&principal.tenant_id, job_id, execution_generation);
         Ok(true)
     }
 
@@ -393,6 +404,10 @@ mod tests {
             Ok(std::mem::take(&mut *self.commands.lock().await))
         }
 
+        async fn execution_generation_for_cancellation(&self, _tenant: &str, _job: &str, cancellation_generation: i64) -> StorageResult<Option<i64>> {
+            Ok((cancellation_generation == 7).then_some(1))
+        }
+
         async fn renew_stop_lease(&self, _event: &str, _tenant: &str, _worker: &str, _token: i64, _lease: i64, _now: i64) -> StorageResult<bool> {
             self.renewals.fetch_add(1, Ordering::SeqCst);
             Ok(true)
@@ -469,9 +484,10 @@ mod tests {
             stop_requested: AtomicUsize::new(0),
         });
         registry
-            .register("tenant-a".into(), "job-a".into(), 0, handle)
+            .register("tenant-a".into(), "job-a".into(), 7, handle)
             .unwrap();
         assert!(registry.resolve("tenant-a", "job-a", 7).is_some());
+        assert!(registry.resolve("tenant-a", "job-a", 8).is_none());
         ExecutionRegistry::unregister(&registry, "tenant-a", "job-a", 7);
         assert!(registry.resolve("tenant-a", "job-a", 7).is_none());
     }
@@ -495,7 +511,7 @@ mod tests {
         let store = Arc::new(TestStore::new(vec![stop_event()]));
         let registry = Arc::new(InMemoryExecutionRegistry::default());
         let handle = Arc::new(TestHandle { wait_calls: AtomicUsize::new(0), terminate_after: 1, stop_requested: AtomicUsize::new(0) });
-        registry.register("tenant-a".to_owned(),"00000000-0000-4000-8000-000000000003".to_owned(),7,handle.clone()).unwrap();
+        registry.register("tenant-a".to_owned(),"00000000-0000-4000-8000-000000000003".to_owned(),1,handle.clone()).unwrap();
         let report = adapter(store.clone(),registry).poll_once("Bearer worker-token").await.unwrap();
         assert_eq!(report,WorkerPollReport{claimed:1,acknowledged:1,deferred:0});
         assert_eq!(handle.stop_requested.load(Ordering::SeqCst),1);
@@ -514,7 +530,7 @@ mod tests {
         let store=Arc::new(TestStore::new(vec![stop_event()]));
         let registry=Arc::new(InMemoryExecutionRegistry::default());
         let handle=Arc::new(TestHandle{wait_calls:AtomicUsize::new(0),terminate_after:2,stop_requested:AtomicUsize::new(0)});
-        registry.register("tenant-a".to_owned(),"00000000-0000-4000-8000-000000000003".to_owned(),7,handle).unwrap();
+        registry.register("tenant-a".to_owned(),"00000000-0000-4000-8000-000000000003".to_owned(),1,handle).unwrap();
         let report=adapter(store.clone(),registry).poll_once("Bearer worker-token").await.unwrap();
         assert_eq!(report.acknowledged,1);
         assert_eq!(store.renewals.load(Ordering::SeqCst),1);
