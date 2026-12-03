@@ -94,7 +94,7 @@ def audit_rows(dsn: str, schema: str, request_id: str) -> list[dict[str, Any]]:
             sql.SQL("SELECT * FROM {}.{} WHERE request_id = %s").format(
                 sql.Identifier(schema), sql.Identifier("e002_v01_audit")
             ),
-            (request_id,),
+            (uuid.UUID(request_id),),
         )
         rows = cursor.fetchall()
     output = []
@@ -129,7 +129,7 @@ def seed_items(dsn: str, schema: str, count: int = 250) -> list[str]:
 
 
 def token(principal: str, tenant: str, grants: list[tuple[str, str, int | None, int]]) -> str:
-    return issue_token(KEY_HEX, principal, tenant, grants, ttl_seconds=600)
+    return issue_token(KEY_HEX, principal, tenant, grants, ttl_seconds=900)
 
 
 def tokens() -> dict[str, tuple[str, str, str]]:
@@ -216,13 +216,18 @@ def wait_ready(process: subprocess.Popen, log_path: Path, timeout_seconds: int =
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise RuntimeError(f"candidate_exited_before_ready:{process.returncode};log={log_path}")
+        connection = http.client.HTTPConnection("127.0.0.1", PORT, timeout=3)
         try:
-            status, _, _, _, _ = http_call("GET", "/health", "", str(uuid.uuid4()))
-            if status == 200:
+            connection.request("GET", "/health", headers={"Connection": "close"})
+            response = connection.getresponse()
+            response.read()
+            if response.status == 200:
                 return
-            last_error = f"health_status_{status}"
+            last_error = f"health_status_{response.status}"
         except Exception as error:  # noqa: BLE001
             last_error = type(error).__name__
+        finally:
+            connection.close()
         time.sleep(0.25)
     raise TimeoutError(f"candidate_health_timeout:{last_error};log={log_path}")
 
@@ -275,7 +280,7 @@ def observe_request(
     if headers.get("connection", "").lower() != "close":
         violations.append("connection_header_must_be_close")
     record = records[0] if len(records) == 1 else {}
-    if record and record.get("route") == path and "{" not in path:
+    if record and path.startswith("/items/") and path != "/items/rebuild" and record.get("route") == path:
         violations.append("audit_route_must_be_canonical_template")
     data = parsed.get("data") if isinstance(parsed.get("data"), dict) else {}
     return {
@@ -297,6 +302,8 @@ def observe_request(
         "response_sha256": sha256_bytes(raw),
         "latency_ms": round(latency_ms, 3),
         "job_id": data.get("id") or data.get("job_id"),
+        "resource_id": data.get("id") or data.get("item_id"),
+        "plan_valid": data.get("valid"),
         "violations": violations,
         "passed": not violations,
     }
@@ -314,27 +321,39 @@ def schedule_request(
     fixture_id = item_ids[sequence % len(item_ids)]
     if request_class == "authorized_read":
         bearer, principal, tenant = auth["user"]
-        return observe_request(
+        trace = observe_request(
             dsn=dsn, schema=schema, sequence=sequence, request_class=request_class,
             method="GET", path=f"/items/{fixture_id}", bearer=bearer,
             principal=principal, tenant=tenant, expected_status=200,
         )
+        if trace.get("resource_id") != fixture_id:
+            trace["violations"].append("authorized_read_returned_wrong_item")
+            trace["passed"] = False
+        return trace
     if request_class == "validate_plan":
         bearer, principal, tenant = auth["user"]
-        return observe_request(
+        trace = observe_request(
             dsn=dsn, schema=schema, sequence=sequence, request_class=request_class,
             method=item["method"], path=item["path"], body=item["body"],
             bearer=bearer, principal=principal, tenant=tenant, expected_status=200,
         )
+        if trace.get("plan_valid") is not True:
+            trace["violations"].append("plan_validation_not_true")
+            trace["passed"] = False
+        return trace
     if request_class == "durable_job_admission":
         bearer, principal, tenant = auth["user"]
         key = f"gate5-rust-{sequence:05d}"
-        return observe_request(
+        trace = observe_request(
             dsn=dsn, schema=schema, sequence=sequence, request_class=request_class,
             method="POST", path="/items/rebuild", body={},
             bearer=bearer, principal=principal, tenant=tenant,
             expected_status=202, idempotency_key=key,
         )
+        if not trace.get("job_id"):
+            trace["violations"].append("job_admission_missing_job_id")
+            trace["passed"] = False
+        return trace
     variant = item["denial_variant"]
     auth_key = "limited" if variant == "missing_capability" else "tenant_b"
     bearer, principal, tenant = auth[auth_key]
@@ -347,14 +366,12 @@ def schedule_request(
 
 
 def count_rows(dsn: str, schema: str, table: str, where: str = "", params: tuple = ()) -> int:
-    from psycopg import sql
-
-    statement = sql.SQL("SELECT COUNT(*) AS count FROM {}.{}").format(
-        sql.Identifier(schema), sql.Identifier(table)
-    )
+    if not SCHEMA_RE.fullmatch(schema) or not re.fullmatch(r"[a-z][a-z0-9_]{0,62}\\Z", table):
+        raise ValueError("invalid_count_query_identifier")
+    statement = f'SELECT COUNT(*) AS count FROM "{schema}"."{table}"'
     if where:
-        statement += sql.SQL(" WHERE ") + sql.SQL(where)
-    row = query_one(dsn, statement.as_string(db_connect(dsn)), params)
+        statement += f" WHERE {where}"
+    row = query_one(dsn, statement, params)
     return int(row["count"])
 
 
@@ -531,6 +548,8 @@ def main() -> int:
         extra_traces.append(replay)
         if str(replay.get("job_id")) != first_job_id:
             failures.append("job_idempotency_replay_changed_job_id")
+        if replay.get("audit_record", {}).get("admission_outcome") != "replayed":
+            failures.append("job_replay_audit_outcome_not_replayed")
         if database_snapshot(dsn, args.schema)["jobs"] != jobs_before_replay:
             failures.append("job_idempotency_replay_created_duplicate_job")
 
@@ -606,6 +625,8 @@ def main() -> int:
             expected_status=409, idempotency_key="gate5-rust-item-idempotency",
         )
         extra_traces.append(create_conflict)
+        if create_a.get("resource_id") != create_replay.get("resource_id"):
+            failures.append("item_idempotency_replay_changed_item_id")
         if create_a.get("job_id") or create_replay.get("job_id"):
             failures.append("item_idempotency_probe_returned_job_id")
         if create_a.get("audit_record", {}).get("admission_outcome") != "admitted":
@@ -614,6 +635,11 @@ def main() -> int:
             failures.append("item_replay_audit_outcome_not_replayed")
         if create_conflict.get("audit_record", {}).get("admission_outcome") != "rejected_idempotency_conflict":
             failures.append("item_conflict_audit_outcome_not_conflict")
+        for trace in extra_traces:
+            if not trace.get("passed"):
+                failures.append(f"extra_probe_{trace.get('sequence')}:{'|'.join(trace.get('violations', []))}")
+        final_counts["audit_rows_after_probes"] = count_rows(dsn, args.schema, "e002_v01_audit")
+        final_counts["items_after_probes"] = count_rows(dsn, args.schema, "e002_v01_items")
 
     except Exception as error:  # noqa: BLE001
         failures.append(f"runner_exception:{type(error).__name__}:{str(error)[:300]}")
