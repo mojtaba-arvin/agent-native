@@ -6,6 +6,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / ".github" / "workflows" / "task-acceptance.yml"
 
 
 NODE_TEST = r"""
@@ -116,6 +117,12 @@ class ResearchIssueLookupTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+
+    def test_workflow_uses_trusted_base_resolver_not_issues_pull_request_field(self):
+        source = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("base', 'scripts', 'research_issue_lookup.js", source)
+        self.assertIn("resolveResearchIssue({", source)
+        self.assertNotIn("if (issue.pull_request)", source)
 
 
 if __name__ == "__main__":
