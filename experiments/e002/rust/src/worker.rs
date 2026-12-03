@@ -102,10 +102,12 @@ pub trait ExecutionHandle: Send + Sync {
 
 pub trait ExecutionRegistry: Send + Sync {
     fn resolve(&self, tenant_id: &str, job_id: &str, cancellation_generation: i64) -> Option<Arc<dyn ExecutionHandle>>;
+    fn unregister(&self, _tenant_id: &str, _job_id: &str, _cancellation_generation: i64) {}
 }
 
-/// Thread-safe registry for active execution handles. Keys include the
-/// cancellation generation so a late acknowledgement cannot stop a newer run.
+/// Thread-safe registry for active execution handles. Generation zero is the
+/// active tenant/job slot; the handle independently verifies current durable
+/// cancellation and execution generation before stopping.
 #[derive(Default)]
 pub struct InMemoryExecutionRegistry {
     handles: RwLock<HashMap<(String, String, i64), Arc<dyn ExecutionHandle>>>,
@@ -113,7 +115,7 @@ pub struct InMemoryExecutionRegistry {
 
 impl InMemoryExecutionRegistry {
     pub fn register(&self, tenant_id: String, job_id: String, generation: i64, handle: Arc<dyn ExecutionHandle>) -> Result<(), &'static str> {
-        if tenant_id.trim().is_empty() || job_id.trim().is_empty() || generation < 1 {
+        if tenant_id.trim().is_empty() || job_id.trim().is_empty() || generation < 0 {
             return Err("invalid_execution_handle_key");
         }
         let mut handles = self.handles.write().map_err(|_| "execution_registry_poisoned")?;
@@ -139,6 +141,12 @@ impl ExecutionRegistry for InMemoryExecutionRegistry {
             .get(&(tenant_id.to_owned(), job_id.to_owned(), generation))
             .cloned()
             .or_else(|| handles.get(&(tenant_id.to_owned(), job_id.to_owned(), 0)).cloned())
+    }
+
+    fn unregister(&self, tenant_id: &str, job_id: &str, _generation: i64) {
+        if let Ok(mut handles) = self.handles.write() {
+            handles.remove(&(tenant_id.to_owned(), job_id.to_owned(), 0));
+        }
     }
 }
 
@@ -276,6 +284,7 @@ impl AuthenticatedWorkerAdapter {
             &event.event_id, &principal.tenant_id, job_id, generation,
             &principal.principal_id, event.lease_token, &acknowledgement_id, now_millis()?,
         ).await.map_err(|error| WorkerError::Storage(error.to_string()))?;
+        self.registry.unregister(&principal.tenant_id, job_id, generation);
         Ok(true)
     }
 
