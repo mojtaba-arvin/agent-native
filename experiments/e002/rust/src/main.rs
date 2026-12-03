@@ -1,7 +1,10 @@
 use std::{
     env,
     net::SocketAddr,
-    sync::Arc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -101,8 +104,7 @@ extern "C" fn handle_shutdown_signal(_: i32) {
 
 #[cfg(unix)]
 fn install_shutdown_handlers() {
-    // SIGINT and SIGTERM only set a lock-free flag. Async work is performed by
-    // the Tokio main loop, never from the signal handler.
+    // The signal handler only sets a lock-free flag. Async work stays on Tokio.
     unsafe {
         let _ = signal(2, handle_shutdown_signal as usize);
         let _ = signal(15, handle_shutdown_signal as usize);
@@ -159,7 +161,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let consumer = format!("v01-cancellation-{}", std::process::id());
         let mut poll = tokio::time::interval(Duration::from_secs(1));
         loop {
-            if SHUTDOWN_REQUESTED.load(Ordering::SeqCst) { break; }
             poll.tick().await;
             let now_millis = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -199,7 +200,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     loop {
         tokio::select! {
-            _ = tokio::time::sleep(Duration::from_millis(100)) => {
+            _ = sleep(Duration::from_millis(100)) => {
                 if SHUTDOWN_REQUESTED.load(Ordering::SeqCst) {
                     break;
                 }
@@ -227,6 +228,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             }
         }
     }
+    // Stop admission first, then stop claims. The supervisor completes or
+    // rolls back its current bounded page and leaves unresolved jobs reclaimable.
+    if let Some((shutdown_tx, mut worker_task)) = worker_runtime {
+        let _ = shutdown_tx.send(true);
+        if timeout(Duration::from_secs(10), &mut worker_task).await.is_err() {
+            eprintln!("v0.1 worker drain timed out; unfinished jobs remain reclaimable");
+            worker_task.abort();
+            let _ = worker_task.await;
+        }
+    }
+    if timeout(Duration::from_secs(5), cancellation_task).await.is_err() {
+        eprintln!("v0.1 cancellation consumer drain timed out");
+    }
+    let drain = async {
+        while connections.join_next().await.is_some() {}
+    };
+    if timeout(Duration::from_secs(10), drain).await.is_err() {
+        connections.abort_all();
+        eprintln!("HTTP request drain timed out");
+    }
+
 }
 
 #[cfg(test)]
@@ -319,23 +341,4 @@ mod t17_connection_tests {
             .expect("server test task must finish")
             .unwrap();
     }
-
-    // Stop admission first, then stop claims. The supervisor completes or
-    // rolls back its current bounded page and leaves unresolved jobs reclaimable.
-    if let Some((shutdown_tx, mut worker_task)) = worker_runtime {
-        let _ = shutdown_tx.send(true);
-        if tokio::time::timeout(Duration::from_secs(10), &mut worker_task).await.is_err() {
-            eprintln!("v0.1 worker drain timed out; unfinished jobs remain reclaimable");
-            worker_task.abort();
-            let _ = worker_task.await;
-        }
-    }
-    let drain = async {
-        while connections.join_next().await.is_some() {}
-    };
-    if tokio::time::timeout(Duration::from_secs(10), drain).await.is_err() {
-        connections.abort_all();
-        eprintln!("HTTP request drain timed out");
-    }
-    Ok(())
 }
