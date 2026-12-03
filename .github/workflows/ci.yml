@@ -368,6 +368,7 @@ jobs:
             --require-test v01_worker_stop_ack_is_tenant_scoped_atomic_and_idempotent \
             --require-test v01_worker_stop_ack_rejects_stale_tenant_and_job_without_mutation \
             --require-test go_supervisor_postgres_lifecycle \
+            --require-test rust_supervisor_postgres_lifecycle \
             --require-test v01_worker_stop_ack_crash_rolls_back_and_retries_after_lease_expiry \
             --require-test reference.test_atomic_admission_and_engine_durability_metadata \
             --require-test reference.test_failure_after_each_precommit_write_rolls_back_all_records \
