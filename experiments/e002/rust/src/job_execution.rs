@@ -514,6 +514,7 @@ mod postgres_supervisor_tests {
             json!({"job_id":cancel_job_id,"execution_generation":cancel_generation}),
         );
         let event_id = Uuid::new_v4().to_string();
+        let command_job_id = Uuid::new_v4().to_string();
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -528,15 +529,37 @@ mod postgres_supervisor_tests {
             .await
             .expect("request Rust supervisor cancellation");
         assert_eq!(updated, 1, "cancellation must win the running-state transition");
+        let command_payload = json!({
+            "job_id": cancel_job_id,
+            "cancellation_generation": 1
+        })
+        .to_string();
+        let outbox_payload = json!({
+            "topic": "jobs.stop",
+            "payload": {
+                "job_id": cancel_job_id,
+                "cancellation_generation": 1
+            }
+        })
+        .to_string();
         client
             .execute(
                 &format!(
-                    "INSERT INTO \"{schema}\".e002_v01_stop_outbox(event_id,tenant_id,job_id,cancellation_generation,payload_json,created_at) VALUES($1::uuid,'tenant-a',$2::uuid,1,'{{}}',$3)"
+                    "INSERT INTO \"{schema}\".e002_jobs(job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES($1::uuid,'tenant-a','jobs.stop',$2,'queued',$3)"
                 ),
-                &[&event_id, &cancel_job_id, &now],
+                &[&command_job_id, &command_payload, &now],
             )
             .await
-            .expect("create Rust supervisor stop command");
+            .expect("create Rust supervisor stop command job");
+        client
+            .execute(
+                &format!(
+                    "INSERT INTO \"{schema}\".e002_outbox(event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES($1::uuid,'tenant-a','jobs.stop',$2::uuid,$3,$4)"
+                ),
+                &[&event_id, &command_job_id, &outbox_payload, &now],
+            )
+            .await
+            .expect("create Rust supervisor stop outbox event");
         evidence.record(
             "stop_command_created",
             json!({"job_id":cancel_job_id,"event_id":event_id,"cancellation_generation":1}),
@@ -552,7 +575,7 @@ mod postgres_supervisor_tests {
         let acknowledgements: i64 = client
             .query_one(
                 &format!(
-                    "SELECT COUNT(*) FROM \"{schema}\".e002_v01_stop_acks WHERE job_id=$1::uuid"
+                    "SELECT COUNT(*) FROM \"{schema}\".e002_worker_stop_acks WHERE job_id=$1::uuid"
                 ),
                 &[&cancel_job_id],
             )
