@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 )
@@ -187,12 +186,10 @@ func (adapter *PostgresAdapter) RunItemsRebuildPage(
 	if affected, _ := outboxUpdate.RowsAffected(); affected != 1 {
 		return RebuildPageOutcome{ProcessedItems:processed}, nil
 	}
-	auditID, err := newID()
-	if err != nil { return RebuildPageOutcome{}, err }
 	if _, err := adapter.insertAuditTx(ctx, tx, AuditEvent{
 		RequestID:"worker-"+event.EventID, TenantID:event.TenantID, OperationID:"jobs.submit",
 		Decision:"allow", ReasonCode:"JOB_COMPLETED",
-		Outcome:map[string]any{"job_id":event.JobID,"event_id":event.EventID,"worker_id":workerID,"outcome":"completed","lease_token":event.LeaseToken,"execution_generation":executionGeneration,"audit_event_id":auditID},
+		Outcome:map[string]any{"job_id":event.JobID,"event_id":event.EventID,"worker_id":workerID,"outcome":"completed","lease_token":event.LeaseToken,"execution_generation":executionGeneration},
 		CreatedAt:now,
 	}); err != nil { return RebuildPageOutcome{}, err }
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("UPDATE %s SET state='completed',updated_at=$1 WHERE tenant_id=$2 AND job_id=$3 AND revision=$4", runTable), now, event.TenantID, event.JobID, revision); err != nil {
@@ -203,9 +200,9 @@ func (adapter *PostgresAdapter) RunItemsRebuildPage(
 	return RebuildPageOutcome{ProcessedItems:processed,Finished:true,Published:&published}, nil
 }
 
-func (adapter *PostgresAdapter) CurrentCancellationGeneration(ctx context.Context, tenantID, jobID string, generation int64) (bool, error) {
+func (adapter *PostgresAdapter) CurrentCancellationGeneration(ctx context.Context, tenantID, jobID string, generation, executionGeneration int64) (bool, error) {
 	var current bool
-	err := adapter.db.QueryRowContext(ctx, fmt.Sprintf("SELECT state='cancellation_requested' AND cancellation_generation=$3 FROM %s WHERE tenant_id=$1 AND job_id=$2", adapter.table("e002_jobs")), tenantID, jobID, generation).Scan(&current)
+	err := adapter.db.QueryRowContext(ctx, fmt.Sprintf("SELECT state='cancellation_requested' AND cancellation_generation=$3 AND execution_generation=$4 FROM %s WHERE tenant_id=$1 AND job_id=$2", adapter.table("e002_jobs")), tenantID, jobID, generation, executionGeneration).Scan(&current)
 	if errors.Is(err, sql.ErrNoRows) { return false, nil }
 	return current, err
 }
