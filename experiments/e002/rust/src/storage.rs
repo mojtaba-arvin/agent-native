@@ -5013,11 +5013,11 @@ impl PostgresAdapter {
     }
 
     pub async fn current_cancellation_generation(
-        &self, tenant_id: &str, job_id: &str, requested_generation: i64,
+        &self, tenant_id: &str, job_id: &str, requested_generation: i64, execution_generation: i64,
     ) -> StorageResult<bool> {
-        let sql = format!("SELECT state='cancellation_requested' AND cancellation_generation=$3 FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid", self.table("e002_jobs"));
+        let sql = format!("SELECT state='cancellation_requested' AND cancellation_generation=$3 AND execution_generation=$4 FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid", self.table("e002_jobs"));
         let client = self.client.lock().await;
-        let row = client.query_opt(&sql,&[&tenant_id,&job_id,&requested_generation]).await?;
+        let row = client.query_opt(&sql,&[&tenant_id,&job_id,&requested_generation,&execution_generation]).await?;
         Ok(row.map(|value| value.get(0)).unwrap_or(false))
     }
 }
@@ -5031,6 +5031,6 @@ impl V01PostgresStore {
     pub async fn current_cancellation_generation(
         &self, tenant_id: &str, job_id: &str, requested_generation: i64,
     ) -> StorageResult<bool> {
-        self.next_adapter().current_cancellation_generation(tenant_id,job_id,requested_generation).await
+        self.next_adapter().current_cancellation_generation(tenant_id,job_id,requested_generation,execution_generation).await
     }
 }
