@@ -173,8 +173,8 @@ impl JobExecutionSupervisor {
             // authenticated acknowledgement pass.
             for _ in 0..MAX_ACTIVE_EXECUTIONS {
                 match stop_adapter.poll_once(&self.authorization).await {
-                    Ok(true) => {}
-                    Ok(false) => break,
+                    Ok(report) if report.acknowledged > 0 => {}
+                    Ok(_) => break,
                     Err(_error) => {
                         eprintln!("v0.1 worker final stop acknowledgement failed");
                         break;
