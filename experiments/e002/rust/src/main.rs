@@ -116,6 +116,7 @@ fn install_shutdown_handlers() {}
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    install_shutdown_handlers();
     // Validate the v0.1 identity signing key before opening the listening socket.
     // Missing or malformed credentials are deployment configuration failures,
     // never a reason to start an unauthenticated service.
@@ -249,6 +250,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         eprintln!("HTTP request drain timed out");
     }
 
+    Ok(())
 }
 
 #[cfg(test)]
