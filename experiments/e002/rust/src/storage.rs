@@ -5040,7 +5040,11 @@ impl PostgresAdapter {
         ).await?;
         if delivered != 1 {
             tx.rollback().await?;
-            return Ok(RebuildPageOutcome { processed_items: processed_before, finished: false, published: None });
+            return Ok(RebuildPageOutcome {
+                processed_items: processed_before,
+                finished: false,
+                published: None,
+            });
         }
         let audit_id = Uuid::new_v4().to_string();
         tx.execute(
@@ -5095,7 +5099,11 @@ impl V01PostgresStore {
             .await
     }
     pub async fn current_cancellation_generation(
-        &self, tenant_id: &str, job_id: &str, requested_generation: i64, execution_generation: i64,
+        &self,
+        tenant_id: &str,
+        job_id: &str,
+        requested_generation: i64,
+        execution_generation: i64,
     ) -> StorageResult<bool> {
         self.next_adapter()
             .current_cancellation_generation(
