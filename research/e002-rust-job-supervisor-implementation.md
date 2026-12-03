@@ -44,7 +44,7 @@ This test requires the repository's PostgreSQL integration environment and must 
 No performance result, workload Gate 5–7 acceptance, or runtime selection is implied by this implementation slice.
 
 
-## Independent execution-generation fence — PR #616
+## Independent execution-generation fence — PR #618
 
 The Rust storage API now persists `execution_generation` separately from the outbox `lease_token`, plus an `attempt_count`. Additive schema evolution keeps existing databases upgradeable. Every successful claim/reclaim increments both job counters in the same transaction that changes the job to running; the claim result carries the generation.
 
