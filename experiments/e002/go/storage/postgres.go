@@ -53,6 +53,10 @@ func NewPostgresAdapter(ctx context.Context, dsn string, options ...Option) (*Po
 		_ = db.Close()
 		return nil, err
 	}
+	if err := adapter.ensureJobExecutionSchema(ctx); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	metadata, err := adapter.Metadata(ctx)
 	if err != nil {
 		_ = db.Close()
