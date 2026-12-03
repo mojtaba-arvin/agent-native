@@ -5076,7 +5076,9 @@ impl PostgresAdapter {
             self.table("e002_jobs")
         );
         let client = self.client.lock().await;
-        let row = client.query_opt(&sql, &[&tenant_id, &job_id, &cancellation_generation]).await?;
+        let row = client
+            .query_opt(&sql, &[&tenant_id, &job_id, &cancellation_generation])
+            .await?;
         Ok(row.map(|value| value.get(0)))
     }
 
@@ -5129,7 +5131,11 @@ impl V01PostgresStore {
         cancellation_generation: i64,
     ) -> StorageResult<Option<i64>> {
         self.next_adapter()
-            .execution_generation_for_cancellation(tenant_id, job_id, cancellation_generation)
+            .execution_generation_for_cancellation(
+                tenant_id,
+                job_id,
+                cancellation_generation,
+            )
             .await
     }
 
