@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"os/signal"
+	"syscall"
 	"errors"
 	"io"
 	"log"
@@ -140,6 +142,9 @@ func (app *application) serveStream(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	handler := newHandler(maxConcurrent, workDeadline)
 	product, err := newProductServiceFromEnv()
 	if err != nil {
@@ -149,18 +154,49 @@ func main() {
 		handler.(*application).product = product
 		defer product.pool.close()
 	}
+	var v01 *v01Service
 	if os.Getenv("AGENT_NATIVE_TOKEN_HMAC_KEY_HEX") != "" && os.Getenv("AGENT_NATIVE_E002_POSTGRES_DSN") != "" {
-		v01, v01Err := newV01ServiceFromEnv()
-		if v01Err != nil {
-			log.Fatal(v01Err)
+		v01, err = newV01ServiceFromEnv()
+		if err != nil {
+			log.Fatal(err)
 		}
 		handler.(*application).v01 = v01
 	}
+	if v01 != nil {
+		if token := os.Getenv("AGENT_NATIVE_WORKER_BEARER_TOKEN"); token != "" {
+			supervisor, supervisorErr := newGoJobExecutionSupervisor(v01.store, v01.signingKey, token)
+			if supervisorErr != nil {
+				log.Fatal(supervisorErr)
+			}
+			go func() {
+				if runErr := supervisor.run(ctx); runErr != nil && ctx.Err() == nil {
+					log.Printf("v0.1 Go job supervisor stopped: %v", runErr)
+				}
+			}()
+		} else {
+			log.Printf("v0.1 Go job supervisor disabled: worker bearer token is not configured")
+		}
+	}
+
 	server := &http.Server{
 		Addr:              "127.0.0.1:8080",
 		Handler:           handler,
 		ReadHeaderTimeout: 2 * time.Second,
 		IdleTimeout:       30 * time.Second,
 	}
-	log.Fatal(server.ListenAndServe())
+	serverErrors := make(chan error, 1)
+	go func() { serverErrors <- server.ListenAndServe() }()
+
+	select {
+	case serveErr := <-serverErrors:
+		if serveErr != nil && serveErr != http.ErrServerClosed {
+			log.Fatal(serveErr)
+		}
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			log.Printf("HTTP graceful shutdown failed: %v", err)
+		}
+	}
 }
