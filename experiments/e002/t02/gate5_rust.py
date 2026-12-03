@@ -112,7 +112,7 @@ def audit_rows(dsn: str, schema: str, request_id: str) -> list[dict[str, Any]]:
 def seed_items(dsn: str, schema: str, count: int = 250) -> list[str]:
     from psycopg import sql
 
-    item_ids = [str(uuid.uuid5(uuid.NAMESPACE_URL, f"agent-native-gate5-item-{i}")) for i in range(count)]
+    item_ids = [str(uuid.UUID(int=i + 1)) for i in range(count)]
     now_ms = int(time.time() * 1000)
     with db_connect(dsn) as connection:
         with connection.cursor() as cursor:
@@ -640,6 +640,16 @@ def main() -> int:
                 failures.append(f"extra_probe_{trace.get('sequence')}:{'|'.join(trace.get('violations', []))}")
         final_counts["audit_rows_after_probes"] = count_rows(dsn, args.schema, "e002_v01_audit")
         final_counts["items_after_probes"] = count_rows(dsn, args.schema, "e002_v01_items")
+        created_a = count_rows(
+            dsn, args.schema, "e002_v01_items",
+            "tenant_id = %s AND name = %s", (TENANT_A, "gate5-idempotency-a"),
+        )
+        created_b = count_rows(
+            dsn, args.schema, "e002_v01_items",
+            "tenant_id = %s AND name = %s", (TENANT_A, "gate5-idempotency-b"),
+        )
+        if created_a != 1 or created_b != 0 or final_counts["items_after_probes"] != 251:
+            failures.append("item_idempotency_created_duplicate_or_conflicting_item")
 
     except Exception as error:  # noqa: BLE001
         failures.append(f"runner_exception:{type(error).__name__}:{str(error)[:300]}")
