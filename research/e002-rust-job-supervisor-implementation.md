@@ -42,3 +42,12 @@ This test requires the repository's PostgreSQL integration environment and must 
 - Persist a per-job execution generation and attempt count, and use database time for lease comparisons as required by the maintainer decision.
 
 No performance result, workload Gate 5–7 acceptance, or runtime selection is implied by this implementation slice.
+
+
+## Independent execution-generation fence — PR #621
+
+The Rust storage API now persists `execution_generation` separately from the outbox `lease_token`, plus an `attempt_count`. Additive schema evolution keeps existing databases upgradeable. Every successful claim/reclaim increments both job counters in the same transaction that changes the job to running; the claim result carries the generation.
+
+Renewal and terminal completion require the tenant, worker, live lease token, and current execution generation. The PostgreSQL regression test proves that even a worker presenting the newest lease token with an older generation is rejected, and that attempt count advances on reclaim.
+
+This remains a storage/fencing slice. It does not provide the bounded executor, service-owned supervisor loop, live handle registration, cancellation-to-handle integration, bounded shutdown, or crash/restart proof. Exact-head PostgreSQL CI remains required.
