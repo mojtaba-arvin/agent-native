@@ -87,6 +87,31 @@ async fn serve_connection(
     }
 }
 
+static SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+#[cfg(unix)]
+extern "C" {
+    fn signal(signal_number: i32, handler: usize) -> usize;
+}
+
+#[cfg(unix)]
+extern "C" fn handle_shutdown_signal(_: i32) {
+    SHUTDOWN_REQUESTED.store(true, Ordering::SeqCst);
+}
+
+#[cfg(unix)]
+fn install_shutdown_handlers() {
+    // SIGINT and SIGTERM only set a lock-free flag. Async work is performed by
+    // the Tokio main loop, never from the signal handler.
+    unsafe {
+        let _ = signal(2, handle_shutdown_signal as usize);
+        let _ = signal(15, handle_shutdown_signal as usize);
+    }
+}
+
+#[cfg(not(unix))]
+fn install_shutdown_handlers() {}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Validate the v0.1 identity signing key before opening the listening socket.
@@ -110,7 +135,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     eprintln!("v0.1 PostgreSQL store connected");
     // Worker identity is a signed capability token, never a free-form tenant
     // or worker ID. Keep the sender alive for the lifetime of the service.
-    let _worker_shutdown = if let Ok(token) = env::var("AGENT_NATIVE_WORKER_BEARER_TOKEN") {
+    let worker_runtime = if let Ok(token) = env::var("AGENT_NATIVE_WORKER_BEARER_TOKEN") {
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let worker_resolver: Arc<dyn PrincipalResolver> = principal_resolver.clone();
         let supervisor = JobExecutionSupervisor::new(
@@ -119,12 +144,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             Arc::new(InMemoryExecutionRegistry::default()),
             token,
         )?;
-        tokio::spawn(async move {
+        let worker_task = tokio::spawn(async move {
             if supervisor.run(shutdown_rx).await.is_err() {
                 eprintln!("v0.1 job supervisor stopped during startup or authentication");
             }
         });
-        Some(shutdown_tx)
+        Some((shutdown_tx, worker_task))
     } else {
         eprintln!("v0.1 job supervisor disabled: worker bearer token is not configured");
         None
@@ -134,6 +159,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let consumer = format!("v01-cancellation-{}", std::process::id());
         let mut poll = tokio::time::interval(Duration::from_secs(1));
         loop {
+            if SHUTDOWN_REQUESTED.load(Ordering::SeqCst) { break; }
             poll.tick().await;
             let now_millis = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -173,6 +199,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     loop {
         tokio::select! {
+            _ = tokio::time::sleep(Duration::from_millis(100)) => {
+                if SHUTDOWN_REQUESTED.load(Ordering::SeqCst) {
+                    break;
+                }
+            }
             accepted = listener.accept() => {
                 let (stream, _) = accepted?;
                 let Some(permit) = try_acquire_connection_slot(&connection_slots) else {
@@ -288,4 +319,23 @@ mod t17_connection_tests {
             .expect("server test task must finish")
             .unwrap();
     }
+
+    // Stop admission first, then stop claims. The supervisor completes or
+    // rolls back its current bounded page and leaves unresolved jobs reclaimable.
+    if let Some((shutdown_tx, mut worker_task)) = worker_runtime {
+        let _ = shutdown_tx.send(true);
+        if tokio::time::timeout(Duration::from_secs(10), &mut worker_task).await.is_err() {
+            eprintln!("v0.1 worker drain timed out; unfinished jobs remain reclaimable");
+            worker_task.abort();
+            let _ = worker_task.await;
+        }
+    }
+    let drain = async {
+        while connections.join_next().await.is_some() {}
+    };
+    if tokio::time::timeout(Duration::from_secs(10), drain).await.is_err() {
+        connections.abort_all();
+        eprintln!("HTTP request drain timed out");
+    }
+    Ok(())
 }
