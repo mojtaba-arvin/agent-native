@@ -1,0 +1,66 @@
+name: E-002 Rust Gate 5 Live Conformance
+on:
+  push:
+    branches:
+      - research/reboot-core
+    paths:
+      - ".github/workflows/e002-rust-gate5.yml"
+      - "experiments/e002/t02/gate5_rust.py"
+      - "experiments/e002/test_gate5_rust_runner.py"
+      - "experiments/e002/v01_conformance.py"
+      - "experiments/e002/v01_workload.py"
+      - "experiments/e002/v01-rust-go-control-plane.json"
+      - "experiments/e002/rust/**"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rust-gate5:
+    name: Rust candidate black-box Gate 5
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16.4
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: agent_native
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d agent_native"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      AGENT_NATIVE_E002_POSTGRES_DSN: postgresql://postgres:postgres@localhost:5432/agent_native
+      AGENT_NATIVE_E002_POSTGRES_SCHEMA: e002_gate5_rust
+      AGENT_NATIVE_TOKEN_HMAC_KEY_HEX: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+    steps:
+      - name: Checkout exact candidate source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Prepare evidence directory
+        run: mkdir -p artifacts/e002/gate5/rust-attempt-1
+      - name: Build exact Rust candidate
+        env:
+          CARGO_TARGET_DIR: target/e002-rust
+        run: cargo build --release --locked --manifest-path experiments/e002/rust/Cargo.toml
+      - name: Install PostgreSQL driver
+        run: python3 -m pip install "psycopg[binary]"
+      - name: Run registered 5,000-request conformance mix
+        run: python3 experiments/e002/t02/gate5_rust.py --binary target/e002-rust/release/agent-native-e002-rust --source-sha "$GITHUB_SHA" --output-dir artifacts/e002/gate5/rust-attempt-1
+      - name: Upload immutable Gate 5 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e002-rust-gate5-${{ github.sha }}
+          path: artifacts/e002/gate5/rust-attempt-1
+          if-no-files-found: warn
+          retention-days: 90
