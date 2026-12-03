@@ -40,13 +40,11 @@ impl ExecutionHandle for RunningExecution {
         if *self.done.borrow() {
             return Ok(());
         }
-        self.cancel.send(true).or_else(|_| {
-            if *self.done.borrow() {
-                Ok(())
-            } else {
-                Err("execution_already_terminated")
-            }
-        }).map_err(str::to_owned)
+        if self.cancel.send(true).is_ok() || *self.done.borrow() {
+            Ok(())
+        } else {
+            Err("execution_already_terminated".to_owned())
+        }
     }
 
     async fn wait_terminated(&self, _cancellation_generation: i64) -> Result<bool, String> {
