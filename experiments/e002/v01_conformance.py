@@ -5,6 +5,16 @@ The harness consumes observations; it never implements candidate behavior.
 from __future__ import annotations
 
 from typing import Any
+import uuid
+
+
+def _is_uuid(value: str) -> bool:
+    try:
+        parsed = uuid.UUID(value)
+    except (ValueError, TypeError, AttributeError):
+        return False
+    return str(parsed) == value.lower() and parsed.int != 0
+
 
 STAGE_ORDER = (
     "bounded_parse",
