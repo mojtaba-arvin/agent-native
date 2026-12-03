@@ -5118,7 +5118,6 @@ impl V01PostgresStore {
     }
 }
 
-
 #[cfg(test)]
 mod job_execution_storage_tests {
     use super::*;
