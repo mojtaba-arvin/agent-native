@@ -1,34 +1,29 @@
-# Go v0.1 durable job supervisor — implementation slice
+# Go v0.1 job supervisor implementation
 
-## Scope
+Research issue: #565
 
-This slice implements the PostgreSQL storage boundary for `jobs.submit` execution in #565. It is not yet a running execution worker or a selected production runtime.
+## Execution model
 
-## Invariants
+The Go service starts its worker only when a signed `AGENT_NATIVE_WORKER_BEARER_TOKEN` is configured. The token must carry both `jobs.submit` and `jobs.stop` for the worker's authenticated principal and tenant. Free-form tenant and worker IDs are not accepted from environment variables.
 
-- Claims are tenant-scoped and use `FOR UPDATE SKIP LOCKED`.
-- Only queued or expired-running jobs with an undelivered `jobs.submit` event are eligible; cancellation-requested jobs are excluded.
-- Claim increments a monotonically increasing outbox lease token.
-- Lease expiry, renewal, and terminal commit use PostgreSQL `clock_timestamp()`; workers never submit wall-clock timestamps for ownership decisions.
-- Renewal requires the same tenant, worker, token, an unexpired lease, and a running job.
-- Terminal completion atomically updates the job, acknowledges the outbox event, and appends the audit record.
-- Job rows are locked before outbox rows during claims to align with cancellation's lock order.
+The claim loop is tenant-scoped and bounded. It claims only `jobs.submit` events and dispatches only the server-authored `items.rebuild` operation. The HTTP handler supplies that operation identifier; request bodies cannot select arbitrary executors.
 
-## Validation
+## Durable page semantics
 
-The accompanying PostgreSQL test covers first claim, live-lease exclusion, expiry/reclaim, stale-worker renewal and completion rejection, terminal completion, and audit persistence. Exact-head CI is the source of validation evidence; no local database run is claimed.
+Each execution processes at most 100 source items per PostgreSQL transaction. The transaction verifies the current tenant, job, event, worker, lease token, live lease, job state, and execution generation. Projection rows and the resume cursor commit together.
 
-## Remaining
+A new execution allocates a tenant-local catalog revision. A reclaimed execution resumes the existing job revision and cursor after the new claim advances the lease token and execution generation. Publication, stable result, job terminal state, outbox delivery, and final audit commit in one transaction. A stale worker cannot publish or acknowledge.
 
-- Authenticated execution worker and bounded task lifecycle.
-- Graceful shutdown, retry/backoff, and live cancellation handle integration.
-- Metrics and restart/crash recovery evidence.
+## Cancellation and shutdown
 
+The stop-command consumer resolves the active tenant/job handle and validates both durable cancellation generation and execution generation before signalling it. The stop acknowledgement is written only after the task's done channel confirms termination and the stop-command lease remains valid.
 
-## Independent execution-generation fence — PR #619
+SIGINT/SIGTERM cancels the supervisor context. Bounded page transactions are cancelled/rolled back; unresolved jobs remain non-terminal and become reclaimable after lease expiry. No shutdown path fabricates a completed or cancelled state.
 
-The Go storage API now persists `execution_generation` separately from the outbox `lease_token`, plus an `attempt_count`. Additive schema evolution keeps existing databases upgradeable. Every successful claim/reclaim increments both job counters in the same transaction that changes the job to running; the claimed event carries the generation.
+## PostgreSQL regression
 
-Renewal and terminal completion require the tenant, worker, live lease token, and current execution generation. The PostgreSQL regression test proves that a worker presenting the newest lease token with an older generation is rejected, and that attempt count advances on reclaim.
+The companion storage test covers a 250-row source set, 100-row page boundaries, tenant isolation, stale generation rejection, process-loss lease expiry, reclaim with advanced fences, cursor resume, active revision publication, stable result, terminal state, outbox delivery, and final audit.
 
-This remains a storage/fencing slice. It does not provide the bounded executor, service-owned supervisor loop, live handle registration, cancellation-to-handle integration, bounded shutdown, or crash/restart proof. Exact-head PostgreSQL CI remains required.
+## Evidence boundary
+
+This implementation is one runtime's execution host, not a production runtime selection or an exactly-once external side-effect guarantee. Exact-head PostgreSQL and container CI are required before #565 can close. Cross-runtime health/lifecycle metrics remain in #566.
