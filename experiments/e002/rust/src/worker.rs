@@ -134,7 +134,11 @@ impl InMemoryExecutionRegistry {
 
 impl ExecutionRegistry for InMemoryExecutionRegistry {
     fn resolve(&self, tenant_id: &str, job_id: &str, generation: i64) -> Option<Arc<dyn ExecutionHandle>> {
-        self.handles.read().ok()?.get(&(tenant_id.to_owned(), job_id.to_owned(), generation)).cloned()
+        let handles = self.handles.read().ok()?;
+        handles
+            .get(&(tenant_id.to_owned(), job_id.to_owned(), generation))
+            .cloned()
+            .or_else(|| handles.get(&(tenant_id.to_owned(), job_id.to_owned(), 0)).cloned())
     }
 }
 
