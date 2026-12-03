@@ -31,6 +31,13 @@ class WorkerObservabilityContractTests(unittest.TestCase):
         )
         self.assertTrue(self.contract["readiness"]["unresolved_shutdown_work_is_non_terminal"])
 
+    def test_internal_health_endpoint_is_authenticated_and_bounded(self):
+        self.assertEqual(self.contract["health_endpoint"], "GET /internal/worker/health")
+        self.assertEqual(self.contract["health_authentication"], "signed worker capability")
+        self.assertIn("active_executions", self.contract["health_fields"])
+        self.assertIn("shutdown", self.contract["health_fields"])
+        self.assertEqual(self.contract["shutdown_fields"], ["drained", "reclaimable", "unresolved"])
+
     def test_metric_names_are_unique_and_labels_are_allowlisted(self):
         allowed = set(self.contract["allowed_label_dimensions"])
         metrics = self.contract["metrics"]
