@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the shared PostgreSQL cancellation/ack lifecycle evidence contract.
-
-This is deliberately a partial parity gate: Rust currently records the
-authenticated stop-adapter lifecycle, while Go records the live supervisor
-completion, cancellation, shutdown, and reclaim lifecycle. The script does not
-claim full Rust live-supervisor parity until that trace is added.
-"""
+"""Compare source-pinned Go and Rust PostgreSQL supervisor lifecycle traces."""
 
 from __future__ import annotations
 
@@ -17,23 +11,20 @@ from pathlib import Path
 from typing import Any
 
 
-CANCELLATION_STAGES = (
-    "stop_command_created",
-    "worker_stop_confirmed",
-    "durable_acknowledgement_committed",
-)
-GO_REQUIRED_STAGES = (
-    "job_admitted_via_http",
+COMMON_STAGES = (
     "job_completed",
     "execution_handle_unregistered",
     "execution_claimed",
     "stop_command_created",
     "worker_stop_confirmed",
     "durable_acknowledgement_committed",
+    "shutdown_job_claimed",
     "worker_shutdown_nonterminal",
     "lease_reclaimed",
     "job_completed_after_restart",
 )
+GO_REQUIRED_STAGES = ("job_admitted_via_http",) + COMMON_STAGES
+RUST_REQUIRED_STAGES = ("job_admitted",) + COMMON_STAGES
 
 
 def read_records(path: Path) -> list[dict[str, Any]]:
@@ -80,15 +71,12 @@ def validate_records(
 
 def ordered_stages(records: list[dict[str, Any]], expected: tuple[str, ...], runtime: str) -> None:
     stages = [str(record["stage"]) for record in records]
-    positions: list[int] = []
     cursor = 0
     for stage in expected:
         try:
-            position = stages.index(stage, cursor)
+            cursor = stages.index(stage, cursor) + 1
         except ValueError as exc:
             raise SystemExit(f"{runtime} evidence is missing or reorders stage {stage!r}: {stages}") from exc
-        positions.append(position)
-        cursor = position + 1
 
 
 def main() -> None:
@@ -108,7 +96,7 @@ def main() -> None:
     if not args.source_sha:
         raise SystemExit("E002_SOURCE_SHA, GITHUB_SHA, or --source-sha is required")
 
-    rust_path = args.directory / "rust-authenticated_worker_postgres_stop_lifecycle.jsonl"
+    rust_path = args.directory / "rust-rust_supervisor_postgres_lifecycle.jsonl"
     go_path = args.directory / "go-supervisor-postgres-lifecycle.jsonl"
     rust_records = read_records(rust_path)
     go_records = read_records(go_path)
@@ -117,7 +105,7 @@ def main() -> None:
 
     rust_test = {record["test_name"] for record in rust_records}
     go_test = {record["test_name"] for record in go_records}
-    if rust_test != {"authenticated_worker_postgres_stop_lifecycle"}:
+    if rust_test != {"rust_supervisor_postgres_lifecycle"}:
         raise SystemExit(f"unexpected Rust lifecycle test identity: {rust_test}")
     if go_test != {"go_supervisor_postgres_lifecycle"}:
         raise SystemExit(f"unexpected Go lifecycle test identity: {go_test}")
@@ -134,22 +122,14 @@ def main() -> None:
     if rust_versions != go_versions:
         raise SystemExit(f"PostgreSQL versions differ: Rust={rust_versions}, Go={go_versions}")
 
-    ordered_stages(rust_records, CANCELLATION_STAGES, "Rust")
-    ordered_stages(go_records, CANCELLATION_STAGES, "Go")
+    ordered_stages(rust_records, RUST_REQUIRED_STAGES, "Rust")
     ordered_stages(go_records, GO_REQUIRED_STAGES, "Go")
-
     print(
-        "PASS: Rust and Go share the authenticated cancellation/termination/"
-        "durable-ack order on the same PostgreSQL version and exact source SHA."
+        "PASS: Go and Rust supervisors exhibit the same successful execution, "
+        "exact-handle cleanup, cancellation/ack, nonterminal shutdown, lease "
+        "reclaim, and post-restart completion order on the same PostgreSQL version."
     )
-    print(
-        "PASS: Go records successful execution/unregister, cancellation, "
-        "nonterminal shutdown, lease reclaim, and post-restart completion."
-    )
-    print(
-        "BOUNDARY: Full Rust live-supervisor completion/shutdown/reclaim trace "
-        "is still outstanding; this partial parity gate does not close #565."
-    )
+    print(f"PASS: both traces are pinned to source SHA {args.source_sha}.")
 
 
 if __name__ == "__main__":
