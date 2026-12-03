@@ -5,7 +5,6 @@
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use serde_json::Value;
 use tokio::{sync::watch, task::JoinSet, time::sleep};
 
 use crate::{
@@ -16,6 +15,7 @@ use crate::{
 };
 
 const CLAIM_LIMIT: i64 = 4;
+const MAX_ACTIVE_EXECUTIONS: usize = 16;
 const LEASE_MILLIS: i64 = 30_000;
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -124,19 +124,23 @@ impl JobExecutionSupervisor {
                 eprintln!("v0.1 worker stop-command poll failed");
             }
 
-            match self.store.claim_jobs(&principal.tenant_id, &worker_id, CLAIM_LIMIT, LEASE_MILLIS).await {
-                Ok(claimed) => {
-                    for claim in claimed {
-                        let store = Arc::clone(&self.store);
-                        let registry = Arc::clone(&self.registry);
-                        let tenant_id = principal.tenant_id.clone();
-                        let worker = worker_id.clone();
-                        tasks.spawn(async move {
-                            run_claimed_job(store, registry, tenant_id, worker, claim).await;
-                        });
+            let available = MAX_ACTIVE_EXECUTIONS.saturating_sub(tasks.len());
+            if available > 0 {
+                let claim_limit = CLAIM_LIMIT.min(available as i64);
+                match self.store.claim_jobs(&principal.tenant_id, &worker_id, claim_limit, LEASE_MILLIS).await {
+                    Ok(claimed) => {
+                        for claim in claimed {
+                            let store = Arc::clone(&self.store);
+                            let registry = Arc::clone(&self.registry);
+                            let tenant_id = principal.tenant_id.clone();
+                            let worker = worker_id.clone();
+                            tasks.spawn(async move {
+                                run_claimed_job(store, registry, tenant_id, worker, claim).await;
+                            });
+                        }
                     }
+                    Err(_error) => eprintln!("v0.1 job claim failed"),
                 }
-                Err(_error) => eprintln!("v0.1 job claim failed"),
             }
 
             while let Some(result) = tasks.try_join_next() { if result.is_err() { eprintln!("v0.1 worker task join failed"); } }
