@@ -14,6 +14,8 @@ use agent_native_e002_rust::{
     v01_http::{self, V01HttpDependencies},
     v01_identity::HmacBearerPrincipalResolver,
     v01_product::{V01CapabilityAuthorizer, V01CommandHandler, V01RequestValidator},
+    job_execution::JobExecutionSupervisor,
+    worker::InMemoryExecutionRegistry,
     MAX_ACTIVE_WORK,
 };
 use hyper::{server::conn::http1, service::service_fn};
@@ -105,6 +107,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         }
     };
     eprintln!("v0.1 PostgreSQL store connected");
+    // Worker identity is a signed capability token, never a free-form tenant
+    // or worker ID. Keep the sender alive for the lifetime of the service.
+    let _worker_shutdown = if let Ok(token) = env::var("AGENT_NATIVE_WORKER_BEARER_TOKEN") {
+        let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        let supervisor = JobExecutionSupervisor::new(
+            Arc::clone(&store),
+            Arc::clone(&principal_resolver),
+            Arc::new(InMemoryExecutionRegistry::default()),
+            token,
+        )?;
+        tokio::spawn(async move {
+            if supervisor.run(shutdown_rx).await.is_err() {
+                eprintln!("v0.1 job supervisor stopped during startup or authentication");
+            }
+        });
+        Some(shutdown_tx)
+    } else {
+        eprintln!("v0.1 job supervisor disabled: worker bearer token is not configured");
+        None
+    };
     let cancellation_store = Arc::clone(&store);
     tokio::spawn(async move {
         let consumer = format!("v01-cancellation-{}", std::process::id());
