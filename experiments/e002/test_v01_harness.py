@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import sys
 import unittest
+import uuid
 from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from v01_conformance import assert_conformant, violations
+from v01_conformance import assert_black_box_conformant, assert_conformant, black_box_violations, violations
 from v01_workload import generate_schedule, load_spec, plan_request
 
 SPEC_FIXTURE = {
@@ -257,3 +258,70 @@ class V01ConformanceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class V01BlackBoxConformanceTests(unittest.TestCase):
+    def observation(self):
+        request_id = str(uuid.uuid4())
+        trace_id = str(uuid.uuid4())
+        record = {
+            "request_id": request_id,
+            "principal_id": "gate5-reader",
+            "tenant_id": "tenant-a",
+            "route": "/items/{item_id}",
+            "method": "GET",
+            "authz_decision": "allow",
+            "authz_reason_code": "ALLOW",
+            "validation_result": "skipped",
+            "validation_error_code": None,
+            "admission_outcome": "admitted",
+            "execution_outcome": "not_executed",
+            "execution_error_code": None,
+            "http_status": 200,
+            "audit_written_at": "2026-12-03T00:00:00Z",
+            "committed": True,
+        }
+        return {
+            "request_id": request_id,
+            "trace_id": trace_id,
+            "http_status": 200,
+            "response_sent": True,
+            "response_request_id": request_id,
+            "trace_id_echoed": True,
+            "audit_commit_acknowledged": True,
+            "audit_records": [record],
+            "expected_principal_id": "gate5-reader",
+            "expected_tenant_id": "tenant-a",
+            "expected_method": "GET",
+        }
+
+    def test_committed_audit_is_observed_before_response_acceptance(self):
+        assert_black_box_conformant(self.observation())
+
+    def test_success_without_committed_audit_is_rejected(self):
+        observation = self.observation()
+        observation["audit_commit_acknowledged"] = False
+        observation["audit_records"] = []
+        self.assertIn("missing_audit_may_only_return_audit_unavailable_500", black_box_violations(observation))
+
+    def test_audit_unavailable_failure_has_no_persisted_audit(self):
+        observation = self.observation()
+        observation["http_status"] = 500
+        observation["response_error_code"] = "AUDIT_UNAVAILABLE"
+        observation["audit_commit_acknowledged"] = False
+        observation["audit_records"] = []
+        assert_black_box_conformant(observation)
+
+    def test_duplicate_audit_records_are_rejected(self):
+        observation = self.observation()
+        observation["audit_records"] = observation["audit_records"] * 2
+        self.assertIn("exactly_one_committed_audit_record_required", black_box_violations(observation))
+
+    def test_response_request_and_trace_identifiers_must_match(self):
+        observation = self.observation()
+        observation["response_request_id"] = str(uuid.uuid4())
+        observation["trace_id_echoed"] = False
+        errors = black_box_violations(observation)
+        self.assertIn("response_request_id_mismatch", errors)
+        self.assertIn("trace_id_not_echoed", errors)
