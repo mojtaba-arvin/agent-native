@@ -266,3 +266,385 @@ async fn run_claimed_job(
         }
     }
 }
+
+
+#[cfg(test)]
+mod postgres_supervisor_tests {
+    use super::*;
+    use crate::{
+        lifecycle_evidence::LifecycleEvidence,
+        storage::{AdmissionRequest, AuditEvent},
+        v01::{CapabilityGrant, Principal},
+        worker::ExecutionRegistry,
+    };
+    use serde_json::{json, Value};
+    use std::{
+        collections::BTreeMap,
+        env,
+        sync::Arc,
+        time::{Duration, SystemTime, UNIX_EPOCH},
+    };
+    use tokio::{sync::watch, time::{sleep, timeout}};
+    use tokio_postgres::{Client, NoTls};
+    use uuid::Uuid;
+
+    struct WorkerResolver {
+        worker_id: String,
+    }
+
+    impl crate::v01::PrincipalResolver for WorkerResolver {
+        fn resolve(
+            &self,
+            headers: &BTreeMap<String, String>,
+        ) -> Result<Option<Principal>, ()> {
+            if headers.get("authorization").map(String::as_str) != Some("Bearer worker-token") {
+                return Ok(None);
+            }
+            Ok(Some(Principal {
+                principal_id: self.worker_id.clone(),
+                tenant_id: "tenant-a".to_owned(),
+                expires_at: i64::MAX,
+                grants: vec![
+                    CapabilityGrant {
+                        capability: "jobs.submit".to_owned(),
+                        resource_prefix: "/jobs".to_owned(),
+                        expires_at: None,
+                    },
+                    CapabilityGrant {
+                        capability: "jobs.stop".to_owned(),
+                        resource_prefix: "/jobs".to_owned(),
+                        expires_at: None,
+                    },
+                ],
+            }))
+        }
+    }
+
+    async fn connect_test_database(dsn: &str, schema: &str) -> Client {
+        let (client, connection) = tokio_postgres::connect(dsn, NoTls)
+            .await
+            .expect("connect raw PostgreSQL lifecycle client");
+        tokio::spawn(async move {
+            if let Err(error) = connection.await {
+                eprintln!("raw lifecycle PostgreSQL connection ended: {error}");
+            }
+        });
+        client
+            .batch_execute(&format!("SET search_path TO \"{schema}\""))
+            .await
+            .expect("set lifecycle schema search path");
+        client
+    }
+
+    async fn seed_items(client: &Client, start: i64, end: i64) {
+        client
+            .execute(
+                "INSERT INTO e002_v01_items(item_id,tenant_id,name,created_at) SELECT gen_random_uuid(),'tenant-a','rust-supervisor-' || value,value FROM generate_series($1::bigint,$2::bigint) AS value",
+                &[&start, &end],
+            )
+            .await
+            .expect("seed Rust supervisor items");
+    }
+
+    async fn admit_rebuild_job(store: &V01PostgresStore, label: &str) -> String {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64;
+        let result = store
+            .admit_job(AdmissionRequest {
+                tenant_id: "tenant-a".to_owned(),
+                operation_id: "jobs.submit".to_owned(),
+                idempotency_key: format!("rust-supervisor-{label}-{}", Uuid::new_v4()),
+                payload: json!({"operation":"items.rebuild"}),
+                outbox_payload: json!({
+                    "topic":"jobs.submit",
+                    "payload":{"operation":"items.rebuild"}
+                }),
+                audit: AuditEvent {
+                    request_id: Uuid::new_v4().to_string(),
+                    tenant_id: "tenant-a".to_owned(),
+                    operation_id: "jobs.submit".to_owned(),
+                    decision: "allow".to_owned(),
+                    reason_code: "AUTHORIZED".to_owned(),
+                    outcome: json!({"operation":"items.rebuild"}),
+                    created_at: now,
+                },
+            })
+            .await
+            .expect("admit Rust supervisor job");
+        result.outcome["job_id"]
+            .as_str()
+            .expect("admission returns job id")
+            .to_owned()
+    }
+
+    async fn wait_job_state(
+        client: &Client,
+        schema: &str,
+        job_id: &str,
+        expected: &str,
+        wait: Duration,
+    ) -> (String, i64, i64) {
+        timeout(wait, async {
+            loop {
+                let row = client
+                    .query_one(
+                        &format!(
+                            "SELECT state,execution_generation,attempt_count FROM \"{schema}\".e002_jobs WHERE job_id=$1::uuid"
+                        ),
+                        &[&job_id],
+                    )
+                    .await
+                    .expect("read Rust supervisor job state");
+                let state: String = row.get(0);
+                let generation: i64 = row.get(1);
+                let attempts: i64 = row.get(2);
+                if state == expected {
+                    return (state, generation, attempts);
+                }
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("Rust supervisor job state deadline")
+    }
+
+    async fn wait_job_progress(client: &Client, schema: &str, job_id: &str) -> i64 {
+        timeout(Duration::from_secs(10), async {
+            loop {
+                let row = client
+                    .query_opt(
+                        &format!(
+                            "SELECT processed_items FROM \"{schema}\".e002_v01_item_catalog_rebuild_runs WHERE tenant_id='tenant-a' AND job_id=$1::uuid"
+                        ),
+                        &[&job_id],
+                    )
+                    .await
+                    .expect("read Rust rebuild progress");
+                if let Some(row) = row {
+                    let processed: i64 = row.get(0);
+                    if processed > 0 {
+                        return processed;
+                    }
+                }
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("Rust supervisor did not commit a page")
+    }
+
+    async fn new_supervisor(
+        store: Arc<V01PostgresStore>,
+        worker_id: &str,
+        registry: Arc<InMemoryExecutionRegistry>,
+    ) -> JobExecutionSupervisor {
+        JobExecutionSupervisor::new(
+            store,
+            Arc::new(WorkerResolver {
+                worker_id: worker_id.to_owned(),
+            }),
+            registry,
+            "worker-token".to_owned(),
+        )
+        .expect("construct Rust execution supervisor")
+        .with_poll_interval(Duration::from_millis(10))
+    }
+
+    #[tokio::test]
+    async fn rust_supervisor_postgres_lifecycle() {
+        let Ok(dsn) = env::var("AGENT_NATIVE_E002_POSTGRES_DSN") else {
+            eprintln!("skipping Rust supervisor lifecycle evidence: PostgreSQL DSN not configured");
+            return;
+        };
+        let schema = format!(
+            "e002_rust_supervisor_{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        );
+        let store = Arc::new(
+            V01PostgresStore::connect_with_schema(&dsn, &schema)
+                .await
+                .expect("initialize Rust supervisor PostgreSQL schema"),
+        );
+        let client = connect_test_database(&dsn, &schema).await;
+        let postgres_version = store
+            .server_version_for_testing()
+            .await
+            .expect("read Rust supervisor PostgreSQL version");
+        let mut evidence =
+            LifecycleEvidence::new("rust_supervisor_postgres_lifecycle", &schema, postgres_version);
+
+        seed_items(&client, 1, 250).await;
+        let user_job_id = admit_rebuild_job(&store, "complete").await;
+        evidence.record(
+            "job_admitted",
+            json!({"job_id":user_job_id,"admission":"durable_postgres"}),
+        );
+
+        let registry = Arc::new(InMemoryExecutionRegistry::default());
+        let supervisor = new_supervisor(Arc::clone(&store), "worker-a", Arc::clone(&registry)).await;
+        let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        let run_task = tokio::spawn(supervisor.run(shutdown_rx));
+        let (_, generation, attempts) =
+            wait_job_state(&client, &schema, &user_job_id, "completed", Duration::from_secs(30)).await;
+        assert_eq!((generation, attempts), (1, 1));
+        assert!(
+            registry.resolve("tenant-a", &user_job_id, generation).is_none(),
+            "successful terminal execution must unregister its exact generation",
+        );
+        evidence.record(
+            "job_completed",
+            json!({"execution_generation":generation,"attempt_count":attempts}),
+        );
+        evidence.record(
+            "execution_handle_unregistered",
+            json!({"execution_generation":generation}),
+        );
+
+        seed_items(&client, 251, 50_250).await;
+        let cancel_job_id = admit_rebuild_job(&store, "cancel").await;
+        let (_, cancel_generation, _) =
+            wait_job_state(&client, &schema, &cancel_job_id, "running", Duration::from_secs(10)).await;
+        evidence.record(
+            "execution_claimed",
+            json!({"job_id":cancel_job_id,"execution_generation":cancel_generation}),
+        );
+        let event_id = Uuid::new_v4().to_string();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64;
+        let updated = client
+            .execute(
+                &format!(
+                    "UPDATE \"{schema}\".e002_jobs SET state='cancellation_requested',cancellation_generation=1 WHERE tenant_id='tenant-a' AND job_id=$1::uuid AND state='running'"
+                ),
+                &[&cancel_job_id],
+            )
+            .await
+            .expect("request Rust supervisor cancellation");
+        assert_eq!(updated, 1, "cancellation must win the running-state transition");
+        client
+            .execute(
+                &format!(
+                    "INSERT INTO \"{schema}\".e002_v01_stop_outbox(event_id,tenant_id,job_id,cancellation_generation,payload_json,created_at) VALUES($1::uuid,'tenant-a',$2::uuid,1,'{{}}',$3)"
+                ),
+                &[&event_id, &cancel_job_id, &now],
+            )
+            .await
+            .expect("create Rust supervisor stop command");
+        evidence.record(
+            "stop_command_created",
+            json!({"job_id":cancel_job_id,"event_id":event_id,"cancellation_generation":1}),
+        );
+        wait_job_state(
+            &client,
+            &schema,
+            &cancel_job_id,
+            "cancelled",
+            Duration::from_secs(20),
+        )
+        .await;
+        let acknowledgements: i64 = client
+            .query_one(
+                &format!(
+                    "SELECT COUNT(*) FROM \"{schema}\".e002_v01_stop_acks WHERE job_id=$1::uuid"
+                ),
+                &[&cancel_job_id],
+            )
+            .await
+            .expect("read Rust stop acknowledgement")
+            .get(0);
+        assert_eq!(acknowledgements, 1);
+        assert!(
+            registry.resolve("tenant-a", &cancel_job_id, cancel_generation).is_none(),
+            "cancelled execution must unregister only after durable acknowledgement",
+        );
+        evidence.record(
+            "worker_stop_confirmed",
+            json!({"job_id":cancel_job_id,"acknowledged":true}),
+        );
+        evidence.record(
+            "durable_acknowledgement_committed",
+            json!({"job_id":cancel_job_id,"acknowledgement_count":acknowledgements,"terminal_state":"cancelled"}),
+        );
+
+        let shutdown_job_id = admit_rebuild_job(&store, "shutdown").await;
+        let (_, shutdown_generation, shutdown_attempts) =
+            wait_job_state(&client, &schema, &shutdown_job_id, "running", Duration::from_secs(10)).await;
+        let processed = wait_job_progress(&client, &schema, &shutdown_job_id).await;
+        evidence.record(
+            "shutdown_job_claimed",
+            json!({"job_id":shutdown_job_id,"execution_generation":shutdown_generation,"processed_items":processed}),
+        );
+        shutdown_tx.send(true).expect("signal Rust supervisor shutdown");
+        timeout(Duration::from_secs(10), run_task)
+            .await
+            .expect("Rust supervisor shutdown must be bounded")
+            .expect("Rust supervisor task join")
+            .expect("Rust supervisor run");
+        let (state, generation_after_shutdown, attempts_after_shutdown) =
+            wait_job_state(&client, &schema, &shutdown_job_id, "running", Duration::from_secs(1)).await;
+        assert_eq!(state, "running");
+        assert_eq!(generation_after_shutdown, shutdown_generation);
+        assert_eq!(attempts_after_shutdown, shutdown_attempts);
+        assert!(
+            registry.resolve("tenant-a", &shutdown_job_id, shutdown_generation).is_none(),
+            "joined shutdown task must unregister a non-cancelled generation",
+        );
+        evidence.record(
+            "worker_shutdown_nonterminal",
+            json!({"job_state":state,"execution_generation":generation_after_shutdown,"attempt_count":attempts_after_shutdown}),
+        );
+
+        client
+            .execute(
+                &format!(
+                    "UPDATE \"{schema}\".e002_outbox SET lease_until=0,lease_owner=NULL WHERE job_id=$1::uuid AND operation_id='jobs.submit' AND delivered_at IS NULL"
+                ),
+                &[&shutdown_job_id],
+            )
+            .await
+            .expect("expire Rust job lease for restart test");
+        let restart_registry = Arc::new(InMemoryExecutionRegistry::default());
+        let restart_supervisor =
+            new_supervisor(Arc::clone(&store), "worker-b", Arc::clone(&restart_registry)).await;
+        let (restart_tx, restart_rx) = watch::channel(false);
+        let restart_task = tokio::spawn(restart_supervisor.run(restart_rx));
+        let (_, reclaimed_generation, reclaimed_attempts) =
+            wait_job_state(&client, &schema, &shutdown_job_id, "completed", Duration::from_secs(30)).await;
+        assert_eq!(reclaimed_generation, shutdown_generation + 1);
+        assert_eq!(reclaimed_attempts, shutdown_attempts + 1);
+        assert!(
+            restart_registry
+                .resolve("tenant-a", &shutdown_job_id, reclaimed_generation)
+                .is_none(),
+            "reclaimed completed execution must unregister its generation",
+        );
+        evidence.record(
+            "lease_reclaimed",
+            json!({"execution_generation":reclaimed_generation,"attempt_count":reclaimed_attempts}),
+        );
+        evidence.record(
+            "job_completed_after_restart",
+            json!({"execution_generation":reclaimed_generation,"attempt_count":reclaimed_attempts}),
+        );
+        restart_tx.send(true).expect("signal restarted supervisor shutdown");
+        timeout(Duration::from_secs(10), restart_task)
+            .await
+            .expect("restarted Rust supervisor shutdown must be bounded")
+            .expect("restarted Rust supervisor task join")
+            .expect("restarted Rust supervisor run");
+
+        evidence.flush().expect("flush Rust supervisor lifecycle evidence");
+        drop(store);
+        client
+            .batch_execute(&format!("DROP SCHEMA IF EXISTS \"{schema}\" CASCADE"))
+            .await
+            .expect("drop Rust supervisor lifecycle schema");
+    }
+}
