@@ -88,13 +88,15 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 			}
 			return nil, invalid("job_claim_lost")
 		}
-		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`UPDATE %s
-			SET state='running'
+		var executionGeneration int64
+		if err := tx.QueryRowContext(ctx, fmt.Sprintf(`UPDATE %s
+			SET state='running',execution_generation=execution_generation+1,attempt_count=attempt_count+1
 			WHERE job_id=(SELECT job_id FROM %s WHERE event_id=$1 AND tenant_id=$2)
-			  AND tenant_id=$2 AND state IN ('queued','running')`,
+			  AND tenant_id=$2 AND state IN ('queued','running')
+			RETURNING execution_generation`,
 			adapter.table("e002_jobs"), adapter.table("e002_outbox")),
 			eventID, tenantID,
-		); err != nil {
+		).Scan(&executionGeneration); err != nil {
 			return nil, err
 		}
 		event, err := scanOutbox(tx.QueryRowContext(ctx,
@@ -104,6 +106,7 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 		if err != nil {
 			return nil, err
 		}
+		event.ExecutionGeneration = executionGeneration
 		claimed = append(claimed, *event)
 	}
 	if err := tx.Commit(); err != nil {
@@ -117,10 +120,10 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 func (adapter *PostgresAdapter) RenewJobLease(
 	ctx context.Context,
 	eventID, tenantID, workerID string,
-	leaseToken, leaseMillis int64,
+	leaseToken, executionGeneration, leaseMillis int64,
 ) (bool, error) {
 	if !uuidPattern.MatchString(eventID) || validateText(tenantID, "tenant_id") != nil ||
-		validateText(workerID, "worker_id") != nil || leaseToken < 1 ||
+		validateText(workerID, "worker_id") != nil || leaseToken < 1 || executionGeneration < 1 ||
 		leaseMillis < 300 {
 		return false, invalid("invalid_job_lease_renewal")
 	}
@@ -142,9 +145,9 @@ func (adapter *PostgresAdapter) RenewJobLease(
 		WHERE o.event_id=$2 AND o.tenant_id=$3 AND o.lease_owner=$4
 		  AND o.lease_token=$5 AND o.lease_until>$6 AND o.delivered_at IS NULL
 		  AND o.operation_id='jobs.submit'
-		  AND j.job_id=o.job_id AND j.tenant_id=o.tenant_id AND j.state='running'`,
+		  AND j.job_id=o.job_id AND j.tenant_id=o.tenant_id AND j.state='running' AND j.execution_generation=$7`,
 		adapter.table("e002_outbox"), adapter.table("e002_jobs")),
-		now+leaseMillis, eventID, tenantID, workerID, leaseToken, now,
+		now+leaseMillis, eventID, tenantID, workerID, leaseToken, now, executionGeneration,
 	)
 	if err != nil {
 		return false, err
@@ -164,11 +167,11 @@ func (adapter *PostgresAdapter) RenewJobLease(
 func (adapter *PostgresAdapter) FinishJob(
 	ctx context.Context,
 	eventID, tenantID, workerID string,
-	leaseToken int64,
+	leaseToken, executionGeneration int64,
 	outcome string,
 ) (bool, error) {
 	if !uuidPattern.MatchString(eventID) || validateText(tenantID, "tenant_id") != nil ||
-		validateText(workerID, "worker_id") != nil || leaseToken < 1 ||
+		validateText(workerID, "worker_id") != nil || leaseToken < 1 || executionGeneration < 1 ||
 		(outcome != "completed" && outcome != "failed") {
 		return false, invalid("invalid_job_terminal_outcome")
 	}
@@ -185,12 +188,13 @@ func (adapter *PostgresAdapter) FinishJob(
 		return false, err
 	}
 	var jobID string
-	err = tx.QueryRowContext(ctx, fmt.Sprintf(`SELECT job_id::text FROM %s
-		WHERE event_id=$1 AND tenant_id=$2 AND operation_id='jobs.submit'
-		  AND lease_owner=$3 AND lease_token=$4 AND lease_until>$5
-		  AND delivered_at IS NULL
-		FOR UPDATE`, adapter.table("e002_outbox")),
-		eventID, tenantID, workerID, leaseToken, now,
+	err = tx.QueryRowContext(ctx, fmt.Sprintf(`SELECT o.job_id::text FROM %s o
+		JOIN %s j ON j.job_id=o.job_id AND j.tenant_id=o.tenant_id
+		WHERE o.event_id=$1 AND o.tenant_id=$2 AND o.operation_id='jobs.submit'
+		  AND o.lease_owner=$3 AND o.lease_token=$4 AND o.lease_until>$5
+		  AND o.delivered_at IS NULL AND j.execution_generation=$6 AND j.state='running'
+		FOR UPDATE OF o,j`, adapter.table("e002_outbox"), adapter.table("e002_jobs")),
+		eventID, tenantID, workerID, leaseToken, now, executionGeneration,
 	).Scan(&jobID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
@@ -200,9 +204,9 @@ func (adapter *PostgresAdapter) FinishJob(
 	}
 	result, err := tx.ExecContext(ctx, fmt.Sprintf(`UPDATE %s
 		SET state=$1
-		WHERE job_id=$2 AND tenant_id=$3 AND state='running'`,
+		WHERE job_id=$2 AND tenant_id=$3 AND execution_generation=$4 AND state='running'`,
 		adapter.table("e002_jobs")),
-		outcome, jobID, tenantID,
+		outcome, jobID, tenantID, executionGeneration,
 	)
 	if err != nil {
 		return false, err
@@ -239,6 +243,7 @@ func (adapter *PostgresAdapter) FinishJob(
 		Outcome: map[string]any{
 			"job_id": jobID, "event_id": eventID, "worker_id": workerID,
 			"outcome": outcome, "lease_token": leaseToken,
+			"execution_generation": executionGeneration,
 		},
 		CreatedAt: now,
 	}); err != nil {
