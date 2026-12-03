@@ -116,6 +116,7 @@ type OutboxEvent struct {
 	LeaseToken  int64          `json:"lease_token"`
 	LeaseUntil  *int64         `json:"lease_until,omitempty"`
 	DeliveredAt *int64         `json:"delivered_at,omitempty"`
+	ExecutionGeneration int64  `json:"execution_generation,omitempty"`
 }
 
 type RecoveryCounts struct {
@@ -157,8 +158,8 @@ type Adapter interface {
 	ReadOutboxForJob(context.Context, string) (*OutboxEvent, error)
 	ClaimOutbox(context.Context, string, int, int64, int64) ([]OutboxEvent, error)
 	ClaimJobEvents(context.Context, string, string, int, int64) ([]OutboxEvent, error)
-	RenewJobLease(context.Context, string, string, string, int64, int64) (bool, error)
-	FinishJob(context.Context, string, string, string, int64, string) (bool, error)
+	RenewJobLease(context.Context, string, string, string, int64, int64, int64) (bool, error)
+	FinishJob(context.Context, string, string, string, int64, int64, string) (bool, error)
 	AckOutbox(context.Context, string, string, int64, int64) (bool, error)
 	ApplyConsumerEffect(context.Context, string, string, map[string]any, int64) (bool, error)
 	RequestCancellation(context.Context, CancellationRequest) (CancellationResult, error)
