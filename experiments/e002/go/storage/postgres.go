@@ -240,6 +240,12 @@ func (adapter *PostgresAdapter) initialize(ctx context.Context) error {
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN IF NOT EXISTS cancellation_generation BIGINT NOT NULL DEFAULT 0 CHECK (cancellation_generation >= 0)", adapter.table("e002_jobs"))); err != nil {
 		return fmt.Errorf("migrate_e002_job_cancellation_generation: %w", err)
 	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN IF NOT EXISTS execution_generation BIGINT NOT NULL DEFAULT 0 CHECK (execution_generation >= 0)", adapter.table("e002_jobs"))); err != nil {
+		return fmt.Errorf("migrate_e002_job_execution_generation: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN IF NOT EXISTS attempt_count BIGINT NOT NULL DEFAULT 0 CHECK (attempt_count >= 0)", adapter.table("e002_jobs"))); err != nil {
+		return fmt.Errorf("migrate_e002_job_attempt_count: %w", err)
+	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s DROP CONSTRAINT IF EXISTS e002_jobs_state_check", adapter.table("e002_jobs"))); err != nil {
 		return fmt.Errorf("migrate_e002_job_state_constraint_drop: %w", err)
 	}
