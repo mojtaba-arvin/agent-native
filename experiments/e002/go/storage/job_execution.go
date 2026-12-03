@@ -196,7 +196,6 @@ func (adapter *PostgresAdapter) RunItemsRebuildPage(
 		return RebuildPageOutcome{}, err
 	}
 	if err := tx.Commit(); err != nil { return RebuildPageOutcome{}, err }
-	_ = json.Valid([]byte(resultJSON))
 	return RebuildPageOutcome{ProcessedItems:processed,Finished:true,Published:&published}, nil
 }
 
