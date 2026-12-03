@@ -1328,7 +1328,10 @@ impl PostgresAdapter {
                 .await?;
             let execution_generation: i64 = tx.query_one(&start, &[&id, &tenant_id]).await?.get(0);
             let event = Self::outbox_from_row(&tx.query_one(&read, &[&id, &tenant_id]).await?)?;
-            claimed.push(ClaimedJobEvent { event, execution_generation });
+            claimed.push(ClaimedJobEvent {
+                event,
+                execution_generation,
+            });
         }
         tx.commit().await?;
         Ok(claimed)
@@ -1381,7 +1384,8 @@ impl PostgresAdapter {
         execution_generation: i64,
         outcome: &str,
     ) -> StorageResult<bool> {
-        if lease_token < 1 || execution_generation < 1 || !matches!(outcome, "completed" | "failed") {
+        if lease_token < 1 || execution_generation < 1 || !matches!(outcome, "completed" | "failed")
+        {
             return Err(invalid("invalid_job_terminal_outcome"));
         }
         let event_uuid = Uuid::parse_str(event_id)
@@ -1427,7 +1431,10 @@ impl PostgresAdapter {
             self.table("e002_jobs")
         );
         if tx
-            .execute(&update_job, &[&outcome, &job_id, &tenant_id, &execution_generation])
+            .execute(
+                &update_job,
+                &[&outcome, &job_id, &tenant_id, &execution_generation],
+            )
             .await?
             != 1
         {
@@ -2308,7 +2315,14 @@ impl V01PostgresStore {
         lease_millis: i64,
     ) -> StorageResult<bool> {
         self.next_adapter()
-            .renew_job_lease(event_id, tenant_id, worker_id, lease_token, execution_generation, lease_millis)
+            .renew_job_lease(
+                event_id,
+                tenant_id,
+                worker_id,
+                lease_token,
+                execution_generation,
+                lease_millis,
+            )
             .await
     }
 
@@ -2322,7 +2336,14 @@ impl V01PostgresStore {
         outcome: &str,
     ) -> StorageResult<bool> {
         self.next_adapter()
-            .finish_job(event_id, tenant_id, worker_id, lease_token, execution_generation, outcome)
+            .finish_job(
+                event_id,
+                tenant_id,
+                worker_id,
+                lease_token,
+                execution_generation,
+                outcome,
+            )
             .await
     }
 
@@ -3294,7 +3315,14 @@ mod tests {
         assert_eq!(first[0].execution_generation, 1);
         assert!(
             adapter
-                .renew_job_lease(&event_id, "tenant-a", "worker-a", first[0].event.lease_token, first[0].execution_generation, 300)
+                .renew_job_lease(
+                    &event_id,
+                    "tenant-a",
+                    "worker-a",
+                    first[0].event.lease_token,
+                    first[0].execution_generation,
+                    300
+                )
                 .await?
         );
         assert!(adapter
@@ -3318,19 +3346,42 @@ mod tests {
         assert_eq!(reclaimed.len(), 1);
         assert!(reclaimed[0].event.lease_token > first[0].event.lease_token);
         assert!(reclaimed[0].execution_generation > first[0].execution_generation);
-        let attempts: i64 = adapter.client.lock().await.query_one(
-            &format!("SELECT attempt_count FROM {} WHERE job_id=$1::text::uuid", adapter.table("e002_jobs")),
-            &[&job_id],
-        ).await?.get(0);
+        let attempts: i64 = adapter
+            .client
+            .lock()
+            .await
+            .query_one(
+                &format!(
+                    "SELECT attempt_count FROM {} WHERE job_id=$1::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&job_id],
+            )
+            .await?
+            .get(0);
         assert_eq!(attempts, 2);
         assert!(
             !adapter
-                .renew_job_lease(&event_id, "tenant-a", "worker-b", reclaimed[0].event.lease_token, first[0].execution_generation, 300)
+                .renew_job_lease(
+                    &event_id,
+                    "tenant-a",
+                    "worker-b",
+                    reclaimed[0].event.lease_token,
+                    first[0].execution_generation,
+                    300
+                )
                 .await?
         );
         assert!(
             !adapter
-                .renew_job_lease(&event_id, "tenant-a", "worker-a", first[0].event.lease_token, first[0].execution_generation, 300)
+                .renew_job_lease(
+                    &event_id,
+                    "tenant-a",
+                    "worker-a",
+                    first[0].event.lease_token,
+                    first[0].execution_generation,
+                    300
+                )
                 .await?
         );
         assert!(
