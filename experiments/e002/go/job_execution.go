@@ -157,7 +157,6 @@ func (supervisor *goJobExecutionSupervisor) startClaimedJob(ctx context.Context,
 	go func() {
 		defer supervisor.wg.Done()
 		defer close(execution.done)
-		defer supervisor.unregister(execution)
 		for {
 			select {
 			case <-ctx.Done():
@@ -181,6 +180,9 @@ func (supervisor *goJobExecutionSupervisor) startClaimedJob(ctx context.Context,
 				logWorkerFailure("job_lease_renewal")
 				return
 			}
+		}
+		if _, pending, pendingErr := supervisor.store.PendingCancellationGeneration(ctx, tenantID, event.JobID, event.ExecutionGeneration); !pending && pendingErr == nil {
+			supervisor.unregister(execution)
 		}
 	}()
 }
@@ -225,7 +227,11 @@ func (supervisor *goJobExecutionSupervisor) processStopCommands(ctx context.Cont
 			Outcome: map[string]any{"status":"cancelled","execution_generation":execution.executionGen},
 			Now: time.Now().UnixMilli(),
 		})
-		if ackErr != nil { logWorkerFailure("stop_acknowledgement") }
+		if ackErr != nil {
+			logWorkerFailure("stop_acknowledgement")
+		} else {
+			supervisor.unregister(execution)
+		}
 	}
 	return nil
 }
