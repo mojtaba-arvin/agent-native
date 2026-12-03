@@ -233,7 +233,10 @@ func TestGoSupervisorPostgresLifecycleEvidence(t *testing.T) {
 	supervisor.pollInterval = 10 * time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
 	runDone := make(chan error, 1)
-	go func() { runDone <- supervisor.run(ctx) }()
+	go func() {
+		defer close(runDone)
+		runDone <- supervisor.run(ctx)
+	}()
 	t.Cleanup(func() {
 		cancel()
 		select {
