@@ -83,7 +83,7 @@ async function explicitRepositoryScopeIsUsed() {
   const calls = [];
   const github = {
     rest: {
-      issues: { get: async args => { calls.push(args); return { data: { number: 42, labels: [] } }; },
+      issues: { get: async args => { calls.push(args); return { data: { number: 42, labels: [] } }; } },
       pulls: { get: async args => { calls.push(args); throw notFound(); } }
     }
   };
