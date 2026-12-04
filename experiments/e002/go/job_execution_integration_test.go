@@ -140,7 +140,7 @@ func setupGoSupervisorPostgres(t *testing.T) (*v01Service, *sql.DB, []byte, stri
 func seedGoSupervisorItems(t *testing.T, db *sql.DB, schema string, start, end int) {
 	t.Helper()
 	query := fmt.Sprintf(
-		"INSERT INTO %q.e002_v01_items(item_id,tenant_id,name,created_at) SELECT gen_random_uuid(),'tenant-a','supervisor-item-' || value,value FROM generate_series($1,$2) AS value",
+		"INSERT INTO %q.e002_v01_items(item_id,tenant_id,name,created_at) SELECT gen_random_uuid(),'tenant-a','supervisor-item-' || value,value FROM generate_series($1::bigint,$2::bigint) AS value",
 		schema,
 	)
 	if _, err := db.ExecContext(context.Background(), query, start, end); err != nil {
