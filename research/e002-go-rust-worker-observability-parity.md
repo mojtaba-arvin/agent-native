@@ -26,4 +26,4 @@ Both runtimes now expose `agent_native_worker_retry_total` with bounded `databas
 
 The parity tests are deterministic contract checks, not a performance benchmark or production SLO. They do not prove identical scheduler timing or identical runtime overhead.
 
-The Rust stop-command poll report still exposes only an aggregate deferred count, while Go retains bounded per-reason deferred-cancellation counters. Cancellation reason-class granularity remains outstanding; the parent issue stays open until it is reconciled or explicitly accepted against the shared contract.
+Rust now preserves the same bounded deferred-cancellation reason classes as Go: `cancelled`, `lease_lost`, `timeout`, and `database`. The poll report retains its aggregate deferred count for backoff while also carrying one counter per reason; the metrics endpoint emits the same four reason-labelled series as Go. A cancellation attempt is bounded to its lease window, and timeout, lease loss, or database failure never becomes a terminal acknowledgement.
