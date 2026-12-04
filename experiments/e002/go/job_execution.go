@@ -199,6 +199,20 @@ func (supervisor *goJobExecutionSupervisor) startClaimedJob(ctx context.Context,
 				supervisor.unregister(execution)
 				return
 			}
+			// Cancellation changes the durable job state before the stop consumer
+			// necessarily signals this goroutine. Do not treat that expected fence
+			// transition as a lease-renewal failure or emit a misleading error.
+			_, pendingCancellation, cancellationErr := supervisor.store.PendingCancellationGeneration(
+				ctx, tenantID, event.JobID, event.ExecutionGeneration,
+			)
+			if cancellationErr != nil {
+				logWorkerFailure("cancellation_probe")
+				supervisor.unregisterIfNoPendingCancellation(execution)
+				return
+			}
+			if pendingCancellation {
+				return
+			}
 			renewed, err := supervisor.store.RenewJobLease(
 				ctx, event.EventID, tenantID, workerID, event.LeaseToken, event.ExecutionGeneration, goWorkerLease,
 			)
