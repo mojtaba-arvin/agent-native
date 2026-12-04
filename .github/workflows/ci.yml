@@ -335,6 +335,8 @@ jobs:
           mix test
           python ../conformance.py --command "mix run -e AgentNativeE002Beam.Server.main()" --cwd .
         working-directory: experiments/e002/beam
+      - name: Test task-acceptance policy modes
+        run: python -m unittest discover -s scripts -p 'test_task_acceptance.py' -v
       - name: E-002 PostgreSQL storage and cross-engine parity
         if: always()
         env:
