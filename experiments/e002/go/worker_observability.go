@@ -47,7 +47,10 @@ type workerObservability struct {
 	retryDatabase atomic.Uint64
 	retryExecutor atomic.Uint64
 	cancellationConfirmed atomic.Uint64
-	cancellationDeferred atomic.Uint64
+	cancellationDeferredCancelled atomic.Uint64
+	cancellationDeferredLeaseLost atomic.Uint64
+	cancellationDeferredTimeout atomic.Uint64
+	cancellationDeferredDatabase atomic.Uint64
 	drainStarted atomic.Int64
 	drainDuration durationHistogram
 	drainOutcome atomic.Int64
@@ -58,8 +61,25 @@ func newWorkerObservability() *workerObservability {
 	return &workerObservability{}
 }
 
-func (o *workerObservability) observeClaim(outcome string) {
+func (o *workerObservability) markProgress() {
 	o.lastProgress.Store(time.Now().Unix())
+}
+
+func (o *workerObservability) deferCancellation(reason string) {
+	switch reason {
+	case "lease_lost":
+		o.cancellationDeferredLeaseLost.Add(1)
+	case "timeout":
+		o.cancellationDeferredTimeout.Add(1)
+	case "database":
+		o.cancellationDeferredDatabase.Add(1)
+	default:
+		o.cancellationDeferredCancelled.Add(1)
+	}
+}
+
+func (o *workerObservability) observeClaim(outcome string) {
+	o.markProgress()
 	switch outcome {
 	case "success":
 		o.claimSuccess.Add(1)
@@ -74,6 +94,7 @@ func (o *workerObservability) observeLeaseRenewal(outcome string) {
 	switch outcome {
 	case "success":
 		o.leaseRenewSuccess.Add(1)
+		o.markProgress()
 	case "database":
 		o.leaseRenewDatabaseFailure.Add(1)
 	default:
@@ -85,6 +106,7 @@ func (o *workerObservability) observeLeaseRenewal(outcome string) {
 func (o *workerObservability) observeExecution(duration time.Duration, success bool) {
 	if success {
 		o.executionSuccess.observe(duration)
+		o.markProgress()
 		return
 	}
 	o.executionFailure.observe(duration)
