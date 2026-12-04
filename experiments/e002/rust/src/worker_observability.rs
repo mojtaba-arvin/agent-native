@@ -164,7 +164,7 @@ impl WorkerObservability {
             ("failure", self.execution_failure.load(Ordering::Relaxed), self.execution_failure_nanos.load(Ordering::Relaxed)),
         ] {
             let labels = format!("{fixed},operation_class=\"items.rebuild\",outcome=\"{outcome}\"");
-            out.push_str(&format!("# HELP agent_native_worker_execution_duration_seconds Worker execution duration.\n# TYPE agent_native_worker_execution_duration_seconds summary\nagent_native_worker_execution_duration_seconds_count{{{labels}}} {count}\nagent_native_worker_execution_duration_seconds_sum{{{labels}}} {}\n", nanos as f64 / 1_000_000_000.0));
+            out.push_str(&format!("# HELP agent_native_worker_execution_duration_seconds Worker execution duration.\n# TYPE agent_native_worker_execution_duration_seconds histogram\nagent_native_worker_execution_duration_seconds_bucket{{{labels},le=\"+Inf\"}} {count}\nagent_native_worker_execution_duration_seconds_count{{{labels}}} {count}\nagent_native_worker_execution_duration_seconds_sum{{{labels}}} {}\n", nanos as f64 / 1_000_000_000.0));
         }
         counter!("agent_native_worker_retry_total", "Worker retries by bounded reason class.", &format!("{fixed},operation_class=\"items.rebuild\",reason_class=\"executor\""), self.retry_total.load(Ordering::Relaxed));
         counter!("agent_native_worker_cancellation_total", "Cancellation outcomes.", &format!("{fixed},outcome=\"confirmed\",reason_class=\"none\""), self.cancellation_confirmed.load(Ordering::Relaxed));
