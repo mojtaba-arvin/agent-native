@@ -401,7 +401,7 @@ mod postgres_supervisor_tests {
                 let row = client
                     .query_one(
                         &format!(
-                            "SELECT state,execution_generation,attempt_count FROM \"{schema}\".e002_jobs WHERE job_id=$1::uuid"
+                            "SELECT state,execution_generation,attempt_count FROM \"{schema}\".e002_jobs WHERE job_id=$1::text::uuid"
                         ),
                         &[&job_id],
                     )
@@ -426,7 +426,7 @@ mod postgres_supervisor_tests {
                 let row = client
                     .query_opt(
                         &format!(
-                            "SELECT processed_items FROM \"{schema}\".e002_v01_item_catalog_rebuild_runs WHERE tenant_id='tenant-a' AND job_id=$1::uuid"
+                            "SELECT processed_items FROM \"{schema}\".e002_v01_item_catalog_rebuild_runs WHERE tenant_id='tenant-a' AND job_id=$1::text::uuid"
                         ),
                         &[&job_id],
                     )
@@ -532,7 +532,7 @@ mod postgres_supervisor_tests {
         let updated = client
             .execute(
                 &format!(
-                    "UPDATE \"{schema}\".e002_jobs SET state='cancellation_requested',cancellation_generation=1 WHERE tenant_id='tenant-a' AND job_id=$1::uuid AND state='running'"
+                    "UPDATE \"{schema}\".e002_jobs SET state='cancellation_requested',cancellation_generation=1 WHERE tenant_id='tenant-a' AND job_id=$1::text::uuid AND state='running'"
                 ),
                 &[&cancel_job_id],
             )
@@ -585,7 +585,7 @@ mod postgres_supervisor_tests {
         let acknowledgements: i64 = client
             .query_one(
                 &format!(
-                    "SELECT COUNT(*) FROM \"{schema}\".e002_worker_stop_acks WHERE job_id=$1::uuid"
+                    "SELECT COUNT(*) FROM \"{schema}\".e002_worker_stop_acks WHERE job_id=$1::text::uuid"
                 ),
                 &[&cancel_job_id],
             )
@@ -637,7 +637,7 @@ mod postgres_supervisor_tests {
         client
             .execute(
                 &format!(
-                    "UPDATE \"{schema}\".e002_outbox SET lease_until=0,lease_owner=NULL WHERE job_id=$1::uuid AND operation_id='jobs.submit' AND delivered_at IS NULL"
+                    "UPDATE \"{schema}\".e002_outbox SET lease_until=0,lease_owner=NULL WHERE job_id=$1::text::uuid AND operation_id='jobs.submit' AND delivered_at IS NULL"
                 ),
                 &[&shutdown_job_id],
             )
