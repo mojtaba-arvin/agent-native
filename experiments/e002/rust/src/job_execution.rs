@@ -150,7 +150,13 @@ impl JobExecutionSupervisor {
             // Stop commands are processed by the authenticated adapter. It
             // acknowledges only after the exact live handle confirms exit.
             match stop_adapter.poll_once(&self.authorization).await {
-                Ok(report) => self.observability.observe_cancellation(report.acknowledged, report.deferred),
+                Ok(report) => self.observability.observe_cancellation(
+                            report.acknowledged,
+                            report.deferred_cancelled,
+                            report.deferred_lease_lost,
+                            report.deferred_timeout,
+                            report.deferred_database,
+                        ),
                 Err(_error) => {
                     // Do not log credentials, tenant IDs, job IDs, or payloads.
                     eprintln!("v0.1 worker stop-command poll failed");
@@ -216,7 +222,13 @@ impl JobExecutionSupervisor {
             for _ in 0..MAX_ACTIVE_EXECUTIONS {
                 match stop_adapter.poll_once(&self.authorization).await {
                     Ok(report) => {
-                        self.observability.observe_cancellation(report.acknowledged, report.deferred);
+                        self.observability.observe_cancellation(
+                            report.acknowledged,
+                            report.deferred_cancelled,
+                            report.deferred_lease_lost,
+                            report.deferred_timeout,
+                            report.deferred_database,
+                        );
                         if report.acknowledged == 0 { break; }
                     }
                     Err(_error) => {
