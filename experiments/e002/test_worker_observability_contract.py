@@ -33,6 +33,7 @@ class WorkerObservabilityContractTests(unittest.TestCase):
 
     def test_internal_health_endpoint_is_authenticated_and_bounded(self):
         self.assertEqual(self.contract["health_endpoint"], "GET /internal/worker/health")
+        self.assertEqual(self.contract["metrics_endpoint"], "GET /internal/worker/metrics")
         self.assertEqual(self.contract["health_authentication"], "signed worker capability")
         self.assertIn("active_executions", self.contract["health_fields"])
         self.assertIn("shutdown", self.contract["health_fields"])
