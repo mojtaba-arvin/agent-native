@@ -303,7 +303,7 @@ mod tests {
         observability.observe_cancellation(0, 1, 1, 1, 1);
         let metrics = observability.prometheus(true, true, true, 0.0);
         for reason in ["cancelled", "lease_lost", "timeout", "database"] {
-            assert!(metrics.contains(&format!("outcome=\\\"deferred\\\",reason_class=\\\"{reason}\\\"")));
+            assert!(metrics.contains(&format!(r#"outcome="deferred",reason_class="{reason}""#)));
         }
     }
 
