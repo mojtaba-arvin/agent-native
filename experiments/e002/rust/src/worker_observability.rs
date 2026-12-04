@@ -56,10 +56,9 @@ impl WorkerObservability {
             self.mark_progress();
         } else {
             self.lease_renew_failure.fetch_add(1, Ordering::Relaxed);
-            if !database_failure {
             if database_failure {
                 self.lease_renew_database_failure.fetch_add(1, Ordering::Relaxed);
-            }
+            } else {
                 self.fencing_rejections.fetch_add(1, Ordering::Relaxed);
             }
         }
@@ -171,8 +170,8 @@ impl WorkerObservability {
         gauge!("agent_native_worker_queue_oldest_eligible_age_seconds", "Age of the oldest eligible tenant-scoped job; -1 means unavailable.", &format!("{fixed},operation_class=\"items.rebuild\""), queue_age_seconds);
         gauge!("agent_native_worker_active_executions", "Currently registered live executions.", &format!("{fixed},operation_class=\"items.rebuild\""), self.active_executions());
         counter!("agent_native_worker_lease_renewal_total", "Lease renewal outcomes.", &format!("{fixed},outcome=\"success\",reason_class=\"none\""), self.lease_renew_success.load(Ordering::Relaxed));
-        out.push_str(&format!("agent_native_worker_lease_renewal_total{{{fixed},outcome=\"failure\",reason_class=\"database\"}} {}\\n", self.lease_renew_database_failure.load(Ordering::Relaxed)));
-        out.push_str(&format!("agent_native_worker_lease_renewal_total{{{fixed},outcome=\"failure\",reason_class=\"lease_lost\"}} {}\\n", self.lease_renew_failure.load(Ordering::Relaxed).saturating_sub(self.lease_renew_database_failure.load(Ordering::Relaxed))));
+        out.push_str(&format!("agent_native_worker_lease_renewal_total{{{fixed},outcome=\"failure\",reason_class=\"database\"}} {}\n", self.lease_renew_database_failure.load(Ordering::Relaxed)));
+        out.push_str(&format!("agent_native_worker_lease_renewal_total{{{fixed},outcome=\"failure\",reason_class=\"database\"}} {}\n", self.lease_renew_database_failure.load(Ordering::Relaxed)));
         counter!("agent_native_worker_lease_reclaim_total", "Jobs claimed after a previous lease token.", &format!("{fixed},operation_class=\"items.rebuild\""), self.lease_reclaims.load(Ordering::Relaxed));
         counter!("agent_native_worker_fencing_rejection_total", "Lease renewal rejected because ownership or fencing no longer matched.", &format!("{fixed},operation_class=\"items.rebuild\""), self.fencing_rejections.load(Ordering::Relaxed));
         for (outcome, count, nanos) in [
@@ -197,12 +196,12 @@ impl WorkerObservability {
         let drain_count = u64::from(drain_outcome != 0);
         let drain_seconds = self.drain_duration_nanos.load(Ordering::Relaxed) as f64 / 1_000_000_000.0;
         let drain_labels = format!("{fixed},outcome=\"{drain_label}\"");
-        out.push_str("# HELP agent_native_worker_drain_duration_seconds Time spent draining worker executions.\\n# TYPE agent_native_worker_drain_duration_seconds histogram\\n");
+        out.push_str("# HELP agent_native_worker_drain_duration_seconds Time spent draining worker executions.\n# TYPE agent_native_worker_drain_duration_seconds histogram\n");
         for bound in [1.0, 5.0, 10.0, 30.0, 60.0] {
             let bucket_count = if drain_count == 1 && drain_seconds <= bound { 1 } else { 0 };
-            out.push_str(&format!("agent_native_worker_drain_duration_seconds_bucket{{{drain_labels},le=\"{bound}\"}} {bucket_count}\\n"));
+            out.push_str(&format!("agent_native_worker_drain_duration_seconds_bucket{{{drain_labels},le=\"{bound}\"}} {bucket_count}\n"));
         }
-        out.push_str(&format!("agent_native_worker_drain_duration_seconds_bucket{{{drain_labels},le=\"+Inf\"}} {drain_count}\\nagent_native_worker_drain_duration_seconds_count{{{drain_labels}}} {drain_count}\\nagent_native_worker_drain_duration_seconds_sum{{{drain_labels}}} {drain_seconds}\\n"));
+        out.push_str(&format!("agent_native_worker_drain_duration_seconds_bucket{{{drain_labels},le=\"+Inf\"}} {drain_count}\nagent_native_worker_drain_duration_seconds_count{{{drain_labels}}} {drain_count}\nagent_native_worker_drain_duration_seconds_sum{{{drain_labels}}} {drain_seconds}\n"));
         gauge!("agent_native_worker_unresolved_handles", "Execution handles not confirmed terminal at shutdown.", fixed, self.unresolved_handles());
         out
     }
