@@ -171,7 +171,7 @@ impl WorkerObservability {
         gauge!("agent_native_worker_active_executions", "Currently registered live executions.", &format!("{fixed},operation_class=\"items.rebuild\""), self.active_executions());
         counter!("agent_native_worker_lease_renewal_total", "Lease renewal outcomes.", &format!("{fixed},outcome=\"success\",reason_class=\"none\""), self.lease_renew_success.load(Ordering::Relaxed));
         out.push_str(&format!("agent_native_worker_lease_renewal_total{{{fixed},outcome=\"failure\",reason_class=\"database\"}} {}\n", self.lease_renew_database_failure.load(Ordering::Relaxed)));
-        out.push_str(&format!("agent_native_worker_lease_renewal_total{{{fixed},outcome=\"failure\",reason_class=\"database\"}} {}\n", self.lease_renew_database_failure.load(Ordering::Relaxed)));
+        out.push_str(&format!("agent_native_worker_lease_renewal_total{{{fixed},outcome=\"failure\",reason_class=\"lease_lost\"}} {}\n", self.lease_renew_failure.load(Ordering::Relaxed).saturating_sub(self.lease_renew_database_failure.load(Ordering::Relaxed))));
         counter!("agent_native_worker_lease_reclaim_total", "Jobs claimed after a previous lease token.", &format!("{fixed},operation_class=\"items.rebuild\""), self.lease_reclaims.load(Ordering::Relaxed));
         counter!("agent_native_worker_fencing_rejection_total", "Lease renewal rejected because ownership or fencing no longer matched.", &format!("{fixed},operation_class=\"items.rebuild\""), self.fencing_rejections.load(Ordering::Relaxed));
         for (outcome, count, nanos) in [
@@ -189,10 +189,10 @@ impl WorkerObservability {
             out.push_str(&format!("agent_native_worker_execution_duration_seconds_bucket{{{labels},le=\"+Inf\"}} {count}\nagent_native_worker_execution_duration_seconds_count{{{labels}}} {count}\nagent_native_worker_execution_duration_seconds_sum{{{labels}}} {}\n", nanos as f64 / 1_000_000_000.0));
         }
         counter!("agent_native_worker_retry_total", "Worker retries by bounded reason class.", &format!("{fixed},operation_class=\"items.rebuild\",reason_class=\"executor\""), self.retry_total.load(Ordering::Relaxed));
-        counter!("agent_native_worker_cancellation_total", "Cancellation outcomes.", &format!("{fixed},outcome=\"confirmed\",reason_class=\"none\""), self.cancellation_confirmed.load(Ordering::Relaxed));
+        counter!("agent_native_worker_cancellation_total", "Cancellation outcomes.", &format!("{fixed},outcome=\"success\",reason_class=\"cancelled\""), self.cancellation_confirmed.load(Ordering::Relaxed));
         out.push_str(&format!("agent_native_worker_cancellation_total{{{fixed},outcome=\"deferred\",reason_class=\"cancelled\"}} {}\n", self.cancellation_deferred.load(Ordering::Relaxed)));
         let drain_outcome = self.drain_outcome.load(Ordering::Relaxed);
-        let drain_label = if drain_outcome == 1 { "drained" } else if drain_outcome == 2 { "unresolved" } else { "unknown" };
+        let drain_label = if drain_outcome == 1 { "success" } else { "unresolved" };
         let drain_count = u64::from(drain_outcome != 0);
         let drain_seconds = self.drain_duration_nanos.load(Ordering::Relaxed) as f64 / 1_000_000_000.0;
         let drain_labels = format!("{fixed},outcome=\"{drain_label}\"");
