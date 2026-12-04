@@ -111,6 +111,20 @@ class WorkerObservabilityContractTests(unittest.TestCase):
         self.assertIn('runtime_candidate="go"', go_source)
         self.assertIn('runtime_candidate=\\"rust\\"', rust_source)
 
+    def test_go_and_rust_preserve_database_and_executor_retry_reason_classes(self):
+        go_source = (
+            Path(__file__).parent / "go" / "worker_observability.go"
+        ).read_text(encoding="utf-8")
+        rust_source = (
+            Path(__file__).parent / "rust" / "src" / "worker_observability.rs"
+        ).read_text(encoding="utf-8")
+        for reason in ("database", "executor"):
+            self.assertIn(f'reason_class=\\"{reason}\\"', go_source)
+            self.assertIn(f'reason_class=\\"{reason}\\"', rust_source)
+        self.assertIn("retryDatabase", go_source)
+        self.assertIn("retry_database", rust_source)
+        self.assertIn("retry_executor", rust_source)
+
     def test_only_claim_iterations_refresh_worker_readiness_in_both_runtimes(self):
         go_source = (
             Path(__file__).parent / "go" / "worker_observability.go"
