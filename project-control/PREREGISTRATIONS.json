@@ -24,13 +24,13 @@
     {
       "record_id": "E007-FACTORIAL-QWEN3-PILOT-20261118-V1",
       "kind": "cohort_manifest",
-      "path": "experiments/e007/dispatch.json",
+      "path": "experiments/e007/archive/dispatch-20261118-v1.json",
       "git_blob_sha1": "ace554534793bd89426463c2a9d4e81b68338d50",
-      "status": "ready_for_manual_dispatch",
+      "status": "historical",
       "run_ids": [],
       "decision_event_id": "DECISION-BASELINE-2026-11-19",
       "no_apply": true,
-      "notes": "Four-cell 2x2 pilot, one repetition per cell, Qwen3 8B, temperature 0, seed 42, order C-A-D-B. Prepared only; not dispatched and not M3 acceptance."
+      "notes": "Original 2026-11-18 frozen manifest preserved byte-for-byte after the active dispatch manifest gained per-case Git blob pins. Historical only; superseded by E007-FACTORIAL-QWEN3-PILOT-20261204-V2 and not a dispatch target."
     },
     {
       "record_id": "E007-LEGACY-DISPATCH-REQUEST-20261118",
@@ -125,6 +125,17 @@
       "decision_event_id": "DECISION-PREREG-E009-CAPACITY-2026-11-19",
       "no_apply": true,
       "notes": "Frozen ten-repetition, one-CPU/1-GiB E-009 capacity cohort. The manual workflow consumes this manifest directly; it is not a production SLO or cross-runtime certification."
+    },
+    {
+      "record_id": "E007-FACTORIAL-QWEN3-PILOT-20261204-V2",
+      "kind": "cohort_manifest",
+      "path": "experiments/e007/dispatch.json",
+      "git_blob_sha1": "66c87687afdb83b76b274004407cf093f62f477b",
+      "status": "ready_for_manual_dispatch",
+      "run_ids": [],
+      "decision_event_id": "DECISION-PREREG-E007-FACTORIAL-2026-12-04",
+      "no_apply": true,
+      "notes": "Superseding 2x2 Qwen3 pilot manifest with exact Git blob SHA-1 pins for each of the four evaluation cases. Prepared for manual dispatch only; not dispatched and not M3 acceptance. The original manifest is preserved under experiments/e007/archive/ and its historical record remains immutable."
     }
   ]
 }
