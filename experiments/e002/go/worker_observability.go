@@ -150,8 +150,7 @@ func (o *workerObservability) prometheus(databaseReady, httpReady, workerEnabled
 	fmt.Fprintf(&out, "agent_native_worker_lease_renewal_total{%s,outcome=\"failure\",reason_class=\"lease_lost\"} %d\n", fixed, o.leaseRenewLost.Load())
 	writeCounter("agent_native_worker_lease_reclaim_total", "Jobs claimed after a previous lease token.", fixed+`,operation_class="items.rebuild"`, o.leaseReclaims.Load())
 	writeCounter("agent_native_worker_fencing_rejection_total", "Lease renewal rejected because ownership or fencing no longer matched.", fixed+`,operation_class="items.rebuild"`, o.fencingRejections.Load())
-	writeHistogram := func(name, help, labels string, histogram *durationHistogram) {
-		fmt.Fprintf(&out, "# HELP %s %s\n# TYPE %s histogram\n", name, help, name)
+	writeHistogram := func(name, labels string, histogram *durationHistogram) {
 		var cumulative uint64
 		for index, bound := range durationBucketSeconds {
 			cumulative += histogram.buckets[index].Load()
@@ -160,8 +159,9 @@ func (o *workerObservability) prometheus(databaseReady, httpReady, workerEnabled
 		fmt.Fprintf(&out, "%s{%s,le=\"+Inf\"} %d\n", name+"_bucket", labels, histogram.count.Load())
 		fmt.Fprintf(&out, "%s_sum{%s} %.9f\n%s_count{%s} %d\n", name, labels, float64(histogram.sumNanos.Load())/1e9, name, labels, histogram.count.Load())
 	}
-	writeHistogram("agent_native_worker_execution_duration_seconds", "Duration of completed and failed items.rebuild executions.", fixed+`,operation_class="items.rebuild",outcome="success"`, &o.executionSuccess)
-	writeHistogram("agent_native_worker_execution_duration_seconds", "Duration of completed and failed items.rebuild executions.", fixed+`,operation_class="items.rebuild",outcome="failure"`, &o.executionFailure)
+	fmt.Fprintf(&out, "# HELP agent_native_worker_execution_duration_seconds Duration of completed and failed items.rebuild executions.\n# TYPE agent_native_worker_execution_duration_seconds histogram\n")
+	writeHistogram("agent_native_worker_execution_duration_seconds", fixed+`,operation_class="items.rebuild",outcome="success"`, &o.executionSuccess)
+	writeHistogram("agent_native_worker_execution_duration_seconds", fixed+`,operation_class="items.rebuild",outcome="failure"`, &o.executionFailure)
 	writeCounter("agent_native_worker_retry_total", "Execution retry outcomes.", fixed+`,operation_class="items.rebuild",reason_class="database"`, o.retryDatabase.Load())
 	fmt.Fprintf(&out, "agent_native_worker_retry_total{%s,operation_class=\"items.rebuild\",reason_class=\"executor\"} %d\n", fixed, o.retryExecutor.Load())
 	writeCounter("agent_native_worker_cancellation_total", "Cancellation outcomes.", fixed+`,outcome="confirmed",reason_class="cancelled"`, o.cancellationConfirmed.Load())
@@ -170,7 +170,8 @@ func (o *workerObservability) prometheus(databaseReady, httpReady, workerEnabled
 	if o.drainOutcome.Load() == 1 {
 		drainOutcome = "success"
 	}
-	writeHistogram("agent_native_worker_drain_duration_seconds", "Graceful worker drain duration.", fixed+`,outcome="`+drainOutcome+`"`, &o.drainDuration)
+	fmt.Fprintf(&out, "# HELP agent_native_worker_drain_duration_seconds Graceful worker drain duration.\n# TYPE agent_native_worker_drain_duration_seconds histogram\n")
+	writeHistogram("agent_native_worker_drain_duration_seconds", fixed+`,outcome="`+drainOutcome+`"`, &o.drainDuration)
 	writeGauge("agent_native_worker_unresolved_handles", "Live execution handles remaining after the bounded drain.", fixed, o.unresolved.Load())
 	return out.String()
 }
