@@ -179,7 +179,7 @@ func TestWorkerObservabilityPostgresHealthSeparatesHttpAndWorkerReadiness(t *tes
 	app.worker = supervisor
 	app.observability.observeClaim("empty")
 
-	ready := v01HTTPRequest(handler, http.MethodGet, "/internal/worker/health", "", token, "")
+	ready := v01HTTPRequest(handler, http.MethodGet, "/internal/worker/health", "", "Bearer "+token, "")
 	if ready.Code != http.StatusOK {
 		t.Fatalf("ready-worker health status=%d body=%s", ready.Code, ready.Body.String())
 	}
