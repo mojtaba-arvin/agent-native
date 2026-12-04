@@ -87,7 +87,6 @@ func (o *workerObservability) observeExecution(duration time.Duration, success b
 		return
 	}
 	o.executionFailure.observe(duration)
-	o.retryExecutor.Add(1)
 }
 
 func (o *workerObservability) beginDrain() {
