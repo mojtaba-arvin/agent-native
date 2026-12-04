@@ -207,7 +207,7 @@ impl WorkerObservability {
         counter!("agent_native_worker_cancellation_total", "Cancellation outcomes.", &format!("{fixed},outcome=\"deferred\",reason_class=\"lease_lost\""), self.cancellation_deferred_lease_lost.load(Ordering::Relaxed));
         counter!("agent_native_worker_cancellation_total", "Cancellation outcomes.", &format!("{fixed},outcome=\"deferred\",reason_class=\"timeout\""), self.cancellation_deferred_timeout.load(Ordering::Relaxed));
         counter!("agent_native_worker_cancellation_total", "Cancellation outcomes.", &format!("{fixed},outcome=\"deferred\",reason_class=\"database\""), self.cancellation_deferred_database.load(Ordering::Relaxed));
-        out.push_str(&format!("agent_native_worker_cancellation_total{{{fixed},outcome=\\\"deferred\\\",reason_class=\\\"unknown\\\"}} {}\\n", self.cancellation_deferred_unknown.load(Ordering::Relaxed)));
+        out.push_str(&format!("agent_native_worker_cancellation_total{{{fixed},outcome=\"deferred\",reason_class=\"unknown\"}} {}\n", self.cancellation_deferred_unknown.load(Ordering::Relaxed)));
         let drain_outcome = self.drain_outcome.load(Ordering::Relaxed);
         let drain_label = if drain_outcome == 1 { "success" } else { "unresolved" };
         let drain_count = u64::from(drain_outcome != 0);
