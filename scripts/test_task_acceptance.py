@@ -29,6 +29,44 @@ class TaskAcceptanceTests(unittest.TestCase):
             "changed_paths": list(paths),
         }
 
+    def process_context(self, *, number=651, labels=("kind:process",), state="open",
+                         has_goal=True, has_acceptance=True, has_acceptance_script=False):
+        return {
+            "task_id": None,
+            "process_issue": {
+                "number": number,
+                "state": state,
+                "labels": list(labels),
+                "has_goal": has_goal,
+                "has_acceptance": has_acceptance,
+                "has_acceptance_script": has_acceptance_script,
+            },
+            "changed_paths": ["project-control/PREREGISTRATIONS.json"],
+        }
+
+    def test_process_issue_selects_skip_process_mode(self):
+        self.assertEqual(select_mode(self.process_context()), "skip-process")
+
+    def test_process_issue_requires_open_exact_kind_and_unblocked_state(self):
+        with self.assertRaisesRegex(ValueError, "open"):
+            select_mode(self.process_context(state="closed"))
+        with self.assertRaisesRegex(ValueError, "kind:process"):
+            select_mode(self.process_context(labels=("kind:docs",)))
+        with self.assertRaisesRegex(ValueError, "kind:process"):
+            select_mode(self.process_context(labels=("kind:process", "kind:research")))
+        with self.assertRaisesRegex(ValueError, "kind:process"):
+            select_mode(self.process_context(labels=("kind:process", "blocked")))
+
+    def test_process_issue_requires_goal_and_acceptance(self):
+        with self.assertRaisesRegex(ValueError, "Goal and Acceptance"):
+            select_mode(self.process_context(has_goal=False))
+        with self.assertRaisesRegex(ValueError, "Goal and Acceptance"):
+            select_mode(self.process_context(has_acceptance=False))
+
+    def test_process_issue_with_acceptance_script_must_use_task_reference(self):
+        with self.assertRaisesRegex(ValueError, "must use Task"):
+            select_mode(self.process_context(has_acceptance_script=True))
+
     def test_research_issue_selects_test_backed_research_ci_mode(self):
         self.assertEqual(select_mode(self.research_context()), "research-ci")
 
