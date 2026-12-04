@@ -12,6 +12,7 @@ func (app *application) serveWorkerObservability(w http.ResponseWriter, r *http.
 	if r.URL.Path != "/internal/worker/health" && r.URL.Path != "/internal/worker/metrics" {
 		return false
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
