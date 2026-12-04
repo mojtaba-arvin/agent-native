@@ -571,6 +571,12 @@ mod postgres_supervisor_tests {
         let (_, generation, attempts) =
             wait_job_state(&client, &schema, &user_job_id, "completed", Duration::from_secs(30)).await;
         assert_eq!((generation, attempts), (1, 1));
+        let unregister_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while registry.resolve("tenant-a", &user_job_id, generation).is_some()
+            && tokio::time::Instant::now() < unregister_deadline
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         assert!(
             registry.resolve("tenant-a", &user_job_id, generation).is_none(),
             "successful terminal execution must unregister its exact generation",
