@@ -179,6 +179,22 @@ impl PostgresAdapter {
         }
         Ok(adapter)
     }
+    pub async fn ping(&self) -> StorageResult<()> {
+        let client = self.client.lock().await;
+        client.simple_query("SELECT 1").await?;
+        Ok(())
+    }
+
+    pub async fn oldest_eligible_job_age_seconds(&self, tenant_id: &str) -> StorageResult<f64> {
+        validate_text(tenant_id, "tenant_id")?;
+        let client = self.client.lock().await;
+        let row = client.query_one(
+            &format!("SELECT COALESCE(GREATEST(0, ((EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint - MIN(o.created_at)) / 1000.0), 0) FROM {} o JOIN {} j ON j.job_id=o.job_id AND j.tenant_id=o.tenant_id WHERE o.tenant_id=$1 AND o.operation_id='jobs.submit' AND o.delivered_at IS NULL AND (o.lease_until IS NULL OR o.lease_until <= (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint) AND j.state IN ('queued','running')", self.table("e002_outbox"), self.table("e002_jobs")),
+            &[&tenant_id],
+        ).await?;
+        Ok(row.get(0))
+    }
+
     fn table(&self, name: &str) -> String {
         format!(
             "{}.{}",
@@ -2294,6 +2310,14 @@ impl V01PostgresStore {
 
     pub fn pool_size(&self) -> usize {
         self.adapters.len()
+    }
+
+    pub async fn ping(&self) -> StorageResult<()> {
+        self.next_adapter().ping().await
+    }
+
+    pub async fn oldest_eligible_job_age_seconds(&self, tenant_id: &str) -> StorageResult<f64> {
+        self.next_adapter().oldest_eligible_job_age_seconds(tenant_id).await
     }
 
     pub async fn claim_jobs(
