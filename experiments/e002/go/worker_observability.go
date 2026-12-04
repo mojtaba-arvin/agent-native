@@ -25,6 +25,7 @@ func (h *durationHistogram) observe(value time.Duration) {
 	for index, bound := range durationBucketSeconds {
 		if seconds <= bound {
 			h.buckets[index].Add(1)
+			break
 		}
 	}
 	h.sumNanos.Add(uint64(value))
@@ -87,6 +88,7 @@ func (o *workerObservability) observeExecution(duration time.Duration, success b
 		return
 	}
 	o.executionFailure.observe(duration)
+	o.retryExecutor.Add(1)
 }
 
 func (o *workerObservability) beginDrain() {
