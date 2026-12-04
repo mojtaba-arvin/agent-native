@@ -180,7 +180,7 @@ jobs:
                   title: issue.title,
                   state: issue.state,
                   labels,
-                  has_scope: /^## Scope\\s*$/m.test(issueBody),
+                  has_scope: /^## Scope\s*$/m.test(issueBody),
                   has_acceptance: /^## Acceptance\\s*$/m.test(issueBody)
                 },
                 changed_paths: changedPaths
