@@ -20,6 +20,22 @@ T16_FOLLOWUP_ACCEPTANCE_PATH = "acceptance/T16.sh"
 def select_mode(context: dict[str, Any]) -> str:
     task_id = context.get("task_id")
     if task_id is None:
+        process_issue = context.get("process_issue")
+        if process_issue is not None:
+            if not isinstance(process_issue, dict):
+                raise ValueError("Process issue reference could not be resolved.")
+            if process_issue.get("state") != "open":
+                raise ValueError("Process issue must be open.")
+            labels = set(process_issue.get("labels") or [])
+            kinds = {label for label in labels if label.startswith("kind:")}
+            if kinds != {"kind:process"} or "blocked" in labels:
+                raise ValueError("Process issue must have exactly kind:process and must not be blocked.")
+            if process_issue.get("has_goal") is not True or process_issue.get("has_acceptance") is not True:
+                raise ValueError("Process issue must contain Goal and Acceptance sections.")
+            if process_issue.get("has_acceptance_script") is True:
+                raise ValueError("Process issues with a task acceptance script must use Task: Txx.")
+            return "skip-process"
+
         issue = context.get("research_issue")
         if not isinstance(issue, dict):
             raise ValueError("Research issue reference could not be resolved.")
