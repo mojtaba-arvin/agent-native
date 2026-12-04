@@ -79,11 +79,12 @@ func (o *workerObservability) deferCancellation(reason string) {
 }
 
 func (o *workerObservability) observeClaim(outcome string) {
-	o.markProgress()
 	switch outcome {
 	case "success":
+		o.markProgress()
 		o.claimSuccess.Add(1)
 	case "empty":
+		o.markProgress()
 		o.claimEmpty.Add(1)
 	default:
 		o.claimFailure.Add(1)
@@ -94,7 +95,6 @@ func (o *workerObservability) observeLeaseRenewal(outcome string) {
 	switch outcome {
 	case "success":
 		o.leaseRenewSuccess.Add(1)
-		o.markProgress()
 	case "database":
 		o.leaseRenewDatabaseFailure.Add(1)
 	default:
@@ -106,7 +106,6 @@ func (o *workerObservability) observeLeaseRenewal(outcome string) {
 func (o *workerObservability) observeExecution(duration time.Duration, success bool) {
 	if success {
 		o.executionSuccess.observe(duration)
-		o.markProgress()
 		return
 	}
 	o.executionFailure.observe(duration)
