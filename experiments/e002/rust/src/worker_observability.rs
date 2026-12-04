@@ -118,6 +118,11 @@ impl WorkerObservability {
         self.unresolved_handles.load(Ordering::Relaxed).max(0) as usize
     }
 
+    pub fn drain_status(&self) -> (bool, bool, usize) {
+        let outcome = self.drain_outcome.load(Ordering::Relaxed);
+        (outcome == 1, outcome == 2, self.unresolved_handles())
+    }
+
     pub fn database_readiness(&self, database_ready: bool) -> bool {
         database_ready
     }
