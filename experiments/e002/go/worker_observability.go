@@ -187,8 +187,11 @@ func (o *workerObservability) prometheus(databaseReady, httpReady, workerEnabled
 	writeHistogram("agent_native_worker_execution_duration_seconds", fixed+`,operation_class="items.rebuild",outcome="failure"`, &o.executionFailure)
 	writeCounter("agent_native_worker_retry_total", "Execution retry outcomes.", fixed+`,operation_class="items.rebuild",reason_class="database"`, o.retryDatabase.Load())
 	fmt.Fprintf(&out, "agent_native_worker_retry_total{%s,operation_class=\"items.rebuild\",reason_class=\"executor\"} %d\n", fixed, o.retryExecutor.Load())
-	writeCounter("agent_native_worker_cancellation_total", "Cancellation outcomes.", fixed+`,outcome="confirmed",reason_class="cancelled"`, o.cancellationConfirmed.Load())
-	fmt.Fprintf(&out, "agent_native_worker_cancellation_total{%s,outcome=\"deferred\",reason_class=\"lease_lost\"} %d\n", fixed, o.cancellationDeferred.Load())
+	writeCounter("agent_native_worker_cancellation_total", "Cancellation outcomes.", fixed+`,outcome="success",reason_class="cancelled"`, o.cancellationConfirmed.Load())
+	fmt.Fprintf(&out, "agent_native_worker_cancellation_total{%s,outcome=\"deferred\",reason_class=\"cancelled\"} %d\n", fixed, o.cancellationDeferredCancelled.Load())
+	fmt.Fprintf(&out, "agent_native_worker_cancellation_total{%s,outcome=\"deferred\",reason_class=\"lease_lost\"} %d\n", fixed, o.cancellationDeferredLeaseLost.Load())
+	fmt.Fprintf(&out, "agent_native_worker_cancellation_total{%s,outcome=\"deferred\",reason_class=\"timeout\"} %d\n", fixed, o.cancellationDeferredTimeout.Load())
+	fmt.Fprintf(&out, "agent_native_worker_cancellation_total{%s,outcome=\"deferred\",reason_class=\"database\"} %d\n", fixed, o.cancellationDeferredDatabase.Load())
 	drainOutcome := "unresolved"
 	if o.drainOutcome.Load() == 1 {
 		drainOutcome = "success"
