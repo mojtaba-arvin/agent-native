@@ -51,6 +51,7 @@ type workerObservability struct {
 	cancellationDeferredLeaseLost atomic.Uint64
 	cancellationDeferredTimeout atomic.Uint64
 	cancellationDeferredDatabase atomic.Uint64
+	cancellationDeferredUnknown atomic.Uint64
 	drainStarted atomic.Int64
 	drainDuration durationHistogram
 	drainOutcome atomic.Int64
@@ -73,8 +74,10 @@ func (o *workerObservability) deferCancellation(reason string) {
 		o.cancellationDeferredTimeout.Add(1)
 	case "database":
 		o.cancellationDeferredDatabase.Add(1)
-	default:
+	case "cancelled":
 		o.cancellationDeferredCancelled.Add(1)
+	default:
+		o.cancellationDeferredUnknown.Add(1)
 	}
 }
 
@@ -191,6 +194,7 @@ func (o *workerObservability) prometheus(databaseReady, httpReady, workerEnabled
 	fmt.Fprintf(&out, "agent_native_worker_cancellation_total{%s,outcome=\"deferred\",reason_class=\"lease_lost\"} %d\n", fixed, o.cancellationDeferredLeaseLost.Load())
 	fmt.Fprintf(&out, "agent_native_worker_cancellation_total{%s,outcome=\"deferred\",reason_class=\"timeout\"} %d\n", fixed, o.cancellationDeferredTimeout.Load())
 	fmt.Fprintf(&out, "agent_native_worker_cancellation_total{%s,outcome=\"deferred\",reason_class=\"database\"} %d\n", fixed, o.cancellationDeferredDatabase.Load())
+	fmt.Fprintf(&out, "agent_native_worker_cancellation_total{%s,outcome=\\\"deferred\\\",reason_class=\\\"unknown\\\"} %d\\n", fixed, o.cancellationDeferredUnknown.Load())
 	drainOutcome := "unresolved"
 	if o.drainOutcome.Load() == 1 {
 		drainOutcome = "success"
