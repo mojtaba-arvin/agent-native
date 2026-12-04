@@ -269,7 +269,7 @@ func (supervisor *goJobExecutionSupervisor) processStopCommands(ctx context.Cont
 			AcknowledgementID: ackID, EventID: command.EventID, TenantID: tenantID,
 			JobID: command.JobID, CancellationGeneration: command.CancellationGeneration,
 			WorkerID: workerID, LeaseToken: command.LeaseToken,
-			Outcome: map[string]any{"status":"cancelled","execution_generation":execution.executionGen},
+			Outcome: map[string]any{"status":"cancelled","execution_generation":execution.executionGen,"termination_confirmed":true},
 			Now: time.Now().UnixMilli(),
 		})
 		if ackErr != nil {
