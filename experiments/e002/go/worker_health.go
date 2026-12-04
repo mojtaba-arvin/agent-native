@@ -46,8 +46,6 @@ func (app *application) serveWorkerObservability(w http.ResponseWriter, r *http.
 	if databaseReady {
 		if age, ageErr := app.v01.store.OldestEligibleJobAgeSeconds(probeCtx, principal.tenantID); ageErr == nil {
 			queueAge = age
-		} else {
-			databaseReady = false
 		}
 	}
 	httpReady := app.v01 != nil && databaseReady
