@@ -31,6 +31,7 @@ pub struct WorkerObservability {
     cancellation_deferred_lease_lost: AtomicU64,
     cancellation_deferred_timeout: AtomicU64,
     cancellation_deferred_database: AtomicU64,
+    cancellation_deferred_unknown: AtomicU64,
     drain_started_unix_nanos: AtomicI64,
     drain_duration_nanos: AtomicU64,
     drain_outcome: AtomicI64,
@@ -103,12 +104,14 @@ impl WorkerObservability {
         deferred_lease_lost: usize,
         deferred_timeout: usize,
         deferred_database: usize,
+        deferred_unknown: usize,
     ) {
         self.cancellation_confirmed.fetch_add(confirmed as u64, Ordering::Relaxed);
         self.cancellation_deferred_cancelled.fetch_add(deferred_cancelled as u64, Ordering::Relaxed);
         self.cancellation_deferred_lease_lost.fetch_add(deferred_lease_lost as u64, Ordering::Relaxed);
         self.cancellation_deferred_timeout.fetch_add(deferred_timeout as u64, Ordering::Relaxed);
         self.cancellation_deferred_database.fetch_add(deferred_database as u64, Ordering::Relaxed);
+        self.cancellation_deferred_unknown.fetch_add(deferred_unknown as u64, Ordering::Relaxed);
     }
 
     pub fn cancellation_confirmed(&self) {
@@ -204,6 +207,7 @@ impl WorkerObservability {
         counter!("agent_native_worker_cancellation_total", "Cancellation outcomes.", &format!("{fixed},outcome=\"deferred\",reason_class=\"lease_lost\""), self.cancellation_deferred_lease_lost.load(Ordering::Relaxed));
         counter!("agent_native_worker_cancellation_total", "Cancellation outcomes.", &format!("{fixed},outcome=\"deferred\",reason_class=\"timeout\""), self.cancellation_deferred_timeout.load(Ordering::Relaxed));
         counter!("agent_native_worker_cancellation_total", "Cancellation outcomes.", &format!("{fixed},outcome=\"deferred\",reason_class=\"database\""), self.cancellation_deferred_database.load(Ordering::Relaxed));
+        out.push_str(&format!("agent_native_worker_cancellation_total{{{fixed},outcome=\\\"deferred\\\",reason_class=\\\"unknown\\\"}} {}\\n", self.cancellation_deferred_unknown.load(Ordering::Relaxed)));
         let drain_outcome = self.drain_outcome.load(Ordering::Relaxed);
         let drain_label = if drain_outcome == 1 { "success" } else { "unresolved" };
         let drain_count = u64::from(drain_outcome != 0);
@@ -300,9 +304,9 @@ mod tests {
     #[test]
     fn deferred_cancellation_metrics_preserve_go_reason_classes() {
         let observability = WorkerObservability::default();
-        observability.observe_cancellation(0, 1, 1, 1, 1);
+        observability.observe_cancellation(0, 1, 1, 1, 1, 1);
         let metrics = observability.prometheus(true, true, true, 0.0);
-        for reason in ["cancelled", "lease_lost", "timeout", "database"] {
+        for reason in ["cancelled", "lease_lost", "timeout", "database", "unknown"] {
             assert!(metrics.contains(&format!(r#"outcome="deferred",reason_class="{reason}""#)));
         }
     }
@@ -313,7 +317,7 @@ mod tests {
         observability.observe_claim(1, true);
         observability.execution_started();
         observability.execution_finished(Duration::from_millis(12), true);
-        observability.observe_cancellation(2, 1, 1, 1, 1);
+        observability.observe_cancellation(2, 1, 1, 1, 1, 1);
         observability.begin_drain();
         observability.finish_drain(0);
         let metrics = observability.prometheus(true, true, true, 0.0);
