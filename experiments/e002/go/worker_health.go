@@ -71,7 +71,7 @@ func (app *application) serveWorkerObservability(w http.ResponseWriter, r *http.
 		"database_readiness": databaseReady,
 		"worker_readiness": workerReady,
 		"claim_loop_progress": map[string]any{
-			"last_success_unix_seconds": lastProgress,
+			"last_progress_unix_seconds": lastProgress,
 			"stale": !workerReady,
 		},
 		"active_executions": active,
