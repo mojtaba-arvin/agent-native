@@ -281,8 +281,8 @@ mod tests {
         observability.execution_started();
         observability.execution_finished(Duration::from_millis(10), false);
         let metrics = observability.prometheus(true, true, true, 0.0);
-        assert!(metrics.contains("agent_native_worker_retry_total{service=\\\"agent-native\\\",runtime_candidate=\\\"rust\\\",operation_class=\\\"items.rebuild\\\",reason_class=\\\"database\\\"} 1"));
-        assert!(metrics.contains("agent_native_worker_retry_total{service=\\\"agent-native\\\",runtime_candidate=\\\"rust\\\",operation_class=\\\"items.rebuild\\\",reason_class=\\\"executor\\\"} 1"));
+        assert!(metrics.contains("agent_native_worker_retry_total{service=\\"agent-native\\",runtime_candidate=\\"rust\\",operation_class=\\"items.rebuild\\",reason_class=\\"database\\"} 1"));
+        assert!(metrics.contains("agent_native_worker_retry_total{service=\\"agent-native\\",runtime_candidate=\\"rust\\",operation_class=\\"items.rebuild\\",reason_class=\\"executor\\"} 1"));
     }
 
     #[test]
