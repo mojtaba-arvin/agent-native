@@ -285,6 +285,7 @@ func (supervisor *goJobExecutionSupervisor) processStopCommands(ctx context.Cont
 			ctx, command.TenantID, command.JobID, command.CancellationGeneration,
 		)
 		if generationErr != nil {
+			supervisor.observability.deferCancellation("database")
 			logWorkerFailure("stop_execution_generation_lookup")
 			continue
 		}
@@ -294,7 +295,7 @@ func (supervisor *goJobExecutionSupervisor) processStopCommands(ctx context.Cont
 		}
 		execution := supervisor.resolve(command.TenantID, command.JobID, executionGeneration)
 		if execution == nil || !execution.requestStop(ctx, command.CancellationGeneration) {
-			supervisor.observability.deferCancellation("database")
+			supervisor.observability.deferCancellation("lease_lost")
 			// An absent or stale handle is not proof of termination. Leave the
 			// command leased only until expiry so another worker can retry.
 			continue
