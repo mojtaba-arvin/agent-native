@@ -53,7 +53,6 @@ impl WorkerObservability {
     pub fn observe_lease_renewal(&self, renewed: bool, database_failure: bool) {
         if renewed {
             self.lease_renew_success.fetch_add(1, Ordering::Relaxed);
-            self.mark_progress();
         } else {
             self.lease_renew_failure.fetch_add(1, Ordering::Relaxed);
             if database_failure {
@@ -84,7 +83,6 @@ impl WorkerObservability {
             self.execution_success.fetch_add(1, Ordering::Relaxed);
             self.execution_success_nanos.fetch_add(duration.as_nanos().min(u64::MAX as u128) as u64, Ordering::Relaxed);
             record_duration_bucket(&self.execution_success_buckets, duration);
-            self.mark_progress();
         } else {
             self.execution_failure.fetch_add(1, Ordering::Relaxed);
             self.execution_failure_nanos.fetch_add(duration.as_nanos().min(u64::MAX as u128) as u64, Ordering::Relaxed);
@@ -197,7 +195,7 @@ impl WorkerObservability {
         let drain_seconds = self.drain_duration_nanos.load(Ordering::Relaxed) as f64 / 1_000_000_000.0;
         let drain_labels = format!("{fixed},outcome=\"{drain_label}\"");
         out.push_str("# HELP agent_native_worker_drain_duration_seconds Time spent draining worker executions.\n# TYPE agent_native_worker_drain_duration_seconds histogram\n");
-        for bound in [1.0, 5.0, 10.0, 30.0, 60.0] {
+        for bound in [0.1, 0.5, 1.0, 5.0, 30.0] {
             let bucket_count = if drain_count == 1 && drain_seconds <= bound { 1 } else { 0 };
             out.push_str(&format!("agent_native_worker_drain_duration_seconds_bucket{{{drain_labels},le=\"{bound}\"}} {bucket_count}\n"));
         }
