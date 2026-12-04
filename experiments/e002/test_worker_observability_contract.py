@@ -80,6 +80,22 @@ class WorkerObservabilityContractTests(unittest.TestCase):
             },
         )
 
+
+    def test_rust_runtime_exposes_authenticated_worker_observability(self):
+        rust_root = Path(__file__).parent / "rust" / "src"
+        main_source = (rust_root / "main.rs").read_text(encoding="utf-8")
+        storage_source = (rust_root / "storage.rs").read_text(encoding="utf-8")
+        observability_source = (rust_root / "worker_observability.rs").read_text(encoding="utf-8")
+        self.assertIn('"/internal/worker/health"', main_source)
+        self.assertIn('"/internal/worker/metrics"', main_source)
+        self.assertIn("get_all(header::AUTHORIZATION)", main_source)
+        self.assertIn('"jobs.submit"', main_source)
+        self.assertIn('"jobs.stop"', main_source)
+        self.assertIn("pub async fn ping(&self)", storage_source)
+        self.assertIn("oldest_eligible_job_age_seconds", storage_source)
+        for metric in (item["name"] for item in self.contract["metrics"]):
+            self.assertIn(metric, observability_source)
+
     def test_privacy_boundary_excludes_identifiers_and_secrets_from_logs(self):
         excluded = set(self.contract["privacy"]["ordinary_logs_must_exclude"])
         self.assertTrue(
