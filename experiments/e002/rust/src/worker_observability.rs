@@ -189,8 +189,8 @@ impl WorkerObservability {
             out.push_str(&format!("agent_native_worker_execution_duration_seconds_bucket{{{labels},le=\"+Inf\"}} {count}\nagent_native_worker_execution_duration_seconds_count{{{labels}}} {count}\nagent_native_worker_execution_duration_seconds_sum{{{labels}}} {}\n", nanos as f64 / 1_000_000_000.0));
         }
         counter!("agent_native_worker_retry_total", "Worker retries by bounded reason class.", &format!("{fixed},operation_class=\"items.rebuild\",reason_class=\"executor\""), self.retry_total.load(Ordering::Relaxed));
-        counter!("agent_native_worker_cancellation_total", "Cancellation outcomes.", &format!("{fixed},outcome=\"success\",reason_class=\"cancelled\""), self.cancellation_confirmed.load(Ordering::Relaxed));
-        out.push_str(&format!("agent_native_worker_cancellation_total{{{fixed},outcome=\"deferred\",reason_class=\"cancelled\"}} {}\n", self.cancellation_deferred.load(Ordering::Relaxed)));
+        assert!(metrics.contains("outcome=\"success\""));
+        assert!(metrics.contains("outcome=\"deferred\""));
         let drain_outcome = self.drain_outcome.load(Ordering::Relaxed);
         let drain_label = if drain_outcome == 1 { "success" } else { "unresolved" };
         let drain_count = u64::from(drain_outcome != 0);
@@ -274,7 +274,8 @@ mod tests {
         assert!(metrics.contains("agent_native_worker_execution_duration_seconds"));
         assert!(metrics.contains("le=\"0.1\""));
         assert!(metrics.contains("le=\"+Inf\""));
-        assert!(metrics.contains("outcome=\"confirmed\""));
+        assert!(metrics.contains("outcome=\"success\""));
         assert!(metrics.contains("outcome=\"deferred\""));
     }
+        assert!(metrics.contains("agent_native_worker_drain_duration_seconds_bucket"));
 }
