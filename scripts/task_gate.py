@@ -261,8 +261,8 @@ def evaluate_code_issue(ctx: dict[str, Any], issue_number: int) -> list[str]:
     bad = sorted(path for path, file_class in classes.items() if file_class not in allowed)
     if bad:
         violations.append("Code PR may not change: " + ", ".join(bad))
-    if not (set(classes.values()) & required):
-        violations.append("Code PR must include at least one product or test file.")
+    if not required.issubset(set(classes.values())):
+        violations.append("Code PR must include both product and test files.")
     return violations
 
 
@@ -346,19 +346,14 @@ def evaluate(ctx: dict[str, Any]) -> list[str]:
         line for line in body.splitlines()
         if line.startswith(reference_prefixes)
     ]
-    if len(reference_lines) != 1:
-        return [
-            "PR description needs exactly one supported reference line: "
-            "'Task: T07', 'Research issue: #292', 'Process issue: #667', or 'Issue: #665'."
-        ]
+    task_lines = [line for line in reference_lines if line.startswith("Task:")]
+    if len(task_lines) > 1:
+        return ["PR description must contain exactly one Task: line."]
 
-    prefix, separator, raw_value = reference_lines[0].partition(":")
-    value = raw_value.strip()
-    if not separator:
-        return ["PR reference line is malformed."]
-
-    if prefix == "Task":
-        if len(value) != 3 or value[0] != "T" or not value[1:].isdigit():
+    if task_lines:
+        prefix, separator, raw_value = task_lines[0].partition(":")
+        value = raw_value.strip()
+        if not separator or len(value) != 3 or value[0] != "T" or not value[1:].isdigit():
             return ["PR Task: line is malformed; expected exactly 'Task: T07'."]
         tid = value
         try:
@@ -435,7 +430,14 @@ def evaluate(ctx: dict[str, Any]) -> list[str]:
                 )
         return violations
 
-    if not value.startswith("#") or len(value) < 2 or value[1] == "0" or not value[1:].isdigit():
+    if len(reference_lines) != 1:
+        return [
+            "PR description needs exactly one supported reference line: "
+            "'Task: T07', 'Research issue: #292', 'Process issue: #667', or 'Issue: #665'."
+        ]
+    prefix, separator, raw_value = reference_lines[0].partition(":")
+    value = raw_value.strip()
+    if not separator or not value.startswith("#") or len(value) < 2 or value[1] == "0" or not value[1:].isdigit():
         return [f"{prefix} reference is malformed; expected a positive issue number such as '#292'."]
     issue_number = int(value[1:])
     if prefix == "Research issue":

@@ -116,23 +116,29 @@ jobs:
             const referencePrefixes = ['Task:', 'Research issue:', 'Process issue:', 'Issue:'];
             const referenceLines = body.split('\n').map(line => line.endsWith('\r') ? line.slice(0, -1) : line)
               .filter(line => referencePrefixes.some(prefix => line.startsWith(prefix)));
-            if (referenceLines.length !== 1) {
-              core.setFailed("PR description needs exactly one valid Task, Research issue, Process issue, or Issue reference line.");
+            const taskLines = referenceLines.filter(line => line.startsWith('Task:'));
+            if (taskLines.length > 1) {
+              core.setFailed("PR description must contain exactly one Task: line.");
               return;
             }
-            const [referenceType, ...referenceParts] = referenceLines[0].split(':');
-            const referenceValue = referenceParts.join(':').trim();
             let taskMatch = null;
             let researchMatch = null;
             let processMatch = null;
             let codeMatch = null;
-            if (referenceType === 'Task') {
-              if (referenceValue.length !== 3 || referenceValue[0] !== 'T' || !/^[0-9]{2}$/.test(referenceValue.slice(1))) {
+            if (taskLines.length === 1) {
+              const taskId = taskLines[0].slice('Task:'.length).trim();
+              if (taskId.length !== 3 || taskId[0] !== 'T' || !/^[0-9]{2}$/.test(taskId.slice(1))) {
                 core.setFailed("Task reference is malformed; expected Task: T07.");
                 return;
               }
-              taskMatch = [referenceLines[0], referenceValue];
+              taskMatch = [taskLines[0], taskId];
             } else {
+              if (referenceLines.length !== 1) {
+                core.setFailed("PR description needs exactly one supported reference line.");
+                return;
+              }
+              const [referenceType, ...referenceParts] = referenceLines[0].split(':');
+              const referenceValue = referenceParts.join(':').trim();
               if (!referenceValue.startsWith('#') || referenceValue.length < 2 || referenceValue[1] === '0' || !/^[0-9]+$/.test(referenceValue.slice(1))) {
                 core.setFailed("Issue reference is malformed; expected a positive issue number.");
                 return;

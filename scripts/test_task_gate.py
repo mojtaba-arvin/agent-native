@@ -447,7 +447,7 @@ class TaskGateTests(unittest.TestCase):
         )
         self.assert_fails(
             make_research_context(["research/a.md"], body="Research issue: #0"),
-            "Task: T07",
+            "positive issue number",
         )
 
     def test_research_issue_must_be_open_research_and_unblocked(self):
@@ -587,7 +587,7 @@ class TaskGateTests(unittest.TestCase):
         self.assert_fails(context, "Scope and Acceptance")
         self.assert_fails(
             make_code_issue_context(["tests/test_runtime.py"]),
-            "product or test",
+            "both product and test",
         )
 
     def test_code_issue_cannot_modify_workflows_state_or_acceptance(self):
@@ -609,7 +609,7 @@ class TaskGateTests(unittest.TestCase):
 
     def test_multiple_issue_reference_modes_fail_closed(self):
         context = make_process_context(["scripts/task_gate.py", "scripts/test_task_gate.py"])
-        context["body"] = "Task: T07\nProcess issue: #667"
+        context["body"] = "Process issue: #667\nIssue: #665"
         self.assert_fails(context, "exactly one supported reference line")
 
 
