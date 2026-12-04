@@ -43,6 +43,7 @@ type goJobExecutionSupervisor struct {
 	signingKey   []byte
 	bearerToken  string
 	pollInterval time.Duration
+	observability *workerObservability
 	mu           sync.Mutex
 	active       map[string]*runningGoExecution
 	wg           sync.WaitGroup
@@ -65,7 +66,7 @@ func newGoJobExecutionSupervisor(store *storage.PostgresAdapter, signingKey []by
 	return &goJobExecutionSupervisor{
 		store: store, signingKey: append([]byte(nil), signingKey...),
 		bearerToken: bearerToken, pollInterval: goWorkerPoll,
-		active: make(map[string]*runningGoExecution),
+		observability: newWorkerObservability(), active: make(map[string]*runningGoExecution),
 	}, nil
 }
 
@@ -112,6 +113,9 @@ func (supervisor *goJobExecutionSupervisor) activeCount() int {
 }
 
 func (supervisor *goJobExecutionSupervisor) run(ctx context.Context) error {
+	if supervisor.observability == nil {
+		supervisor.observability = newWorkerObservability()
+	}
 	principal, err := verifyT16Bearer("Bearer "+supervisor.bearerToken, supervisor.signingKey, time.Now())
 	if err != nil {
 		return fmt.Errorf("worker_authentication_failed")
@@ -137,21 +141,33 @@ func (supervisor *goJobExecutionSupervisor) run(ctx context.Context) error {
 			claimLimit := goWorkerClaimLimit
 			if available < claimLimit { claimLimit = available }
 			claimed, claimErr := supervisor.store.ClaimJobEvents(ctx, tenantID, workerID, claimLimit, goWorkerLease)
-			if claimErr != nil && ctx.Err() == nil {
-				logWorkerFailure("job_claim")
-			}
-			for _, event := range claimed {
-				supervisor.startClaimedJob(ctx, tenantID, workerID, event)
+			if claimErr != nil {
+				supervisor.observability.observeClaim("failure")
+				if ctx.Err() == nil {
+					logWorkerFailure("job_claim")
+				}
+			} else if len(claimed) == 0 {
+				supervisor.observability.observeClaim("empty")
+			} else {
+				supervisor.observability.observeClaim("success")
+				for _, event := range claimed {
+					if event.LeaseToken > 1 {
+						supervisor.observability.leaseReclaims.Add(1)
+					}
+					supervisor.startClaimedJob(ctx, tenantID, workerID, event)
+				}
 			}
 		}
 		select {
 		case <-ctx.Done():
+			supervisor.observability.beginDrain()
 			supervisor.wg.Wait()
 			// A cancellation may have committed just before shutdown. Active
 			// handles remain registered until this final authenticated ack pass.
 			drainCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			_ = supervisor.processStopCommands(drainCtx, tenantID, workerID)
 			cancel()
+			supervisor.observability.finishDrain(supervisor.activeCount())
 			return nil
 		case <-ticker.C:
 		}
@@ -173,6 +189,7 @@ func (supervisor *goJobExecutionSupervisor) startClaimedJob(ctx context.Context,
 		return
 	}
 	supervisor.wg.Add(1)
+	startedAt := time.Now()
 	go func() {
 		defer supervisor.wg.Done()
 		defer close(execution.done)
@@ -189,6 +206,8 @@ func (supervisor *goJobExecutionSupervisor) startClaimedJob(ctx context.Context,
 			}
 			page, err := supervisor.store.RunItemsRebuildPage(ctx, event, workerID, event.ExecutionGeneration)
 			if err != nil {
+				supervisor.observability.observeExecution(time.Since(startedAt), false)
+				supervisor.observability.retryDatabase.Add(1)
 				logWorkerFailure("items_rebuild_page")
 				supervisor.unregisterIfNoPendingCancellation(execution)
 				return
@@ -196,6 +215,7 @@ func (supervisor *goJobExecutionSupervisor) startClaimedJob(ctx context.Context,
 			if page.Finished {
 				// Successful terminal completion has no stop acknowledgement;
 				// release this exact generation immediately.
+				supervisor.observability.observeExecution(time.Since(startedAt), true)
 				supervisor.unregister(execution)
 				return
 			}
@@ -216,11 +236,20 @@ func (supervisor *goJobExecutionSupervisor) startClaimedJob(ctx context.Context,
 			renewed, err := supervisor.store.RenewJobLease(
 				ctx, event.EventID, tenantID, workerID, event.LeaseToken, event.ExecutionGeneration, goWorkerLease,
 			)
-			if err != nil || !renewed {
+			if err != nil {
+				supervisor.observability.observeLeaseRenewal("database")
+				supervisor.observability.retryDatabase.Add(1)
 				logWorkerFailure("job_lease_renewal")
 				supervisor.unregisterIfNoPendingCancellation(execution)
 				return
 			}
+			if !renewed {
+				supervisor.observability.observeLeaseRenewal("lease_lost")
+				logWorkerFailure("job_lease_renewal")
+				supervisor.unregisterIfNoPendingCancellation(execution)
+				return
+			}
+			supervisor.observability.observeLeaseRenewal("success")
 		}
 	}()
 }
@@ -249,10 +278,12 @@ func (supervisor *goJobExecutionSupervisor) processStopCommands(ctx context.Cont
 			continue
 		}
 		if !current {
+			supervisor.observability.cancellationDeferred.Add(1)
 			continue
 		}
 		execution := supervisor.resolve(command.TenantID, command.JobID, executionGeneration)
 		if execution == nil || !execution.requestStop(ctx, command.CancellationGeneration) {
+			supervisor.observability.cancellationDeferred.Add(1)
 			// An absent or stale handle is not proof of termination. Leave the
 			// command leased only until expiry so another worker can retry.
 			continue
@@ -275,6 +306,7 @@ func (supervisor *goJobExecutionSupervisor) processStopCommands(ctx context.Cont
 		}
 		renewTicker.Stop()
 		if !terminated || !leaseValid || ctx.Err() != nil {
+			supervisor.observability.cancellationDeferred.Add(1)
 			continue
 		}
 		ackID, idErr := newV01RequestID()
@@ -287,8 +319,10 @@ func (supervisor *goJobExecutionSupervisor) processStopCommands(ctx context.Cont
 			Now: time.Now().UnixMilli(),
 		})
 		if ackErr != nil {
+			supervisor.observability.cancellationDeferred.Add(1)
 			logWorkerFailure("stop_acknowledgement")
 		} else {
+			supervisor.observability.cancellationConfirmed.Add(1)
 			supervisor.unregister(execution)
 		}
 	}
