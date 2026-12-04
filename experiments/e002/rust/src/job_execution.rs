@@ -555,7 +555,7 @@ mod postgres_supervisor_tests {
         client
             .execute(
                 &format!(
-                    "INSERT INTO \"{schema}\".e002_jobs(job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES($1::uuid,'tenant-a','jobs.stop',$2,'queued',$3)"
+                    "INSERT INTO \"{schema}\".e002_jobs(job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES($1::text::uuid,'tenant-a','jobs.stop',$2,'queued',$3)"
                 ),
                 &[&command_job_id, &command_payload, &now],
             )
@@ -564,7 +564,7 @@ mod postgres_supervisor_tests {
         client
             .execute(
                 &format!(
-                    "INSERT INTO \"{schema}\".e002_outbox(event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES($1::uuid,'tenant-a','jobs.stop',$2::uuid,$3,$4)"
+                    "INSERT INTO \"{schema}\".e002_outbox(event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES($1::text::uuid,'tenant-a','jobs.stop',$2::text::uuid,$3,$4)"
                 ),
                 &[&event_id, &command_job_id, &outbox_payload, &now],
             )
