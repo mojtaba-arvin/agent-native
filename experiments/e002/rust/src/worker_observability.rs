@@ -258,9 +258,9 @@ mod tests {
             assert!(!metrics.contains(forbidden));
         }
         assert!(metrics.contains("agent_native_worker_execution_duration_seconds"));
-        assert!(metrics.contains("le=\\\"0.1\\\""));
-        assert!(metrics.contains("le=\\\"+Inf\\\""));
-        assert!(metrics.contains("outcome=\\\"confirmed\\\""));
-        assert!(metrics.contains("outcome=\\\"deferred\\\""));
+        assert!(metrics.contains("le=\"0.1\""));
+        assert!(metrics.contains("le=\"+Inf\""));
+        assert!(metrics.contains("outcome=\"confirmed\""));
+        assert!(metrics.contains("outcome=\"deferred\""));
     }
 }
