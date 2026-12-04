@@ -21,6 +21,8 @@ pub struct WorkerObservability {
     execution_failure: AtomicU64,
     execution_success_nanos: AtomicU64,
     execution_failure_nanos: AtomicU64,
+    execution_success_buckets: [AtomicU64; 5],
+    execution_failure_buckets: [AtomicU64; 5],
     retry_total: AtomicU64,
     cancellation_confirmed: AtomicU64,
     cancellation_deferred: AtomicU64,
@@ -78,10 +80,12 @@ impl WorkerObservability {
         if succeeded {
             self.execution_success.fetch_add(1, Ordering::Relaxed);
             self.execution_success_nanos.fetch_add(duration.as_nanos().min(u64::MAX as u128) as u64, Ordering::Relaxed);
+            record_duration_bucket(&self.execution_success_buckets, duration);
             self.mark_progress();
         } else {
             self.execution_failure.fetch_add(1, Ordering::Relaxed);
             self.execution_failure_nanos.fetch_add(duration.as_nanos().min(u64::MAX as u128) as u64, Ordering::Relaxed);
+            record_duration_bucket(&self.execution_failure_buckets, duration);
             self.retry_total.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -171,7 +175,14 @@ impl WorkerObservability {
             ("failure", self.execution_failure.load(Ordering::Relaxed), self.execution_failure_nanos.load(Ordering::Relaxed)),
         ] {
             let labels = format!("{fixed},operation_class=\"items.rebuild\",outcome=\"{outcome}\"");
-            out.push_str(&format!("# HELP agent_native_worker_execution_duration_seconds Worker execution duration.\n# TYPE agent_native_worker_execution_duration_seconds histogram\nagent_native_worker_execution_duration_seconds_bucket{{{labels},le=\"+Inf\"}} {count}\nagent_native_worker_execution_duration_seconds_count{{{labels}}} {count}\nagent_native_worker_execution_duration_seconds_sum{{{labels}}} {}\n", nanos as f64 / 1_000_000_000.0));
+            let buckets = if outcome == "success" { &self.execution_success_buckets } else { &self.execution_failure_buckets };
+            out.push_str("# HELP agent_native_worker_execution_duration_seconds Worker execution duration.\\n# TYPE agent_native_worker_execution_duration_seconds histogram\\n");
+            let mut cumulative = 0u64;
+            for (index, bound) in [0.1, 0.5, 1.0, 5.0, 30.0].iter().enumerate() {
+                cumulative += buckets[index].load(Ordering::Relaxed);
+                out.push_str(&format!("agent_native_worker_execution_duration_seconds_bucket{{{labels},le=\\"{bound}\\"}} {cumulative}\\n"));
+            }
+            out.push_str(&format!("agent_native_worker_execution_duration_seconds_bucket{{{labels},le=\\"+Inf\\"}} {count}\\nagent_native_worker_execution_duration_seconds_count{{{labels}}} {count}\\nagent_native_worker_execution_duration_seconds_sum{{{labels}}} {}\\n", nanos as f64 / 1_000_000_000.0));
         }
         counter!("agent_native_worker_retry_total", "Worker retries by bounded reason class.", &format!("{fixed},operation_class=\"items.rebuild\",reason_class=\"executor\""), self.retry_total.load(Ordering::Relaxed));
         counter!("agent_native_worker_cancellation_total", "Cancellation outcomes.", &format!("{fixed},outcome=\"confirmed\",reason_class=\"none\""), self.cancellation_confirmed.load(Ordering::Relaxed));
@@ -181,6 +192,16 @@ impl WorkerObservability {
         gauge!("agent_native_worker_drain_duration_seconds", "Time spent draining worker executions.", &format!("{fixed},outcome=\"{drain_label}\""), self.drain_duration_nanos.load(Ordering::Relaxed) as f64 / 1_000_000_000.0);
         gauge!("agent_native_worker_unresolved_handles", "Execution handles not confirmed terminal at shutdown.", fixed, self.unresolved_handles());
         out
+    }
+}
+
+fn record_duration_bucket(buckets: &[AtomicU64; 5], duration: Duration) {
+    let seconds = duration.as_secs_f64();
+    for (index, bound) in [0.1, 0.5, 1.0, 5.0, 30.0].iter().enumerate() {
+        if seconds <= *bound {
+            buckets[index].fetch_add(1, Ordering::Relaxed);
+            break;
+        }
     }
 }
 
