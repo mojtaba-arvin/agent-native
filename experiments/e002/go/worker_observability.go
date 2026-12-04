@@ -194,7 +194,7 @@ func (o *workerObservability) prometheus(databaseReady, httpReady, workerEnabled
 	fmt.Fprintf(&out, "agent_native_worker_cancellation_total{%s,outcome=\"deferred\",reason_class=\"lease_lost\"} %d\n", fixed, o.cancellationDeferredLeaseLost.Load())
 	fmt.Fprintf(&out, "agent_native_worker_cancellation_total{%s,outcome=\"deferred\",reason_class=\"timeout\"} %d\n", fixed, o.cancellationDeferredTimeout.Load())
 	fmt.Fprintf(&out, "agent_native_worker_cancellation_total{%s,outcome=\"deferred\",reason_class=\"database\"} %d\n", fixed, o.cancellationDeferredDatabase.Load())
-	fmt.Fprintf(&out, "agent_native_worker_cancellation_total{%s,outcome=\\\"deferred\\\",reason_class=\\\"unknown\\\"} %d\\n", fixed, o.cancellationDeferredUnknown.Load())
+	fmt.Fprintf(&out, "agent_native_worker_cancellation_total{%s,outcome=\"deferred\",reason_class=\"unknown\"} %d\n", fixed, o.cancellationDeferredUnknown.Load())
 	drainOutcome := "unresolved"
 	if o.drainOutcome.Load() == 1 {
 		drainOutcome = "success"
