@@ -396,12 +396,12 @@ mod postgres_supervisor_tests {
         expected: &str,
         wait: Duration,
     ) -> (String, i64, i64) {
-        timeout(wait, async {
+        let result = timeout(wait, async {
             loop {
                 let row = client
                     .query_one(
                         &format!(
-                            "SELECT state,execution_generation,attempt_count FROM \"{schema}\".e002_jobs WHERE job_id=$1::text::uuid"
+                            "SELECT state,execution_generation,attempt_count FROM \\"{schema}\\".e002_jobs WHERE job_id=$1::text::uuid"
                         ),
                         &[&job_id],
                     )
@@ -416,8 +416,31 @@ mod postgres_supervisor_tests {
                 sleep(Duration::from_millis(10)).await;
             }
         })
-        .await
-        .expect("Rust supervisor job state deadline")
+        .await;
+        match result {
+            Ok(state) => state,
+            Err(_) => {
+                let row = client
+                    .query_one(
+                        &format!(
+                            "SELECT j.state,j.execution_generation,j.attempt_count,o.lease_owner,o.lease_token,o.lease_until,o.delivered_at FROM \\"{schema}\\".e002_jobs j JOIN \\"{schema}\\".e002_outbox o ON o.job_id=j.job_id AND o.tenant_id=j.tenant_id WHERE j.job_id=$1::text::uuid"
+                        ),
+                        &[&job_id],
+                    )
+                    .await
+                    .expect("read Rust supervisor timeout diagnostics");
+                let state: String = row.get(0);
+                let generation: i64 = row.get(1);
+                let attempts: i64 = row.get(2);
+                let lease_owner: Option<String> = row.get(3);
+                let lease_token: i64 = row.get(4);
+                let lease_until: Option<i64> = row.get(5);
+                let delivered_at: Option<i64> = row.get(6);
+                panic!(
+                    "Rust supervisor job state deadline: expected={expected} state={state} generation={generation} attempts={attempts} lease_owner={lease_owner:?} lease_token={lease_token} lease_until={lease_until:?} delivered_at={delivered_at:?}"
+                );
+            }
+        }
     }
 
     async fn wait_job_progress(client: &Client, schema: &str, job_id: &str) -> i64 {
@@ -499,6 +522,13 @@ mod postgres_supervisor_tests {
         let supervisor = new_supervisor(Arc::clone(&store), "worker-a", Arc::clone(&registry)).await;
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let run_task = tokio::spawn(supervisor.run(shutdown_rx));
+        sleep(Duration::from_millis(100)).await;
+        if run_task.is_finished() {
+            let result = run_task
+                .await
+                .expect("Rust supervisor task join before first job");
+            panic!("Rust supervisor exited before claiming the first job: {result:?}");
+        }
         let (_, generation, attempts) =
             wait_job_state(&client, &schema, &user_job_id, "completed", Duration::from_secs(30)).await;
         assert_eq!((generation, attempts), (1, 1));
