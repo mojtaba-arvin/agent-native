@@ -250,5 +250,6 @@
     "drained",
     "reclaimable",
     "unresolved"
-  ]
+  ],
+  "metrics_endpoint": "GET /internal/worker/metrics"
 }
