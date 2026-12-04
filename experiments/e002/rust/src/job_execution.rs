@@ -682,6 +682,16 @@ mod postgres_supervisor_tests {
             wait_job_state(&client, &schema, &shutdown_job_id, "completed", Duration::from_secs(60)).await;
         assert_eq!(reclaimed_generation, shutdown_generation + 1);
         assert_eq!(reclaimed_attempts, shutdown_attempts + 1);
+        timeout(Duration::from_secs(2), async {
+            while restart_registry
+                .resolve("tenant-a", &shutdown_job_id, reclaimed_generation)
+                .is_some()
+            {
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("reclaimed completed execution handle must unregister within the bounded cleanup window");
         assert!(
             restart_registry
                 .resolve("tenant-a", &shutdown_job_id, reclaimed_generation)
