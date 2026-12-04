@@ -191,6 +191,8 @@ impl WorkerObservability {
         counter!("agent_native_worker_retry_total", "Worker retries by bounded reason class.", &format!("{fixed},operation_class=\"items.rebuild\",reason_class=\"executor\""), self.retry_total.load(Ordering::Relaxed));
         assert!(metrics.contains("outcome=\"success\""));
         assert!(metrics.contains("outcome=\"deferred\""));
+        counter!("agent_native_worker_cancellation_total", "Cancellation outcomes.", &format!("{fixed},outcome=\"success\",reason_class=\"cancelled\""), self.cancellation_confirmed.load(Ordering::Relaxed));
+        out.push_str(&format!("agent_native_worker_cancellation_total{{{fixed},outcome=\"deferred\",reason_class=\"cancelled\"}} {}\\n", self.cancellation_deferred.load(Ordering::Relaxed)));
         let drain_outcome = self.drain_outcome.load(Ordering::Relaxed);
         let drain_label = if drain_outcome == 1 { "success" } else { "unresolved" };
         let drain_count = u64::from(drain_outcome != 0);
