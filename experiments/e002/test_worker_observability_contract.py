@@ -111,6 +111,38 @@ class WorkerObservabilityContractTests(unittest.TestCase):
         self.assertIn('runtime_candidate="go"', go_source)
         self.assertIn('runtime_candidate=\\"rust\\"', rust_source)
 
+    def test_only_claim_iterations_refresh_worker_readiness_in_both_runtimes(self):
+        go_source = (
+            Path(__file__).parent / "go" / "worker_observability.go"
+        ).read_text(encoding="utf-8")
+        rust_source = (
+            Path(__file__).parent / "rust" / "src" / "worker_observability.rs"
+        ).read_text(encoding="utf-8")
+        go_claim = go_source.split(
+            "func (o *workerObservability) observeClaim", 1
+        )[1].split("func (o *workerObservability) observeLeaseRenewal", 1)[0]
+        go_lease = go_source.split(
+            "func (o *workerObservability) observeLeaseRenewal", 1
+        )[1].split("func (o *workerObservability) observeExecution", 1)[0]
+        go_execution = go_source.split(
+            "func (o *workerObservability) observeExecution", 1
+        )[1].split("func (o *workerObservability) beginDrain", 1)[0]
+        rust_claim = rust_source.split(
+            "pub fn observe_claim", 1
+        )[1].split("pub fn observe_lease_renewal", 1)[0]
+        rust_lease = rust_source.split(
+            "pub fn observe_lease_renewal", 1
+        )[1].split("pub fn observe_reclaim", 1)[0]
+        rust_execution = rust_source.split(
+            "pub fn execution_finished", 1
+        )[1].split("pub fn observe_cancellation", 1)[0]
+        self.assertIn("markProgress()", go_claim)
+        self.assertNotIn("markProgress()", go_lease)
+        self.assertNotIn("markProgress()", go_execution)
+        self.assertIn("mark_progress()", rust_claim)
+        self.assertNotIn("mark_progress()", rust_lease)
+        self.assertNotIn("mark_progress()", rust_execution)
+
     def test_privacy_boundary_excludes_identifiers_and_secrets_from_logs(self):
         excluded = set(self.contract["privacy"]["ordinary_logs_must_exclude"])
         self.assertTrue(
