@@ -20,6 +20,39 @@ T16_FOLLOWUP_ACCEPTANCE_PATH = "acceptance/T16.sh"
 def select_mode(context: dict[str, Any]) -> str:
     task_id = context.get("task_id")
     if task_id is None:
+        code_issue = context.get("code_issue")
+        if code_issue is not None:
+            if not isinstance(code_issue, dict):
+                raise ValueError("Code issue reference could not be resolved.")
+            if code_issue.get("state") != "open":
+                raise ValueError("Code issue must be open.")
+            labels = set(code_issue.get("labels") or [])
+            kinds = {label for label in labels if label.startswith("kind:")}
+            if kinds != {"kind:code"} or "blocked" in labels:
+                raise ValueError("Code issue must have exactly kind:code and must not be blocked.")
+            if code_issue.get("has_scope") is not True or code_issue.get("has_acceptance") is not True:
+                raise ValueError("Code issue must contain Scope and Acceptance sections.")
+            paths = context.get("changed_paths") or []
+            if not paths:
+                raise ValueError("Code issue PR must change at least one file.")
+            forbidden = [
+                path for path in paths
+                if (
+                    path.startswith(("acceptance/", ".github/workflows/", "project-control/"))
+                    or path in {
+                        "DECISIONS.json",
+                        "scripts/task_acceptance.py",
+                        "scripts/test_task_acceptance.py",
+                    }
+                )
+            ]
+            if forbidden:
+                raise ValueError(
+                    "Code issue PR may not change acceptance/workflow/frozen gate files: "
+                    + ", ".join(sorted(forbidden))
+                )
+            return "skip-code"
+
         process_issue = context.get("process_issue")
         if process_issue is not None:
             if not isinstance(process_issue, dict):
@@ -112,6 +145,9 @@ def evaluate_exit_status(mode: str, exit_code: int) -> int:
     if mode == "skip-process":
         print("Acceptance script skipped: kind:process maintenance issue has no task acceptance script.")
         return 0
+    if mode == "skip-code":
+        print("Code issue validated; executable acceptance is enforced by repository CI.")
+        return 0
     if mode in ("normal", "research-ci"):
         if exit_code == 0:
             print("Research CI acceptance passed." if mode == "research-ci" else "Implementation acceptance passed.")
@@ -124,7 +160,7 @@ def evaluate_exit_status(mode: str, exit_code: int) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--context-file", type=Path)
-    parser.add_argument("--mode", choices=("expect-failure", "skip-process", "normal", "research-ci"))
+    parser.add_argument("--mode", choices=("expect-failure", "skip-process", "skip-code", "normal", "research-ci"))
     parser.add_argument("--exit-code", type=int)
     args = parser.parse_args()
 
