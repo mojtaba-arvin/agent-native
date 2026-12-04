@@ -182,8 +182,10 @@ impl JobExecutionSupervisor {
             }
 
             while let Some(result) = tasks.try_join_next() {
-                self.observability.execution_finished(Duration::ZERO, result.is_ok());
-                if result.is_err() { eprintln!("v0.1 worker task join failed"); }
+                if result.is_err() {
+                    self.observability.execution_task_failed();
+                    eprintln!("v0.1 worker task join failed");
+                }
             }
             tokio::select! {
                 _ = sleep(self.poll_interval) => {},
@@ -202,7 +204,7 @@ impl JobExecutionSupervisor {
             // return. Unfinished jobs remain non-terminal and are reclaimed
             // after their leases expire on the next process start.
             while let Some(result) = tasks.join_next().await {
-                self.observability.execution_finished(Duration::ZERO, result.is_ok());
+                if result.is_err() { self.observability.execution_task_failed(); }
             }
             self.observability.finish_drain(self.observability.active_executions());
             // A cancellation may have committed just before shutdown. The
