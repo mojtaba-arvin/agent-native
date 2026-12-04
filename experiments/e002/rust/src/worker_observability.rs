@@ -65,6 +65,12 @@ impl WorkerObservability {
         self.active_executions.fetch_add(1, Ordering::Relaxed);
     }
 
+    pub fn execution_task_failed(&self) {
+        self.active_executions.fetch_sub(1, Ordering::Relaxed);
+        self.execution_failure.fetch_add(1, Ordering::Relaxed);
+        self.retry_total.fetch_add(1, Ordering::Relaxed);
+    }
+
     pub fn execution_finished(&self, duration: Duration, succeeded: bool) {
         self.active_executions.fetch_sub(1, Ordering::Relaxed);
         if succeeded {
