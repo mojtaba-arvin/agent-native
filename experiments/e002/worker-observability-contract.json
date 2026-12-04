@@ -51,7 +51,8 @@
       "cancelled",
       "timeout",
       "unsupported_operation",
-      "executor"
+      "executor",
+      "unknown"
     ]
   },
   "prohibited_label_dimensions": [
