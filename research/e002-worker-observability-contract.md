@@ -16,7 +16,7 @@ The four readiness signals remain distinct:
 
 An empty claim is progress. A healthy idle queue is not the same as a stalled claim loop. Worker degradation must not disable durable HTTP admission.
 
-The authenticated internal health representation is `GET /internal/worker/health`. It returns only bounded process/http/database/worker readiness, claim-loop freshness, active execution count, and shutdown drain state. It must not expose tenant/job/event identifiers, payloads, names, credentials, or raw errors.
+The authenticated internal health representation is `GET /internal/worker/health`; the Prometheus text exposition is `GET /internal/worker/metrics`. Both endpoints require the same signed worker capability. It returns only bounded process/http/database/worker readiness, claim-loop freshness, active execution count, and shutdown drain state. It must not expose tenant/job/event identifiers, payloads, names, credentials, or raw errors.
 
 ## Metric label policy
 
