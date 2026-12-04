@@ -275,7 +275,7 @@ func TestGoSupervisorPostgresLifecycleEvidence(t *testing.T) {
 	}
 	evidence.record("stop_command_created", map[string]any{"job_id": cancelJobID, "cancellation_state": cancelBody.Data.State})
 	_, _, _ = waitGoJobSnapshot(t, db, schema, cancelJobID, "cancelled", 20*time.Second)
-	ackQuery := fmt.Sprintf("SELECT COUNT(*) FROM %q.e002_worker_stop_acks WHERE job_id=$1::text::uuid", schema)
+	ackQuery := fmt.Sprintf("SELECT COUNT(*) FROM %q.e002_v01_stop_acks WHERE job_id=$1::text::uuid", schema)
 	var acknowledgements int
 	if err := db.QueryRowContext(context.Background(), ackQuery, cancelJobID).Scan(&acknowledgements); err != nil || acknowledgements != 1 {
 		t.Fatalf("durable stop acknowledgements=%d err=%v, want exactly 1", acknowledgements, err)
