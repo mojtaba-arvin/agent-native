@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -94,17 +93,14 @@ func (e *goSupervisorEvidence) flush(t *testing.T) {
 
 func goSupervisorWorkerToken(key []byte, principal, tenant string) string {
 	now := time.Now().Unix()
-	grants := strings.Join([]string{
-		"jobs.submit~/jobs~-~0",
-		"jobs.stop~/jobs~-~0",
-	}, ",")
+	grants := "jobs.submit~/jobs~-~0,jobs.stop~/jobs~-~0"
 	payload := fmt.Sprintf(
 		"AN-CAP-V1|agent-native|agent-native-api|%d|%d|%s|%s|%s",
 		now-1, now+600, principal, tenant, grants,
 	)
 	mac := hmac.New(sha256.New, key)
 	_, _ = mac.Write([]byte(payload))
-	return "Bearer " + payload + "." + hex.EncodeToString(mac.Sum(nil))
+	return payload + "." + hex.EncodeToString(mac.Sum(nil))
 }
 
 func setupGoSupervisorPostgres(t *testing.T) (*v01Service, *sql.DB, []byte, string) {
