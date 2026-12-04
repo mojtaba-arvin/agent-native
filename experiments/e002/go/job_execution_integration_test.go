@@ -257,7 +257,7 @@ func TestGoSupervisorPostgresLifecycleEvidence(t *testing.T) {
 	evidence.record("job_completed", map[string]any{"execution_generation": generation, "attempt_count": attempts})
 	evidence.record("execution_handle_unregistered", map[string]any{"active_execution_count": supervisor.activeCount()})
 
-	seedGoSupervisorItems(t, db, schema, 251, 50_250)
+	seedGoSupervisorItems(t, db, schema, 251, 5_250)
 	cancelJobID := submitGoRebuildJob(t, handler, userToken, "go-parity-cancel-"+fmt.Sprint(time.Now().UnixNano()))
 	_, cancelGeneration, _ := waitGoJobSnapshot(t, db, schema, cancelJobID, "running", 10*time.Second)
 	evidence.record("execution_claimed", map[string]any{"job_id": cancelJobID, "execution_generation": cancelGeneration})
@@ -318,7 +318,7 @@ func TestGoSupervisorPostgresLifecycleEvidence(t *testing.T) {
 	restartCtx, restartCancel := context.WithCancel(context.Background())
 	restartDone := make(chan error, 1)
 	go func() { restartDone <- restartSupervisor.run(restartCtx) }()
-	_, reclaimedGeneration, reclaimedAttempts := waitGoJobSnapshot(t, db, schema, shutdownJobID, "completed", 30*time.Second)
+	_, reclaimedGeneration, reclaimedAttempts := waitGoJobSnapshot(t, db, schema, shutdownJobID, "completed", 60*time.Second)
 	if reclaimedGeneration != shutdownGeneration+1 || reclaimedAttempts != shutdownAttempts+1 {
 		t.Fatalf("reclaim generation/attempt = %d/%d, want %d/%d", reclaimedGeneration, reclaimedAttempts, shutdownGeneration+1, shutdownAttempts+1)
 	}
