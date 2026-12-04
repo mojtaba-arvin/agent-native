@@ -341,26 +341,26 @@ def build_task_context(ctx: dict[str, Any], task_id: str) -> dict[str, Any] | No
 def evaluate(ctx: dict[str, Any]) -> list[str]:
     files: list[str] = list(ctx.get("files") or [])
     body = ctx.get("body") or ""
-    task_lines = [line for line in body.splitlines() if line.startswith("Task:")]
-    research_matches = RESEARCH_ISSUE_LINE.findall(body)
-    process_matches = PROCESS_ISSUE_LINE.findall(body)
-    code_matches = CODE_ISSUE_LINE.findall(body)
-    reference_count = len(task_lines) + len(research_matches) + len(process_matches) + len(code_matches)
-
-    if reference_count != 1:
-        if len(task_lines) > 1:
-            return ["PR description must contain exactly one Task: line."]
+    reference_prefixes = ("Task:", "Research issue:", "Process issue:", "Issue:")
+    reference_lines = [
+        line for line in body.splitlines()
+        if line.startswith(reference_prefixes)
+    ]
+    if len(reference_lines) != 1:
         return [
             "PR description needs exactly one supported reference line: "
             "'Task: T07', 'Research issue: #292', 'Process issue: #667', or 'Issue: #665'."
         ]
 
-    if task_lines:
-        task_line = task_lines[0]
-        match = re.fullmatch(r"Task:[ \\t]*(T\\d{2})[ \\t]*", task_line)
-        if not match:
+    prefix, separator, raw_value = reference_lines[0].partition(":")
+    value = raw_value.strip()
+    if not separator:
+        return ["PR reference line is malformed."]
+
+    if prefix == "Task":
+        if len(value) != 3 or value[0] != "T" or not value[1:].isdigit():
             return ["PR Task: line is malformed; expected exactly 'Task: T07'."]
-        tid = match.group(1)
+        tid = value
         try:
             task = build_task_context(ctx, tid)
         except ValueError as error:
@@ -427,10 +427,7 @@ def evaluate(ctx: dict[str, Any]) -> list[str]:
             bad = sorted(path for path, file_class in classes.items() if file_class not in allowed and file_class != "state")
             if bad:
                 violations.append(f"kind:{kind} may not change: " + ", ".join(bad))
-            rules_only_process_pr = (
-                kind == "process"
-                and files == ["docs/V1_PLAN.md"]
-            )
+            rules_only_process_pr = kind == "process" and files == ["docs/V1_PLAN.md"]
             if not (set(classes.values()) & required) and not rules_only_process_pr and not owner_authorized_governance_pin:
                 violations.append(
                     f"kind:{kind} PR must change at least one of: "
@@ -438,11 +435,14 @@ def evaluate(ctx: dict[str, Any]) -> list[str]:
                 )
         return violations
 
-    if research_matches:
-        return evaluate_research_issue(ctx, int(research_matches[0]))
-    if process_matches:
-        return evaluate_process_issue(ctx, int(process_matches[0]))
-    return evaluate_code_issue(ctx, int(code_matches[0]))
+    if not value.startswith("#") or len(value) < 2 or value[1] == "0" or not value[1:].isdigit():
+        return [f"{prefix} reference is malformed; expected a positive issue number such as '#292'."]
+    issue_number = int(value[1:])
+    if prefix == "Research issue":
+        return evaluate_research_issue(ctx, issue_number)
+    if prefix == "Process issue":
+        return evaluate_process_issue(ctx, issue_number)
+    return evaluate_code_issue(ctx, issue_number)
 
 def main() -> int:
     parser = argparse.ArgumentParser()
