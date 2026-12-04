@@ -54,6 +54,24 @@ pub struct WorkerPollReport {
     pub claimed: usize,
     pub acknowledged: usize,
     pub deferred: usize,
+    pub deferred_cancelled: usize,
+    pub deferred_lease_lost: usize,
+    pub deferred_timeout: usize,
+    pub deferred_database: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DeferredCancellationReason {
+    Cancelled,
+    LeaseLost,
+    Timeout,
+    Database,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CancellationOutcome {
+    Confirmed,
+    Deferred(DeferredCancellationReason),
 }
 
 #[async_trait]
@@ -202,14 +220,26 @@ impl AuthenticatedWorkerAdapter {
         let mut report = WorkerPollReport { claimed: commands.len(), ..WorkerPollReport::default() };
         for command in commands {
             match self.process_command(&principal, &command).await? {
-                true => report.acknowledged += 1,
-                false => report.deferred += 1,
+                CancellationOutcome::Confirmed => report.acknowledged += 1,
+                CancellationOutcome::Deferred(reason) => {
+                    report.deferred += 1;
+                    match reason {
+                        DeferredCancellationReason::Cancelled => report.deferred_cancelled += 1,
+                        DeferredCancellationReason::LeaseLost => report.deferred_lease_lost += 1,
+                        DeferredCancellationReason::Timeout => report.deferred_timeout += 1,
+                        DeferredCancellationReason::Database => report.deferred_database += 1,
+                    }
+                }
             }
         }
         Ok(report)
     }
 
-    async fn process_command(&self, principal: &Principal, event: &OutboxEvent) -> Result<bool, WorkerError> {
+    async fn process_command(
+        &self,
+        principal: &Principal,
+        event: &OutboxEvent,
+    ) -> Result<CancellationOutcome, WorkerError> {
         if event.operation_id != "jobs.stop" {
             return Err(WorkerError::InvalidCommand);
         }
@@ -219,84 +249,102 @@ impl AuthenticatedWorkerAdapter {
         if self.authorizer.authorize(principal, &format!("/jobs/{job_id}/stop"), "jobs.stop") != Authorization::Allow {
             return Err(WorkerError::Forbidden);
         }
-        let Some(execution_generation) = self.store.execution_generation_for_cancellation(
+        let execution_generation = match self.store.execution_generation_for_cancellation(
             &principal.tenant_id, job_id, generation,
-        ).await.map_err(|error| WorkerError::Storage(error.to_string()))? else {
-            // No current running generation owns this cancellation request.
-            // Never infer termination or acknowledge a stale command.
-            return Ok(false);
+        ).await {
+            Ok(Some(value)) => value,
+            Ok(None) => return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::Cancelled)),
+            Err(_) => return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::Database)),
         };
         let Some(handle) = self.registry.resolve(&principal.tenant_id, job_id, execution_generation) else {
-            // The exact generation may be executing on another process or may
-            // already be gone. An absent handle is not proof of termination.
-            return Ok(false);
+            return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::LeaseLost));
         };
         let renew_interval =
             (Duration::from_millis(self.lease_millis as u64) / 3).max(MIN_RENEW_INTERVAL);
+        // Bound one cancellation attempt to its lease window. A timeout is a
+        // deferred outcome, never proof of termination or permission to ack.
+        let cancellation_deadline =
+            tokio::time::Instant::now() + Duration::from_millis(self.lease_millis as u64);
         loop {
+            if tokio::time::Instant::now() >= cancellation_deadline {
+                return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::Timeout));
+            }
             match timeout(renew_interval, handle.request_stop(generation)).await {
                 Ok(Ok(())) => break,
-                Ok(Err(error)) => return Err(WorkerError::Execution(error)),
+                Ok(Err(_)) => {
+                    return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::LeaseLost));
+                }
                 Err(_) => {
-                    let renewed = self.store.renew_stop_lease(
+                    let renewed = match self.store.renew_stop_lease(
                         &event.event_id,
                         &principal.tenant_id,
                         &principal.principal_id,
                         event.lease_token,
                         self.lease_millis,
                         now_millis()?,
-                    ).await.map_err(|error| WorkerError::Storage(error.to_string()))?;
+                    ).await {
+                        Ok(value) => value,
+                        Err(_) => return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::Database)),
+                    };
                     if !renewed {
-                        return Ok(false);
+                        return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::LeaseLost));
                     }
                 }
             }
         }
         loop {
+            if tokio::time::Instant::now() >= cancellation_deadline {
+                return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::Timeout));
+            }
             match timeout(renew_interval, handle.wait_terminated(generation)).await {
                 Ok(Ok(true)) => break,
                 Ok(Ok(false)) => {
-                    // Avoid a hot loop when an executor can only report
-                    // "not yet terminated" rather than awaiting completion.
                     sleep(renew_interval).await;
-                    let renewed = self.store.renew_stop_lease(
+                    let renewed = match self.store.renew_stop_lease(
                         &event.event_id,
                         &principal.tenant_id,
                         &principal.principal_id,
                         event.lease_token,
                         self.lease_millis,
                         now_millis()?,
-                    ).await.map_err(|error| WorkerError::Storage(error.to_string()))?;
+                    ).await {
+                        Ok(value) => value,
+                        Err(_) => return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::Database)),
+                    };
                     if !renewed {
-                        return Ok(false);
+                        return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::LeaseLost));
                     }
                 }
                 Err(_) => {
-                    let renewed = self.store.renew_stop_lease(
+                    let renewed = match self.store.renew_stop_lease(
                         &event.event_id,
                         &principal.tenant_id,
                         &principal.principal_id,
                         event.lease_token,
                         self.lease_millis,
                         now_millis()?,
-                    ).await.map_err(|error| WorkerError::Storage(error.to_string()))?;
+                    ).await {
+                        Ok(value) => value,
+                        Err(_) => return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::Database)),
+                    };
                     if !renewed {
-                        return Ok(false);
+                        return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::LeaseLost));
                     }
                 }
-                Ok(Err(error)) => return Err(WorkerError::Execution(error)),
+                Ok(Err(_)) => {
+                    return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::LeaseLost));
+                }
             }
         }
-        // One stop event has exactly one stable acknowledgement identity. Reusing
-        // the event UUID makes a retry after a lost response idempotent across
-        // worker process restarts, not merely within one in-memory attempt.
         let acknowledgement_id = event.event_id.clone();
-        self.store.acknowledge_stop(
+        if self.store.acknowledge_stop(
             &event.event_id, &principal.tenant_id, job_id, generation,
             &principal.principal_id, event.lease_token, &acknowledgement_id, now_millis()?,
-        ).await.map_err(|error| WorkerError::Storage(error.to_string()))?;
+        ).await.is_err() {
+            return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::Database));
+        }
         self.registry.unregister(&principal.tenant_id, job_id, execution_generation);
-        Ok(true)
+        Ok(CancellationOutcome::Confirmed)
     }
 
     /// Poll forever with bounded exponential backoff. Authentication and
@@ -513,7 +561,7 @@ mod tests {
         let handle = Arc::new(TestHandle { wait_calls: AtomicUsize::new(0), terminate_after: 1, stop_requested: AtomicUsize::new(0) });
         registry.register("tenant-a".to_owned(),"00000000-0000-4000-8000-000000000003".to_owned(),1,handle.clone()).unwrap();
         let report = adapter(store.clone(),registry).poll_once("Bearer worker-token").await.unwrap();
-        assert_eq!(report,WorkerPollReport{claimed:1,acknowledged:1,deferred:0});
+        assert_eq!(report,WorkerPollReport{claimed:1,acknowledged:1,deferred:0,..WorkerPollReport::default()});
         assert_eq!(handle.stop_requested.load(Ordering::SeqCst),1);
         let acknowledgements=store.acknowledgements.lock().await;
         assert_eq!(acknowledgements.len(),1);
@@ -545,7 +593,7 @@ mod tests {
         ).unwrap();
 
         let report = adapter(store.clone(), registry).poll_once("Bearer worker-token").await.unwrap();
-        assert_eq!(report, WorkerPollReport { claimed: 1, acknowledged: 0, deferred: 1 });
+        assert_eq!(report, WorkerPollReport { claimed: 1, acknowledged: 0, deferred: 1, deferred_lease_lost: 1, ..WorkerPollReport::default() });
         assert_eq!(stale_handle.stop_requested.load(Ordering::SeqCst), 0);
         assert!(store.acknowledgements.lock().await.is_empty());
     }
@@ -614,7 +662,39 @@ mod tests {
         let store=Arc::new(TestStore::new(vec![stop_event()]));
         let registry=Arc::new(InMemoryExecutionRegistry::default());
         let report=adapter(store.clone(),registry).poll_once("Bearer worker-token").await.unwrap();
-        assert_eq!(report,WorkerPollReport{claimed:1,acknowledged:0,deferred:1});
+        assert_eq!(report,WorkerPollReport{claimed:1,acknowledged:0,deferred:1,deferred_lease_lost:1,..WorkerPollReport::default()});
+        assert!(store.acknowledgements.lock().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn stale_cancellation_generation_reports_cancelled_reason() {
+        let mut event = stop_event();
+        event.payload["payload"]["cancellation_generation"] = json!(8);
+        let store = Arc::new(TestStore::new(vec![event]));
+        let registry = Arc::new(InMemoryExecutionRegistry::default());
+        let report = adapter(store.clone(), registry)
+            .poll_once("Bearer worker-token").await.unwrap();
+        assert_eq!(report.deferred, 1);
+        assert_eq!(report.deferred_cancelled, 1);
+        assert_eq!(report.deferred_lease_lost, 0);
+        assert!(store.acknowledgements.lock().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn stop_wait_deadline_reports_timeout_without_false_acknowledgement() {
+        let store = Arc::new(TestStore::new(vec![stop_event()]));
+        let registry = Arc::new(InMemoryExecutionRegistry::default());
+        registry.register(
+            "tenant-a".to_owned(),
+            "00000000-0000-4000-8000-000000000003".to_owned(),
+            1,
+            Arc::new(PendingRequestHandle),
+        ).unwrap();
+        let worker = adapter(store.clone(), registry).with_limits(1, 300).unwrap();
+        let report = worker.poll_once("Bearer worker-token").await.unwrap();
+        assert_eq!(report.deferred, 1);
+        assert_eq!(report.deferred_timeout, 1);
+        assert!(store.renewals.load(Ordering::SeqCst) >= 1);
         assert!(store.acknowledgements.lock().await.is_empty());
     }
 }
