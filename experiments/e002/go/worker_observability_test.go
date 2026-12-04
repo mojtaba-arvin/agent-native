@@ -25,6 +25,23 @@ func TestWorkerObservabilityEmptyClaimIsProgress(t *testing.T) {
 	}
 }
 
+func TestWorkerObservabilityProgressIsClaimLoopOnly(t *testing.T) {
+	observability := newWorkerObservability()
+	observability.observeLeaseRenewal("success")
+	observability.observeExecution(100*time.Millisecond, true)
+	if observability.progressUnix() != 0 {
+		t.Fatal("lease renewal or execution completion must not mask a stalled claim loop")
+	}
+	observability.observeClaim("failure")
+	if observability.progressUnix() != 0 {
+		t.Fatal("failed claim must not refresh claim-loop progress")
+	}
+	observability.observeClaim("empty")
+	if observability.progressUnix() == 0 {
+		t.Fatal("successful empty claim must refresh claim-loop progress")
+	}
+}
+
 func TestWorkerObservabilityStalledClaimLoopIsNotReady(t *testing.T) {
 	observability := newWorkerObservability()
 	observability.lastProgress.Store(time.Now().Add(-10 * time.Second).Unix())
