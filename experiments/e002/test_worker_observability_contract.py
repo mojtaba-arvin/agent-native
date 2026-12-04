@@ -96,6 +96,21 @@ class WorkerObservabilityContractTests(unittest.TestCase):
         for metric in (item["name"] for item in self.contract["metrics"]):
             self.assertIn(metric, observability_source)
 
+    def test_go_and_rust_emit_the_same_canonical_metric_names_and_buckets(self):
+        go_source = (
+            Path(__file__).parent / "go" / "worker_observability.go"
+        ).read_text(encoding="utf-8")
+        rust_source = (
+            Path(__file__).parent / "rust" / "src" / "worker_observability.rs"
+        ).read_text(encoding="utf-8")
+        for metric in self.contract["metrics"]:
+            self.assertIn(metric["name"], go_source)
+            self.assertIn(metric["name"], rust_source)
+        self.assertIn("durationBucketSeconds", go_source)
+        self.assertIn("[0.1, 0.5, 1.0, 5.0, 30.0]", rust_source)
+        self.assertIn('runtime_candidate="go"', go_source)
+        self.assertIn('runtime_candidate="rust"', rust_source)
+
     def test_privacy_boundary_excludes_identifiers_and_secrets_from_logs(self):
         excluded = set(self.contract["privacy"]["ordinary_logs_must_exclude"])
         self.assertTrue(
