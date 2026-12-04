@@ -251,11 +251,16 @@ mod tests {
         observability.observe_claim(1, true);
         observability.execution_started();
         observability.execution_finished(Duration::from_millis(12), true);
+        observability.observe_cancellation(2, 1);
         let metrics = observability.prometheus(true, true, true, 0.0);
         assert!(metrics.contains("runtime_candidate=\"rust\""));
         for forbidden in ["tenant_id", "job_id", "request_id", "worker_id", "payload", "credential"] {
             assert!(!metrics.contains(forbidden));
         }
         assert!(metrics.contains("agent_native_worker_execution_duration_seconds"));
+        assert!(metrics.contains("le=\\\"0.1\\\""));
+        assert!(metrics.contains("le=\\\"+Inf\\\""));
+        assert!(metrics.contains("outcome=\\\"confirmed\\\""));
+        assert!(metrics.contains("outcome=\\\"deferred\\\""));
     }
 }
