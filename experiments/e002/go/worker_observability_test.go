@@ -1,8 +1,14 @@
 package main
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -77,6 +83,9 @@ func TestWorkerObservabilityMetricsMatchFixedContractNames(t *testing.T) {
 	if strings.Contains(metrics, `outcome="confirmed"`) {
 		t.Fatal("metrics output contains an outcome outside the shared contract")
 	}
+	if !strings.Contains(metrics, `outcome="success"`) || !strings.Contains(metrics, `outcome="deferred"`) {
+		t.Fatal("cancellation outcomes do not match the shared contract")
+	}
 	if !strings.Contains(metrics, `runtime_candidate="go"`) || !strings.Contains(metrics, `service="agent-native"`) {
 		t.Fatal("metrics output is missing fixed service/runtime labels")
 	}
@@ -108,5 +117,85 @@ func TestWorkerObservabilityHealthRequiresWorkerCapability(t *testing.T) {
 	handler.ServeHTTP(duplicateResponse, duplicate)
 	if duplicateResponse.Code != http.StatusUnauthorized {
 		t.Fatalf("duplicate authorization status = %d, want 401", duplicateResponse.Code)
+	}
+}
+
+func workerObservabilityIntegrationToken(t *testing.T, key []byte) string {
+	t.Helper()
+	now := time.Now().Unix()
+	grants := "jobs.submit~/jobs~-~0,jobs.stop~/jobs~-~0"
+	payload := fmt.Sprintf(
+		"AN-CAP-V1|agent-native|agent-native-api|%d|%d|worker-a|tenant-a|%s",
+		now-1, now+600, grants,
+	)
+	mac := hmac.New(sha256.New, key)
+	_, _ = mac.Write([]byte(payload))
+	return "Bearer " + payload + "." + hex.EncodeToString(mac.Sum(nil))
+}
+
+func TestWorkerObservabilityPostgresHealthSeparatesHttpAndWorkerReadiness(t *testing.T) {
+	encodedKey := os.Getenv("AGENT_NATIVE_TOKEN_HMAC_KEY_HEX")
+	if os.Getenv("AGENT_NATIVE_E002_POSTGRES_DSN") == "" || encodedKey == "" {
+		t.Skip("worker observability integration requires the explicit E-002 PostgreSQL DSN and test identity key")
+	}
+	key, err := hex.DecodeString(encodedKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := newV01ServiceFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = service.store.Close() }()
+
+	handler := newHandler(1, time.Second)
+	app := handler.(*application)
+	app.v01 = service
+	token := workerObservabilityIntegrationToken(t, key)
+
+	disabled := v01HTTPRequest(handler, http.MethodGet, "/internal/worker/health", "", token, "")
+	if disabled.Code != http.StatusOK {
+		t.Fatalf("disabled-worker health status=%d body=%s", disabled.Code, disabled.Body.String())
+	}
+	var disabledHealth map[string]any
+	if err := json.Unmarshal(disabled.Body.Bytes(), &disabledHealth); err != nil {
+		t.Fatal(err)
+	}
+	if disabledHealth["http_readiness"] != true || disabledHealth["database_readiness"] != true {
+		t.Fatalf("disabled worker incorrectly degraded durable HTTP readiness: %#v", disabledHealth)
+	}
+	if disabledHealth["worker_readiness"] != false {
+		t.Fatalf("disabled worker must not be reported ready: %#v", disabledHealth)
+	}
+
+	supervisor, err := newGoJobExecutionSupervisor(service.store, key, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	supervisor.observability = app.observability
+	app.worker = supervisor
+	app.observability.observeClaim("empty")
+
+	ready := v01HTTPRequest(handler, http.MethodGet, "/internal/worker/health", "", token, "")
+	if ready.Code != http.StatusOK {
+		t.Fatalf("ready-worker health status=%d body=%s", ready.Code, ready.Body.String())
+	}
+	var readyHealth map[string]any
+	if err := json.Unmarshal(ready.Body.Bytes(), &readyHealth); err != nil {
+		t.Fatal(err)
+	}
+	if readyHealth["worker_readiness"] != true {
+		t.Fatalf("successful empty claim must make an idle worker ready: %#v", readyHealth)
+	}
+
+	metrics := v01HTTPRequest(handler, http.MethodGet, "/internal/worker/metrics", "", token, "")
+	if metrics.Code != http.StatusOK {
+		t.Fatalf("metrics status=%d body=%s", metrics.Code, metrics.Body.String())
+	}
+	if !strings.Contains(metrics.Body.String(), "agent_native_worker_queue_oldest_eligible_age_seconds") {
+		t.Fatal("metrics endpoint omitted the tenant-scoped queue age gauge")
+	}
+	if strings.Contains(metrics.Body.String(), "tenant-a") || strings.Contains(metrics.Body.String(), "worker-a") {
+		t.Fatal("metrics endpoint exposed tenant or worker identity")
 	}
 }
