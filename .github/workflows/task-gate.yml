@@ -113,15 +113,38 @@ jobs:
             );
 
             const body = current.body || '';
-            const taskMatch = body.match(/^Task:[ \\t]*(T\\d{2})[ \\t]*$/m);
-            const researchMatch = body.match(/^Research issue:[ \\t]*#([1-9]\\d*)[ \\t]*$/m);
-            const processMatch = body.match(/^Process issue:[ \\t]*#([1-9]\\d*)[ \\t]*$/m);
-            const codeMatch = body.match(/^Issue:[ \\t]*#([1-9]\\d*)[ \\t]*$/m);
-            const referenceLines = body.match(/^(?:Task:|Research issue:|Process issue:|Issue:)/gm) || [];
-            const referenceMatches = [taskMatch, researchMatch, processMatch, codeMatch].filter(Boolean);
-            if (referenceLines.length !== 1 || referenceMatches.length !== 1) {
+            const referencePrefixes = ['Task:', 'Research issue:', 'Process issue:', 'Issue:'];
+            const referenceLines = body.split('\n').map(line => line.endsWith('\r') ? line.slice(0, -1) : line)
+              .filter(line => referencePrefixes.some(prefix => line.startsWith(prefix)));
+            if (referenceLines.length !== 1) {
               core.setFailed("PR description needs exactly one valid Task, Research issue, Process issue, or Issue reference line.");
               return;
+            }
+            const [referenceType, ...referenceParts] = referenceLines[0].split(':');
+            const referenceValue = referenceParts.join(':').trim();
+            let taskMatch = null;
+            let researchMatch = null;
+            let processMatch = null;
+            let codeMatch = null;
+            if (referenceType === 'Task') {
+              if (referenceValue.length !== 3 || referenceValue[0] !== 'T' || !/^[0-9]{2}$/.test(referenceValue.slice(1))) {
+                core.setFailed("Task reference is malformed; expected Task: T07.");
+                return;
+              }
+              taskMatch = [referenceLines[0], referenceValue];
+            } else {
+              if (!referenceValue.startsWith('#') || referenceValue.length < 2 || referenceValue[1] === '0' || !/^[0-9]+$/.test(referenceValue.slice(1))) {
+                core.setFailed("Issue reference is malformed; expected a positive issue number.");
+                return;
+              }
+              const issueMatch = [referenceLines[0], referenceValue.slice(1)];
+              if (referenceType === 'Research issue') researchMatch = issueMatch;
+              else if (referenceType === 'Process issue') processMatch = issueMatch;
+              else if (referenceType === 'Issue') codeMatch = issueMatch;
+              else {
+                core.setFailed("Unsupported PR reference type.");
+                return;
+              }
             }
 
             let task = null;
@@ -151,8 +174,8 @@ jobs:
                 owner: repo.owner, repo: repo.repo, state: 'closed', per_page: 100
               });
               taskAttempts = closedPrs.filter(pull => {
-                const match = (pull.body || '').match(/^Task:[ \\t]*(T\\d{2})[ \\t]*$/m);
-                return match && match[1] === taskId && !pull.merged_at && pull.number !== pr.number;
+                const taskLine = (pull.body || '').split('\n').find(line => line.startsWith('Task:'));
+                return taskLine && taskLine.slice('Task:'.length).trim() === taskId && !pull.merged_at && pull.number !== pr.number;
               }).length;
 
               try {
@@ -171,14 +194,15 @@ jobs:
               );
               const issueFields = issue => {
                 const issueBody = issue.body || '';
+                const headings = issueBody.split('\n').map(line => line.trim());
                 return {
                   number: issue.number,
                   title: issue.title,
                   state: issue.state,
                   labels: labelsFor(issue),
-                  has_goal: /^## Goal\\s*$/m.test(issueBody),
-                  has_scope: /^## Scope\\s*$/m.test(issueBody),
-                  has_acceptance: /^## Acceptance\\s*$/m.test(issueBody)
+                  has_goal: headings.includes('## Goal'),
+                  has_scope: headings.includes('## Scope'),
+                  has_acceptance: headings.includes('## Acceptance')
                 };
               };
               try {
