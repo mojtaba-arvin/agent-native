@@ -258,6 +258,10 @@ def evaluate_code_issue(ctx: dict[str, Any], issue_number: int) -> list[str]:
         if file_class in {"state", "acceptance", "ci"}:
             violations.append(f"{path} is outside the code-issue skip scope.")
     allowed, required = KIND_RULES["code"]
+    # Contract artifacts under experiments/ and research/ may accompany a
+    # code issue only when the PR also changes product and test files. This
+    # exception is intentionally scoped to Issue: #N, not Task-kind:code.
+    allowed = set(allowed) | {"research"}
     bad = sorted(path for path, file_class in classes.items() if file_class not in allowed)
     if bad:
         violations.append("Code PR may not change: " + ", ".join(bad))

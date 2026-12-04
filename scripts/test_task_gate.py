@@ -579,6 +579,15 @@ class TaskGateTests(unittest.TestCase):
             context = make_code_issue_context(["src/runtime.py", "tests/test_runtime.py"], **changes)
             self.assert_fails(context, needle)
 
+    def test_code_issue_can_update_contract_research_files_with_product_and_test(self):
+        self.assert_passes(make_code_issue_context([
+            "experiments/e002/worker-observability-contract.json",
+            "experiments/e002/worker-observability-contract.md",
+            "research/e002-worker-observability-contract.md",
+            "src/agent_native/runtime.py",
+            "tests/test_runtime.py",
+        ]))
+
     def test_code_issue_requires_scope_acceptance_product_and_test(self):
         context = make_code_issue_context(
             ["src/runtime.py", "tests/test_runtime.py"],
