@@ -39,12 +39,13 @@ func (execution *runningGoExecution) requestStop(ctx context.Context, cancellati
 }
 
 type goJobExecutionSupervisor struct {
-	store       *storage.PostgresAdapter
-	signingKey  []byte
-	bearerToken string
-	mu          sync.Mutex
-	active      map[string]*runningGoExecution
-	wg          sync.WaitGroup
+	store        *storage.PostgresAdapter
+	signingKey   []byte
+	bearerToken  string
+	pollInterval time.Duration
+	mu           sync.Mutex
+	active       map[string]*runningGoExecution
+	wg           sync.WaitGroup
 }
 
 func newGoJobExecutionSupervisor(store *storage.PostgresAdapter, signingKey []byte, bearerToken string) (*goJobExecutionSupervisor, error) {
@@ -63,7 +64,8 @@ func newGoJobExecutionSupervisor(store *storage.PostgresAdapter, signingKey []by
 	}
 	return &goJobExecutionSupervisor{
 		store: store, signingKey: append([]byte(nil), signingKey...),
-		bearerToken: bearerToken, active: make(map[string]*runningGoExecution),
+		bearerToken: bearerToken, pollInterval: goWorkerPoll,
+		active: make(map[string]*runningGoExecution),
 	}, nil
 }
 
@@ -118,7 +120,11 @@ func (supervisor *goJobExecutionSupervisor) run(ctx context.Context) error {
 	if workerID == "" || tenantID == "" {
 		return fmt.Errorf("worker_identity_missing")
 	}
-	ticker := time.NewTicker(goWorkerPoll)
+	pollInterval := supervisor.pollInterval
+	if pollInterval <= 0 {
+		pollInterval = goWorkerPoll
+	}
+	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
 
 	for {
@@ -173,17 +179,38 @@ func (supervisor *goJobExecutionSupervisor) startClaimedJob(ctx context.Context,
 		for {
 			select {
 			case <-ctx.Done():
+				// Keep the joined handle available for the final stop-command
+				// acknowledgement pass during bounded service shutdown.
 				return
 			case <-execution.cancel:
+				// The stop consumer owns unregistering after durable ack.
 				return
 			default:
 			}
 			page, err := supervisor.store.RunItemsRebuildPage(ctx, event, workerID, event.ExecutionGeneration)
 			if err != nil {
 				logWorkerFailure("items_rebuild_page")
+				supervisor.unregisterIfNoPendingCancellation(execution)
 				return
 			}
 			if page.Finished {
+				// Successful terminal completion has no stop acknowledgement;
+				// release this exact generation immediately.
+				supervisor.unregister(execution)
+				return
+			}
+			// Cancellation changes the durable job state before the stop consumer
+			// necessarily signals this goroutine. Do not treat that expected fence
+			// transition as a lease-renewal failure or emit a misleading error.
+			_, pendingCancellation, cancellationErr := supervisor.store.PendingCancellationGeneration(
+				ctx, tenantID, event.JobID, event.ExecutionGeneration,
+			)
+			if cancellationErr != nil {
+				logWorkerFailure("cancellation_probe")
+				supervisor.unregisterIfNoPendingCancellation(execution)
+				return
+			}
+			if pendingCancellation {
 				return
 			}
 			renewed, err := supervisor.store.RenewJobLease(
@@ -191,13 +218,22 @@ func (supervisor *goJobExecutionSupervisor) startClaimedJob(ctx context.Context,
 			)
 			if err != nil || !renewed {
 				logWorkerFailure("job_lease_renewal")
+				supervisor.unregisterIfNoPendingCancellation(execution)
 				return
 			}
 		}
-		if _, pending, pendingErr := supervisor.store.PendingCancellationGeneration(ctx, tenantID, event.JobID, event.ExecutionGeneration); !pending && pendingErr == nil {
-			supervisor.unregister(execution)
-		}
 	}()
+}
+
+func (supervisor *goJobExecutionSupervisor) unregisterIfNoPendingCancellation(execution *runningGoExecution) {
+	probeCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_, pending, err := supervisor.store.PendingCancellationGeneration(
+		probeCtx, execution.tenantID, execution.jobID, execution.executionGen,
+	)
+	if err == nil && !pending {
+		supervisor.unregister(execution)
+	}
 }
 
 func (supervisor *goJobExecutionSupervisor) processStopCommands(ctx context.Context, tenantID, workerID string) error {
@@ -247,7 +283,7 @@ func (supervisor *goJobExecutionSupervisor) processStopCommands(ctx context.Cont
 			AcknowledgementID: ackID, EventID: command.EventID, TenantID: tenantID,
 			JobID: command.JobID, CancellationGeneration: command.CancellationGeneration,
 			WorkerID: workerID, LeaseToken: command.LeaseToken,
-			Outcome: map[string]any{"status":"cancelled","execution_generation":execution.executionGen},
+			Outcome: map[string]any{"status":"cancelled","execution_generation":execution.executionGen,"termination_confirmed":true},
 			Now: time.Now().UnixMilli(),
 		})
 		if ackErr != nil {
