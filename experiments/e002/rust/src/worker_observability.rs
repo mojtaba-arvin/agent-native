@@ -47,13 +47,15 @@ impl WorkerObservability {
         }
     }
 
-    pub fn observe_lease_renewal(&self, renewed: bool) {
+    pub fn observe_lease_renewal(&self, renewed: bool, database_failure: bool) {
         if renewed {
             self.lease_renew_success.fetch_add(1, Ordering::Relaxed);
             self.mark_progress();
         } else {
             self.lease_renew_failure.fetch_add(1, Ordering::Relaxed);
-            self.fencing_rejections.fetch_add(1, Ordering::Relaxed);
+            if !database_failure {
+                self.fencing_rejections.fetch_add(1, Ordering::Relaxed);
+            }
         }
     }
 
