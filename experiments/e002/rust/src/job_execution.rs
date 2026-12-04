@@ -273,6 +273,7 @@ mod postgres_supervisor_tests {
     use super::{InMemoryExecutionRegistry, JobExecutionSupervisor};
     use crate::{
         lifecycle_evidence::LifecycleEvidence,
+        storage::V01PostgresStore,
         storage::{AdmissionRequest, AuditEvent},
         v01::{CapabilityGrant, Principal},
         worker::ExecutionRegistry,
