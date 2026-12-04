@@ -49,4 +49,8 @@ async function resolveProcessIssue(args) {
   return resolveIssueReference({ ...args, referenceKind: "Process" });
 }
 
-module.exports = { resolveResearchIssue, resolveProcessIssue };
+async function resolveCodeIssue(args) {
+  return resolveIssueReference({ ...args, referenceKind: "Code" });
+}
+
+module.exports = { resolveResearchIssue, resolveProcessIssue, resolveCodeIssue };

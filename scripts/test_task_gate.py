@@ -54,6 +54,42 @@ def make_research_context(files, **overrides):
     return context
 
 
+def make_process_context(files, **overrides):
+    context = {
+        "files": files,
+        "body": "Process issue: #667",
+        "process_issue": {
+            "number": 667,
+            "title": "[T31] process task",
+            "state": "open",
+            "labels": ["kind:process"],
+            "has_goal": True,
+            "has_acceptance": True,
+        },
+        "paused": False,
+    }
+    context.update(overrides)
+    return context
+
+
+def make_code_issue_context(files, **overrides):
+    context = {
+        "files": files,
+        "body": "Issue: #665",
+        "code_issue": {
+            "number": 665,
+            "title": "fix: bounded cancellation reason classes",
+            "state": "open",
+            "labels": ["kind:code"],
+            "has_scope": True,
+            "has_acceptance": True,
+        },
+        "paused": False,
+    }
+    context.update(overrides)
+    return context
+
+
 class TaskGateTests(unittest.TestCase):
     def assert_passes(self, context):
         self.assertEqual(gate.evaluate(context), [])
@@ -493,6 +529,88 @@ class TaskGateTests(unittest.TestCase):
         self.assertEqual(gate.classify("experiments/e1/x.py"), "research")
         self.assertEqual(gate.classify("DECISIONS.json"), "state")
         self.assertEqual(gate.classify("README.md"), "docs")
+
+
+    def test_valid_process_issue_pr(self):
+        self.assert_passes(make_process_context([
+            ".github/workflows/task-gate.yml",
+            "scripts/task_gate.py",
+            "scripts/test_task_gate.py",
+        ]))
+
+    def test_process_issue_rejects_closed_blocked_or_wrong_kind(self):
+        for changes, needle in (
+            ({"process_issue": {"number": 667, "state": "closed", "labels": ["kind:process"], "has_goal": True, "has_acceptance": True}}, "not open"),
+            ({"process_issue": {"number": 667, "state": "open", "labels": ["kind:docs"], "has_goal": True, "has_acceptance": True}}, "kind:process"),
+            ({"process_issue": {"number": 667, "state": "open", "labels": ["kind:process", "blocked"], "has_goal": True, "has_acceptance": True}}, "blocked"),
+        ):
+            context = make_process_context(["scripts/task_gate.py", "scripts/test_task_gate.py"], **changes)
+            self.assert_fails(context, needle)
+
+    def test_process_issue_requires_goal_acceptance_and_process_paths(self):
+        context = make_process_context(
+            ["scripts/task_gate.py", "scripts/test_task_gate.py"],
+            process_issue={"number": 667, "state": "open", "labels": ["kind:process"], "has_goal": False, "has_acceptance": True},
+        )
+        self.assert_fails(context, "Goal and Acceptance")
+        self.assert_fails(
+            make_process_context(["src/runtime.py", "tests/test_runtime.py"]),
+            "Process PR may not change",
+        )
+
+    def test_process_issue_remains_allowed_while_new_work_is_paused(self):
+        self.assert_passes(make_process_context(
+            ["scripts/task_gate.py", "scripts/test_task_gate.py"],
+            paused=True,
+        ))
+
+    def test_valid_code_issue_pr(self):
+        self.assert_passes(make_code_issue_context([
+            "src/agent_native/runtime.py",
+            "tests/test_runtime.py",
+        ]))
+
+    def test_code_issue_rejects_closed_blocked_or_wrong_kind(self):
+        for changes, needle in (
+            ({"code_issue": {"number": 665, "state": "closed", "labels": ["kind:code"], "has_scope": True, "has_acceptance": True}}, "not open"),
+            ({"code_issue": {"number": 665, "state": "open", "labels": ["kind:docs"], "has_scope": True, "has_acceptance": True}}, "kind:code"),
+            ({"code_issue": {"number": 665, "state": "open", "labels": ["kind:code", "blocked"], "has_scope": True, "has_acceptance": True}}, "blocked"),
+        ):
+            context = make_code_issue_context(["src/runtime.py", "tests/test_runtime.py"], **changes)
+            self.assert_fails(context, needle)
+
+    def test_code_issue_requires_scope_acceptance_product_and_test(self):
+        context = make_code_issue_context(
+            ["src/runtime.py", "tests/test_runtime.py"],
+            code_issue={"number": 665, "state": "open", "labels": ["kind:code"], "has_scope": False, "has_acceptance": True},
+        )
+        self.assert_fails(context, "Scope and Acceptance")
+        self.assert_fails(
+            make_code_issue_context(["tests/test_runtime.py"]),
+            "product or test",
+        )
+
+    def test_code_issue_cannot_modify_workflows_state_or_acceptance(self):
+        for path in (".github/workflows/ci.yml", "project-control/PROGRESS.json", "acceptance/T07.sh", "scripts/task_acceptance.py"):
+            with self.subTest(path=path):
+                self.assert_fails(
+                    make_code_issue_context(["src/runtime.py", "tests/test_runtime.py", path]),
+                    "outside the code-issue skip scope",
+                )
+
+    def test_paused_blocks_code_issue_but_not_process_issue(self):
+        self.assert_fails(
+            make_code_issue_context(["src/runtime.py", "tests/test_runtime.py"], paused=True),
+            "paused",
+        )
+        self.assert_passes(
+            make_process_context(["scripts/task_gate.py", "scripts/test_task_gate.py"], paused=True)
+        )
+
+    def test_multiple_issue_reference_modes_fail_closed(self):
+        context = make_process_context(["scripts/task_gate.py", "scripts/test_task_gate.py"])
+        context["body"] = "Task: T07\\nProcess issue: #667"
+        self.assert_fails(context, "exactly one supported reference line")
 
 
 if __name__ == "__main__":
