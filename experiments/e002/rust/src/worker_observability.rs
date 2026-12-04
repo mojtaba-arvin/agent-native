@@ -86,6 +86,11 @@ impl WorkerObservability {
         }
     }
 
+    pub fn observe_cancellation(&self, confirmed: usize, deferred: usize) {
+        self.cancellation_confirmed.fetch_add(confirmed as u64, Ordering::Relaxed);
+        self.cancellation_deferred.fetch_add(deferred as u64, Ordering::Relaxed);
+    }
+
     pub fn cancellation_confirmed(&self) {
         self.cancellation_confirmed.fetch_add(1, Ordering::Relaxed);
     }
