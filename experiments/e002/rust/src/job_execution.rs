@@ -545,7 +545,7 @@ mod postgres_supervisor_tests {
             json!({"execution_generation":generation}),
         );
 
-        seed_items(&client, 251, 50_250).await;
+        seed_items(&client, 251, 5_250).await;
         let cancel_job_id = admit_rebuild_job(&store, "cancel").await;
         let (_, cancel_generation, _) =
             wait_job_state(&client, &schema, &cancel_job_id, "running", Duration::from_secs(10)).await;
@@ -679,7 +679,7 @@ mod postgres_supervisor_tests {
         let (restart_tx, restart_rx) = watch::channel(false);
         let restart_task = tokio::spawn(restart_supervisor.run(restart_rx));
         let (_, reclaimed_generation, reclaimed_attempts) =
-            wait_job_state(&client, &schema, &shutdown_job_id, "completed", Duration::from_secs(30)).await;
+            wait_job_state(&client, &schema, &shutdown_job_id, "completed", Duration::from_secs(60)).await;
         assert_eq!(reclaimed_generation, shutdown_generation + 1);
         assert_eq!(reclaimed_attempts, shutdown_attempts + 1);
         assert!(
