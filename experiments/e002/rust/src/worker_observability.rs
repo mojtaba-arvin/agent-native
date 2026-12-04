@@ -192,6 +192,7 @@ impl WorkerObservability {
         assert!(metrics.contains("outcome=\"success\""));
         assert!(metrics.contains("outcome=\"deferred\""));
         assert!(metrics.contains("agent_native_worker_drain_duration_seconds_bucket"));
+        assert!(metrics.contains("agent_native_worker_drain_duration_seconds_bucket"));
         let drain_outcome = self.drain_outcome.load(Ordering::Relaxed);
         let drain_label = if drain_outcome == 1 { "success" } else { "unresolved" };
         let drain_count = u64::from(drain_outcome != 0);
