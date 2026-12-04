@@ -153,20 +153,19 @@ jobs:
               };
             } else if (taskType === 'code') {
               const issueNumber = Number(taskId);
+              const { resolveCodeIssue } = require(
+                path.join(process.env.GITHUB_WORKSPACE, 'base', 'scripts', 'research_issue_lookup.js')
+              );
               let issue;
               try {
-                const response = await github.rest.issues.get({
+                issue = await resolveCodeIssue({
+                  github,
                   owner: context.repo.owner,
                   repo: context.repo.repo,
-                  issue_number: issueNumber
+                  issueNumber
                 });
-                issue = response.data;
               } catch (error) {
-                core.setFailed('Could not resolve code issue #' + issueNumber + ': ' + error.message);
-                return;
-              }
-              if (issue.pull_request) {
-                core.setFailed('Issue: #N must reference an issue, not a pull request.');
+                core.setFailed(error.message);
                 return;
               }
               const labels = issue.labels.map(label =>
@@ -181,7 +180,7 @@ jobs:
                   state: issue.state,
                   labels,
                   has_scope: /^## Scope\s*$/m.test(issueBody),
-                  has_acceptance: /^## Acceptance\\s*$/m.test(issueBody)
+                  has_acceptance: /^## Acceptance\s*$/m.test(issueBody)
                 },
                 changed_paths: changedPaths
               };

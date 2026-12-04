@@ -13,7 +13,8 @@ NODE_TEST = r"""
 const assert = require("node:assert/strict");
 const {
   resolveResearchIssue,
-  resolveProcessIssue
+  resolveProcessIssue,
+  resolveCodeIssue
 } = require("./scripts/research_issue_lookup.js");
 
 function notFound() {
@@ -85,6 +86,35 @@ async function validProcessIssueUsesAuthoritativeTypeCheck() {
   ]);
 }
 
+
+async function validCodeIssueUsesAuthoritativeTypeCheck() {
+  const calls = [];
+  const github = {
+    rest: {
+      issues: {
+        get: async args => {
+          calls.push(["issue", args]);
+          return { data: { number: 665, labels: ["kind:code"], body: "## Scope\\n\\n## Acceptance" } };
+        }
+      },
+      pulls: {
+        get: async args => {
+          calls.push(["pull", args]);
+          throw notFound();
+        }
+      }
+    }
+  };
+  const issue = await resolveCodeIssue({
+    github, owner: "mojtaba-arvin", repo: "agent-native", issueNumber: 665
+  });
+  assert.equal(issue.number, 665);
+  assert.deepEqual(calls.map(([kind, args]) => [kind, args.owner, args.repo]), [
+    ["issue", "mojtaba-arvin", "agent-native"],
+    ["pull", "mojtaba-arvin", "agent-native"]
+  ]);
+}
+
 async function realPullRequestsAreRejected() {
   const github = {
     rest: {
@@ -99,6 +129,10 @@ async function realPullRequestsAreRejected() {
   await assert.rejects(
     resolveProcessIssue({ github, owner: "mojtaba-arvin", repo: "agent-native", issueNumber: 610 }),
     /Process reference #610 resolves to a pull request/
+  );
+  await assert.rejects(
+    resolveCodeIssue({ github, owner: "mojtaba-arvin", repo: "agent-native", issueNumber: 610 }),
+    /Code reference #610 resolves to a pull request/
   );
 }
 
@@ -117,6 +151,10 @@ async function missingIssuesAreRejected() {
     resolveProcessIssue({ github, owner: "mojtaba-arvin", repo: "agent-native", issueNumber: 999999 }),
     /Process issue #999999 was not found/
   );
+  await assert.rejects(
+    resolveCodeIssue({ github, owner: "mojtaba-arvin", repo: "agent-native", issueNumber: 999999 }),
+    /Code issue #999999 was not found/
+  );
 }
 
 async function explicitRepositoryScopeIsUsed() {
@@ -128,6 +166,7 @@ async function explicitRepositoryScopeIsUsed() {
     }
   };
   await resolveProcessIssue({ github, owner: "example-owner", repo: "other-repo", issueNumber: 42 });
+  await resolveCodeIssue({ github, owner: "example-owner", repo: "other-repo", issueNumber: 42 });
   assert.equal(calls[0].owner, "example-owner");
   assert.equal(calls[0].repo, "other-repo");
   assert.equal(calls[1].owner, "example-owner");
@@ -137,6 +176,7 @@ async function explicitRepositoryScopeIsUsed() {
 (async () => {
   await validResearchIssueWithPullRequestShapedField();
   await validProcessIssueUsesAuthoritativeTypeCheck();
+  await validCodeIssueUsesAuthoritativeTypeCheck();
   await realPullRequestsAreRejected();
   await missingIssuesAreRejected();
   await explicitRepositoryScopeIsUsed();
@@ -163,12 +203,10 @@ class ResearchIssueLookupTests(unittest.TestCase):
         self.assertIn("base', 'scripts', 'research_issue_lookup.js", source)
         self.assertIn("resolveResearchIssue({", source)
         self.assertIn("resolveProcessIssue({", source)
-        code_branch = source.index("} else if (taskType === 'code') {")
-        process_branch = source.index("} else if (taskType === 'process') {")
-        pull_request_guard = source.index("if (issue.pull_request)")
-        self.assertEqual(source.count("if (issue.pull_request)"), 1)
-        self.assertGreater(pull_request_guard, code_branch)
-        self.assertLess(pull_request_guard, process_branch)
+        self.assertIn("resolveCodeIssue({", source)
+        self.assertNotIn("issue.pull_request", source)
+        self.assertIn(r"has_scope: /^## Scope\\s*$/m.test(issueBody)", source)
+        self.assertIn(r"has_acceptance: /^## Acceptance\\s*$/m.test(issueBody)", source)
 
 
 if __name__ == "__main__":
