@@ -2,7 +2,7 @@ name: task-gate
 
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
     branches: [research/reboot-core]
 
 permissions:
@@ -97,6 +97,14 @@ jobs:
             const pr = context.payload.pull_request;
             const repo = context.repo;
 
+            const { data: current } = await github.rest.pulls.get({
+              owner: repo.owner, repo: repo.repo, pull_number: pr.number
+            });
+            if (current.head.sha !== pr.head.sha) {
+              core.setFailed('PR head changed after this event; refusing stale task-gate context.');
+              return;
+            }
+
             const files = await github.paginate(github.rest.pulls.listFiles, {
               owner: repo.owner, repo: repo.repo, pull_number: pr.number, per_page: 100
             });
@@ -104,7 +112,7 @@ jobs:
               [file.filename, file.previous_filename].filter(Boolean)
             );
 
-            const body = pr.body || '';
+            const body = current.body || '';
             const taskMatch = body.match(/^Task:[ \\t]*(T\\d{2})[ \\t]*$/m);
             const researchMatch = body.match(/^Research issue:[ \\t]*#([1-9]\\d*)[ \\t]*$/m);
             const processMatch = body.match(/^Process issue:[ \\t]*#([1-9]\\d*)[ \\t]*$/m);
