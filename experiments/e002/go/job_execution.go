@@ -164,7 +164,15 @@ func (supervisor *goJobExecutionSupervisor) run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			supervisor.observability.beginDrain()
-			supervisor.wg.Wait()
+			joined := make(chan struct{})
+			go func() {
+				supervisor.wg.Wait()
+				close(joined)
+			}()
+			select {
+			case <-joined:
+			case <-time.After(3 * time.Second):
+			}
 			// A cancellation may have committed just before shutdown. Active
 			// handles remain registered until this final authenticated ack pass.
 			drainCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -210,7 +218,6 @@ func (supervisor *goJobExecutionSupervisor) startClaimedJob(ctx context.Context,
 			page, err := supervisor.store.RunItemsRebuildPage(ctx, event, workerID, event.ExecutionGeneration)
 			if err != nil {
 				supervisor.observability.observeExecution(time.Since(startedAt), false)
-				supervisor.observability.retryDatabase.Add(1)
 				logWorkerFailure("items_rebuild_page")
 				supervisor.unregisterIfNoPendingCancellation(execution)
 				return
