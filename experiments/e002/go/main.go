@@ -27,6 +27,8 @@ type application struct {
 	deadline time.Duration
 	product  *productService
 	v01      *v01Service
+	worker   *goJobExecutionSupervisor
+	observability *workerObservability
 }
 
 func newHandler(maxActive int, deadline time.Duration) http.Handler {
@@ -36,7 +38,7 @@ func newHandler(maxActive int, deadline time.Duration) http.Handler {
 	if deadline <= 0 {
 		panic("deadline must be positive")
 	}
-	return &application{slots: make(chan struct{}, maxActive), deadline: deadline}
+	return &application{slots: make(chan struct{}, maxActive), deadline: deadline, observability: newWorkerObservability()}
 }
 
 // parseWorkMS accepts only the exact raw query shape ms=<ASCII decimal digits>.
@@ -61,6 +63,9 @@ func parseWorkMS(rawQuery string) (uint64, error) {
 }
 
 func (app *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if app.serveWorkerObservability(w, r) {
+		return
+	}
 	if app.serveV01(w, r) {
 		return
 	}
@@ -169,6 +174,7 @@ func main() {
 			if supervisorErr != nil {
 				log.Fatal(supervisorErr)
 			}
+			handler.(*application).worker = supervisor
 			workerDone = make(chan error, 1)
 			go func() {
 				workerDone <- supervisor.run(ctx)
