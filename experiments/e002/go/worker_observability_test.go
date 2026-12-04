@@ -56,6 +56,18 @@ func TestWorkerObservabilityStalledClaimLoopIsNotReady(t *testing.T) {
 	}
 }
 
+func TestWorkerObservabilityUnknownCancellationReasonIsNotMisclassified(t *testing.T) {
+	observability := newWorkerObservability()
+	observability.deferCancellation("unexpected_internal")
+	metrics := observability.prometheus(true, true, true, 0, 0)
+	if !strings.Contains(metrics, `outcome="deferred",reason_class="unknown"} 1`) {
+		t.Fatal("unknown cancellation reason must remain explicitly unclassified")
+	}
+	if !strings.Contains(metrics, `outcome="deferred",reason_class="cancelled"} 0`) {
+		t.Fatal("unknown cancellation reason must not be misclassified as cancelled")
+	}
+}
+
 func TestWorkerObservabilityMetricsMatchFixedContractNames(t *testing.T) {
 	observability := newWorkerObservability()
 	observability.observeClaim("success")
