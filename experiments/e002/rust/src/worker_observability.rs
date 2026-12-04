@@ -24,7 +24,8 @@ pub struct WorkerObservability {
     execution_failure_nanos: AtomicU64,
     execution_success_buckets: [AtomicU64; 5],
     execution_failure_buckets: [AtomicU64; 5],
-    retry_total: AtomicU64,
+    retry_database: AtomicU64,
+    retry_executor: AtomicU64,
     cancellation_confirmed: AtomicU64,
     cancellation_deferred: AtomicU64,
     drain_started_unix_nanos: AtomicI64,
@@ -57,6 +58,7 @@ impl WorkerObservability {
             self.lease_renew_failure.fetch_add(1, Ordering::Relaxed);
             if database_failure {
                 self.lease_renew_database_failure.fetch_add(1, Ordering::Relaxed);
+                self.retry_database.fetch_add(1, Ordering::Relaxed);
             } else {
                 self.fencing_rejections.fetch_add(1, Ordering::Relaxed);
             }
@@ -74,7 +76,7 @@ impl WorkerObservability {
     pub fn execution_task_failed(&self) {
         self.active_executions.fetch_sub(1, Ordering::Relaxed);
         self.execution_failure.fetch_add(1, Ordering::Relaxed);
-        self.retry_total.fetch_add(1, Ordering::Relaxed);
+        self.retry_executor.fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn execution_finished(&self, duration: Duration, succeeded: bool) {
@@ -87,7 +89,7 @@ impl WorkerObservability {
             self.execution_failure.fetch_add(1, Ordering::Relaxed);
             self.execution_failure_nanos.fetch_add(duration.as_nanos().min(u64::MAX as u128) as u64, Ordering::Relaxed);
             record_duration_bucket(&self.execution_failure_buckets, duration);
-            self.retry_total.fetch_add(1, Ordering::Relaxed);
+            self.retry_executor.fetch_add(1, Ordering::Relaxed);
         }
     }
 
@@ -186,7 +188,8 @@ impl WorkerObservability {
             }
             out.push_str(&format!("agent_native_worker_execution_duration_seconds_bucket{{{labels},le=\"+Inf\"}} {count}\nagent_native_worker_execution_duration_seconds_count{{{labels}}} {count}\nagent_native_worker_execution_duration_seconds_sum{{{labels}}} {}\n", nanos as f64 / 1_000_000_000.0));
         }
-        counter!("agent_native_worker_retry_total", "Worker retries by bounded reason class.", &format!("{fixed},operation_class=\"items.rebuild\",reason_class=\"executor\""), self.retry_total.load(Ordering::Relaxed));
+        counter!("agent_native_worker_retry_total", "Worker retries by bounded reason class.", &format!("{fixed},operation_class=\"items.rebuild\",reason_class=\"database\""), self.retry_database.load(Ordering::Relaxed));
+        counter!("agent_native_worker_retry_total", "Worker retries by bounded reason class.", &format!("{fixed},operation_class=\"items.rebuild\",reason_class=\"executor\""), self.retry_executor.load(Ordering::Relaxed));
         counter!("agent_native_worker_cancellation_total", "Cancellation outcomes.", &format!("{fixed},outcome=\"success\",reason_class=\"cancelled\""), self.cancellation_confirmed.load(Ordering::Relaxed));
         out.push_str(&format!("agent_native_worker_cancellation_total{{{fixed},outcome=\"deferred\",reason_class=\"cancelled\"}} {}\n", self.cancellation_deferred.load(Ordering::Relaxed)));
         let drain_outcome = self.drain_outcome.load(Ordering::Relaxed);
@@ -268,6 +271,18 @@ mod tests {
         let metrics = observability.prometheus(true, true, true, -1.0);
         assert!(metrics.contains("agent_native_http_readiness"));
         assert!(metrics.contains("agent_native_worker_readiness"));
+    }
+
+
+    #[test]
+    fn retry_metrics_preserve_database_and_executor_reason_classes() {
+        let observability = WorkerObservability::default();
+        observability.observe_lease_renewal(false, true);
+        observability.execution_started();
+        observability.execution_finished(Duration::from_millis(10), false);
+        let metrics = observability.prometheus(true, true, true, 0.0);
+        assert!(metrics.contains("agent_native_worker_retry_total{service=\\\"agent-native\\\",runtime_candidate=\\\"rust\\\",operation_class=\\\"items.rebuild\\\",reason_class=\\\"database\\\"} 1"));
+        assert!(metrics.contains("agent_native_worker_retry_total{service=\\\"agent-native\\\",runtime_candidate=\\\"rust\\\",operation_class=\\\"items.rebuild\\\",reason_class=\\\"executor\\\"} 1"));
     }
 
     #[test]
