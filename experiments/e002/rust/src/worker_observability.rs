@@ -264,6 +264,8 @@ mod tests {
         observability.execution_started();
         observability.execution_finished(Duration::from_millis(12), true);
         observability.observe_cancellation(2, 1);
+        observability.begin_drain();
+        observability.finish_drain(0);
         let metrics = observability.prometheus(true, true, true, 0.0);
         assert!(metrics.contains("runtime_candidate=\"rust\""));
         for forbidden in ["tenant_id", "job_id", "request_id", "worker_id", "payload", "credential"] {
