@@ -101,6 +101,9 @@ func TestWorkerObservabilityHealthRequiresWorkerCapability(t *testing.T) {
 	if missing.Code != http.StatusUnauthorized {
 		t.Fatalf("missing authorization status = %d, want 401", missing.Code)
 	}
+	if missing.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("health errors must not be cached")
+	}
 
 	insufficient := httptest.NewRequest(http.MethodGet, "/internal/worker/health", nil)
 	insufficient.Header.Set("Authorization", v01IntegrationToken(t, app.v01.signingKey, "worker-a", "tenant-a"))
@@ -191,6 +194,9 @@ func TestWorkerObservabilityPostgresHealthSeparatesHttpAndWorkerReadiness(t *tes
 	metrics := v01HTTPRequest(handler, http.MethodGet, "/internal/worker/metrics", "", token, "")
 	if metrics.Code != http.StatusOK {
 		t.Fatalf("metrics status=%d body=%s", metrics.Code, metrics.Body.String())
+	}
+	if metrics.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("metrics responses must not be cached")
 	}
 	if !strings.Contains(metrics.Body.String(), "agent_native_worker_queue_oldest_eligible_age_seconds") {
 		t.Fatal("metrics endpoint omitted the tenant-scoped queue age gauge")
