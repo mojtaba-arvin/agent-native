@@ -278,14 +278,13 @@ async fn run_claimed_job(
                     execution_generation,
                     LEASE_MILLIS,
                 ).await;
-                let lease_renewed = matches!(renewed, Ok(true));
-                observability.observe_lease_renewal(lease_renewed);
+                let lease_renewed = matches!(&renewed, Ok(true));
+                observability.observe_lease_renewal(lease_renewed, renewed.is_err());
                 if !lease_renewed {
                     break;
                 }
             }
             Err(_error) => {
-                observability.observe_lease_renewal(false);
                 // The durable lease is allowed to expire and be reclaimed.
                 // Never manufacture a terminal result from an executor error.
                 eprintln!("v0.1 items rebuild page failed");
