@@ -274,8 +274,8 @@ mod postgres_supervisor_tests {
     use crate::{
         lifecycle_evidence::LifecycleEvidence,
         storage::V01PostgresStore,
-        storage::{AdmissionRequest, AuditEvent},
-        v01::{CapabilityGrant, Principal},
+        v01::{CapabilityGrant, Principal, RawRequest},
+        v01_product::{V01CapabilityAuthorizer, V01CommandHandler, V01RequestValidator},
         worker::ExecutionRegistry,
     };
     use serde_json::json;
@@ -309,6 +309,11 @@ mod postgres_supervisor_tests {
                     CapabilityGrant {
                         capability: "jobs.submit".to_owned(),
                         resource_prefix: "/jobs".to_owned(),
+                        expires_at: None,
+                    },
+                    CapabilityGrant {
+                        capability: "jobs.submit".to_owned(),
+                        resource_prefix: "/items/rebuild".to_owned(),
                         expires_at: None,
                     },
                     CapabilityGrant {
@@ -348,33 +353,37 @@ mod postgres_supervisor_tests {
     }
 
     async fn admit_rebuild_job(store: &V01PostgresStore, label: &str) -> String {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis() as i64;
-        let result = store
-            .admit_job(AdmissionRequest {
-                tenant_id: "tenant-a".to_owned(),
-                operation_id: "jobs.submit".to_owned(),
-                idempotency_key: format!("rust-supervisor-{label}-{}", Uuid::new_v4()),
-                payload: json!({"operation":"items.rebuild"}),
-                outbox_payload: json!({
-                    "topic":"jobs.submit",
-                    "payload":{"operation":"items.rebuild"}
-                }),
-                audit: AuditEvent {
-                    request_id: Uuid::new_v4().to_string(),
-                    tenant_id: "tenant-a".to_owned(),
-                    operation_id: "jobs.submit".to_owned(),
-                    decision: "allow".to_owned(),
-                    reason_code: "AUTHORIZED".to_owned(),
-                    outcome: json!({"operation":"items.rebuild"}),
-                    created_at: now,
-                },
-            })
-            .await
-            .expect("admit Rust supervisor job");
-        result.outcome["job_id"]
+        let idempotency_key = format!("rust-supervisor-{label}-{}", Uuid::new_v4());
+        let request = RawRequest {
+            method: "POST".to_owned(),
+            route: "/items/rebuild".to_owned(),
+            capability: "jobs.submit".to_owned(),
+            headers: BTreeMap::from([(
+                "authorization".to_owned(),
+                "Bearer worker-token".to_owned(),
+            )]),
+            path_parameters: BTreeMap::new(),
+            body: b"{}".to_vec(),
+            idempotency_operation: Some("jobs.submit".to_owned()),
+            idempotency_key: Some(idempotency_key),
+        };
+        let response = crate::v01::process_request(
+            request,
+            &WorkerResolver {
+                worker_id: "worker-a".to_owned(),
+            },
+            &V01CapabilityAuthorizer,
+            &V01RequestValidator,
+            Arc::new(V01CommandHandler),
+            store,
+        )
+        .await;
+        assert_eq!(
+            response.status, 202,
+            "admit Rust supervisor job through the v0.1 HTTP lifecycle: {:?}",
+            response.body
+        );
+        response.body["data"]["id"]
             .as_str()
             .expect("admission returns job id")
             .to_owned()
@@ -467,7 +476,7 @@ mod postgres_supervisor_tests {
                 .as_nanos()
         );
         let store = Arc::new(
-            V01PostgresStore::connect_with_schema(&dsn, &schema)
+            V01PostgresStore::connect_with_schema(&dsn, &schema, 4)
                 .await
                 .expect("initialize Rust supervisor PostgreSQL schema"),
         );
