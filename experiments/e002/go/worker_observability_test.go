@@ -133,7 +133,7 @@ func workerObservabilityIntegrationToken(t *testing.T, key []byte) string {
 	)
 	mac := hmac.New(sha256.New, key)
 	_, _ = mac.Write([]byte(payload))
-	return "Bearer " + payload + "." + hex.EncodeToString(mac.Sum(nil))
+	return payload + "." + hex.EncodeToString(mac.Sum(nil))
 }
 
 func TestWorkerObservabilityPostgresHealthSeparatesHttpAndWorkerReadiness(t *testing.T) {
@@ -156,7 +156,7 @@ func TestWorkerObservabilityPostgresHealthSeparatesHttpAndWorkerReadiness(t *tes
 	app.v01 = service
 	token := workerObservabilityIntegrationToken(t, key)
 
-	disabled := v01HTTPRequest(handler, http.MethodGet, "/internal/worker/health", "", token, "")
+	disabled := v01HTTPRequest(handler, http.MethodGet, "/internal/worker/health", "", "Bearer "+token, "")
 	if disabled.Code != http.StatusOK {
 		t.Fatalf("disabled-worker health status=%d body=%s", disabled.Code, disabled.Body.String())
 	}
@@ -191,7 +191,7 @@ func TestWorkerObservabilityPostgresHealthSeparatesHttpAndWorkerReadiness(t *tes
 		t.Fatalf("successful empty claim must make an idle worker ready: %#v", readyHealth)
 	}
 
-	metrics := v01HTTPRequest(handler, http.MethodGet, "/internal/worker/metrics", "", token, "")
+	metrics := v01HTTPRequest(handler, http.MethodGet, "/internal/worker/metrics", "", "Bearer "+token, "")
 	if metrics.Code != http.StatusOK {
 		t.Fatalf("metrics status=%d body=%s", metrics.Code, metrics.Body.String())
 	}
