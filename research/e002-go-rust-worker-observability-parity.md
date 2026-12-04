@@ -18,8 +18,12 @@ Both runtimes now apply this invariant:
 
 Both runtimes use the same fixed execution/drain duration boundaries: 0.1, 0.5, 1, 5, and 30 seconds, plus +Inf. The shared conformance test checks canonical metric names, fixed service/runtime labels, and these bucket boundaries.
 
+## Retry reason parity
+
+Both runtimes now expose `agent_native_worker_retry_total` with bounded `database` and `executor` reason classes. Rust increments the database class when lease renewal fails because of a database error, and the executor class for failed executions or task joins, matching the corresponding Go counter semantics. A Rust regression test asserts both label/value series.
+
 ## Evidence boundary and remaining parity work
 
 The parity tests are deterministic contract checks, not a performance benchmark or production SLO. They do not prove identical scheduler timing or identical runtime overhead.
 
-The Rust stop-command poll report currently exposes an aggregate deferred count, while Go retains bounded per-reason deferred-cancellation counters. Both expose success/deferred outcomes, but reason-class granularity is not yet identical. The parent issue remains open until this difference and retry-reason granularity are explicitly reconciled or accepted against the shared contract.
+The Rust stop-command poll report still exposes only an aggregate deferred count, while Go retains bounded per-reason deferred-cancellation counters. Cancellation reason-class granularity remains outstanding; the parent issue stays open until it is reconciled or explicitly accepted against the shared contract.
