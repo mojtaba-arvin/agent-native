@@ -2,7 +2,7 @@
 //! `items.rebuild` operation is executable; durable payloads are data, never
 //! commands or code.
 
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, sync::Arc, time::{Duration, Instant}};
 
 use async_trait::async_trait;
 use tokio::{sync::watch, task::JoinSet, time::sleep};
@@ -12,6 +12,7 @@ use crate::{
     v01::{Authorizer, Authorization, PrincipalResolver},
     v01_product::V01CapabilityAuthorizer,
     worker::{AuthenticatedWorkerAdapter, ExecutionHandle, InMemoryExecutionRegistry, WorkerStore},
+    worker_observability::WorkerObservability,
 };
 
 const CLAIM_LIMIT: i64 = 4;
@@ -70,6 +71,7 @@ pub struct JobExecutionSupervisor {
     registry: Arc<InMemoryExecutionRegistry>,
     authorization: String,
     poll_interval: Duration,
+    observability: Arc<WorkerObservability>,
 }
 
 impl JobExecutionSupervisor {
@@ -89,6 +91,7 @@ impl JobExecutionSupervisor {
             registry,
             authorization: format!("Bearer {bearer_token}"),
             poll_interval: POLL_INTERVAL,
+            observability: Arc::new(WorkerObservability::default()),
         })
     }
 
@@ -99,6 +102,15 @@ impl JobExecutionSupervisor {
             self.poll_interval = interval;
         }
         self
+    }
+
+    pub fn with_observability(mut self, observability: Arc<WorkerObservability>) -> Self {
+        self.observability = observability;
+        self
+    }
+
+    pub fn observability(&self) -> Arc<WorkerObservability> {
+        Arc::clone(&self.observability)
     }
 
     fn authenticated_principal(&self) -> Result<crate::v01::Principal, &'static str> {
@@ -147,22 +159,32 @@ impl JobExecutionSupervisor {
                 let claim_limit = CLAIM_LIMIT.min(available as i64);
                 match self.store.claim_jobs(&principal.tenant_id, &worker_id, claim_limit, LEASE_MILLIS).await {
                     Ok(claimed) => {
+                        self.observability.observe_claim(claimed.len(), true);
                         for claim in claimed {
+                            if claim.event.lease_token > 1 { self.observability.observe_reclaim(); }
+                            self.observability.execution_started();
                             let store = Arc::clone(&self.store);
                             let registry = Arc::clone(&self.registry);
                             let tenant_id = principal.tenant_id.clone();
                             let worker = worker_id.clone();
                             let task_shutdown = shutdown.clone();
+                            let observability = Arc::clone(&self.observability);
                             tasks.spawn(async move {
-                                run_claimed_job(store, registry, tenant_id, worker, claim, task_shutdown).await;
+                                run_claimed_job(store, registry, tenant_id, worker, claim, task_shutdown, observability).await;
                             });
                         }
                     }
-                    Err(_error) => eprintln!("v0.1 job claim failed"),
+                    Err(_error) => {
+                        self.observability.observe_claim(0, false);
+                        eprintln!("v0.1 job claim failed");
+                    },
                 }
             }
 
-            while let Some(result) = tasks.try_join_next() { if result.is_err() { eprintln!("v0.1 worker task join failed"); } }
+            while let Some(result) = tasks.try_join_next() {
+                self.observability.execution_finished(Duration::ZERO, result.is_ok());
+                if result.is_err() { eprintln!("v0.1 worker task join failed"); }
+            }
             tokio::select! {
                 _ = sleep(self.poll_interval) => {},
                 changed = shutdown.changed() => {
@@ -175,10 +197,14 @@ impl JobExecutionSupervisor {
         }
 
         if stopped {
+            self.observability.begin_drain();
             // Stop claiming and allow current bounded page transactions to
             // return. Unfinished jobs remain non-terminal and are reclaimed
             // after their leases expire on the next process start.
-            while tasks.join_next().await.is_some() {}
+            while let Some(result) = tasks.join_next().await {
+                self.observability.execution_finished(Duration::ZERO, result.is_ok());
+            }
+            self.observability.finish_drain(self.observability.active_executions());
             // A cancellation may have committed just before shutdown. The
             // completed task keeps its handle registered until this final
             // authenticated acknowledgement pass.
@@ -204,6 +230,7 @@ async fn run_claimed_job(
     worker_id: String,
     claim: ClaimedJobEvent,
     shutdown: watch::Receiver<bool>,
+    observability: Arc<WorkerObservability>,
 ) {
     let job_id = claim.event.job_id.clone();
     let execution_generation = claim.execution_generation;
@@ -226,13 +253,15 @@ async fn run_claimed_job(
         return;
     }
 
+    let execution_started = Instant::now();
+    let mut execution_succeeded = false;
     loop {
         if *shutdown.borrow() || *cancel_rx.borrow() {
             break;
         }
         let page = store.run_items_rebuild_page(&claim.event, &worker_id, execution_generation).await;
         match page {
-            Ok(outcome) if outcome.finished => break,
+            Ok(outcome) if outcome.finished => { execution_succeeded = true; break; },
             Ok(_) => {
                 let renewed = store.renew_job_lease(
                     &claim.event.event_id,
@@ -242,11 +271,14 @@ async fn run_claimed_job(
                     execution_generation,
                     LEASE_MILLIS,
                 ).await;
-                if !matches!(renewed, Ok(true)) {
+                let lease_renewed = matches!(renewed, Ok(true));
+                observability.observe_lease_renewal(lease_renewed);
+                if !lease_renewed {
                     break;
                 }
             }
             Err(_error) => {
+                observability.observe_lease_renewal(false);
                 // The durable lease is allowed to expire and be reclaimed.
                 // Never manufacture a terminal result from an executor error.
                 eprintln!("v0.1 items rebuild page failed");
@@ -256,6 +288,7 @@ async fn run_claimed_job(
     }
 
     let _ = done_tx.send(true);
+    observability.execution_finished(execution_started.elapsed(), execution_succeeded);
     match store.pending_cancellation_generation(&tenant_id, &job_id, execution_generation).await {
         Ok(Some(_)) | Err(_) => {
             // Keep the terminal handle registered until the authenticated stop
