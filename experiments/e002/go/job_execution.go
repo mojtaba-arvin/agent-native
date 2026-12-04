@@ -137,6 +137,9 @@ func (supervisor *goJobExecutionSupervisor) run(ctx context.Context) error {
 			logWorkerFailure("stop_command_poll")
 		}
 		available := goWorkerMaxActive - supervisor.activeCount()
+		if available <= 0 {
+			supervisor.observability.lastProgress.Store(time.Now().Unix())
+		}
 		if available > 0 {
 			claimLimit := goWorkerClaimLimit
 			if available < claimLimit { claimLimit = available }
