@@ -176,13 +176,13 @@ impl WorkerObservability {
         ] {
             let labels = format!("{fixed},operation_class=\"items.rebuild\",outcome=\"{outcome}\"");
             let buckets = if outcome == "success" { &self.execution_success_buckets } else { &self.execution_failure_buckets };
-            out.push_str("# HELP agent_native_worker_execution_duration_seconds Worker execution duration.\\n# TYPE agent_native_worker_execution_duration_seconds histogram\\n");
+            out.push_str("# HELP agent_native_worker_execution_duration_seconds Worker execution duration.\n# TYPE agent_native_worker_execution_duration_seconds histogram\n");
             let mut cumulative = 0u64;
             for (index, bound) in [0.1, 0.5, 1.0, 5.0, 30.0].iter().enumerate() {
                 cumulative += buckets[index].load(Ordering::Relaxed);
-                out.push_str(&format!("agent_native_worker_execution_duration_seconds_bucket{{{labels},le=\\"{bound}\\"}} {cumulative}\\n"));
+                out.push_str(&format!("agent_native_worker_execution_duration_seconds_bucket{{{labels},le=\"{bound}\"}} {cumulative}\n"));
             }
-            out.push_str(&format!("agent_native_worker_execution_duration_seconds_bucket{{{labels},le=\\"+Inf\\"}} {count}\\nagent_native_worker_execution_duration_seconds_count{{{labels}}} {count}\\nagent_native_worker_execution_duration_seconds_sum{{{labels}}} {}\\n", nanos as f64 / 1_000_000_000.0));
+            out.push_str(&format!("agent_native_worker_execution_duration_seconds_bucket{{{labels},le=\"+Inf\"}} {count}\nagent_native_worker_execution_duration_seconds_count{{{labels}}} {count}\nagent_native_worker_execution_duration_seconds_sum{{{labels}}} {}\n", nanos as f64 / 1_000_000_000.0));
         }
         counter!("agent_native_worker_retry_total", "Worker retries by bounded reason class.", &format!("{fixed},operation_class=\"items.rebuild\",reason_class=\"executor\""), self.retry_total.load(Ordering::Relaxed));
         counter!("agent_native_worker_cancellation_total", "Cancellation outcomes.", &format!("{fixed},outcome=\"confirmed\",reason_class=\"none\""), self.cancellation_confirmed.load(Ordering::Relaxed));
