@@ -6,7 +6,7 @@ on:
       - main
       - "research/**"
   pull_request:
-    types: [opened, reopened, ready_for_review, synchronize, edited]
+    types: [opened, reopened, ready_for_review, synchronize]
   pull_request_review:
     types: [submitted, dismissed]
   merge_group:

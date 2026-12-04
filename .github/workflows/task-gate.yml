@@ -105,11 +105,21 @@ jobs:
             );
 
             const body = pr.body || '';
-            const taskMatch = body.match(/^Task:[ \t]*(T\d{2})[ \t]*$/m);
-            const researchMatch = body.match(/^Research issue:[ \t]*#([1-9]\d*)[ \t]*$/m);
+            const taskMatch = body.match(/^Task:[ \\t]*(T\\d{2})[ \\t]*$/m);
+            const researchMatch = body.match(/^Research issue:[ \\t]*#([1-9]\\d*)[ \\t]*$/m);
+            const processMatch = body.match(/^Process issue:[ \\t]*#([1-9]\\d*)[ \\t]*$/m);
+            const codeMatch = body.match(/^Issue:[ \\t]*#([1-9]\\d*)[ \\t]*$/m);
+            const referenceLines = body.match(/^(?:Task:|Research issue:|Process issue:|Issue:)/gm) || [];
+            const referenceMatches = [taskMatch, researchMatch, processMatch, codeMatch].filter(Boolean);
+            if (referenceLines.length !== 1 || referenceMatches.length !== 1) {
+              core.setFailed("PR description needs exactly one valid Task, Research issue, Process issue, or Issue reference line.");
+              return;
+            }
 
             let task = null;
             let researchIssue = null;
+            let processIssue = null;
+            let codeIssue = null;
             let acceptanceExists = false;
             let taskAttempts = 0;
             let v1Issues = [];
@@ -133,7 +143,7 @@ jobs:
                 owner: repo.owner, repo: repo.repo, state: 'closed', per_page: 100
               });
               taskAttempts = closedPrs.filter(pull => {
-                const match = (pull.body || '').match(/^Task:[ \t]*(T\d{2})[ \t]*$/m);
+                const match = (pull.body || '').match(/^Task:[ \\t]*(T\\d{2})[ \\t]*$/m);
                 return match && match[1] === taskId && !pull.merged_at && pull.number !== pr.number;
               }).length;
 
@@ -146,28 +156,46 @@ jobs:
               } catch (error) {
                 acceptanceExists = false;
               }
-            } else if (researchMatch) {
-              const issueNumber = Number(researchMatch[1]);
+            } else {
+              const helperPath = require('path').join(process.env.GITHUB_WORKSPACE, 'scripts', 'research_issue_lookup.js');
+              const labelsFor = issue => issue.labels.map(label =>
+                typeof label === 'string' ? label : label.name
+              );
+              const issueFields = issue => {
+                const issueBody = issue.body || '';
+                return {
+                  number: issue.number,
+                  title: issue.title,
+                  state: issue.state,
+                  labels: labelsFor(issue),
+                  has_goal: /^## Goal\\s*$/m.test(issueBody),
+                  has_scope: /^## Scope\\s*$/m.test(issueBody),
+                  has_acceptance: /^## Acceptance\\s*$/m.test(issueBody)
+                };
+              };
               try {
-                const { data: issue } = await github.rest.issues.get({
-                  owner: repo.owner, repo: repo.repo, issue_number: issueNumber
-                });
-                if (!issue.pull_request) {
-                  const labels = issue.labels.map(label =>
-                    (typeof label === 'string' ? label : label.name)
-                  );
-                  const issueBody = issue.body || '';
-                  researchIssue = {
-                    number: issue.number,
-                    title: issue.title,
-                    state: issue.state,
-                    labels,
-                    has_goal: /^## Goal\s*$/m.test(issueBody),
-                    has_acceptance: /^## Acceptance\s*$/m.test(issueBody)
-                  };
+                if (researchMatch) {
+                  const { resolveResearchIssue } = require(helperPath);
+                  researchIssue = issueFields(await resolveResearchIssue({
+                    github, owner: repo.owner, repo: repo.repo,
+                    issueNumber: Number(researchMatch[1])
+                  }));
+                } else if (processMatch) {
+                  const { resolveProcessIssue } = require(helperPath);
+                  processIssue = issueFields(await resolveProcessIssue({
+                    github, owner: repo.owner, repo: repo.repo,
+                    issueNumber: Number(processMatch[1])
+                  }));
+                } else if (codeMatch) {
+                  const { resolveCodeIssue } = require(helperPath);
+                  codeIssue = issueFields(await resolveCodeIssue({
+                    github, owner: repo.owner, repo: repo.repo,
+                    issueNumber: Number(codeMatch[1])
+                  }));
                 }
               } catch (error) {
-                researchIssue = null;
+                core.setFailed(error.message);
+                return;
               }
             }
 
@@ -178,6 +206,8 @@ jobs:
               issues: v1Issues,
               attempts: taskAttempts,
               research_issue: researchIssue,
+              process_issue: processIssue,
+              code_issue: codeIssue,
               acceptance_exists: acceptanceExists,
               paused: process.env.PAUSED === 'true'
             };

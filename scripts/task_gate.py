@@ -16,6 +16,8 @@ from typing import Any
 
 TASK_LINE = re.compile(r"^Task:[ \t]*(T\d{2})[ \t]*$", re.M)
 RESEARCH_ISSUE_LINE = re.compile(r"^Research issue:[ \t]*#([1-9]\d*)[ \t]*$", re.M)
+PROCESS_ISSUE_LINE = re.compile(r"^Process issue:[ \t]*#([1-9]\d*)[ \t]*$", re.M)
+CODE_ISSUE_LINE = re.compile(r"^Issue:[ \t]*#([1-9]\d*)[ \t]*$", re.M)
 DEPENDS_LINE = re.compile(r"^Depends:[ \t]*(.*)$", re.M)
 BUDGET_LINE = re.compile(r"^Attempt budget:[ \t]*(\d+)[ \t]*$", re.M)
 LEGACY_TASK_TITLE = re.compile(r"^\[(T\d{2})\](?:\s|$)")
@@ -200,6 +202,70 @@ def evaluate_research_issue(ctx: dict[str, Any], issue_number: int) -> list[str]
     return violations
 
 
+def evaluate_process_issue(ctx: dict[str, Any], issue_number: int) -> list[str]:
+    files: list[str] = list(ctx.get("files") or [])
+    issue = ctx.get("process_issue")
+    if not isinstance(issue, dict) or issue.get("number") != issue_number:
+        return [f"Process issue #{issue_number} could not be resolved as a repository issue."]
+    if not files:
+        return ["PR changes no files."]
+    labels = set(issue.get("labels") or [])
+    violations: list[str] = []
+    if issue.get("state") != "open":
+        violations.append(f"Process issue #{issue_number} is not open.")
+    kinds = {label for label in labels if label.startswith("kind:")}
+    if kinds != {"kind:process"}:
+        violations.append(f"Process issue #{issue_number} must have exactly one kind:process label.")
+    if "blocked" in labels:
+        violations.append(f"Process issue #{issue_number} is labeled blocked; replan instead of retrying.")
+    if issue.get("has_goal") is not True or issue.get("has_acceptance") is not True:
+        violations.append(f"Process issue #{issue_number} must contain Goal and Acceptance sections.")
+    classes = {path: classify(path) for path in files}
+    for path, file_class in classes.items():
+        if file_class == "state":
+            violations.append(f"{path} is frozen legacy state; do not edit status or progress files.")
+    allowed, required = KIND_RULES["process"]
+    bad = sorted(path for path, file_class in classes.items() if file_class not in allowed and file_class != "state")
+    if bad:
+        violations.append("Process PR may not change: " + ", ".join(bad))
+    if not (set(classes.values()) & required):
+        violations.append("Process PR must include at least one CI or test file.")
+    return violations
+
+
+def evaluate_code_issue(ctx: dict[str, Any], issue_number: int) -> list[str]:
+    files: list[str] = list(ctx.get("files") or [])
+    issue = ctx.get("code_issue")
+    if not isinstance(issue, dict) or issue.get("number") != issue_number:
+        return [f"Code issue #{issue_number} could not be resolved as a repository issue."]
+    if not files:
+        return ["PR changes no files."]
+    labels = set(issue.get("labels") or [])
+    violations: list[str] = []
+    if issue.get("state") != "open":
+        violations.append(f"Code issue #{issue_number} is not open.")
+    kinds = {label for label in labels if label.startswith("kind:")}
+    if kinds != {"kind:code"}:
+        violations.append(f"Code issue #{issue_number} must have exactly one kind:code label.")
+    if "blocked" in labels:
+        violations.append(f"Code issue #{issue_number} is labeled blocked; replan instead of retrying.")
+    if issue.get("has_scope") is not True or issue.get("has_acceptance") is not True:
+        violations.append(f"Code issue #{issue_number} must contain Scope and Acceptance sections.")
+    if ctx.get("paused"):
+        violations.append("New code work is paused; code-issue PRs may not merge.")
+    classes = {path: classify(path) for path in files}
+    for path, file_class in classes.items():
+        if file_class in {"state", "acceptance", "ci"}:
+            violations.append(f"{path} is outside the code-issue skip scope.")
+    allowed, required = KIND_RULES["code"]
+    bad = sorted(path for path, file_class in classes.items() if file_class not in allowed)
+    if bad:
+        violations.append("Code PR may not change: " + ", ".join(bad))
+    if not (set(classes.values()) & required):
+        violations.append("Code PR must include at least one product or test file.")
+    return violations
+
+
 
 def issue_task_id(issue: dict[str, Any]) -> str | None:
     """Resolve canonical body Task ID, retaining legacy title compatibility."""
@@ -276,94 +342,107 @@ def evaluate(ctx: dict[str, Any]) -> list[str]:
     files: list[str] = list(ctx.get("files") or [])
     body = ctx.get("body") or ""
     task_lines = [line for line in body.splitlines() if line.startswith("Task:")]
-    if not task_lines:
-        research_match = RESEARCH_ISSUE_LINE.search(body)
-        if research_match:
-            return evaluate_research_issue(ctx, int(research_match.group(1)))
-        return ["PR description needs exactly one line like 'Task: T07' or 'Research issue: #292'."]
-    if len(task_lines) != 1:
-        return ["PR description must contain exactly one Task: line."]
-    match = re.fullmatch(r"Task:[ \t]*(T\d{2})[ \t]*", task_lines[0])
-    if not match:
-        return ["PR Task: line is malformed; expected exactly 'Task: T07'."]
-    tid = match.group(1)
-    try:
-        task = build_task_context(ctx, tid)
-    except ValueError as error:
-        return [f"Task {tid} could not be resolved safely: {error}"]
-    if not task:
-        return [f"No unique v1 issue with Task: {tid} (or a legacy [{tid}] title) exists."]
-    if not files:
-        return ["PR changes no files."]
+    research_matches = RESEARCH_ISSUE_LINE.findall(body)
+    process_matches = PROCESS_ISSUE_LINE.findall(body)
+    code_matches = CODE_ISSUE_LINE.findall(body)
+    reference_count = len(task_lines) + len(research_matches) + len(process_matches) + len(code_matches)
 
-    violations: list[str] = []
-    labels = set(task.get("labels") or [])
-    kinds = [label[5:] for label in labels if label.startswith("kind:")]
-    kind = kinds[0] if len(kinds) == 1 and kinds[0] in KINDS else None
-    if kind is None:
-        violations.append(f"Issue [{tid}] needs exactly one label kind:{'|'.join(KINDS)}.")
-    if task.get("state") != "open":
-        violations.append(f"Issue [{tid}] is not open.")
-    if "blocked" in labels:
-        violations.append(f"Issue [{tid}] is labeled blocked; replan instead of retrying.")
-    if not task.get("deps_closed", False):
-        violations.append(f"Dependencies of [{tid}] are not all closed.")
-    if task.get("attempts", 0) >= task.get("budget", 3):
-        violations.append(f"Attempt budget of [{tid}] is exhausted; mark it blocked and replan.")
-    if ctx.get("paused") and kind != "process":
-        violations.append("New task work is paused (docs/state ratio too high); only kind:process PRs may merge.")
+    if reference_count != 1:
+        if len(task_lines) > 1:
+            return ["PR description must contain exactly one Task: line."]
+        return [
+            "PR description needs exactly one supported reference line: "
+            "'Task: T07', 'Research issue: #292', 'Process issue: #667', or 'Issue: #665'."
+        ]
 
-    classes = {path: classify(path) for path in files}
-    owner_authorized_governance_pin = (
-        tid == "T29"
-        and kind == "process"
-        and ctx.get("owner_authorized_governance") is True
-        and set(files) == GOVERNANCE_PIN_PATHS
-    )
-    policy_state_paths = {path for path, file_class in classes.items() if file_class == "state"}
-    owner_authorized_governance_policy = (
-        tid == "T30"
-        and kind == "process"
-        and ctx.get("owner_authorized_policy_change") is True
-        and policy_state_paths.issubset(GOVERNANCE_POLICY_PATHS)
-    )
+    if task_lines:
+        task_line = task_lines[0]
+        match = re.fullmatch(r"Task:[ \\t]*(T\\d{2})[ \\t]*", task_line)
+        if not match:
+            return ["PR Task: line is malformed; expected exactly 'Task: T07'."]
+        tid = match.group(1)
+        try:
+            task = build_task_context(ctx, tid)
+        except ValueError as error:
+            return [f"Task {tid} could not be resolved safely: {error}"]
+        if not task:
+            return [f"No unique v1 issue with Task: {tid} (or a legacy [{tid}] title) exists."]
+        if not files:
+            return ["PR changes no files."]
 
-    for path, file_class in classes.items():
-        if file_class == "state" and not (
-            (path == DECISION_FILE and kind == "decision")
-            or (owner_authorized_governance_pin and path in GOVERNANCE_PIN_PATHS)
-            or (owner_authorized_governance_policy and path in GOVERNANCE_POLICY_PATHS)
-        ):
-            violations.append(f"{path} is frozen legacy state; do not edit status or progress files.")
+        violations: list[str] = []
+        labels = set(task.get("labels") or [])
+        kinds = [label[5:] for label in labels if label.startswith("kind:")]
+        kind = kinds[0] if len(kinds) == 1 and kinds[0] in KINDS else None
+        if kind is None:
+            violations.append(f"Issue [{tid}] needs exactly one label kind:{'|'.join(KINDS)}.")
+        if task.get("state") != "open":
+            violations.append(f"Issue [{tid}] is not open.")
+        if "blocked" in labels:
+            violations.append(f"Issue [{tid}] is labeled blocked; replan instead of retrying.")
+        if not task.get("deps_closed", False):
+            violations.append(f"Dependencies of [{tid}] are not all closed.")
+        if task.get("attempts", 0) >= task.get("budget", 3):
+            violations.append(f"Attempt budget of [{tid}] is exhausted; mark it blocked and replan.")
+        if ctx.get("paused") and kind != "process":
+            violations.append("New task work is paused (docs/state ratio too high); only kind:process PRs may merge.")
 
-    if any(file_class == "acceptance" for file_class in classes.values()):
-        stray = [path for path in files if not path.startswith(f"acceptance/{tid}")]
-        if stray:
-            violations.append(
-                f"An acceptance PR may only touch acceptance/{tid}*; also touches: "
-                + ", ".join(sorted(stray))
+        classes = {path: classify(path) for path in files}
+        owner_authorized_governance_pin = (
+            tid == "T29"
+            and kind == "process"
+            and ctx.get("owner_authorized_governance") is True
+            and set(files) == GOVERNANCE_PIN_PATHS
+        )
+        policy_state_paths = {path for path, file_class in classes.items() if file_class == "state"}
+        owner_authorized_governance_policy = (
+            tid == "T30"
+            and kind == "process"
+            and ctx.get("owner_authorized_policy_change") is True
+            and policy_state_paths.issubset(GOVERNANCE_POLICY_PATHS)
+        )
+
+        for path, file_class in classes.items():
+            if file_class == "state" and not (
+                (path == DECISION_FILE and kind == "decision")
+                or (owner_authorized_governance_pin and path in GOVERNANCE_PIN_PATHS)
+                or (owner_authorized_governance_policy and path in GOVERNANCE_POLICY_PATHS)
+            ):
+                violations.append(f"{path} is frozen legacy state; do not edit status or progress files.")
+
+        if any(file_class == "acceptance" for file_class in classes.values()):
+            stray = [path for path in files if not path.startswith(f"acceptance/{tid}")]
+            if stray:
+                violations.append(
+                    f"An acceptance PR may only touch acceptance/{tid}*; also touches: "
+                    + ", ".join(sorted(stray))
+                )
+            return violations
+
+        if kind in KIND_RULES and kind != "process" and not ctx.get("acceptance_exists"):
+            violations.append(f"acceptance/{tid}.sh must be merged to the base branch first, in its own PR.")
+
+        if kind in KIND_RULES:
+            allowed, required = KIND_RULES[kind]
+            bad = sorted(path for path, file_class in classes.items() if file_class not in allowed and file_class != "state")
+            if bad:
+                violations.append(f"kind:{kind} may not change: " + ", ".join(bad))
+            rules_only_process_pr = (
+                kind == "process"
+                and files == ["docs/V1_PLAN.md"]
             )
+            if not (set(classes.values()) & required) and not rules_only_process_pr and not owner_authorized_governance_pin:
+                violations.append(
+                    f"kind:{kind} PR must change at least one of: "
+                    + ", ".join(sorted(required)) + " files."
+                )
         return violations
 
-    if kind in KIND_RULES and kind != "process" and not ctx.get("acceptance_exists"):
-        violations.append(f"acceptance/{tid}.sh must be merged to the base branch first, in its own PR.")
-
-    if kind in KIND_RULES:
-        allowed, required = KIND_RULES[kind]
-        bad = sorted(path for path, file_class in classes.items() if file_class not in allowed and file_class != "state")
-        if bad:
-            violations.append(f"kind:{kind} may not change: " + ", ".join(bad))
-        rules_only_process_pr = (
-            kind == "process"
-            and files == ["docs/V1_PLAN.md"]
-        )
-        if not (set(classes.values()) & required) and not rules_only_process_pr and not owner_authorized_governance_pin:
-            violations.append(
-                f"kind:{kind} PR must change at least one of: "
-                + ", ".join(sorted(required)) + " files."
-            )
-    return violations
-
+    if research_matches:
+        return evaluate_research_issue(ctx, int(research_matches[0]))
+    if process_matches:
+        return evaluate_process_issue(ctx, int(process_matches[0]))
+    return evaluate_code_issue(ctx, int(code_matches[0]))
 
 def main() -> int:
     parser = argparse.ArgumentParser()
