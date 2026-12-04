@@ -339,7 +339,7 @@ func (supervisor *goJobExecutionSupervisor) processStopCommands(ctx context.Cont
 			Now: time.Now().UnixMilli(),
 		})
 		if ackErr != nil {
-			supervisor.observability.cancellationDeferred.Add(1)
+			supervisor.observability.deferCancellation("database")
 			logWorkerFailure("stop_acknowledgement")
 		} else {
 			supervisor.observability.cancellationConfirmed.Add(1)
