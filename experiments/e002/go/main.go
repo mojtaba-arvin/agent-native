@@ -175,6 +175,7 @@ func main() {
 				log.Fatal(supervisorErr)
 			}
 			handler.(*application).worker = supervisor
+			supervisor.observability = handler.(*application).observability
 			workerDone = make(chan error, 1)
 			go func() {
 				workerDone <- supervisor.run(ctx)
