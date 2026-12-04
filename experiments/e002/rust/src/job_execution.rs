@@ -401,7 +401,7 @@ mod postgres_supervisor_tests {
                 let row = client
                     .query_one(
                         &format!(
-                            "SELECT state,execution_generation,attempt_count FROM \\"{schema}\\".e002_jobs WHERE job_id=$1::text::uuid"
+                            "SELECT state,execution_generation,attempt_count FROM \"{schema}\".e002_jobs WHERE job_id=$1::text::uuid"
                         ),
                         &[&job_id],
                     )
@@ -423,7 +423,7 @@ mod postgres_supervisor_tests {
                 let row = client
                     .query_one(
                         &format!(
-                            "SELECT j.state,j.execution_generation,j.attempt_count,o.lease_owner,o.lease_token,o.lease_until,o.delivered_at FROM \\"{schema}\\".e002_jobs j JOIN \\"{schema}\\".e002_outbox o ON o.job_id=j.job_id AND o.tenant_id=j.tenant_id WHERE j.job_id=$1::text::uuid"
+                            "SELECT j.state,j.execution_generation,j.attempt_count,o.lease_owner,o.lease_token,o.lease_until,o.delivered_at FROM \"{schema}\".e002_jobs j JOIN \"{schema}\".e002_outbox o ON o.job_id=j.job_id AND o.tenant_id=j.tenant_id WHERE j.job_id=$1::text::uuid"
                         ),
                         &[&job_id],
                     )
