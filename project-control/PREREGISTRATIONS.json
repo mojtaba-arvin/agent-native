@@ -23,14 +23,73 @@
   "records": [
     {
       "record_id": "E007-FACTORIAL-QWEN3-PILOT-20261118-V1",
-      "kind": "cohort_manifest",
-      "path": "experiments/e007/dispatch.json",
-      "git_blob_sha1": "ace554534793bd89426463c2a9d4e81b68338d50",
-      "status": "ready_for_manual_dispatch",
+      "kind": "historical_manifest_snapshot",
+      "path": "experiments/e007/dispatch-request.json",
+      "git_blob_sha1": "c578b442043389ac4fc2419be91195f593776bfe",
+      "status": "historical",
       "run_ids": [],
       "decision_event_id": "DECISION-BASELINE-2026-11-19",
       "no_apply": true,
-      "notes": "Four-cell 2x2 pilot, one repetition per cell, Qwen3 8B, temperature 0, seed 42, order C-A-D-B. Prepared only; not dispatched and not M3 acceptance."
+      "notes": "Historical snapshot of the original 2026-11-18 dispatch manifest. The exact original JSON and blob SHA are retained inline and in Git history at ba76afa3392f9240f8d9010c18c132fe95e00e78. The legacy path anchor is the corresponding dispatch-request artifact; this record is historical only and is not a dispatch target.",
+      "historical_manifest_path": "experiments/e007/dispatch.json",
+      "historical_manifest_git_blob_sha1": "ace554534793bd89426463c2a9d4e81b68338d50",
+      "historical_manifest_source_commit": "ba76afa3392f9240f8d9010c18c132fe95e00e78",
+      "historical_manifest_snapshot": {
+        "schema_version": 2,
+        "dispatch_id": "e007-matched-factorial-pilot-qwen3-20261118-v1",
+        "status": "ready_for_manual_dispatch",
+        "model_id": "qwen3:8b",
+        "repetitions": 1,
+        "arm": "upfront",
+        "model_settings": {
+          "arm": "upfront",
+          "temperature": 0,
+          "top_p": 1,
+          "seed": 42,
+          "num_ctx": 16384,
+          "num_predict": 2048,
+          "max_input_tokens": 120000,
+          "max_output_tokens": 6000,
+          "max_tool_calls": 20,
+          "max_wall_seconds": 3000
+        },
+        "cases": [
+          {
+            "case_path": "experiments/e007/evals/e007-factorial-a-snapshot-per-operation-v1.eval.json",
+            "eval_id": "e007-factorial-a-snapshot-per-operation-v1",
+            "proposal_mode": "snapshot",
+            "base_disclosure": "per_operation"
+          },
+          {
+            "case_path": "experiments/e007/evals/e007-factorial-b-delta-per-operation-v1.eval.json",
+            "eval_id": "e007-factorial-b-delta-per-operation-v1",
+            "proposal_mode": "delta",
+            "base_disclosure": "per_operation"
+          },
+          {
+            "case_path": "experiments/e007/evals/e007-factorial-c-snapshot-upfront-full-v1.eval.json",
+            "eval_id": "e007-factorial-c-snapshot-upfront-full-v1",
+            "proposal_mode": "snapshot",
+            "base_disclosure": "upfront_full"
+          },
+          {
+            "case_path": "experiments/e007/evals/e007-factorial-d-delta-upfront-full-v1.eval.json",
+            "eval_id": "e007-factorial-d-delta-upfront-full-v1",
+            "proposal_mode": "delta",
+            "base_disclosure": "upfront_full"
+          }
+        ],
+        "no_apply": true,
+        "purpose": "One matched no-apply feasibility pilot across the corrected 2x2 factorial. All four cells use the same task, Qwen3 model, upfront tool-schema arm, temperature=0, top_p=1, seed=42, context=16384, num_predict=2048, and unchanged per-run ceilings of 120000 input tokens, 6000 output tokens, 20 tool calls, and 3000 seconds. Minimal-disclosure E is excluded and remains a separate exploratory treatment. This manifest is prepared for manual dispatch only; it has not been run. Execution order C, A, D, B is the reproducible Python Random(seed) permutation of [A,B,C,D] using randomization_seed=20261118. The order is fixed before any model response and will not be adapted based on interim outcomes.",
+        "execution_order": [
+          "C",
+          "A",
+          "D",
+          "B"
+        ],
+        "randomization_seed": 20261118,
+        "randomization_method": "python_random.Random(seed).shuffle([A,B,C,D])"
+      }
     },
     {
       "record_id": "E007-LEGACY-DISPATCH-REQUEST-20261118",
@@ -125,6 +184,17 @@
       "decision_event_id": "DECISION-PREREG-E009-CAPACITY-2026-11-19",
       "no_apply": true,
       "notes": "Frozen ten-repetition, one-CPU/1-GiB E-009 capacity cohort. The manual workflow consumes this manifest directly; it is not a production SLO or cross-runtime certification."
+    },
+    {
+      "record_id": "E007-FACTORIAL-QWEN3-PILOT-20261204-V2",
+      "kind": "cohort_manifest",
+      "path": "experiments/e007/dispatch.json",
+      "git_blob_sha1": "66c87687afdb83b76b274004407cf093f62f477b",
+      "status": "ready_for_manual_dispatch",
+      "run_ids": [],
+      "decision_event_id": "DECISION-PREREG-E007-FACTORIAL-2026-12-04-V2",
+      "no_apply": true,
+      "notes": "Superseding 2x2 Qwen3 pilot manifest with exact Git blob SHA-1 pins for each of the four evaluation cases. Prepared for manual dispatch only; not dispatched and not M3 acceptance. The original manifest JSON and SHA remain in the historical record and Git history."
     }
   ]
 }
