@@ -175,8 +175,8 @@ jobs:
                   title: issue.title,
                   state: issue.state,
                   labels,
-                  has_goal: /^## Goal\\s*$/m.test(issueBody),
-                  has_acceptance: /^## Acceptance\\s*$/m.test(issueBody),
+                  has_goal: /^## Goal\s*$/m.test(issueBody),
+                  has_acceptance: /^## Acceptance\s*$/m.test(issueBody),
                   has_acceptance_script: false
                 },
                 changed_paths: changedPaths
