@@ -29,6 +29,23 @@ class TaskAcceptanceTests(unittest.TestCase):
             "changed_paths": list(paths),
         }
 
+    def code_context(self, *, number=665, labels=("kind:code",), state="open",
+                     has_scope=True, has_acceptance=True,
+                     paths=("internal/worker/observability.go",
+                            "internal/worker/observability_test.go",
+                            "experiments/e002/worker-observability-contract.md")):
+        return {
+            "task_id": None,
+            "code_issue": {
+                "number": number,
+                "state": state,
+                "labels": list(labels),
+                "has_scope": has_scope,
+                "has_acceptance": has_acceptance,
+            },
+            "changed_paths": list(paths),
+        }
+
     def process_context(self, *, number=651, labels=("kind:process",), state="open",
                          has_goal=True, has_acceptance=True, has_acceptance_script=False):
         return {
@@ -43,6 +60,40 @@ class TaskAcceptanceTests(unittest.TestCase):
             },
             "changed_paths": ["project-control/PREREGISTRATIONS.json"],
         }
+
+    def test_code_issue_selects_skip_code_mode(self):
+        self.assertEqual(select_mode(self.code_context()), "skip-code")
+
+    def test_code_issue_requires_open_exact_kind_and_unblocked_state(self):
+        with self.assertRaisesRegex(ValueError, "open"):
+            select_mode(self.code_context(state="closed"))
+        with self.assertRaisesRegex(ValueError, "kind:code"):
+            select_mode(self.code_context(labels=("kind:research",)))
+        with self.assertRaisesRegex(ValueError, "kind:code"):
+            select_mode(self.code_context(labels=("kind:code", "kind:research")))
+        with self.assertRaisesRegex(ValueError, "kind:code"):
+            select_mode(self.code_context(labels=("kind:code", "blocked")))
+
+    def test_code_issue_requires_scope_and_acceptance(self):
+        with self.assertRaisesRegex(ValueError, "Scope and Acceptance"):
+            select_mode(self.code_context(has_scope=False))
+        with self.assertRaisesRegex(ValueError, "Scope and Acceptance"):
+            select_mode(self.code_context(has_acceptance=False))
+
+    def test_code_issue_rejects_empty_or_frozen_gate_paths(self):
+        with self.assertRaisesRegex(ValueError, "at least one file"):
+            select_mode(self.code_context(paths=()))
+        for path in (
+            "acceptance/T16.sh",
+            ".github/workflows/task-acceptance.yml",
+            "project-control/PREREGISTRATIONS.json",
+            "DECISIONS.json",
+            "scripts/task_acceptance.py",
+            "scripts/test_task_acceptance.py",
+        ):
+            with self.subTest(path=path):
+                with self.assertRaisesRegex(ValueError, "acceptance/workflow/frozen gate"):
+                    select_mode(self.code_context(paths=(path,)))
 
     def test_process_issue_selects_skip_process_mode(self):
         self.assertEqual(select_mode(self.process_context()), "skip-process")
@@ -190,6 +241,9 @@ class TaskAcceptanceTests(unittest.TestCase):
 
     def test_process_skip_is_successful(self):
         self.assertEqual(evaluate_exit_status("skip-process", 0), 0)
+
+    def test_code_skip_is_successful(self):
+        self.assertEqual(evaluate_exit_status("skip-code", 0), 0)
 
     def test_exact_acceptance_path_is_required_for_negative_mode(self):
         ctx = self.context(paths=("acceptance/T07.sh", "README.md"))
