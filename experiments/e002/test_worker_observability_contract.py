@@ -125,6 +125,27 @@ class WorkerObservabilityContractTests(unittest.TestCase):
         self.assertIn("retry_database", rust_source)
         self.assertIn("retry_executor", rust_source)
 
+    def test_go_and_rust_preserve_deferred_cancellation_reason_classes(self):
+        go_source = (
+            Path(__file__).parent / "go" / "worker_observability.go"
+        ).read_text(encoding="utf-8")
+        rust_source = (
+            Path(__file__).parent / "rust" / "src" / "worker_observability.rs"
+        ).read_text(encoding="utf-8")
+        rust_worker = (
+            Path(__file__).parent / "rust" / "src" / "worker.rs"
+        ).read_text(encoding="utf-8")
+        for reason in ("cancelled", "lease_lost", "timeout", "database"):
+            self.assertIn(f'reason_class=\\"{reason}\\"', go_source)
+            self.assertIn(f'reason_class=\\"{reason}\\"', rust_source)
+        for field in (
+            "deferred_cancelled",
+            "deferred_lease_lost",
+            "deferred_timeout",
+            "deferred_database",
+        ):
+            self.assertIn(field, rust_worker)
+
     def test_only_claim_iterations_refresh_worker_readiness_in_both_runtimes(self):
         go_source = (
             Path(__file__).parent / "go" / "worker_observability.go"
