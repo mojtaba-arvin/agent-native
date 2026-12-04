@@ -238,6 +238,21 @@ mod tests {
     }
 
     #[test]
+    fn execution_and_lease_renewal_do_not_mask_a_stalled_claim_loop() {
+        let observability = WorkerObservability::default();
+        observability.execution_started();
+        observability.execution_finished(Duration::from_millis(100), true);
+        observability.observe_lease_renewal(true, false);
+        observability.observe_claim(0, false);
+        assert_eq!(observability.last_progress_unix(), 0);
+        assert!(!observability.worker_readiness(true, true));
+
+        observability.observe_claim(0, true);
+        assert!(observability.last_progress_unix() > 0);
+        assert!(observability.worker_readiness(true, true));
+    }
+
+    #[test]
     fn failed_claim_does_not_refresh_progress() {
         let observability = WorkerObservability::default();
         observability.observe_claim(0, false);
