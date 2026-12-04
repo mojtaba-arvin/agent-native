@@ -1,8 +1,8 @@
 "use strict";
 
-async function resolveResearchIssue({ github, owner, repo, issueNumber }) {
+async function resolveIssueReference({ github, owner, repo, issueNumber, referenceKind }) {
   if (!Number.isSafeInteger(issueNumber) || issueNumber < 1) {
-    throw new Error("Research issue number must be a positive integer.");
+    throw new Error(`${referenceKind} issue number must be a positive integer.`);
   }
 
   let issue;
@@ -15,10 +15,10 @@ async function resolveResearchIssue({ github, owner, repo, issueNumber }) {
     issue = response.data;
   } catch (error) {
     if (error.status === 404) {
-      throw new Error(`Research issue #${issueNumber} was not found in ${owner}/${repo}.`);
+      throw new Error(`${referenceKind} issue #${issueNumber} was not found in ${owner}/${repo}.`);
     }
     throw new Error(
-      `Could not resolve research issue #${issueNumber} in ${owner}/${repo}: ${error.message}`
+      `Could not resolve ${referenceKind.toLowerCase()} issue #${issueNumber} in ${owner}/${repo}: ${error.message}`
     );
   }
 
@@ -31,7 +31,7 @@ async function resolveResearchIssue({ github, owner, repo, issueNumber }) {
       pull_number: issueNumber
     });
     throw new Error(
-      `Research reference #${issueNumber} resolves to a pull request in ${owner}/${repo}, not an issue.`
+      `${referenceKind} reference #${issueNumber} resolves to a pull request in ${owner}/${repo}, not an issue.`
     );
   } catch (error) {
     if (error.status === 404) {
@@ -41,4 +41,12 @@ async function resolveResearchIssue({ github, owner, repo, issueNumber }) {
   }
 }
 
-module.exports = { resolveResearchIssue };
+async function resolveResearchIssue(args) {
+  return resolveIssueReference({ ...args, referenceKind: "Research" });
+}
+
+async function resolveProcessIssue(args) {
+  return resolveIssueReference({ ...args, referenceKind: "Process" });
+}
+
+module.exports = { resolveResearchIssue, resolveProcessIssue };
