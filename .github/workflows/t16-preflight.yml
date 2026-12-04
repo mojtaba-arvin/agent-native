@@ -138,8 +138,14 @@ jobs:
       - name: Test Go product server against PostgreSQL
         run: go test ./...
         working-directory: experiments/e002/go
-      - name: Install OpenSSL development library for Rust HMAC verifier
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev
+      - name: Ensure OpenSSL development library for Rust HMAC verifier
+        run: |
+          if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists openssl; then
+            echo "OpenSSL development files are already available."
+          else
+            sudo apt-get update
+            sudo apt-get install -y libssl-dev pkg-config
+          fi
       - uses: dtolnay/rust-toolchain@1.100.0
       - name: Cache Rust candidate build
         uses: Swatinem/rust-cache@v2
