@@ -155,6 +155,7 @@ func main() {
 		defer product.pool.close()
 	}
 	var v01 *v01Service
+	var workerDone chan error
 	if os.Getenv("AGENT_NATIVE_TOKEN_HMAC_KEY_HEX") != "" && os.Getenv("AGENT_NATIVE_E002_POSTGRES_DSN") != "" {
 		v01, err = newV01ServiceFromEnv()
 		if err != nil {
@@ -168,18 +169,21 @@ func main() {
 			if supervisorErr != nil {
 				log.Fatal(supervisorErr)
 			}
+			workerDone = make(chan error, 1)
 			go func() {
-				if runErr := supervisor.run(ctx); runErr != nil && ctx.Err() == nil {
-					log.Printf("v0.1 Go job supervisor stopped: %v", runErr)
-				}
+				workerDone <- supervisor.run(ctx)
 			}()
 		} else {
 			log.Printf("v0.1 Go job supervisor disabled: worker bearer token is not configured")
 		}
 	}
 
+	bindAddress := os.Getenv("AGENT_NATIVE_BIND_ADDR")
+	if bindAddress == "" {
+		bindAddress = "127.0.0.1:8080"
+	}
 	server := &http.Server{
-		Addr:              "127.0.0.1:8080",
+		Addr:              bindAddress,
 		Handler:           handler,
 		ReadHeaderTimeout: 2 * time.Second,
 		IdleTimeout:       30 * time.Second,
@@ -187,16 +191,34 @@ func main() {
 	serverErrors := make(chan error, 1)
 	go func() { serverErrors <- server.ListenAndServe() }()
 
-	select {
-	case serveErr := <-serverErrors:
-		if serveErr != nil && serveErr != http.ErrServerClosed {
-			log.Fatal(serveErr)
-		}
-	case <-ctx.Done():
+	shutdown := func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := server.Shutdown(shutdownCtx); err != nil {
 			log.Printf("HTTP graceful shutdown failed: %v", err)
 		}
+		if workerDone != nil {
+			select {
+			case runErr := <-workerDone:
+				if runErr != nil {
+					log.Printf("v0.1 Go worker shutdown reported an error: %v", runErr)
+				}
+			case <-shutdownCtx.Done():
+				// Process exit is bounded; unresolved jobs remain non-terminal
+				// and become reclaimable after their durable lease expires.
+				log.Printf("v0.1 Go worker drain timed out; unresolved jobs remain reclaimable")
+			}
+		}
+	}
+
+	select {
+	case serveErr := <-serverErrors:
+		if serveErr != nil && serveErr != http.ErrServerClosed {
+			stop()
+			shutdown()
+			log.Fatal(serveErr)
+		}
+	case <-ctx.Done():
+		shutdown()
 	}
 }
