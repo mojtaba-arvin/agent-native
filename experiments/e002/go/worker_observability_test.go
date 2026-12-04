@@ -42,7 +42,7 @@ func TestWorkerObservabilityMetricsMatchFixedContractNames(t *testing.T) {
 	observability.observeExecution(250*time.Millisecond, true)
 	observability.observeExecution(2*time.Second, false)
 	observability.cancellationConfirmed.Add(1)
-	observability.cancellationDeferred.Add(1)
+	observability.deferCancellation("cancelled")
 	metrics := observability.prometheus(true, true, true, 1, 0.5)
 
 	for _, name := range []string{
@@ -73,6 +73,9 @@ func TestWorkerObservabilityMetricsMatchFixedContractNames(t *testing.T) {
 		if strings.Contains(metrics, prohibited) {
 			t.Errorf("metrics output contains prohibited label %q", prohibited)
 		}
+	}
+	if strings.Contains(metrics, `outcome="confirmed"`) {
+		t.Fatal("metrics output contains an outcome outside the shared contract")
 	}
 	if !strings.Contains(metrics, `runtime_candidate="go"`) || !strings.Contains(metrics, `service="agent-native"`) {
 		t.Fatal("metrics output is missing fixed service/runtime labels")
