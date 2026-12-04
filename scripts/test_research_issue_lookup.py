@@ -163,7 +163,12 @@ class ResearchIssueLookupTests(unittest.TestCase):
         self.assertIn("base', 'scripts', 'research_issue_lookup.js", source)
         self.assertIn("resolveResearchIssue({", source)
         self.assertIn("resolveProcessIssue({", source)
-        self.assertNotIn("if (issue.pull_request)", source)
+        code_branch = source.index("} else if (taskType === 'code') {")
+        process_branch = source.index("} else if (taskType === 'process') {")
+        pull_request_guard = source.index("if (issue.pull_request)")
+        self.assertEqual(source.count("if (issue.pull_request)"), 1)
+        self.assertGreater(pull_request_guard, code_branch)
+        self.assertLess(pull_request_guard, process_branch)
 
 
 if __name__ == "__main__":
