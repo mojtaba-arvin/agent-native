@@ -2317,7 +2317,9 @@ impl V01PostgresStore {
     }
 
     pub async fn oldest_eligible_job_age_seconds(&self, tenant_id: &str) -> StorageResult<f64> {
-        self.next_adapter().oldest_eligible_job_age_seconds(tenant_id).await
+        self.next_adapter()
+            .oldest_eligible_job_age_seconds(tenant_id)
+            .await
     }
 
     pub async fn claim_jobs(
