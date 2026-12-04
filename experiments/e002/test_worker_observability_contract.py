@@ -109,7 +109,7 @@ class WorkerObservabilityContractTests(unittest.TestCase):
         self.assertIn("durationBucketSeconds", go_source)
         self.assertIn("[0.1, 0.5, 1.0, 5.0, 30.0]", rust_source)
         self.assertIn('runtime_candidate="go"', go_source)
-        self.assertIn('runtime_candidate="rust"', rust_source)
+        self.assertIn('runtime_candidate=\\"rust\\"', rust_source)
 
     def test_privacy_boundary_excludes_identifiers_and_secrets_from_logs(self):
         excluded = set(self.contract["privacy"]["ordinary_logs_must_exclude"])
