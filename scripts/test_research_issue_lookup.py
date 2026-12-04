@@ -205,8 +205,8 @@ class ResearchIssueLookupTests(unittest.TestCase):
         self.assertIn("resolveProcessIssue({", source)
         self.assertIn("resolveCodeIssue({", source)
         self.assertNotIn("issue.pull_request", source)
-        self.assertIn(r"has_scope: /^## Scope\\s*$/m.test(issueBody)", source)
-        self.assertIn(r"has_acceptance: /^## Acceptance\\s*$/m.test(issueBody)", source)
+        self.assertIn(r"has_scope: /^## Scope\s*$/m.test(issueBody)", source)
+        self.assertIn(r"has_acceptance: /^## Acceptance\s*$/m.test(issueBody)", source)
 
 
 if __name__ == "__main__":
