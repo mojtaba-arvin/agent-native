@@ -222,6 +222,7 @@ func (supervisor *goJobExecutionSupervisor) startClaimedJob(ctx context.Context,
 				supervisor.unregisterIfNoPendingCancellation(execution)
 				return
 			}
+			supervisor.observability.markProgress()
 			if page.Finished {
 				// Successful terminal completion has no stop acknowledgement;
 				// release this exact generation immediately.
@@ -288,12 +289,12 @@ func (supervisor *goJobExecutionSupervisor) processStopCommands(ctx context.Cont
 			continue
 		}
 		if !current {
-			supervisor.observability.cancellationDeferred.Add(1)
+			supervisor.observability.deferCancellation("cancelled")
 			continue
 		}
 		execution := supervisor.resolve(command.TenantID, command.JobID, executionGeneration)
 		if execution == nil || !execution.requestStop(ctx, command.CancellationGeneration) {
-			supervisor.observability.cancellationDeferred.Add(1)
+			supervisor.observability.deferCancellation("database")
 			// An absent or stale handle is not proof of termination. Leave the
 			// command leased only until expiry so another worker can retry.
 			continue
@@ -315,8 +316,16 @@ func (supervisor *goJobExecutionSupervisor) processStopCommands(ctx context.Cont
 			}
 		}
 		renewTicker.Stop()
-		if !terminated || !leaseValid || ctx.Err() != nil {
-			supervisor.observability.cancellationDeferred.Add(1)
+		if !terminated {
+			supervisor.observability.deferCancellation("timeout")
+			continue
+		}
+		if !leaseValid {
+			supervisor.observability.deferCancellation("lease_lost")
+			continue
+		}
+		if ctx.Err() != nil {
+			supervisor.observability.deferCancellation("timeout")
 			continue
 		}
 		ackID, idErr := newV01RequestID()
