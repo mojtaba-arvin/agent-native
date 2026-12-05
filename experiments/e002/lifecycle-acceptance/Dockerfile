@@ -11,7 +11,8 @@ RUN mkdir -p /out && go test -c -o /out/e002-go.test .
 FROM ${RUST_IMAGE} AS rust-build
 RUN apt-get update && apt-get install -y --no-install-recommends libssl-dev pkg-config && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
-COPY experiments/e002/rust/ ./
+COPY experiments/e002/ ./
+WORKDIR /src/rust
 RUN cargo test --locked --no-run
 RUN mkdir -p /out/rust-tests \
     && find target/debug/deps -maxdepth 1 -type f -executable -name 'agent_native_e002_rust-*' -exec cp {} /out/rust-tests/ \; \
