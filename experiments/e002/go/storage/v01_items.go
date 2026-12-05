@@ -102,9 +102,11 @@ func (adapter *PostgresAdapter) CreateItemIdempotent(ctx context.Context, reques
 			}
 			if previousHash == requestHash {
 				event.Decision, event.ReasonCode, event.Outcome = "allow", "IDEMPOTENCY_REPLAY", body
+				setV01AdmissionOutcome(&event, "replayed", "not_executed", http.StatusCreated)
 			} else {
 				event.Decision, event.ReasonCode = "deny", "IDEMPOTENCY_PAYLOAD_CONFLICT"
 				event.Outcome = map[string]any{"error": "idempotency_payload_conflict"}
+				setV01AdmissionOutcome(&event, "rejected_idempotency_conflict", "not_executed", http.StatusConflict)
 			}
 			sequence, auditErr := insertAuditTx(ctx, tx, adapter, event)
 			if auditErr != nil {
@@ -128,6 +130,7 @@ func (adapter *PostgresAdapter) CreateItemIdempotent(ctx context.Context, reques
 			event.Decision = "deny"
 			event.ReasonCode = "IDEMPOTENCY_PAYLOAD_CONFLICT"
 			event.Outcome = map[string]any{"error": "idempotency_payload_conflict"}
+			setV01AdmissionOutcome(&event, "rejected_idempotency_conflict", "not_executed", http.StatusConflict)
 			sequence, auditErr := insertAuditTx(ctx, tx, adapter, event)
 			if auditErr != nil {
 				return nil, 0, auditErr
@@ -141,6 +144,9 @@ func (adapter *PostgresAdapter) CreateItemIdempotent(ctx context.Context, reques
 			event.Decision = "deny"
 			event.ReasonCode = "IDEMPOTENCY_REPLAY"
 			event.Outcome = map[string]any{"error": "stored_conflict"}
+			event.ValidationResult = "fail"
+			event.ValidationErrorCode = "ITEM_NAME_CONFLICT"
+			setV01AdmissionOutcome(&event, "rejected_validation", "not_executed", http.StatusConflict)
 			sequence, auditErr := insertAuditTx(ctx, tx, adapter, event)
 			if auditErr != nil {
 				return nil, 0, auditErr
@@ -164,6 +170,7 @@ func (adapter *PostgresAdapter) CreateItemIdempotent(ctx context.Context, reques
 		event.Decision = "allow"
 		event.ReasonCode = "IDEMPOTENCY_REPLAY"
 		event.Outcome = stored.Body
+		setV01AdmissionOutcome(&event, "replayed", "not_executed", http.StatusCreated)
 		sequence, auditErr := insertAuditTx(ctx, tx, adapter, event)
 		if auditErr != nil {
 			return nil, 0, auditErr
@@ -191,6 +198,9 @@ func (adapter *PostgresAdapter) CreateItemIdempotent(ctx context.Context, reques
 		event.Decision = "deny"
 		event.ReasonCode = "ITEM_NAME_CONFLICT"
 		event.Outcome = conflictBody
+		event.ValidationResult = "fail"
+		event.ValidationErrorCode = "ITEM_NAME_CONFLICT"
+		setV01AdmissionOutcome(&event, "rejected_validation", "not_executed", http.StatusConflict)
 		sequence, auditErr := insertAuditTx(ctx, tx, adapter, event)
 		if auditErr != nil {
 			return nil, 0, auditErr
@@ -223,6 +233,7 @@ func (adapter *PostgresAdapter) CreateItemIdempotent(ctx context.Context, reques
 	event.Decision = "allow"
 	event.ReasonCode = "AUTHORIZED"
 	event.Outcome = outcome
+	setV01AdmissionOutcome(&event, "admitted", "completed", http.StatusCreated)
 	sequence, err := insertAuditTx(ctx, tx, adapter, event)
 	if err != nil {
 		return nil, 0, err

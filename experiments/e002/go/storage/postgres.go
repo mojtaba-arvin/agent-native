@@ -204,6 +204,24 @@ func (adapter *PostgresAdapter) initialize(ctx context.Context) error {
 			created_at BIGINT NOT NULL
 		)`, adapter.table("e002_audit")),
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
+			sequence BIGSERIAL PRIMARY KEY,
+			schema_version SMALLINT NOT NULL DEFAULT 1 CHECK (schema_version = 1),
+			request_id UUID NOT NULL UNIQUE,
+			principal_id TEXT NULL,
+			tenant_id TEXT NULL,
+			route TEXT NULL,
+			method TEXT NULL,
+			authz_decision TEXT NOT NULL CHECK (authz_decision IN ('allow','deny','error','not_evaluated')),
+			authz_reason_code TEXT NULL,
+			validation_result TEXT NOT NULL CHECK (validation_result IN ('pass','fail','skipped')),
+			validation_error_code TEXT NULL,
+			admission_outcome TEXT NOT NULL CHECK (admission_outcome IN ('admitted','replayed','rejected_parse','rejected_principal','rejected_authz','rejected_validation','rejected_idempotency_conflict')),
+			execution_outcome TEXT NOT NULL CHECK (execution_outcome IN ('not_executed','completed','failed')),
+			execution_error_code TEXT NULL,
+			http_status INTEGER NOT NULL CHECK (http_status BETWEEN 100 AND 599),
+			audit_written_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+		)`, adapter.table("e002_v01_audit")),
+		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			consumer TEXT NOT NULL,
 			event_id UUID NOT NULL REFERENCES %s(event_id),
 			consumed_at BIGINT NOT NULL,
@@ -235,6 +253,18 @@ func (adapter *PostgresAdapter) initialize(ctx context.Context) error {
 		fmt.Sprintf(`CREATE TRIGGER e002_audit_no_truncate BEFORE TRUNCATE ON %s
 			FOR EACH STATEMENT EXECUTE FUNCTION %s()`,
 			adapter.table("e002_audit"), adapter.table("e002_reject_audit_mutation")),
+		fmt.Sprintf("DROP TRIGGER IF EXISTS e002_v01_audit_no_update ON %s", adapter.table("e002_v01_audit")),
+		fmt.Sprintf("DROP TRIGGER IF EXISTS e002_v01_audit_no_delete ON %s", adapter.table("e002_v01_audit")),
+		fmt.Sprintf("DROP TRIGGER IF EXISTS e002_v01_audit_no_truncate ON %s", adapter.table("e002_v01_audit")),
+		fmt.Sprintf(`CREATE TRIGGER e002_v01_audit_no_update BEFORE UPDATE ON %s
+			FOR EACH ROW EXECUTE FUNCTION %s()`,
+			adapter.table("e002_v01_audit"), adapter.table("e002_reject_audit_mutation")),
+		fmt.Sprintf(`CREATE TRIGGER e002_v01_audit_no_delete BEFORE DELETE ON %s
+			FOR EACH ROW EXECUTE FUNCTION %s()`,
+			adapter.table("e002_v01_audit"), adapter.table("e002_reject_audit_mutation")),
+		fmt.Sprintf(`CREATE TRIGGER e002_v01_audit_no_truncate BEFORE TRUNCATE ON %s
+			FOR EACH STATEMENT EXECUTE FUNCTION %s()`,
+			adapter.table("e002_v01_audit"), adapter.table("e002_reject_audit_mutation")),
 	}
 	for _, statement := range statements {
 		if _, err := tx.ExecContext(ctx, statement); err != nil {
@@ -285,6 +315,12 @@ func setDurableCommit(ctx context.Context, tx *sql.Tx) error {
 }
 
 func (adapter *PostgresAdapter) insertAuditTx(ctx context.Context, tx *sql.Tx, event AuditEvent) (int64, error) {
+	if event.SchemaVersion == 1 {
+		return adapter.insertV01AuditTx(ctx, tx, event)
+	}
+	if event.SchemaVersion != 0 {
+		return 0, fmt.Errorf("%w: invalid_audit_schema_version", ErrInvalid)
+	}
 	if err := validateText(event.RequestID, "request_id"); err != nil {
 		return 0, err
 	}
@@ -324,6 +360,53 @@ func (adapter *PostgresAdapter) insertAuditTx(ctx context.Context, tx *sql.Tx, e
 		event.Decision, event.ReasonCode, outcomeJSON, event.CreatedAt,
 	).Scan(&sequence)
 	return sequence, err
+}
+
+func (adapter *PostgresAdapter) insertV01AuditTx(ctx context.Context, tx *sql.Tx, event AuditEvent) (int64, error) {
+	invalid := func(reason string) (int64, error) {
+		return 0, fmt.Errorf("%w: %s", ErrAuditUnavailable, reason)
+	}
+	if !uuidPattern.MatchString(event.RequestID) {
+		return invalid("invalid_request_id")
+	}
+	if event.Route == "" || event.Method == "" {
+		return invalid("missing_route_or_method")
+	}
+	if event.AuthzDecision != "allow" && event.AuthzDecision != "deny" &&
+		event.AuthzDecision != "error" && event.AuthzDecision != "not_evaluated" {
+		return invalid("invalid_authz_decision")
+	}
+	if event.ValidationResult != "pass" && event.ValidationResult != "fail" && event.ValidationResult != "skipped" {
+		return invalid("invalid_validation_result")
+	}
+	switch event.AdmissionOutcome {
+	case "admitted", "replayed", "rejected_parse", "rejected_principal", "rejected_authz", "rejected_validation", "rejected_idempotency_conflict":
+	default:
+		return invalid("invalid_admission_outcome")
+	}
+	if event.ExecutionOutcome != "not_executed" && event.ExecutionOutcome != "completed" && event.ExecutionOutcome != "failed" {
+		return invalid("invalid_execution_outcome")
+	}
+	if event.HTTPStatus < 100 || event.HTTPStatus > 599 {
+		return invalid("invalid_http_status")
+	}
+	var sequence int64
+	err := tx.QueryRowContext(ctx, fmt.Sprintf(`INSERT INTO %s
+		(request_id, principal_id, tenant_id, route, method, authz_decision, authz_reason_code,
+		 validation_result, validation_error_code, admission_outcome, execution_outcome,
+		 execution_error_code, http_status)
+		VALUES ($1::uuid, NULLIF($2,''), NULLIF($3,''), $4, $5, $6, NULLIF($7,''),
+		        $8, NULLIF($9,''), $10, $11, NULLIF($12,''), $13)
+		RETURNING sequence`, adapter.table("e002_v01_audit")),
+		event.RequestID, event.PrincipalID, event.TenantID, event.Route, event.Method,
+		event.AuthzDecision, event.AuthzReasonCode, event.ValidationResult,
+		event.ValidationErrorCode, event.AdmissionOutcome, event.ExecutionOutcome,
+		event.ExecutionErrorCode, event.HTTPStatus,
+	).Scan(&sequence)
+	if err != nil {
+		return 0, fmt.Errorf("%w: %v", ErrAuditUnavailable, err)
+	}
+	return sequence, nil
 }
 
 func (adapter *PostgresAdapter) AppendAudit(ctx context.Context, event AuditEvent) (int64, error) {
@@ -429,14 +512,18 @@ func (adapter *PostgresAdapter) AdmitJob(ctx context.Context, request AdmissionR
 					return AdmissionResult{}, err
 				}
 				result := AdmissionResult{Outcome: legacyBody}
-				audit := AuditEvent{RequestID: request.AuditEvent.RequestID, TenantID: request.TenantID, OperationID: request.OperationID, CreatedAt: request.AuditEvent.CreatedAt}
+				audit := request.AuditEvent
+				audit.TenantID = request.TenantID
+				audit.OperationID = request.OperationID
 				if previousHash == requestHash {
 					result.Status = "replayed"
 					audit.Decision, audit.ReasonCode, audit.Outcome = "allow", "IDEMPOTENCY_REPLAY", legacyBody
+					setV01AdmissionOutcome(&audit, "replayed", "not_executed", 202)
 				} else {
 					result.Status = "conflict"
 					result.Outcome = map[string]any{"code": "IDEMPOTENCY_PAYLOAD_CONFLICT"}
 					audit.Decision, audit.ReasonCode, audit.Outcome = "deny", "IDEMPOTENCY_PAYLOAD_CONFLICT", result.Outcome
+					setV01AdmissionOutcome(&audit, "rejected_idempotency_conflict", "not_executed", 409)
 				}
 				if _, err := adapter.insertAuditTx(ctx, tx, audit); err != nil {
 					return AdmissionResult{}, err
@@ -451,10 +538,9 @@ func (adapter *PostgresAdapter) AdmitJob(ctx context.Context, request AdmissionR
 			}
 		} else {
 			result := AdmissionResult{}
-			audit := AuditEvent{
-				RequestID: request.AuditEvent.RequestID, TenantID: request.TenantID,
-				OperationID: request.OperationID, CreatedAt: request.AuditEvent.CreatedAt,
-			}
+			audit := request.AuditEvent
+			audit.TenantID = request.TenantID
+			audit.OperationID = request.OperationID
 			if stored.RequestHash == requestHash {
 				result.Status = "replayed"
 				result.Outcome = stored.Body
@@ -463,6 +549,7 @@ func (adapter *PostgresAdapter) AdmitJob(ctx context.Context, request AdmissionR
 				result.Status = "conflict"
 				result.Outcome = map[string]any{"code": "IDEMPOTENCY_PAYLOAD_CONFLICT"}
 				audit.Decision, audit.ReasonCode, audit.Outcome = "deny", "IDEMPOTENCY_PAYLOAD_CONFLICT", result.Outcome
+				setV01AdmissionOutcome(&audit, "rejected_idempotency_conflict", "not_executed", 409)
 			}
 			if _, err := adapter.insertAuditTx(ctx, tx, audit); err != nil {
 				return AdmissionResult{}, err
@@ -564,11 +651,13 @@ func (adapter *PostgresAdapter) AdmitJob(ctx context.Context, request AdmissionR
 			return AdmissionResult{}, err
 		}
 	}
-	admissionAudit := AuditEvent{
-		RequestID: request.AuditEvent.RequestID, TenantID: request.TenantID,
-		OperationID: request.OperationID, Decision: "allow", ReasonCode: "JOB_ADMITTED",
-		Outcome: outcome, CreatedAt: now,
-	}
+	admissionAudit := request.AuditEvent
+	admissionAudit.TenantID = request.TenantID
+	admissionAudit.OperationID = request.OperationID
+	admissionAudit.Decision = "allow"
+	admissionAudit.ReasonCode = "JOB_ADMITTED"
+	admissionAudit.Outcome = outcome
+	setV01AdmissionOutcome(&admissionAudit, "admitted", "not_executed", 202)
 	if _, err := adapter.insertAuditTx(ctx, tx, admissionAudit); err != nil {
 		return AdmissionResult{}, err
 	}
@@ -747,6 +836,20 @@ func (adapter *PostgresAdapter) insertResourceReadAuditTx(
 		event.Decision, event.ReasonCode = "deny", "TENANT_MISMATCH"
 	default:
 		event.Decision, event.ReasonCode = "deny", "RESOURCE_NOT_FOUND"
+	}
+	if event.SchemaVersion == 1 {
+		switch status {
+		case "found":
+			setV01AdmissionOutcome(&event, "admitted", "completed", 200)
+		case "tenant_mismatch":
+			event.AuthzDecision = "deny"
+			event.AuthzReasonCode = "TENANT_MISMATCH"
+			setV01AdmissionOutcome(&event, "rejected_authz", "not_executed", 403)
+		default:
+			event.AuthzDecision = "deny"
+			event.AuthzReasonCode = "RESOURCE_NOT_FOUND"
+			setV01AdmissionOutcome(&event, "rejected_authz", "not_executed", 404)
+		}
 	}
 	return adapter.insertAuditTx(ctx, tx, event)
 }
