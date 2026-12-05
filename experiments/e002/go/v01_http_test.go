@@ -165,3 +165,16 @@ func mustV01RequestID(t *testing.T) string {
 	}
 	return value
 }
+
+
+func TestValidateV01InputAcceptsDeterministicUUIDResourceIDs(t *testing.T) {
+	for _, template := range []string{"/items/{id}", "/jobs/{id}", "/jobs/{id}/cancel"} {
+		route := v01Route{template: template}
+		if got := validateV01Input(route, map[string]string{"id": "00000000-0000-0000-0000-000000000001"}, nil, ""); got != "" {
+			t.Fatalf("validateV01Input(%s) rejected deterministic UUID fixture: %s", template, got)
+		}
+	}
+	if validV01TraceID("00000000-0000-0000-0000-000000000001") {
+		t.Fatal("resource-ID compatibility must not weaken trace-ID validation")
+	}
+}
