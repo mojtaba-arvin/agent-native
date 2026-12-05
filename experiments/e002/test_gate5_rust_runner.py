@@ -43,6 +43,11 @@ class RustGate5RunnerTests(unittest.TestCase):
         self.assertIn(("items.read", "/items"), user_grants)
         self.assertNotIn(("jobs.stop", "/jobs"), user_grants)
 
+    def test_registered_gate_envelope_is_not_silently_changed(self):
+        self.assertEqual(gate5_rust.REQUEST_COUNT, 5000)
+        self.assertEqual(gate5_rust.CONCURRENCY, 32)
+        self.assertEqual(gate5_rust.SEED, "gate5-rust-attempt1-20261203")
+
     def test_schema_name_is_safe_for_identifier_quoting(self):
         self.assertTrue(gate5_rust.SCHEMA_RE.fullmatch("e002_gate5_rust"))
         self.assertFalse(gate5_rust.SCHEMA_RE.fullmatch("e002-gate5-rust"))
