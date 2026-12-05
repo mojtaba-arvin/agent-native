@@ -15,7 +15,7 @@ COPY experiments/e002/ ./
 WORKDIR /src/rust
 RUN cargo test --locked --no-run
 RUN mkdir -p /out/rust-tests \
-    && find target/debug -type -type f -executable -name 'agent_native_e002_rust-*' -exec cp {} /out/rust-tests/ \; \
+    && find target/debug -type f -executable -name 'agent_native_e002_rust-*' -exec cp {} /out/rust-tests/ \; \
     && test -n "$(find /out/rust-tests -maxdepth 1 -type f -executable -print -quit)"
 
 FROM ${DOCKER_IMAGE} AS docker-cli
