@@ -35,7 +35,7 @@ def log(message: str) -> None:
 def redact_sensitive_text(value: str) -> str:
     safe = re.sub(r"(?i)(GH_TOKEN|AGENT_NATIVE_TOKEN_HMAC_KEY_HEX)=([^\s]+)", r"\1=[REDACTED]", value)
     safe = re.sub(r"(?i)(token|password|secret)=([^\s]+)", r"\1=[REDACTED]", safe)
-    return re.sub(r"postgres(?:ql)?://[^\\s]+", "postgresql://[REDACTED]", safe)
+    return re.sub(r"postgres(?:ql)?://[^\s]+", "postgresql://[REDACTED]", safe)
 
 
 def run(args: list[str], *, env: dict[str, str] | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
