@@ -4,10 +4,23 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from runner import select_rust_test_binary, validate_image_identity
+from runner import redact_sensitive_text, select_rust_test_binary, validate_image_identity
 
 
 class ImageIdentityTests(unittest.TestCase):
+    def test_redacts_tokens_hmac_keys_and_database_urls(self) -> None:
+        raw = (
+            "GH_TOKEN=ghp_supersecret "
+            "AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=abcdef012345 "
+            "postgresql://postgres:dbpassword@127.0.0.1:5432/agent_native"
+        )
+        safe = redact_sensitive_text(raw)
+        self.assertNotIn("ghp_supersecret", safe)
+        self.assertNotIn("abcdef012345", safe)
+        self.assertNotIn("dbpassword", safe)
+        self.assertIn("GH_TOKEN=[REDACTED]", safe)
+        self.assertIn("AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=[REDACTED]", safe)
+
     def test_selects_largest_rust_test_harness_once(self) -> None:
         small = Path("small")
         large = Path("large")
