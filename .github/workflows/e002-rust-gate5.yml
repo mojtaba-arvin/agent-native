@@ -21,6 +21,10 @@ on:
       - "experiments/e002/v01_workload.py"
       - "experiments/e002/v01-rust-go-control-plane.json"
       - "experiments/e002/rust/**"
+      - ".github/workflows/e002-rust-gate7.yml"
+      - "experiments/e002/gate7_acceptance.py"
+      - "experiments/e002/test_gate7_rust_acceptance.py"
+      - "research/e002-rust-gate7-acceptance.md"
 
 concurrency:
   group: e002-rust-gate5-${{ github.event.pull_request.number || github.ref }}
