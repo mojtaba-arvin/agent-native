@@ -16,19 +16,41 @@ import (
 const CanonicalizationVersion = "json-sort-keys-compact-utf8-v1"
 
 var (
-	ErrInvalid  = errors.New("storage_invalid_input")
-	ErrConflict = errors.New("storage_conflict")
+	ErrInvalid          = errors.New("storage_invalid_input")
+	ErrConflict         = errors.New("storage_conflict")
+	ErrAuditUnavailable = errors.New("storage_audit_unavailable")
 )
 
 type AuditEvent struct {
-	EventID     string         `json:"event_id,omitempty"`
-	RequestID   string         `json:"request_id"`
-	TenantID    string         `json:"tenant_id"`
-	OperationID string         `json:"operation_id"`
-	Decision    string         `json:"decision"`
-	ReasonCode  string         `json:"reason_code"`
-	Outcome     map[string]any `json:"outcome"`
-	CreatedAt   int64          `json:"created_at"`
+	EventID             string         `json:"event_id,omitempty"`
+	RequestID           string         `json:"request_id"`
+	TenantID            string         `json:"tenant_id"`
+	OperationID         string         `json:"operation_id"`
+	Decision            string         `json:"decision"`
+	ReasonCode          string         `json:"reason_code"`
+	Outcome             map[string]any `json:"outcome"`
+	CreatedAt           int64          `json:"created_at"`
+	SchemaVersion       int            `json:"schema_version,omitempty"`
+	PrincipalID         string         `json:"principal_id,omitempty"`
+	Route               string         `json:"route,omitempty"`
+	Method              string         `json:"method,omitempty"`
+	AuthzDecision       string         `json:"authz_decision,omitempty"`
+	AuthzReasonCode     string         `json:"authz_reason_code,omitempty"`
+	ValidationResult    string         `json:"validation_result,omitempty"`
+	ValidationErrorCode string         `json:"validation_error_code,omitempty"`
+	AdmissionOutcome    string         `json:"admission_outcome,omitempty"`
+	ExecutionOutcome    string         `json:"execution_outcome,omitempty"`
+	ExecutionErrorCode  string         `json:"execution_error_code,omitempty"`
+	HTTPStatus          int            `json:"http_status,omitempty"`
+}
+
+func setV01AdmissionOutcome(event *AuditEvent, admissionOutcome, executionOutcome string, status int) {
+	if event == nil || event.SchemaVersion != 1 {
+		return
+	}
+	event.AdmissionOutcome = admissionOutcome
+	event.ExecutionOutcome = executionOutcome
+	event.HTTPStatus = status
 }
 
 type AdmissionRequest struct {

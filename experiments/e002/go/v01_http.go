@@ -181,12 +181,8 @@ func readV01Body(r *http.Request) (map[string]any, string) {
 	return value, ""
 }
 
-func (s *v01Service) audit(ctx context.Context, requestID, tenantID, operationID, decision, reason string, outcome map[string]any) error {
-	_, err := s.store.AppendAudit(ctx, storage.AuditEvent{
-		RequestID: requestID, TenantID: tenantID, OperationID: operationID,
-		Decision: decision, ReasonCode: reason, Outcome: outcome,
-		CreatedAt: time.Now().UnixMilli(),
-	})
+func (s *v01Service) audit(ctx context.Context, event storage.AuditEvent) error {
+	_, err := s.store.AppendAudit(ctx, event)
 	return err
 }
 
@@ -208,11 +204,50 @@ func writeV01Response(w http.ResponseWriter, status int, requestID string, trace
 	_ = json.NewEncoder(w).Encode(body)
 }
 
-func (s *v01Service) finish(w http.ResponseWriter, r *http.Request, requestID string, traceID *string, route v01Route, tenantID string, decision, reason string, status int, code string, data map[string]any, outcome map[string]any) {
+func (s *v01Service) finish(w http.ResponseWriter, r *http.Request, requestID string, traceID *string, route v01Route, tenantID, principalID string, decision, reason string, status int, code string, data map[string]any, outcome map[string]any) {
 	if outcome == nil {
 		outcome = map[string]any{"http_status": status}
 	}
-	if err := s.audit(r.Context(), requestID, tenantID, route.operationID, decision, reason, outcome); err != nil {
+	authzDecision := decision
+	if reason == "PARSE_REJECTED" || reason == "UNAUTHENTICATED" {
+		authzDecision = "not_evaluated"
+	}
+	if strings.Contains(reason, "UNAVAILABLE") {
+		authzDecision = "error"
+	}
+	validationResult := "skipped"
+	validationErrorCode := ""
+	if decision == "allow" && status == http.StatusBadRequest {
+		validationResult = "fail"
+		validationErrorCode = code
+	} else if decision == "allow" {
+		validationResult = "pass"
+	}
+	admissionOutcome := "admitted"
+	executionOutcome := "completed"
+	switch {
+	case reason == "PARSE_REJECTED":
+		admissionOutcome = "rejected_parse"
+		executionOutcome = "not_executed"
+	case status == http.StatusUnauthorized:
+		admissionOutcome = "rejected_principal"
+		executionOutcome = "not_executed"
+	case authzDecision == "deny" || authzDecision == "error":
+		admissionOutcome = "rejected_authz"
+		executionOutcome = "not_executed"
+	case validationResult == "fail":
+		admissionOutcome = "rejected_validation"
+		executionOutcome = "not_executed"
+	}
+	event := storage.AuditEvent{
+		RequestID: requestID, TenantID: tenantID, OperationID: route.operationID,
+		Decision: decision, ReasonCode: reason, Outcome: outcome, CreatedAt: time.Now().UnixMilli(),
+		SchemaVersion: 1, PrincipalID: principalID, Route: route.template, Method: r.Method,
+		AuthzDecision: authzDecision, AuthzReasonCode: reason,
+		ValidationResult: validationResult, ValidationErrorCode: validationErrorCode,
+		AdmissionOutcome: admissionOutcome, ExecutionOutcome: executionOutcome, HTTPStatus: status,
+	}
+	if err := s.audit(r.Context(), event); err != nil {
 		writeV01Response(w, http.StatusInternalServerError, requestID, traceID, "AUDIT_UNAVAILABLE", nil)
 		return
 	}
@@ -287,7 +322,7 @@ func (s *v01Service) handle(w http.ResponseWriter, r *http.Request, route v01Rou
 	authorizationValues := r.Header.Values("Authorization")
 	idempotencyValues := r.Header.Values("Idempotency-Key")
 	if len(authorizationValues) > 1 || (route.idempotency != "" && len(idempotencyValues) > 1) || traceInvalid || r.URL.RawQuery != "" {
-		s.finish(w, r, requestID, traceID, route, "", "deny", "PARSE_REJECTED", http.StatusBadRequest, "INVALID_REQUEST", nil, map[string]any{"stage":"bounded_parse"})
+		s.finish(w, r, requestID, traceID, route, "", "", "deny", "PARSE_REJECTED", http.StatusBadRequest, "INVALID_REQUEST", nil, map[string]any{"stage":"bounded_parse"})
 		return
 	}
 	body, parseError := readV01Body(r)
@@ -296,7 +331,7 @@ func (s *v01Service) handle(w http.ResponseWriter, r *http.Request, route v01Rou
 		if parseError == "BODY_TOO_LARGE" {
 			status = http.StatusBadRequest
 		}
-		s.finish(w, r, requestID, traceID, route, "", "deny", "PARSE_REJECTED", status, parseError, nil, map[string]any{"stage":"bounded_parse"})
+		s.finish(w, r, requestID, traceID, route, "", "", "deny", "PARSE_REJECTED", status, parseError, nil, map[string]any{"stage":"bounded_parse"})
 		return
 	}
 	authorization := ""
@@ -304,16 +339,16 @@ func (s *v01Service) handle(w http.ResponseWriter, r *http.Request, route v01Rou
 		authorization = authorizationValues[0]
 	}
 	if authorization != "" && !strings.HasPrefix(authorization, "Bearer ") {
-		s.finish(w, r, requestID, traceID, route, "", "deny", "PARSE_REJECTED", http.StatusBadRequest, "INVALID_REQUEST", nil, map[string]any{"stage":"bounded_parse"})
+		s.finish(w, r, requestID, traceID, route, "", "", "deny", "PARSE_REJECTED", http.StatusBadRequest, "INVALID_REQUEST", nil, map[string]any{"stage":"bounded_parse"})
 		return
 	}
 	principal, authErr := verifyT16Bearer(authorization, s.signingKey, time.Now())
 	if authErr != nil {
-		s.finish(w, r, requestID, traceID, route, "", "deny", "UNAUTHENTICATED", http.StatusUnauthorized, "UNAUTHENTICATED", nil, map[string]any{"stage":"principal_resolution"})
+		s.finish(w, r, requestID, traceID, route, "", "", "deny", "UNAUTHENTICATED", http.StatusUnauthorized, "UNAUTHENTICATED", nil, map[string]any{"stage":"principal_resolution"})
 		return
 	}
 	if principal.principalID == "" || principal.tenantID == "" {
-		s.finish(w, r, requestID, traceID, route, "", "deny", "UNAUTHENTICATED", http.StatusUnauthorized, "UNAUTHENTICATED", nil, map[string]any{"stage":"principal_resolution"})
+		s.finish(w, r, requestID, traceID, route, "", "", "deny", "UNAUTHENTICATED", http.StatusUnauthorized, "UNAUTHENTICATED", nil, map[string]any{"stage":"principal_resolution"})
 		return
 	}
 	resource := route.template
@@ -322,20 +357,20 @@ func (s *v01Service) handle(w http.ResponseWriter, r *http.Request, route v01Rou
 	}
 	allowed, reason := authorizeT16(principal, route.capability, resource, time.Now())
 	if !allowed {
-		s.finish(w, r, requestID, traceID, route, principal.tenantID, "deny", reason, http.StatusForbidden, "FORBIDDEN", nil, map[string]any{"stage":"authorization","reason":reason})
+		s.finish(w, r, requestID, traceID, route, principal.tenantID, principal.principalID, "deny", reason, http.StatusForbidden, "FORBIDDEN", nil, map[string]any{"stage":"authorization","reason":reason})
 		return
 	}
 	if route.template == "/items/{id}" || route.template == "/items/by-name/{name}" || route.template == "/jobs/{id}" || route.template == "/jobs/{id}/cancel" {
 		ownership, ownerErr := s.store.AuthorizeV01Resource(r.Context(), principal.tenantID, route.template, route.path)
 		if ownerErr != nil {
-			s.finish(w, r, requestID, traceID, route, principal.tenantID, "deny", "RESOURCE_AUTHORIZATION_UNAVAILABLE", http.StatusServiceUnavailable, "AUTHORIZATION_UNAVAILABLE", nil, map[string]any{"stage":"resource_authorization"})
+			s.finish(w, r, requestID, traceID, route, principal.tenantID, principal.principalID, "deny", "RESOURCE_AUTHORIZATION_UNAVAILABLE", http.StatusServiceUnavailable, "AUTHORIZATION_UNAVAILABLE", nil, map[string]any{"stage":"resource_authorization"})
 			return
 		}
 		if ownership != "owned" {
 			if ownership == "tenant_mismatch" {
-				s.finish(w, r, requestID, traceID, route, principal.tenantID, "deny", "TENANT_MISMATCH", http.StatusForbidden, "TENANT_MISMATCH", nil, map[string]any{"stage":"resource_authorization"})
+				s.finish(w, r, requestID, traceID, route, principal.tenantID, principal.principalID, "deny", "TENANT_MISMATCH", http.StatusForbidden, "TENANT_MISMATCH", nil, map[string]any{"stage":"resource_authorization"})
 			} else {
-				s.finish(w, r, requestID, traceID, route, principal.tenantID, "deny", "RESOURCE_NOT_FOUND", http.StatusNotFound, "NOT_FOUND", nil, map[string]any{"stage":"resource_authorization"})
+				s.finish(w, r, requestID, traceID, route, principal.tenantID, principal.principalID, "deny", "RESOURCE_NOT_FOUND", http.StatusNotFound, "NOT_FOUND", nil, map[string]any{"stage":"resource_authorization"})
 			}
 			return
 		}
@@ -345,10 +380,16 @@ func (s *v01Service) handle(w http.ResponseWriter, r *http.Request, route v01Rou
 		key = idempotencyValues[0]
 	}
 	if validationError := validateV01Input(route, route.path, body, key); validationError != "" {
-		s.finish(w, r, requestID, traceID, route, principal.tenantID, "allow", validationError, http.StatusBadRequest, validationError, nil, map[string]any{"stage":"validation","error":validationError})
+		s.finish(w, r, requestID, traceID, route, principal.tenantID, principal.principalID, "allow", validationError, http.StatusBadRequest, validationError, nil, map[string]any{"stage":"validation","error":validationError})
 		return
 	}
-	event := storage.AuditEvent{RequestID:requestID,TenantID:principal.tenantID,OperationID:route.operationID,CreatedAt:time.Now().UnixMilli()}
+	event := storage.AuditEvent{
+		RequestID: requestID, TenantID: principal.tenantID, OperationID: route.operationID,
+		Decision: "allow", ReasonCode: "AUTHORIZED", CreatedAt: time.Now().UnixMilli(),
+		SchemaVersion: 1, PrincipalID: principal.principalID, Route: route.template, Method: r.Method,
+		AuthzDecision: "allow", AuthzReasonCode: "AUTHORIZED", ValidationResult: "pass",
+		AdmissionOutcome: "admitted", ExecutionOutcome: "completed", HTTPStatus: http.StatusOK,
+	}
 	switch route.template {
 	case "/items":
 		item, _, createErr := s.store.CreateItemIdempotent(r.Context(), storage.IdempotentItemCreateRequest{
@@ -356,6 +397,10 @@ func (s *v01Service) handle(w http.ResponseWriter, r *http.Request, route v01Rou
 		})
 		if errors.Is(createErr, storage.ErrConflict) {
 			writeV01Response(w,http.StatusConflict,requestID,traceID,"CONFLICT",nil)
+			return
+		}
+		if errors.Is(createErr, storage.ErrAuditUnavailable) {
+			writeV01Response(w, http.StatusInternalServerError, requestID, traceID, "AUDIT_UNAVAILABLE", nil)
 			return
 		}
 		if createErr != nil {
@@ -369,6 +414,10 @@ func (s *v01Service) handle(w http.ResponseWriter, r *http.Request, route v01Rou
 			TenantID:principal.tenantID,OperationID:"jobs.submit",IdempotencyKey:key,
 			Payload:payload,OutboxPayload:map[string]any{"topic":"jobs.submit","payload":payload},AuditEvent:event,
 		})
+		if errors.Is(submitErr, storage.ErrAuditUnavailable) {
+			writeV01Response(w, http.StatusInternalServerError, requestID, traceID, "AUDIT_UNAVAILABLE", nil)
+			return
+		}
 		if submitErr != nil {
 			writeV01Response(w,http.StatusServiceUnavailable,requestID,traceID,"SERVICE_UNAVAILABLE",nil)
 			return
@@ -382,13 +431,24 @@ func (s *v01Service) handle(w http.ResponseWriter, r *http.Request, route v01Rou
 		operation := body["operation_name"].(string)
 		revision := body["base_revision"].(string)
 		data := map[string]any{"valid":true,"will_mutate":false,"will_deploy":false,"operation":operation,"revision":revision}
-		if err := s.audit(r.Context(),requestID,principal.tenantID,route.operationID,"allow","AUTHORIZED",data); err != nil {
+		auditEvent := storage.AuditEvent{
+			RequestID: requestID, TenantID: principal.tenantID, OperationID: route.operationID,
+			Decision: "allow", ReasonCode: "AUTHORIZED", Outcome: data, CreatedAt: time.Now().UnixMilli(),
+			SchemaVersion: 1, PrincipalID: principal.principalID, Route: route.template, Method: r.Method,
+			AuthzDecision: "allow", AuthzReasonCode: "AUTHORIZED", ValidationResult: "pass",
+			AdmissionOutcome: "admitted", ExecutionOutcome: "completed", HTTPStatus: http.StatusOK,
+		}
+		if err := s.audit(r.Context(), auditEvent); err != nil {
 			writeV01Response(w,http.StatusInternalServerError,requestID,traceID,"AUDIT_UNAVAILABLE",nil)
 			return
 		}
 		writeV01Response(w,http.StatusOK,requestID,traceID,"",data)
 	case "/items/{id}":
 		result, readErr := s.store.ReadItemForTenant(r.Context(),principal.tenantID,route.path["id"],event)
+		if errors.Is(readErr, storage.ErrAuditUnavailable) {
+			writeV01Response(w, http.StatusInternalServerError, requestID, traceID, "AUDIT_UNAVAILABLE", nil)
+			return
+		}
 		if readErr != nil {
 			writeV01Response(w,http.StatusServiceUnavailable,requestID,traceID,"READ_MODEL_UNAVAILABLE",nil)
 			return
@@ -400,6 +460,10 @@ func (s *v01Service) handle(w http.ResponseWriter, r *http.Request, route v01Rou
 		writeV01Response(w,http.StatusOK,requestID,traceID,"",map[string]any{"id":result.Item.ItemID,"name":result.Item.Name})
 	case "/items/by-name/{name}":
 		result, readErr := s.store.ReadItemByNameForTenant(r.Context(),principal.tenantID,route.path["name"],event)
+		if errors.Is(readErr, storage.ErrAuditUnavailable) {
+			writeV01Response(w, http.StatusInternalServerError, requestID, traceID, "AUDIT_UNAVAILABLE", nil)
+			return
+		}
 		if readErr != nil {
 			writeV01Response(w,http.StatusServiceUnavailable,requestID,traceID,"READ_MODEL_UNAVAILABLE",nil)
 			return
@@ -415,6 +479,10 @@ func (s *v01Service) handle(w http.ResponseWriter, r *http.Request, route v01Rou
 		writeV01Response(w,http.StatusOK,requestID,traceID,"",map[string]any{"id":result.Item.ItemID,"name":result.Item.Name})
 	case "/jobs/{id}":
 		result, readErr := s.store.ReadJobForTenant(r.Context(),principal.tenantID,route.path["id"],event)
+		if errors.Is(readErr, storage.ErrAuditUnavailable) {
+			writeV01Response(w, http.StatusInternalServerError, requestID, traceID, "AUDIT_UNAVAILABLE", nil)
+			return
+		}
 		if readErr != nil {
 			writeV01Response(w,http.StatusServiceUnavailable,requestID,traceID,"READ_MODEL_UNAVAILABLE",nil)
 			return
@@ -432,6 +500,10 @@ func (s *v01Service) handle(w http.ResponseWriter, r *http.Request, route v01Rou
 		result, cancelErr := s.store.RequestCancellation(r.Context(),storage.CancellationRequest{
 			TenantID:principal.tenantID,JobID:route.path["id"],IdempotencyKey:"cancel-"+route.path["id"],AuditEvent:event,
 		})
+		if errors.Is(cancelErr, storage.ErrAuditUnavailable) {
+			writeV01Response(w, http.StatusInternalServerError, requestID, traceID, "AUDIT_UNAVAILABLE", nil)
+			return
+		}
 		if cancelErr != nil {
 			if errors.Is(cancelErr,storage.ErrConflict) {
 				writeV01Response(w,http.StatusConflict,requestID,traceID,"CONFLICT",nil)
