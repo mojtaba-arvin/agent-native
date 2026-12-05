@@ -254,6 +254,23 @@ def evaluate_code_issue(ctx: dict[str, Any], issue_number: int) -> list[str]:
     if ctx.get("paused"):
         violations.append("New code work is paused; code-issue PRs may not merge.")
     classes = {path: classify(path) for path in files}
+    # Experimental runtime source is product code for ordinary code-issue PRs.
+    # Keep this contextual override local to code issues so research/process
+    # issue path policies retain their existing classification.
+    for path in files:
+        name = path.rsplit("/", 1)[-1]
+        if (
+            path.startswith("experiments/e002/go/")
+            and name.endswith(".go")
+            and not name.endswith("_test.go")
+        ):
+            classes[path] = "product"
+        elif (
+            path.startswith("experiments/e002/rust/src/")
+            and name.endswith(".rs")
+            and not name.endswith("_test.rs")
+        ):
+            classes[path] = "product"
     for path, file_class in classes.items():
         if file_class in {"state", "acceptance", "ci"}:
             violations.append(f"{path} is outside the code-issue skip scope.")
