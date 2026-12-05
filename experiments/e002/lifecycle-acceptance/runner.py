@@ -158,7 +158,7 @@ def run_lifecycle_tests(run_id: str) -> None:
     for binary in rust_bins:
         listing = run([str(binary), "--list"], env=env).stdout or ""
         if "rust_supervisor_postgres_lifecycle:" in listing:
-            count = re.search(r"([0-9]+)\\s+tests?,", listing)
+            count = re.search(r"([0-9]+)\s+tests?,", listing)
             if not count:
                 raise RuntimeError("could not determine Rust test harness size")
             candidates.append((int(count.group(1)), binary))
