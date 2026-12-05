@@ -43,6 +43,24 @@ class RustGate5RunnerTests(unittest.TestCase):
         self.assertIn(("items.read", "/items"), user_grants)
         self.assertNotIn(("jobs.stop", "/jobs"), user_grants)
 
+    def test_item_and_job_identifiers_are_not_conflated(self):
+        self.assertEqual(
+            gate5_rust.response_ids("/items", {"id": "item-1"}),
+            (None, "item-1"),
+        )
+        self.assertEqual(
+            gate5_rust.response_ids("/items/0001", {"id": "item-1"}),
+            (None, "item-1"),
+        )
+        self.assertEqual(
+            gate5_rust.response_ids("/items/rebuild", {"id": "job-1"}),
+            ("job-1", None),
+        )
+        self.assertEqual(
+            gate5_rust.response_ids("/jobs/job-1", {"id": "job-1"}),
+            ("job-1", None),
+        )
+
     def test_registered_gate_envelope_is_not_silently_changed(self):
         self.assertEqual(gate5_rust.REQUEST_COUNT, 5000)
         self.assertEqual(gate5_rust.CONCURRENCY, 32)
