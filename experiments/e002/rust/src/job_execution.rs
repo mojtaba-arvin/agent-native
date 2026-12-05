@@ -807,7 +807,7 @@ mod postgres_supervisor_tests {
             &V01CapabilityAuthorizer,
             &V01RequestValidator,
             Arc::new(V01CommandHandler),
-            &store,
+            store.as_ref(),
         )
         .await;
         assert_eq!(replay_response.status, 202);
