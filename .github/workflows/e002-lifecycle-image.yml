@@ -99,6 +99,8 @@ jobs:
             command -v gh
             command -v docker
             test -f /opt/e002-lifecycle/source-sha
+            cd /opt/e002-lifecycle
+            python3 -m unittest -v test_runner
           '
 
   publish:
