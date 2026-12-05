@@ -1,0 +1,166 @@
+name: E-002 immutable lifecycle acceptance image
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/e002-lifecycle-image.yml"
+      - "experiments/e002/lifecycle-acceptance/**"
+      - "experiments/e002/rust/**"
+      - "experiments/e002/go/**"
+      - "experiments/e002/test_supervisor_lifecycle_parity.py"
+  push:
+    branches:
+      - research/reboot-core
+    paths:
+      - ".github/workflows/e002-lifecycle-image.yml"
+      - "experiments/e002/lifecycle-acceptance/**"
+      - "experiments/e002/rust/**"
+      - "experiments/e002/go/**"
+      - "experiments/e002/test_supervisor_lifecycle_parity.py"
+
+concurrency:
+  group: e002-lifecycle-image-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_NAME: ghcr.io/mojtaba-arvin/agent-native-e002-lifecycle
+
+jobs:
+  validate-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+      - name: Verify exact source checkout
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23.12"
+          cache: true
+          cache-dependency-path: experiments/e002/go/go.mod
+      - name: Test Go runtime
+        run: go test ./...
+        working-directory: experiments/e002/go
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: experiments/e002/rust
+          cache-on-failure: true
+      - name: Test Rust runtime
+        run: cargo test --locked
+        working-directory: experiments/e002/rust
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the final self-contained acceptance image
+        run: |
+          docker buildx build --load \
+            --build-arg SOURCE_SHA="$GITHUB_SHA" \
+            --build-arg BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --file experiments/e002/lifecycle-acceptance/Dockerfile \
+            --tag e002-lifecycle:ci .
+      - name: Execute the final image against its embedded PostgreSQL server
+        run: |
+          docker run --rm \
+            --env E002_CI_TEST=1 \
+            --env E002_SOURCE_SHA="$GITHUB_SHA" \
+            --env GITHUB_RUN_ID="$GITHUB_RUN_ID" \
+            e002-lifecycle:ci
+      - name: Verify image contains all preinstalled acceptance tools
+        run: |
+          docker run --rm --entrypoint /bin/sh e002-lifecycle:ci -c '
+            set -eu
+            test -x /usr/local/bin/e002-lifecycle-runner.py
+            test -x /opt/e002-lifecycle/e002-go.test
+            test -n "$(find /opt/e002-lifecycle/rust-tests -maxdepth 1 -type f -executable -print -quit)"
+            command -v python3
+            command -v psql
+            command -v gh
+            command -v docker
+            test -f /opt/e002-lifecycle/source-sha
+          '
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/research/reboot-core'
+    needs: validate-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+      - name: Verify exact source checkout
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: docker/setup-buildx-action@v4
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Set build timestamp
+        id: timestamp
+        run: echo "value=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+      - name: Build and publish source-SHA image
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: experiments/e002/lifecycle-acceptance/Dockerfile
+          push: true
+          pull: true
+          tags: |
+            ${{ env.IMAGE_NAME }}:${{ github.sha }}
+          build-args: |
+            SOURCE_SHA=${{ github.sha }}
+            BUILD_TIME=${{ steps.timestamp.outputs.value }}
+          sbom: true
+          provenance: mode=max
+      - name: Generate GitHub artifact provenance attestation
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+      - name: Write immutable image lock
+        env:
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          python - <<'PY' > image-lock.json
+          import json, os
+          digest = os.environ["IMAGE_DIGEST"]
+          if not digest.startswith("sha256:") or len(digest) != 71:
+              raise SystemExit("Buildx did not return a valid sha256 digest")
+          image = os.environ["IMAGE_NAME"]
+          sha = os.environ["GITHUB_SHA"]
+          print(json.dumps({
+            "schema_version": 1,
+            "source_url": "https://github.com/mojtaba-arvin/agent-native",
+            "source_sha": sha,
+            "image_name": image,
+            "image_tag": sha,
+            "image_digest": digest,
+            "image_ref": image + "@" + digest,
+            "build_run_url": os.environ["GITHUB_SERVER_URL"] + "/" + os.environ["GITHUB_REPOSITORY"] + "/actions/runs/" + os.environ["GITHUB_RUN_ID"]
+          }, indent=2, sort_keys=True))
+          PY
+          cat image-lock.json
+      - name: Publish image lock as a source-pinned release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="e002-lifecycle-image-$GITHUB_SHA"
+          gh release create "$tag" image-lock.json \
+            --target "$GITHUB_SHA" \
+            --title "E-002 lifecycle image $GITHUB_SHA" \
+            --notes "Immutable E-002 lifecycle acceptance image. Source SHA: $GITHUB_SHA. Image digest and build provenance are recorded in image-lock.json."
