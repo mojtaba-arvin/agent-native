@@ -232,6 +232,13 @@ def wait_ready(process: subprocess.Popen, log_path: Path, timeout_seconds: int =
     raise TimeoutError(f"candidate_health_timeout:{last_error};log={log_path}")
 
 
+def response_ids(path: str, data: dict[str, Any]) -> tuple[str | None, str | None]:
+    """Separate item resource IDs from durable job IDs in route responses."""
+    if path == "/items/rebuild" or path.startswith("/jobs/"):
+        return data.get("job_id") or data.get("id"), data.get("item_id")
+    return data.get("job_id"), data.get("item_id") or data.get("id")
+
+
 def observe_request(
     *,
     dsn: str,
@@ -283,6 +290,7 @@ def observe_request(
     if record and path.startswith("/items/") and path != "/items/rebuild" and record.get("route") == path:
         violations.append("audit_route_must_be_canonical_template")
     data = parsed.get("data") if isinstance(parsed.get("data"), dict) else {}
+    job_id, resource_id = response_ids(path, data)
     return {
         "sequence": sequence,
         "request_class": request_class,
@@ -301,8 +309,8 @@ def observe_request(
         "audit_record": record,
         "response_sha256": sha256_bytes(raw),
         "latency_ms": round(latency_ms, 3),
-        "job_id": data.get("id") or data.get("job_id"),
-        "resource_id": data.get("id") or data.get("item_id"),
+        "job_id": job_id,
+        "resource_id": resource_id,
         "plan_valid": data.get("valid"),
         "violations": violations,
         "passed": not violations,
