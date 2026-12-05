@@ -32,19 +32,22 @@ def log(message: str) -> None:
     print("[%s] %s" % (dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), message), flush=True)
 
 
+def redact_sensitive_text(value: str) -> str:
+    safe = re.sub(r"(?i)(GH_TOKEN|AGENT_NATIVE_TOKEN_HMAC_KEY_HEX)=([^\\s]+)", r"\\1=[REDACTED]", value)
+    safe = re.sub(r"(?i)(token|password|secret)=([^\\s]+)", r"\\1=[REDACTED]", safe)
+    return re.sub(r"postgres(?:ql)?://[^\\s]+", "postgresql://[REDACTED]", safe)
+
+
 def run(args: list[str], *, env: dict[str, str] | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
-    shown = [re.sub(r"(?i)(token|password|secret)=.*", r"\1=[REDACTED]", item) for item in args]
+    shown = [redact_sensitive_text(item) for item in args]
     log("EXEC: " + " ".join(shown))
     result = subprocess.run(args, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if result.stdout:
-        safe = re.sub(r"(?i)(GH_TOKEN|AGENT_NATIVE_TOKEN_HMAC_KEY_HEX)=([^\s]+)", r"\1=[REDACTED]", result.stdout)
-        safe = re.sub(r"postgres(?:ql)?://[^\s]+", "postgresql://[REDACTED]", safe)
-        print(safe, end="", flush=True)
+        print(redact_sensitive_text(result.stdout), end="", flush=True)
     log("EXIT: %d" % result.returncode)
     if check and result.returncode:
         raise RuntimeError("command failed: " + args[0])
     return result
-
 
 def github_api(method: str, path: str, payload: dict | None = None, data: bytes | None = None) -> dict:
     if not TOKEN:
