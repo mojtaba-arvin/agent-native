@@ -50,6 +50,13 @@ def require(condition: bool, message: str) -> None:
         raise ValueError(message)
 
 
+def verify_source_sha(manifest: dict[str, Any], source_sha: str, gate: str) -> None:
+    require(
+        manifest.get("source_sha") == source_sha,
+        f"{gate} source SHA differs from Gate 7 head",
+    )
+
+
 def verify_gate5(directory: Path, source_sha: str, run_id: str) -> dict[str, Any]:
     manifest_path = directory / "run_manifest.json"
     raw_path = directory / "raw_trace.jsonl"
@@ -65,7 +72,7 @@ def verify_gate5(directory: Path, source_sha: str, run_id: str) -> dict[str, Any
     raw_sha = sha256_file(raw_path)
     schedule_sha = sha256_bytes(schedule_path.read_bytes().rstrip(b"\n"))
 
-    require(manifest.get("source_sha") == source_sha, "Gate 5 source SHA differs from Gate 7 head")
+    verify_source_sha(manifest, source_sha, "Gate 5")
     require(str(manifest.get("github_run_id")) == str(run_id), "Gate 5 run ID does not match the selected exact-head workflow run")
     require(manifest.get("status") == "pass", "Gate 5 manifest is not pass")
     require(manifest.get("failure_count") == 0, "Gate 5 recorded failures")
@@ -147,7 +154,7 @@ def verify_gate6(directory: Path, source_sha: str, run_id: str) -> dict[str, Any
     manifest_path = directory / "manifest.json"
     require(manifest_path.is_file(), "Gate 6 artifact is missing manifest.json")
     manifest = read_json(manifest_path)
-    require(manifest.get("source_sha") == source_sha, "Gate 6 source SHA differs from Gate 7 head")
+    verify_source_sha(manifest, source_sha, "Gate 6")
     require(str(manifest.get("run_id")) == str(run_id), "Gate 6 run ID does not match the selected exact-head workflow run")
     require(manifest.get("event_name") == "push", "Gate 6 evidence must be from the exact integration push")
     require(manifest.get("workflow") == "E-002 Rust Gate 6 crash recovery", "Unexpected Gate 6 workflow")
@@ -226,9 +233,9 @@ def build_gate7_manifest(
         "attempt": 1,
         "source_sha": source_sha,
         "gates": {
-            "gate_1": {"status": "accepted", "evidence": "merged lifecycle and final-audit contract on the current integration ancestry"},
-            "gate_2": {"status": "accepted", "evidence": "merged HTTP routing and bounded request handling on the current integration ancestry"},
-            "gate_3": {"status": "accepted", "evidence": "merged trusted principal and fail-closed authorization integration on the current integration ancestry"},
+            "gate_1": {"status": "accepted", "evidence_ref": "Issue #483 verified checkpoint: Gate 1 merged; not re-evaluated by this aggregator"},
+            "gate_2": {"status": "accepted", "evidence_ref": "Issue #483 verified checkpoint: Gate 2 merged; not re-evaluated by this aggregator"},
+            "gate_3": {"status": "accepted", "evidence_ref": "Issue #483 verified checkpoint: Gate 3 merged; not re-evaluated by this aggregator"},
             "gate_4": {"status": "accepted", "pull_request": 515, "merge_commit_sha": GATE4_MERGE_SHA},
             "gate_5": {"status": "accepted", **gate5},
             "gate_6": {"status": "accepted", **gate6},
