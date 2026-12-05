@@ -9,20 +9,30 @@ The `e002-lifecycle-image.yml` workflow:
 - builds the final acceptance image;
 - executes the final image, including both PostgreSQL lifecycle tests and the Go/Rust trace-parity checker;
 - publishes the image only after validation on `research/reboot-core`;
-- records an immutable digest and GitHub artifact provenance in a source-SHA release asset.
+- records an immutable digest, SBOM, and GitHub artifact provenance in a source-SHA release asset.
 
-The image targets Linux amd64. Build-time dependencies are installed while building the image; no package installation occurs after pull.
+The image targets Linux amd64. Build-time dependencies are installed while building the image; no package installation occurs after pull. The GHCR package is private, so the physical runner authenticates before pulling it.
 
 ## Physical run
 
-After the workflow publishes the image, open the GitHub release named `e002-lifecycle-image-<source-sha>` and copy the exact `image_ref` value from `image-lock.json`. Use a fine-grained GitHub token with repository Contents: write permission to upload the evidence release. Do not paste the token into chat or a shell command history.
+After the workflow publishes the image, open the GitHub release named `e002-lifecycle-image-<source-sha>` and copy the exact `image_ref` value from `image-lock.json`.
+
+Create a GitHub **classic personal access token** with `public_repo` and `read:packages` scopes. The same token authenticates the private GHCR pull and allows the runner to create a release containing the physical evidence. Do not paste the token into chat or a shell command history.
 
 ```bash
-read -rsp "GitHub token (repository Contents: write): " GH_TOKEN; echo
+read -rsp "GitHub classic PAT (public_repo, read:packages): " GH_TOKEN; echo
+export GH_TOKEN
 IMAGE_REF='ghcr.io/mojtaba-arvin/agent-native-e002-lifecycle@sha256:REPLACE_WITH_PUBLISHED_DIGEST'
-docker pull "$IMAGE_REF" &&
-docker run --rm -e GH_TOKEN -e E002_IMAGE_REF="$IMAGE_REF" "$IMAGE_REF"
-status=$?
+if ! printf '%s' "$GH_TOKEN" | docker login ghcr.io -u mojtaba-arvin --password-stdin; then
+  unset GH_TOKEN
+  exit 1
+fi
+if docker pull "$IMAGE_REF" && docker run --rm -e GH_TOKEN -e E002_IMAGE_REF="$IMAGE_REF" "$IMAGE_REF"; then
+  status=0
+else
+  status=$?
+fi
+docker logout ghcr.io >/dev/null 2>&1 || true
 unset GH_TOKEN
 exit "$status"
 ```
