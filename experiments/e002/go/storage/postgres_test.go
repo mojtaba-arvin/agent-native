@@ -425,14 +425,37 @@ func TestV01JobSubmissionOptionAReplaysAfterCommitBeforeResponse(t *testing.T) {
 		}
 		return nil
 	}))
-	request := testAdmission("v01-submit-commit", "tenant-a", "jobs.submit", "v01-submit-commit-key", "rebuild")
+	request := testAdmission("00000000-0000-4000-8000-000000000101", "tenant-a", "jobs.submit", "v01-submit-commit-key", "rebuild")
+	request.AuditEvent.SchemaVersion = 1
+	request.AuditEvent.PrincipalID = "gate5-user"
+	request.AuditEvent.Route = "/items/rebuild"
+	request.AuditEvent.Method = "POST"
+	request.AuditEvent.AuthzDecision = "allow"
+	request.AuditEvent.AuthzReasonCode = "AUTHORIZED"
+	request.AuditEvent.ValidationResult = "pass"
+	request.AuditEvent.AdmissionOutcome = "admitted"
+	request.AuditEvent.ExecutionOutcome = "completed"
+	request.AuditEvent.HTTPStatus = 200
 	if _, err := adapter.AdmitJob(context.Background(), request); !errors.Is(err, injected) {
 		t.Fatalf("expected post-commit ambiguity, got %v", err)
 	}
-	request.AuditEvent.RequestID = "v01-submit-commit-retry"
+	request.AuditEvent.RequestID = "00000000-0000-4000-8000-000000000102"
 	result, err := adapter.AdmitJob(context.Background(), request)
 	if err != nil || result.Status != "replayed" {
 		t.Fatalf("retry did not replay committed response: result=%+v err=%v", result, err)
+	}
+	var admissionOutcome, executionOutcome string
+	var httpStatus int
+	err = adapter.db.QueryRowContext(
+		context.Background(),
+		"SELECT admission_outcome, execution_outcome, http_status FROM "+adapter.table("e002_v01_audit")+" WHERE request_id=$1",
+		request.AuditEvent.RequestID,
+	).Scan(&admissionOutcome, &executionOutcome, &httpStatus)
+	if err != nil {
+		t.Fatalf("read replay audit: %v", err)
+	}
+	if admissionOutcome != "replayed" || executionOutcome != "not_executed" || httpStatus != 202 {
+		t.Fatalf("replay audit = (%s,%s,%d), want (replayed,not_executed,202)", admissionOutcome, executionOutcome, httpStatus)
 	}
 	counts, err := adapter.Recover(context.Background())
 	if err != nil {

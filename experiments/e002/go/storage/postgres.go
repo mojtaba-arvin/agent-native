@@ -545,6 +545,7 @@ func (adapter *PostgresAdapter) AdmitJob(ctx context.Context, request AdmissionR
 				result.Status = "replayed"
 				result.Outcome = stored.Body
 				audit.Decision, audit.ReasonCode, audit.Outcome = "allow", "IDEMPOTENCY_REPLAY", stored.Body
+				setV01AdmissionOutcome(&audit, "replayed", "not_executed", 202)
 			} else {
 				result.Status = "conflict"
 				result.Outcome = map[string]any{"code": "IDEMPOTENCY_PAYLOAD_CONFLICT"}
