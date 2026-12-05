@@ -83,6 +83,9 @@ def verify_gate5(directory: Path, source_sha: str, run_id: str) -> dict[str, Any
     require(manifest.get("schedule_sha256") == schedule_sha, "Gate 5 schedule checksum mismatch")
     require(manifest.get("controlled_benchmark_host") is False, "GitHub-hosted run must not be represented as the controlled benchmark host")
     require(manifest.get("capacity_score") is None, "Functional Gate 5 evidence must not contain a capacity score")
+    toolchain = manifest.get("toolchain", {})
+    require("1.100.0" in toolchain.get("rustc", ""), "Gate 5 rustc version is not pinned to 1.100.0")
+    require("1.100.0" in toolchain.get("cargo", ""), "Gate 5 cargo version is not pinned to 1.100.0")
 
     traces = [json.loads(line) for line in raw_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     require(len(traces) == 5006, "Gate 5 trace file does not contain 5,006 records")
