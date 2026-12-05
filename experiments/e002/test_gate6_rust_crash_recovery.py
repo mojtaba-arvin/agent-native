@@ -27,6 +27,8 @@ class RustGate6CrashRecoveryTests(unittest.TestCase):
         self.assertIn("processed_after, 5_250", self.source)
         self.assertIn("projection_rows, 5_250", self.source)
         self.assertIn("rebuild_runs, 1", self.source)
+        self.assertIn("idempotency_replay_after_process_restart", self.source)
+        self.assertIn("same_job_id", self.source)
 
 
 if __name__ == "__main__":
