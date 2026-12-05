@@ -461,7 +461,7 @@ def main() -> int:
     parser.add_argument("--binary", required=True)
     parser.add_argument("--source-sha", required=True)
     parser.add_argument("--output-dir", required=True)
-    parser.add_argument("--schema", default=os.environ.get("AGENT_NATIVE_E002_POSTGRES_SCHEMA", "e002_gate5_rust"))
+    parser.add_argument("--schema", default=os.environ.get("AGENT_NATIVE_E002_POSTGRES_SCHEMA", "e002_gate5_go"))
     parser.add_argument("--request-count", type=int, default=REQUEST_COUNT)
     parser.add_argument("--seed", default=SEED)
     args = parser.parse_args()

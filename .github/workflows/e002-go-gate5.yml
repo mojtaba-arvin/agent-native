@@ -51,7 +51,7 @@ jobs:
     env:
       SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       AGENT_NATIVE_E002_POSTGRES_DSN: postgresql://postgres:postgres@127.0.0.1:5432/agent_native
-      AGENT_NATIVE_E002_POSTGRES_SCHEMA: e002_gate5_go_contract
+      AGENT_NATIVE_E002_POSTGRES_SCHEMA: e002_gate5_go
       AGENT_NATIVE_TOKEN_HMAC_KEY_HEX: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
     steps:
       - name: Checkout exact candidate source
