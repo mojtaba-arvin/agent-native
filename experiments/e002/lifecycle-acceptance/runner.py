@@ -59,7 +59,10 @@ def github_api(method: str, path: str, payload: dict | None = None, data: bytes 
     if payload is not None:
         headers["Content-Type"] = "application/json"
     for attempt in range(1, 6):
-        request = urllib.request.Request(API + path, data=body, method=method, headers=headers)
+        url = path if path.startswith("https://") else API + path
+        if data is not None:
+            headers["Content-Type"] = "application/octet-stream"
+        request = urllib.request.Request(url, data=body, method=method, headers=headers)
         try:
             with urllib.request.urlopen(request, timeout=180) as response:
                 raw = response.read()
