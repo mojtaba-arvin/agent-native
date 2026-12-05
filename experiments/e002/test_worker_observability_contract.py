@@ -135,9 +135,11 @@ class WorkerObservabilityContractTests(unittest.TestCase):
         rust_worker = (
             Path(__file__).parent / "rust" / "src" / "worker.rs"
         ).read_text(encoding="utf-8")
-        for reason in ("cancelled", "lease_lost", "timeout", "database"):
+        for reason in ("cancelled", "lease_lost", "timeout", "database", "unknown"):
             self.assertIn(f'reason_class=\\"{reason}\\"', go_source)
             self.assertIn(f'reason_class=\\"{reason}\\"', rust_source)
+        self.assertIn('case "cancelled":', go_source)
+        self.assertIn("cancellationDeferredUnknown", go_source)
         for field in (
             "deferred_cancelled",
             "deferred_lease_lost",
