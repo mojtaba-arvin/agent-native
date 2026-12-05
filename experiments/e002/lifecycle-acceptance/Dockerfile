@@ -6,7 +6,7 @@ ARG DOCKER_IMAGE=docker:27.5.1-cli
 FROM ${GO_IMAGE} AS go-build
 WORKDIR /src
 COPY experiments/e002/go/ ./
-RUN go test -c -o /out/e002-go.test .
+RUN mkdir -p /out && go test -c -o /out/e002-go.test .
 
 FROM ${RUST_IMAGE} AS rust-build
 RUN apt-get update && apt-get install -y --no-install-recommends libssl-dev pkg-config && rm -rf /var/lib/apt/lists/*
@@ -46,8 +46,8 @@ COPY experiments/e002/lifecycle-acceptance/runner.py /usr/local/bin/e002-lifecyc
 RUN printf '%s' "${SOURCE_SHA}" > /opt/e002-lifecycle/source-sha \
     && chmod 0755 /usr/local/bin/e002-lifecycle-runner.py \
     && test -x /usr/local/bin/docker \
-    && test -x /usr/local/bin/gh \
-    && test -x /usr/local/bin/psql \
+    && command -v gh \
+    && command -v psql \
     && python3 -m py_compile /usr/local/bin/e002-lifecycle-runner.py /opt/e002-lifecycle/test_supervisor_lifecycle_parity.py
 ENV E002_SOURCE_SHA=${SOURCE_SHA}
 ENTRYPOINT ["python3", "/usr/local/bin/e002-lifecycle-runner.py"]
