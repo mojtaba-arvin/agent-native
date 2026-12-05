@@ -24,3 +24,5 @@ dist
 *.pfx
 secrets
 secrets/**
+
+experiments/e002/rust/target
