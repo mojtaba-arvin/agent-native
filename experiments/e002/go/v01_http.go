@@ -22,57 +22,9 @@ import (
 const v01MaxBodyBytes = 1 << 20
 
 var (
-	v01UUIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}package main
-
-import (
-	"bytes"
-	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"net/http"
-	"net/url"
-	"os"
-	"regexp"
-	"strings"
-	"time"
-
-	"agent-native-e002-go/storage"
-)
-
-const v01MaxBodyBytes = 1 << 20
-
-var (
-)
-	v01ResourceIDPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}package main
-
-import (
-	"bytes"
-	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"net/http"
-	"net/url"
-	"os"
-	"regexp"
-	"strings"
-	"time"
-
-	"agent-native-e002-go/storage"
-)
-
-const v01MaxBodyBytes = 1 << 20
-
-var (
-)
-	v01KeyPattern  = regexp.MustCompile(`^[A-Za-z0-9._~-]{1,128}$`)
+	v01UUIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	v01ResourceIDPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	v01KeyPattern = regexp.MustCompile(`^[A-Za-z0-9._~-]{1,128}$`)
 )
 
 type v01Service struct {
