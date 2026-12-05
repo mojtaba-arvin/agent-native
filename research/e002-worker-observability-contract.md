@@ -25,7 +25,7 @@ Allowed label dimensions are fixed enums:
 - `runtime_candidate`: `rust` or `go`
 - `operation_class`: `items.rebuild`, `jobs.stop`, or `other`
 - `outcome`: `success`, `failure`, `empty`, `deferred`, `reclaimed`, or `unresolved`
-- `reason_class`: `none`, `database`, `lease_lost`, `cancelled`, `timeout`, `unsupported_operation`, or `executor`
+- `reason_class`: `none`, `database`, `lease_lost`, `cancelled`, `timeout`, `unsupported_operation`, `executor`, or `unknown`
 
 Never use tenant, job, request, event, worker, payload, credential, raw error, or arbitrary string values as metric labels. Ordinary logs must also exclude sensitive identifiers and raw payload/error content. Per-job diagnostics belong only in access-controlled audit/evidence records.
 
