@@ -46,7 +46,7 @@ jobs:
           --health-retries 20
     env:
       SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-      E002_LIFECYCLE_EVIDENCE_DIR: artifacts/e002/gate6/rust-crash-recovery
+      E002_LIFECYCLE_EVIDENCE_DIR: ${{ github.workspace }}/artifacts/e002/gate6/rust-crash-recovery
       AGENT_NATIVE_E002_POSTGRES_DSN: postgresql://postgres:postgres@127.0.0.1:5432/agent_native
     steps:
       - name: Checkout exact candidate source
