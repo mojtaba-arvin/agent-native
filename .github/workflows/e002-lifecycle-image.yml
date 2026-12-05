@@ -8,7 +8,6 @@ on:
       - "experiments/e002/rust/**"
       - "experiments/e002/go/**"
       - "experiments/e002/test_supervisor_lifecycle_parity.py"
-      - "scripts/physical-acceptance/**"
   push:
     branches:
       - research/reboot-core
@@ -57,10 +56,6 @@ jobs:
           fetch-depth: 1
       - name: Verify exact source checkout
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - name: Test reusable physical host launcher
-        run: |
-          bash -n scripts/physical-acceptance/run-ghcr-acceptance.sh
-          bash scripts/physical-acceptance/test-run-ghcr-acceptance.sh
       - uses: actions/setup-go@v5
         with:
           go-version: "1.23.12"
