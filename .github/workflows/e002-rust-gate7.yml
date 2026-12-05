@@ -1,0 +1,127 @@
+name: E-002 Rust Gate 7 provenance acceptance
+
+on:
+  push:
+    branches:
+      - research/reboot-core
+    paths:
+      - ".github/workflows/e002-rust-gate7.yml"
+      - ".github/workflows/e002-rust-gate5.yml"
+      - ".github/workflows/e002-rust-gate6.yml"
+      - "experiments/e002/gate7_acceptance.py"
+      - "experiments/e002/test_gate7_rust_acceptance.py"
+      - "research/e002-rust-gate7-acceptance.md"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  rust-gate7:
+    name: Rust candidate same-head Gate 7 provenance acceptance
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SOURCE_SHA: ${{ github.sha }}
+    steps:
+      - name: Checkout exact integration head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 0
+
+      - name: Verify exact integration checkout
+        run: test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+
+      - name: Wait for successful Gate 5 and Gate 6 runs on this exact SHA
+        id: evidence-runs
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const sha = context.sha;
+            const deadline = Date.now() + 35 * 60 * 1000;
+
+            const latest = (runs, name) => runs
+              .filter(run => run.name === name && run.head_sha === sha && run.event === "push")
+              .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+
+            while (Date.now() < deadline) {
+              const response = await github.rest.actions.listWorkflowRunsForRepo({
+                owner,
+                repo,
+                head_sha: sha,
+                event: "push",
+                per_page: 100
+              });
+              const runs = response.data.workflow_runs || [];
+              const gate5 = latest(runs, "E-002 Rust Gate 5 live conformance");
+              const gate6 = latest(runs, "E-002 Rust Gate 6 crash recovery");
+
+              if (gate5 && gate6 &&
+                  gate5.status === "completed" &&
+                  gate6.status === "completed") {
+                if (gate5.conclusion !== "success") {
+                  throw new Error(`Latest exact-head Gate 5 run ${gate5.id} concluded ${gate5.conclusion}`);
+                }
+                if (gate6.conclusion !== "success") {
+                  throw new Error(`Latest exact-head Gate 6 run ${gate6.id} concluded ${gate6.conclusion}`);
+                }
+                core.setOutput("gate5_run_id", String(gate5.id));
+                core.setOutput("gate6_run_id", String(gate6.id));
+                core.setOutput("gate5_run_attempt", String(gate5.run_attempt));
+                core.setOutput("gate6_run_attempt", String(gate6.run_attempt));
+                return;
+              }
+
+              core.info(`Waiting for exact-head Gate 5/Gate 6: Gate5=${gate5 ? gate5.status : "not found"}, Gate6=${gate6 ? gate6.status : "not found"}`);
+              await new Promise(resolve => setTimeout(resolve, 10000));
+            }
+
+            throw new Error("Timed out waiting for successful Gate 5 and Gate 6 runs on the exact integration SHA");
+
+      - name: Download exact-head Gate 5 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: e002-rust-gate5-${{ env.SOURCE_SHA }}
+          run-id: ${{ steps.evidence-runs.outputs.gate5_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: artifacts/gate5
+
+      - name: Download exact-head Gate 6 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: e002-rust-gate6-${{ env.SOURCE_SHA }}
+          run-id: ${{ steps.evidence-runs.outputs.gate6_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: artifacts/gate6
+
+      - name: Test Gate 7 verifier safeguards
+        run: python -m unittest discover -s experiments/e002 -p "test_gate7_rust_acceptance.py" -v
+
+      - name: Verify same-head Gate 5 and Gate 6 evidence and emit Gate 7 manifest
+        run: |
+          python experiments/e002/gate7_acceptance.py \
+            --source-sha "$SOURCE_SHA" \
+            --gate5-run-id "${{ steps.evidence-runs.outputs.gate5_run_id }}" \
+            --gate6-run-id "${{ steps.evidence-runs.outputs.gate6_run_id }}" \
+            --gate5-dir artifacts/gate5 \
+            --gate6-dir artifacts/gate6 \
+            --output artifacts/e002/gate7/rust-attempt-1-acceptance.json
+
+      - name: Upload immutable Rust Attempt 1 Gate 7 manifest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e002-rust-gate7-${{ env.SOURCE_SHA }}
+          path: artifacts/e002/gate7
+          if-no-files-found: warn
+          retention-days: 90
