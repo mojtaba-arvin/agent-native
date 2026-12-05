@@ -80,11 +80,15 @@ def github_api(method: str, path: str, payload: dict | None = None, data: bytes 
     raise RuntimeError("GitHub API retry loop exhausted")
 
 
+def validate_image_identity(source_sha: str, image_ref: str) -> None:
+    if not re.fullmatch(r"[0-9a-f]{40}", source_sha):
+        raise ValueError("invalid baked source SHA")
+    if not re.fullmatch(r"ghcr\.io/mojtaba-arvin/agent-native-e002-lifecycle@sha256:[0-9a-f]{64}", image_ref):
+        raise ValueError("E002_IMAGE_REF must be the published immutable image digest")
+
+
 def verify_image_and_build() -> tuple[int, str]:
-    if not re.fullmatch(r"[0-9a-f]{40}", SOURCE_SHA):
-        raise RuntimeError("invalid baked source SHA")
-    if not re.fullmatch(r"ghcr\.io/mojtaba-arvin/agent-native-e002-lifecycle@sha256:[0-9a-f]{64}", IMAGE_REF):
-        raise RuntimeError("E002_IMAGE_REF must be the published immutable image digest")
+    validate_image_identity(SOURCE_SHA, IMAGE_REF)
     if not TOKEN:
         raise RuntimeError("GH_TOKEN is required; use a fine-grained token with repository Contents: write")
     if not (ROOT / "source-sha").is_file() or (ROOT / "source-sha").read_text().strip() != SOURCE_SHA:
