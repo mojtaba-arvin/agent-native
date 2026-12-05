@@ -677,7 +677,7 @@ mod postgres_supervisor_tests {
         assert!(!child_status.success(), "crash helper unexpectedly exited cleanly");
         evidence.record(
             "worker_process_killed",
-            json!({"process_id":child_pid,"kill_confirmed":true,"job_state":"running"}),
+            json!({"worker_pid":child_pid,"kill_confirmed":true,"job_state":"running"}),
         );
 
         let (state_after_crash, generation_after_crash, attempts_after_crash) =
@@ -840,7 +840,7 @@ mod postgres_supervisor_tests {
         assert_eq!(outbox_after_replay, 1, "replay must not create another outbox event");
         evidence.record(
             "idempotency_replay_after_process_restart",
-            json!({"http_status":replay_response.status,"same_job_id":true,"jobs":jobs_after_replay,"outbox_events":outbox_after_replay}),
+            json!({"http_status":replay_response.status,"same_job":true,"jobs":jobs_after_replay,"outbox_events":outbox_after_replay}),
         );
 
         restart_tx.send(true).expect("signal restarted supervisor shutdown");
