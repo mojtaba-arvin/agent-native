@@ -25,7 +25,7 @@ export GH_TOKEN='test-token-never-log-this'
 export GHCR_USERNAME='test-user'
 export DOCKER_PLATFORM='linux/amd64'
 
-"$LAUNCHER" "$IMAGE"
+bash "$LAUNCHER" "$IMAGE"
 
 grep -Fq 'login ghcr.io --username test-user --password-stdin' "$DOCKER_CALLS"
 grep -Fq 'pull --platform linux/amd64 '"$IMAGE" "$DOCKER_CALLS"
@@ -34,7 +34,7 @@ grep -Fxq 'test-token-never-log-this' "$DOCKER_LOGIN_STDIN"
 ! grep -Fq 'test-token-never-log-this' "$DOCKER_CALLS"
 
 : >"$DOCKER_CALLS"
-if "$LAUNCHER" 'ghcr.io/example/project-acceptance:latest' >/dev/null 2>&1; then
+if bash "$LAUNCHER" 'ghcr.io/example/project-acceptance:latest' >/dev/null 2>&1; then
   echo 'mutable image tag unexpectedly accepted' >&2
   exit 1
 fi
