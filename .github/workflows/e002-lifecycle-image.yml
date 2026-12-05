@@ -73,7 +73,6 @@ jobs:
         run: cargo test --locked
         working-directory: experiments/e002/rust
       - uses: docker/setup-buildx-action@v4
-      - uses: docker/setup-buildx-action@v4
       - name: Resolve upstream base tags to immutable digests
         id: base
         shell: bash
@@ -142,6 +141,22 @@ jobs:
       - name: Verify exact source checkout
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: docker/setup-buildx-action@v4
+      - name: Resolve upstream base tags to immutable digests
+        id: base
+        shell: bash
+        run: |
+          set -euo pipefail
+          resolve() {
+            local name="$1" tag="$2" inspect digest
+            inspect="$(docker buildx imagetools inspect "$tag")"
+            digest="$(printf '%s\\n' "$inspect" | awk '$1 == "Digest:" {print $2; exit}')"
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Invalid digest for $tag" >&2; return 1; }
+            echo "$name=$tag@$digest" >> "$GITHUB_OUTPUT"
+          }
+          resolve go_image golang:1.23.12-bookworm
+          resolve rust_image rust:1.100-bookworm
+          resolve postgres_image postgres:16.4
+          resolve docker_image docker:27.5.1-cli
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v4
         with:
@@ -179,6 +194,10 @@ jobs:
       - name: Write immutable image lock
         env:
           IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+          GO_IMAGE: ${{ steps.base.outputs.go_image }}
+          RUST_IMAGE: ${{ steps.base.outputs.rust_image }}
+          POSTGRES_IMAGE: ${{ steps.base.outputs.postgres_image }}
+          DOCKER_IMAGE: ${{ steps.base.outputs.docker_image }}
         run: |
           python - <<'PY' > image-lock.json
           import json, os
@@ -195,6 +214,12 @@ jobs:
             "image_tag": sha,
             "image_digest": digest,
             "image_ref": image + "@" + digest,
+            "base_images": {
+              "go": os.environ["GO_IMAGE"],
+              "rust": os.environ["RUST_IMAGE"],
+              "postgres": os.environ["POSTGRES_IMAGE"],
+              "docker_cli": os.environ["DOCKER_IMAGE"]
+            },
             "build_run_url": os.environ["GITHUB_SERVER_URL"] + "/" + os.environ["GITHUB_REPOSITORY"] + "/actions/runs/" + os.environ["GITHUB_RUN_ID"]
           }, indent=2, sort_keys=True))
           PY
