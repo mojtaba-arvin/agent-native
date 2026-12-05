@@ -419,7 +419,10 @@ mod postgres_supervisor_tests {
             .expect("seed Rust supervisor items");
     }
 
-    async fn admit_rebuild_job(store: &V01PostgresStore, label: &str) -> String {
+    async fn admit_rebuild_job_with_key(
+        store: &V01PostgresStore,
+        label: &str,
+    ) -> (String, String) {
         let idempotency_key = format!("rust-supervisor-{label}-{}", Uuid::new_v4());
         let request = RawRequest {
             method: "POST".to_owned(),
@@ -432,7 +435,7 @@ mod postgres_supervisor_tests {
             path_parameters: BTreeMap::new(),
             body: b"{}".to_vec(),
             idempotency_operation: Some("jobs.submit".to_owned()),
-            idempotency_key: Some(idempotency_key),
+            idempotency_key: Some(idempotency_key.clone()),
         };
         let response = crate::v01::process_request(
             request,
@@ -450,10 +453,15 @@ mod postgres_supervisor_tests {
             "admit Rust supervisor job through the v0.1 HTTP lifecycle: {:?}",
             response.body
         );
-        response.body["data"]["id"]
+        let job_id = response.body["data"]["id"]
             .as_str()
             .expect("admission returns job id")
-            .to_owned()
+            .to_owned();
+        (job_id, idempotency_key)
+    }
+
+    async fn admit_rebuild_job(store: &V01PostgresStore, label: &str) -> String {
+        admit_rebuild_job_with_key(store, label).await.0
     }
 
     async fn wait_job_state(
@@ -606,7 +614,8 @@ mod postgres_supervisor_tests {
         );
 
         seed_items(&client, 1, 5_250).await;
-        let job_id = admit_rebuild_job(&store, "process-crash").await;
+        let (job_id, idempotency_key) =
+            admit_rebuild_job_with_key(&store, "process-crash").await;
         evidence.record("job_admitted", json!({"job_id":job_id,"attempt_count":1}));
 
         let marker = env::temp_dir().join(format!("e002-rust-crash-{}.marker", Uuid::new_v4()));
@@ -775,6 +784,63 @@ mod postgres_supervisor_tests {
         evidence.record(
             "recovery_integrity_verified",
             json!({"rebuild_runs":rebuild_runs,"delivered_events":delivered_events,"worker_results":worker_results}),
+        );
+
+        let replay_request = RawRequest {
+            method: "POST".to_owned(),
+            route: "/items/rebuild".to_owned(),
+            capability: "jobs.submit".to_owned(),
+            headers: BTreeMap::from([(
+                "authorization".to_owned(),
+                "Bearer worker-token".to_owned(),
+            )]),
+            path_parameters: BTreeMap::new(),
+            body: b"{}".to_vec(),
+            idempotency_operation: Some("jobs.submit".to_owned()),
+            idempotency_key: Some(idempotency_key),
+        };
+        let replay_response = crate::v01::process_request(
+            replay_request,
+            &WorkerResolver {
+                worker_id: "worker-replay".to_owned(),
+            },
+            &V01CapabilityAuthorizer,
+            &V01RequestValidator,
+            Arc::new(V01CommandHandler),
+            &store,
+        )
+        .await;
+        assert_eq!(replay_response.status, 202);
+        assert_eq!(
+            replay_response.body["data"]["id"].as_str(),
+            Some(job_id.as_str()),
+            "same-key replay after process restart must return the original job"
+        );
+        let jobs_after_replay: i64 = client
+            .query_one(
+                &format!(
+                    "SELECT COUNT(*) FROM \"{schema}\".e002_jobs WHERE tenant_id='tenant-a' AND operation_id='jobs.submit'"
+                ),
+                &[],
+            )
+            .await
+            .expect("count jobs after idempotent replay")
+            .get(0);
+        let outbox_after_replay: i64 = client
+            .query_one(
+                &format!(
+                    "SELECT COUNT(*) FROM \"{schema}\".e002_outbox WHERE tenant_id='tenant-a' AND operation_id='jobs.submit'"
+                ),
+                &[],
+            )
+            .await
+            .expect("count outbox events after idempotent replay")
+            .get(0);
+        assert_eq!(jobs_after_replay, 1, "replay must not create another job");
+        assert_eq!(outbox_after_replay, 1, "replay must not create another outbox event");
+        evidence.record(
+            "idempotency_replay_after_process_restart",
+            json!({"http_status":replay_response.status,"same_job_id":true,"jobs":jobs_after_replay,"outbox_events":outbox_after_replay}),
         );
 
         restart_tx.send(true).expect("signal restarted supervisor shutdown");
