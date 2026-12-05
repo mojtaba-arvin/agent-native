@@ -43,6 +43,7 @@ COPY --from=go-build /out/e002-go.test /opt/e002-lifecycle/e002-go.test
 COPY --from=rust-build /out/rust-tests/ /opt/e002-lifecycle/rust-tests/
 COPY experiments/e002/test_supervisor_lifecycle_parity.py /opt/e002-lifecycle/test_supervisor_lifecycle_parity.py
 COPY experiments/e002/lifecycle-acceptance/runner.py /usr/local/bin/e002-lifecycle-runner.py
+COPY experiments/e002/lifecycle-acceptance/runner.py /opt/e002-lifecycle/runner.py
 COPY experiments/e002/lifecycle-acceptance/test_runner.py /opt/e002-lifecycle/test_runner.py
 RUN printf '%s' "${SOURCE_SHA}" > /opt/e002-lifecycle/source-sha \
     && chmod 0755 /usr/local/bin/e002-lifecycle-runner.py \
