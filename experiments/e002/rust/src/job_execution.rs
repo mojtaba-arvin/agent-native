@@ -297,6 +297,8 @@ async fn run_claimed_job(
                 if !lease_renewed {
                     break;
                 }
+                #[cfg(test)]
+                pause_after_page_for_process_crash_test().await;
             }
             Err(_error) => {
                 // The durable lease is allowed to expire and be reclaimed.
@@ -322,6 +324,17 @@ async fn run_claimed_job(
 
 
 #[cfg(test)]
+async fn pause_after_page_for_process_crash_test() {
+    if let Ok(marker) = std::env::var("E002_RUST_CRASH_PAUSE_MARKER") {
+        std::fs::write(marker, b"page-committed")
+            .expect("write process-crash test marker after durable page commit");
+        loop {
+            sleep(Duration::from_secs(60)).await;
+        }
+    }
+}
+
+#[cfg(test)]
 mod postgres_supervisor_tests {
     use super::{InMemoryExecutionRegistry, JobExecutionSupervisor};
     use crate::{
@@ -335,6 +348,7 @@ mod postgres_supervisor_tests {
     use std::{
         collections::BTreeMap,
         env,
+        process::{Command, Stdio},
         sync::Arc,
         time::{Duration, SystemTime, UNIX_EPOCH},
     };
@@ -536,6 +550,246 @@ mod postgres_supervisor_tests {
         )
         .expect("construct Rust execution supervisor")
         .with_poll_interval(Duration::from_millis(10))
+    }
+
+    #[tokio::test]
+    async fn rust_supervisor_process_crash_helper() {
+        if env::var("E002_RUST_CRASH_HELPER").ok().as_deref() != Some("1") {
+            return;
+        }
+        let dsn = env::var("E002_RUST_CRASH_DSN").expect("crash helper PostgreSQL DSN");
+        let schema = env::var("E002_RUST_CRASH_SCHEMA").expect("crash helper schema");
+        let store = Arc::new(
+            V01PostgresStore::connect_with_schema(&dsn, &schema, 4)
+                .await
+                .expect("connect crash helper Rust supervisor store"),
+        );
+        let registry = Arc::new(InMemoryExecutionRegistry::default());
+        let supervisor = new_supervisor(Arc::clone(&store), "worker-crash", registry).await;
+        let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+        let _supervisor_task = tokio::spawn(supervisor.run(shutdown_rx));
+        // The test-only page hook writes the marker and deliberately blocks
+        // the worker after a committed page. The parent test SIGKILLs this
+        // entire process to exercise PostgreSQL lease recovery after a crash.
+        loop {
+            sleep(Duration::from_secs(60)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn rust_supervisor_process_crash_recovery() {
+        let Ok(dsn) = env::var("AGENT_NATIVE_E002_POSTGRES_DSN") else {
+            eprintln!("skipping Rust supervisor process-crash evidence: PostgreSQL DSN not configured");
+            return;
+        };
+        let schema = format!(
+            "e002_rust_crash_{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        );
+        let store = Arc::new(
+            V01PostgresStore::connect_with_schema(&dsn, &schema, 4)
+                .await
+                .expect("initialize Rust process-crash PostgreSQL schema"),
+        );
+        let client = connect_test_database(&dsn, &schema).await;
+        let postgres_version = store
+            .server_version_for_testing()
+            .await
+            .expect("read Rust process-crash PostgreSQL version");
+        let mut evidence = LifecycleEvidence::new(
+            "rust_supervisor_process_crash_recovery",
+            &schema,
+            postgres_version,
+        );
+
+        seed_items(&client, 1, 5_250).await;
+        let job_id = admit_rebuild_job(&store, "process-crash").await;
+        evidence.record("job_admitted", json!({"job_id":job_id,"attempt_count":1}));
+
+        let marker = env::temp_dir().join(format!("e002-rust-crash-{}.marker", Uuid::new_v4()));
+        let _ = std::fs::remove_file(&marker);
+        let executable = env::current_exe().expect("resolve Rust test executable");
+        let mut child = Command::new(executable)
+            .arg("rust_supervisor_process_crash_helper")
+            .arg("--nocapture")
+            .env("E002_RUST_CRASH_HELPER", "1")
+            .env("E002_RUST_CRASH_DSN", &dsn)
+            .env("E002_RUST_CRASH_SCHEMA", &schema)
+            .env("E002_RUST_CRASH_JOB_ID", &job_id)
+            .env("E002_RUST_CRASH_PAUSE_MARKER", marker.to_string_lossy().to_string())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn isolated Rust supervisor process");
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            if marker.is_file() {
+                break;
+            }
+            if let Some(status) = child.try_wait().expect("poll crash helper process") {
+                panic!("crash helper exited before its durable-page marker: {status}");
+            }
+            if tokio::time::Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("crash helper did not commit a page before the deadline");
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+
+        let (state_before, generation_before, attempts_before) =
+            wait_job_state(&client, &schema, &job_id, "running", Duration::from_secs(5)).await;
+        assert_eq!(state_before, "running");
+        assert_eq!(generation_before, 1);
+        assert_eq!(attempts_before, 1);
+        let processed_before: i64 = client
+            .query_one(
+                &format!(
+                    "SELECT processed_items FROM \"{schema}\".e002_v01_item_catalog_rebuild_runs WHERE tenant_id='tenant-a' AND job_id=$1::text::uuid"
+                ),
+                &[&job_id],
+            )
+            .await
+            .expect("read durable pre-crash page cursor")
+            .get(0);
+        assert!(processed_before > 0 && processed_before < 5_250);
+        evidence.record(
+            "page_committed_before_process_crash",
+            json!({"processed_items":processed_before,"execution_generation":generation_before,"attempt_count":attempts_before}),
+        );
+
+        let child_pid = child.id();
+        child.kill().expect("SIGKILL Rust worker process");
+        let child_status = child.wait().expect("reap killed Rust worker process");
+        assert!(!child_status.success(), "crash helper unexpectedly exited cleanly");
+        evidence.record(
+            "worker_process_killed",
+            json!({"process_id":child_pid,"kill_confirmed":true,"job_state":"running"}),
+        );
+
+        let (state_after_crash, generation_after_crash, attempts_after_crash) =
+            wait_job_state(&client, &schema, &job_id, "running", Duration::from_secs(5)).await;
+        assert_eq!(state_after_crash, "running");
+        assert_eq!(generation_after_crash, generation_before);
+        assert_eq!(attempts_after_crash, attempts_before);
+        client
+            .execute(
+                &format!(
+                    "UPDATE \"{schema}\".e002_outbox SET lease_until=0,lease_owner=NULL WHERE job_id=$1::text::uuid AND operation_id='jobs.submit' AND delivered_at IS NULL"
+                ),
+                &[&job_id],
+            )
+            .await
+            .expect("expire lease left by crashed Rust worker");
+        evidence.record(
+            "crashed_worker_lease_expired",
+            json!({"previous_generation":generation_after_crash,"previous_attempt_count":attempts_after_crash}),
+        );
+
+        let restart_registry = Arc::new(InMemoryExecutionRegistry::default());
+        let restart_supervisor =
+            new_supervisor(Arc::clone(&store), "worker-restart", Arc::clone(&restart_registry)).await;
+        let (restart_tx, restart_rx) = watch::channel(false);
+        let restart_task = tokio::spawn(restart_supervisor.run(restart_rx));
+        let (final_state, final_generation, final_attempts) =
+            wait_job_state(&client, &schema, &job_id, "completed", Duration::from_secs(90)).await;
+        assert_eq!(final_state, "completed");
+        assert_eq!(final_generation, generation_before + 1);
+        assert_eq!(final_attempts, attempts_before + 1);
+
+        let run = client
+            .query_one(
+                &format!(
+                    "SELECT revision,processed_items,state FROM \"{schema}\".e002_v01_item_catalog_rebuild_runs WHERE tenant_id='tenant-a' AND job_id=$1::text::uuid"
+                ),
+                &[&job_id],
+            )
+            .await
+            .expect("read recovered rebuild run");
+        let revision: i64 = run.get(0);
+        let processed_after: i64 = run.get(1);
+        let run_state: String = run.get(2);
+        assert_eq!(processed_after, 5_250, "recovery must resume from the durable cursor");
+        assert_eq!(run_state, "completed");
+
+        let projection_rows: i64 = client
+            .query_one(
+                &format!(
+                    "SELECT COUNT(*) FROM \"{schema}\".e002_v01_item_catalog_projection WHERE tenant_id='tenant-a' AND revision=$1"
+                ),
+                &[&revision],
+            )
+            .await
+            .expect("count recovered projection rows")
+            .get(0);
+        assert_eq!(projection_rows, 5_250, "recovery must not duplicate or omit projection rows");
+
+        let rebuild_runs: i64 = client
+            .query_one(
+                &format!(
+                    "SELECT COUNT(*) FROM \"{schema}\".e002_v01_item_catalog_rebuild_runs WHERE tenant_id='tenant-a' AND job_id=$1::text::uuid"
+                ),
+                &[&job_id],
+            )
+            .await
+            .expect("count recovered rebuild runs")
+            .get(0);
+        assert_eq!(rebuild_runs, 1, "recovery must resume the original rebuild run");
+
+        let delivered_events: i64 = client
+            .query_one(
+                &format!(
+                    "SELECT COUNT(*) FROM \"{schema}\".e002_outbox WHERE tenant_id='tenant-a' AND job_id=$1::text::uuid AND delivered_at IS NOT NULL"
+                ),
+                &[&job_id],
+            )
+            .await
+            .expect("count delivered recovered job events")
+            .get(0);
+        assert_eq!(delivered_events, 1);
+
+        let worker_results: i64 = client
+            .query_one(
+                &format!(
+                    "SELECT COUNT(*) FROM \"{schema}\".e002_worker_job_results WHERE tenant_id='tenant-a' AND job_id=$1::text::uuid"
+                ),
+                &[&job_id],
+            )
+            .await
+            .expect("count recovered worker results")
+            .get(0);
+        assert_eq!(worker_results, 1);
+
+        evidence.record(
+            "lease_reclaimed_after_process_restart",
+            json!({"execution_generation":final_generation,"attempt_count":final_attempts}),
+        );
+        evidence.record(
+            "job_completed_after_process_restart",
+            json!({"job_state":final_state,"processed_items":processed_after,"projection_rows":projection_rows}),
+        );
+        evidence.record(
+            "recovery_integrity_verified",
+            json!({"rebuild_runs":rebuild_runs,"delivered_events":delivered_events,"worker_results":worker_results}),
+        );
+
+        restart_tx.send(true).expect("signal restarted supervisor shutdown");
+        timeout(Duration::from_secs(10), restart_task)
+            .await
+            .expect("restarted supervisor shutdown must be bounded")
+            .expect("restarted supervisor task join")
+            .expect("restarted supervisor run");
+        evidence.flush().expect("flush Rust process-crash lifecycle evidence");
+        let _ = std::fs::remove_file(&marker);
+        drop(store);
+        client
+            .batch_execute(&format!("DROP SCHEMA IF EXISTS \"{schema}\" CASCADE"))
+            .await
+            .expect("drop Rust process-crash schema");
     }
 
     #[tokio::test]
