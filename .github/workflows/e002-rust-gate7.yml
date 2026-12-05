@@ -30,8 +30,10 @@ jobs:
           ref: ${{ env.SOURCE_SHA }}
           fetch-depth: 0
 
-      - name: Verify exact integration checkout
-        run: test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+      - name: Verify exact integration checkout and prior Gate 4 ancestry
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          git merge-base --is-ancestor 2c9ed4554700735a99b108132aba2f42412e2d61 "$SOURCE_SHA"
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -49,7 +51,7 @@ jobs:
             const deadline = Date.now() + 35 * 60 * 1000;
 
             const latest = (runs, name) => runs
-              .filter(run => run.name === name && run.head_sha === sha && run.event === "push")
+              .filter(run => run.name === name && run.head_sha === sha && run.head_branch === "research/reboot-core" && run.event === "push")
               .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
 
             while (Date.now() < deadline) {
