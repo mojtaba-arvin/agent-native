@@ -25,7 +25,7 @@ All metrics are bounded and use only the label dimensions listed in the JSON con
 - Claim loop: total claims by outcome, last successful claim-loop progress timestamp, oldest eligible queue age, and active executions.
 - Leases: renewal outcomes, expiry/reclaim count, and stale-owner/fencing rejection count.
 - Execution: duration and terminal outcome by fixed operation class; retries and backoff by fixed reason class.
-- Cancellation: requested, confirmed, and deferred outcomes; confirmation is emitted only after the exact task/process is joined or reaped.
+- Cancellation: requested, confirmed, and deferred outcomes; confirmation is emitted only after the exact task/process is joined or reaped. Deferred reasons use fixed classes (`cancelled`, `lease_lost`, `timeout`, `database`, `unknown`); an unrecognized internal reason is never counted as a cancellation.
 - Shutdown: drain duration, drained/cancelled/unresolved counts, and unresolved live-handle gauge.
 
 Queue age and lease state must use database-authoritative timestamps. A successful empty poll refreshes claim-loop progress, so a healthy idle queue is distinguishable from a stalled loop.

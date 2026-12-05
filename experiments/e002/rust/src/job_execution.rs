@@ -156,6 +156,7 @@ impl JobExecutionSupervisor {
                             report.deferred_lease_lost,
                             report.deferred_timeout,
                             report.deferred_database,
+                            0,
                         ),
                 Err(_error) => {
                     // Do not log credentials, tenant IDs, job IDs, or payloads.
@@ -228,6 +229,7 @@ impl JobExecutionSupervisor {
                             report.deferred_lease_lost,
                             report.deferred_timeout,
                             report.deferred_database,
+                            0,
                         );
                         if report.acknowledged == 0 { break; }
                     }
