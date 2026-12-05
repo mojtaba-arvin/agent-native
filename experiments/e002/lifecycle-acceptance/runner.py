@@ -133,6 +133,16 @@ def start_postgres() -> subprocess.Popen[str]:
     raise TimeoutError("embedded PostgreSQL did not become ready in 120 seconds")
 
 
+def select_rust_test_binary(candidates: list[tuple[int, Path]]) -> Path:
+    if not candidates:
+        raise RuntimeError("precompiled Rust supervisor lifecycle test is missing")
+    highest = max(count for count, _ in candidates)
+    winners = [path for count, path in candidates if count == highest]
+    if len(winners) != 1:
+        raise RuntimeError("Rust supervisor lifecycle test harness selection is ambiguous")
+    return winners[0]
+
+
 def run_lifecycle_tests(run_id: str) -> None:
     env = os.environ.copy()
     env.update({
@@ -144,16 +154,16 @@ def run_lifecycle_tests(run_id: str) -> None:
         "GITHUB_WORKFLOW": "E002 physical lifecycle acceptance",
     })
     rust_bins = sorted((ROOT / "rust-tests").glob("agent_native_e002_rust-*"))
-    if not rust_bins:
-        raise RuntimeError("precompiled Rust test harness is missing")
-    rust_matches = 0
+    candidates: list[tuple[int, Path]] = []
     for binary in rust_bins:
         listing = run([str(binary), "--list"], env=env).stdout or ""
         if "rust_supervisor_postgres_lifecycle:" in listing:
-            run([str(binary), "rust_supervisor_postgres_lifecycle", "--nocapture"], env=env)
-            rust_matches += 1
-    if rust_matches != 1:
-        raise RuntimeError("expected exactly one Rust supervisor lifecycle test, found %d" % rust_matches)
+            count = re.search(r"([0-9]+)\\s+tests?,", listing)
+            if not count:
+                raise RuntimeError("could not determine Rust test harness size")
+            candidates.append((int(count.group(1)), binary))
+    rust_test_binary = select_rust_test_binary(candidates)
+    run([str(rust_test_binary), "rust_supervisor_postgres_lifecycle", "--nocapture"], env=env)
     go_test = ROOT / "e002-go.test"
     run([str(go_test), "-test.run", "^TestGoSupervisorPostgresLifecycleEvidence$", "-test.v"], env=env)
     parity = run([
