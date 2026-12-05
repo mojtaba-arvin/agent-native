@@ -185,6 +185,12 @@ jobs:
             BUILD_TIME=${{ steps.timestamp.outputs.value }}
           sbom: true
           provenance: mode=max
+      - name: Make the source-linked GHCR package publicly pullable
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          visibility="$(gh api --method PATCH /user/packages/container/agent-native-e002-lifecycle/visibility --field visibility=public --jq .visibility)"
+          test "$visibility" = "public"
       - name: Generate GitHub artifact provenance attestation
         uses: actions/attest@v4
         with:
