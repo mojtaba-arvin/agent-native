@@ -588,6 +588,18 @@ class TaskGateTests(unittest.TestCase):
             "tests/test_runtime.py",
         ]))
 
+    def test_code_issue_classifies_e002_runtime_sources_as_product(self):
+        self.assert_passes(make_code_issue_context([
+            "experiments/e002/go/worker_observability.go",
+            "experiments/e002/go/worker_observability_test.go",
+            "experiments/e002/rust/src/job_execution.rs",
+            "experiments/e002/rust/src/worker_observability.rs",
+            "experiments/e002/test_worker_observability_contract.py",
+            "experiments/e002/worker-observability-contract.json",
+            "experiments/e002/worker-observability-contract.md",
+            "research/e002-worker-observability-contract.md",
+        ]))
+
     def test_code_issue_requires_scope_acceptance_product_and_test(self):
         context = make_code_issue_context(
             ["src/runtime.py", "tests/test_runtime.py"],
