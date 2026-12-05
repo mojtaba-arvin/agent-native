@@ -1267,6 +1267,13 @@ func (adapter *PostgresAdapter) Recover(ctx context.Context) (RecoveryCounts, er
 			return RecoveryCounts{}, err
 		}
 	}
+	var v01AuditCount int64
+	if err := adapter.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM "+adapter.table("e002_v01_audit"),
+	).Scan(&v01AuditCount); err != nil {
+		return RecoveryCounts{}, err
+	}
+	counts.Audit += v01AuditCount
 	return counts, nil
 }
 
