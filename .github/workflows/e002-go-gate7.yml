@@ -145,6 +145,7 @@ jobs:
           repository: ${{ github.repository }}
           run-id: ${{ steps.evidence.outputs.gate5_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
+          merge-multiple: true
 
       - name: Download exact Gate 6 artifact
         uses: actions/download-artifact@v4
@@ -154,6 +155,16 @@ jobs:
           repository: ${{ github.repository }}
           run-id: ${{ steps.evidence.outputs.gate6_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
+          merge-multiple: true
+
+      - name: Verify downloaded artifact layout
+        run: |
+          test -f artifacts/gate5/run_manifest.json
+          test -f artifacts/gate5/raw_trace.jsonl
+          test -f artifacts/gate5/request_schedule.json
+          test -f artifacts/gate5/run_manifest.sha256
+          test -f artifacts/gate6/manifest.json
+          test -f artifacts/gate6/go-supervisor-postgres-lifecycle.jsonl
 
       - name: Verify Go Gate 5/6 artifacts and write Gate 7 manifest
         run: |
