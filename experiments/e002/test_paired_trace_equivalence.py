@@ -49,8 +49,8 @@ def write_candidate(root: Path, runtime: str, *, execution: str = "completed",
         "binary_sha256": runtime + "-binary", "github_run_id": 1,
         "github_run_attempt": 1,
     }
-    manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
-    (root / "run_manifest.json").write_bytes(manifest_bytes + b"\n")
+    manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+    (root / "run_manifest.json").write_bytes(manifest_bytes)
     (root / "run_manifest.sha256").write_text(
         hashlib.sha256(manifest_bytes).hexdigest() + "  run_manifest.json\n",
         encoding="ascii",
@@ -93,8 +93,8 @@ class PairedTraceEquivalenceTests(unittest.TestCase):
                 manifest = json.loads((root / "run_manifest.json").read_text())
                 raw = (root / "raw_trace.jsonl").read_bytes()
                 manifest["raw_trace_sha256"] = hashlib.sha256(raw).hexdigest()
-                manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
-                (root / "run_manifest.json").write_bytes(manifest_bytes + b"\n")
+                manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+                (root / "run_manifest.json").write_bytes(manifest_bytes)
                 (root / "run_manifest.sha256").write_text(hashlib.sha256(manifest_bytes).hexdigest() + "  run_manifest.json\n")
             report = compare_pair(rust, go, source_sha=SOURCE, seed=SEED,
                                   request_count=1, trace_count=1)
@@ -116,8 +116,8 @@ class PairedTraceEquivalenceTests(unittest.TestCase):
                 manifest["raw_trace_sha256"] = hashlib.sha256(
                     (root / "raw_trace.jsonl").read_bytes()
                 ).hexdigest()
-                manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
-                (root / "run_manifest.json").write_bytes(manifest_bytes + b"\n")
+                manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+                (root / "run_manifest.json").write_bytes(manifest_bytes)
                 (root / "run_manifest.sha256").write_text(
                     hashlib.sha256(manifest_bytes).hexdigest() + "  run_manifest.json\n"
                 )
@@ -134,8 +134,8 @@ class PairedTraceEquivalenceTests(unittest.TestCase):
             manifest["raw_trace_sha256"] = hashlib.sha256(
                 (go / "raw_trace.jsonl").read_bytes()
             ).hexdigest()
-            manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
-            (go / "run_manifest.json").write_bytes(manifest_bytes + b"\n")
+            manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+            (go / "run_manifest.json").write_bytes(manifest_bytes)
             (go / "run_manifest.sha256").write_text(
                 hashlib.sha256(manifest_bytes).hexdigest() + "  run_manifest.json\n"
             )
@@ -153,8 +153,8 @@ class PairedTraceEquivalenceTests(unittest.TestCase):
             (go / "request_schedule.json").write_bytes(schedule_bytes + b"\n")
             manifest = json.loads((go / "run_manifest.json").read_text())
             manifest["schedule_sha256"] = hashlib.sha256(schedule_bytes).hexdigest()
-            manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
-            (go / "run_manifest.json").write_bytes(manifest_bytes + b"\n")
+            manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+            (go / "run_manifest.json").write_bytes(manifest_bytes)
             (go / "run_manifest.sha256").write_text(
                 hashlib.sha256(manifest_bytes).hexdigest() + "  run_manifest.json\n"
             )
@@ -183,13 +183,31 @@ class PairedTraceEquivalenceTests(unittest.TestCase):
                 (root / "raw_trace.jsonl").write_text(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n")
                 manifest = json.loads((root / "run_manifest.json").read_text())
                 manifest["raw_trace_sha256"] = hashlib.sha256((root / "raw_trace.jsonl").read_bytes()).hexdigest()
-                manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
-                (root / "run_manifest.json").write_bytes(manifest_bytes + b"\n")
+                manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+                (root / "run_manifest.json").write_bytes(manifest_bytes)
                 (root / "run_manifest.sha256").write_text(hashlib.sha256(manifest_bytes).hexdigest() + "  run_manifest.json\n")
             report = compare_pair(rust, go, source_sha=SOURCE, seed=SEED,
                                   request_count=1, trace_count=1)
             self.assertFalse(report["semantic_equivalence"])
             self.assertIn("trace.error_code", report["blocking_mismatches_by_field"])
+
+
+    def test_rejects_manifest_checksum_that_omits_trailing_newline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rust, go = self.make_pair(Path(tmp))
+            manifest_bytes = (rust / "run_manifest.json").read_bytes()
+            self.assertTrue(manifest_bytes.endswith(b"\\n"))
+            (rust / "run_manifest.sha256").write_text(
+                hashlib.sha256(manifest_bytes.rstrip(b"\\n")).hexdigest() + "  run_manifest.json\\n",
+                encoding="ascii",
+            )
+            report = compare_pair(rust, go, source_sha=SOURCE, seed=SEED,
+                                  request_count=1, trace_count=1)
+            self.assertEqual(report["status"], "invalid")
+            self.assertIn(
+                "rust: run_manifest.sha256 does not match run_manifest.json",
+                report["metadata_errors"],
+            )
 
 
 if __name__ == "__main__":

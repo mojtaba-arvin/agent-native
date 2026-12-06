@@ -59,7 +59,7 @@ def load_candidate(label: str, root: Path, *, expected_runtime: str,
 
     manifest_bytes = manifest_path.read_bytes()
     manifest = json.loads(manifest_bytes)
-    manifest_hash = sha256(manifest_bytes.rstrip(b"\n"))
+    manifest_hash = sha256(manifest_bytes)
     recorded_manifest_hash = checksum_path.read_text(encoding="ascii").split()[0]
     if manifest_hash != recorded_manifest_hash:
         raise ValueError(f"{label}: run_manifest.sha256 does not match run_manifest.json")
@@ -295,6 +295,7 @@ def main() -> int:
         "blocking_mismatch_count": report["blocking_mismatch_count"],
         "blocking_mismatches_by_field": report["blocking_mismatches_by_field"],
         "diagnostic_differences_by_field": report["diagnostic_differences_by_field"],
+        "metadata_errors": report["metadata_errors"],
         "report": str(args.output), "report_sha256": digest,
     }, sort_keys=True))
     return 0 if report["semantic_equivalence"] else 1
