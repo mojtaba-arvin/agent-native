@@ -49,11 +49,11 @@ evidence entries, and ten runs.
 
 Each run records run_id, pair_id, seed, the latency distribution summaries
 (p50_ms, p95_ms, p99_ms, max_ms), and the other run-level quantitative
-metrics (completed_rps, peak_memory_bytes, cpu_seconds, startup_ms).
-exactly 5,000 completed requests, functional conformance, integrity-violation
-count, failure-assertion pass/total, OOM count, raw trace SHA-256, ledger
-reference, and the same host/storage/fixture/schedule identities as the
-preregistration.
+metrics (completed_rps, peak_memory_bytes, cpu_seconds, startup_ms). Each run
+also records exactly 5,000 completed requests, functional conformance,
+integrity-violation count, failure-assertion pass/total, OOM count, raw trace
+SHA-256, ledger reference, and the same host/storage/fixture/schedule identities
+as the preregistration.
 
 Expected denials count as completed requests, as specified by T02. Candidate
 pairs must share their pair ID and seed. Both candidates must use the same host,
