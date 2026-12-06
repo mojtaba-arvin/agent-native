@@ -123,6 +123,8 @@ class T02AnalyzerTests(unittest.TestCase):
         self.assertEqual(report["selection"], CANDIDATES[0])
         self.assertIsNone(report["scores"])
         self.assertIsNone(report["bootstrap"])
+        self.assertEqual(len(report["run_level_metrics"][CANDIDATES[0]]), 10)
+        self.assertIn("p99_ms", report["stability"][CANDIDATES[1]])
 
     def test_both_candidates_failing_hard_gates_selects_neither(self):
         data = evidence()
