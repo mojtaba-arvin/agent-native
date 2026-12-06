@@ -1,0 +1,107 @@
+name: Dispatch Go E-002 evidence gates after merged workflow changes
+
+on:
+  pull_request:
+    types: [closed]
+    branches:
+      - research/reboot-core
+    paths:
+      - ".github/workflows/e002-go-gate5.yml"
+      - ".github/workflows/e002-go-gate6.yml"
+      - ".github/workflows/e002-go-gate7.yml"
+      - ".github/workflows/dispatch-e002-go-gates.yml"
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  dispatch:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Dispatch Gate 7 first and wait for its exact-source evidence gate
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const branch = "research/reboot-core";
+            const sourceSha = context.payload.pull_request.merge_commit_sha;
+            if (!sourceSha || context.payload.pull_request.base.ref !== branch) {
+              throw new Error("Merged PR does not provide the expected integration branch and merge SHA");
+            }
+
+            async function assertBranchHead() {
+              const current = await github.rest.repos.getBranch({ owner, repo, branch });
+              if (current.data.commit.sha !== sourceSha) {
+                throw new Error("Integration branch advanced from " + sourceSha + " to " + current.data.commit.sha + "; refusing mixed-source dispatch");
+              }
+            }
+
+            await assertBranchHead();
+            await github.rest.actions.createWorkflowDispatch({
+              owner,
+              repo,
+              workflow_id: "e002-go-gate7.yml",
+              ref: branch,
+            });
+            core.info("Dispatched Gate 7 first for exact source " + sourceSha);
+
+            const deadline = Date.now() + 5 * 60 * 1000;
+            let gate7Run = null;
+            let evidenceStepStarted = false;
+
+            while (Date.now() < deadline && !evidenceStepStarted) {
+              await assertBranchHead();
+              const response = await github.rest.actions.listWorkflowRunsForRepo({
+                owner,
+                repo,
+                workflow_id: "e002-go-gate7.yml",
+                branch,
+                event: "workflow_dispatch",
+                per_page: 100,
+              });
+              gate7Run = response.data.workflow_runs.find((run) =>
+                run.head_sha === sourceSha &&
+                run.head_branch === branch &&
+                run.event === "workflow_dispatch" &&
+                run.name === "E-002 Go Gate 7 same-source provenance"
+              );
+
+              if (gate7Run?.status === "in_progress") {
+                const jobs = await github.rest.actions.listJobsForWorkflowRun({
+                  owner,
+                  repo,
+                  run_id: gate7Run.id,
+                });
+                const job = jobs.data.jobs.find((candidate) =>
+                  candidate.name === "Go Attempt 2 same-source Gate 7"
+                );
+                const step = job?.steps?.find((candidate) =>
+                  candidate.name === "Wait for successful same-source Gate 5/6 runs and resolve exact artifacts"
+                );
+                evidenceStepStarted = step?.status === "in_progress";
+              }
+
+              if (!evidenceStepStarted) {
+                await new Promise((resolve) => setTimeout(resolve, 5000));
+              }
+            }
+
+            if (!evidenceStepStarted || !gate7Run) {
+              throw new Error("Gate 7 did not reach its exact-source evidence wait step within five minutes");
+            }
+
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+            for (const workflow of ["e002-go-gate5.yml", "e002-go-gate6.yml"]) {
+              await assertBranchHead();
+              await github.rest.actions.createWorkflowDispatch({
+                owner,
+                repo,
+                workflow_id: workflow,
+                ref: branch,
+              });
+              core.info("Dispatched " + workflow + " for exact source " + sourceSha);
+            }
