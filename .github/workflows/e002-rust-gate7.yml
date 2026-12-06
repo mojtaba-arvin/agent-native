@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - research/reboot-core
+    # Keep aligned with Gate 5/6: every Rust candidate input change must create same-SHA evidence.
     paths:
       - ".github/workflows/e002-rust-gate5.yml"
       - ".github/workflows/e002-rust-gate6.yml"
