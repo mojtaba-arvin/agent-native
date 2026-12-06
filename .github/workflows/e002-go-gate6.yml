@@ -8,8 +8,8 @@ on:
       - "experiments/e002/go/**"
       - "experiments/e002/test_gate6_go_crash_recovery.py"
       - "experiments/e002/lifecycle_evidence.py"
+      - ".github/workflows/e002-go-gate6.yml"
 
-  workflow_dispatch:
 
 concurrency:
   group: e002-go-gate6-${{ github.ref }}
@@ -54,9 +54,6 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           echo "E002_SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
 
-      - name: Verify manual dispatch uses the integration branch
-        if: github.event_name == 'workflow_dispatch'
-        run: test "$GITHUB_REF" = "refs/heads/research/reboot-core"
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
