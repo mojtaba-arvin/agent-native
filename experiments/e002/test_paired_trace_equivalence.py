@@ -1,0 +1,134 @@
+from __future__ import annotations
+import hashlib, json, tempfile, unittest
+from pathlib import Path
+from paired_trace_equivalence import compare_pair
+
+SOURCE = "a" * 40
+SEED = "paired-seed-v1"
+
+
+def write_candidate(root: Path, runtime: str, *, execution: str = "completed",
+                    error_code: str | None = None, reason: str = "ALLOW",
+                    seed: str = SEED) -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    schedule = {"spec_id": "e002-v0.1", "seed": seed, "schedule": [
+        {"sequence": 0, "cycle": 0, "request_class": "authorized_read"}
+    ]}
+    schedule_bytes = json.dumps(schedule, sort_keys=True, separators=(",", ":")).encode()
+    (root / "request_schedule.json").write_bytes(schedule_bytes + b"\n")
+    row = {
+        "sequence": 0, "request_class": "authorized_read", "method": "GET",
+        "path": "/items/item-1", "expected_http_status": 200, "http_status": 200,
+        "error_code": error_code, "denial_variant": None, "plan_valid": None,
+        "passed": True, "audit_commit_acknowledged": True, "audit_row_count": 1,
+        "resource_id": "item-1", "principal_id": "gate5-user", "tenant_id": "tenant-a",
+        "violations": [], "job_id": None, "request_id": runtime + "-request",
+        "trace_id": runtime + "-trace", "latency_ms": 10.0,
+        "response_sha256": runtime + "-response",
+        "audit_record": {
+            "schema_version": 1, "principal_id": "gate5-user", "tenant_id": "tenant-a",
+            "route": "/items/{id}", "method": "GET", "authz_decision": "allow",
+            "authz_reason_code": reason, "validation_result": "pass",
+            "validation_error_code": None, "admission_outcome": "admitted",
+            "execution_outcome": execution, "execution_error_code": None,
+            "http_status": 200, "committed": True,
+            "request_id": runtime + "-request", "sequence": 1,
+            "audit_written_at": "2026-12-06T00:00:00Z",
+        },
+    }
+    trace_bytes = (json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n").encode()
+    (root / "raw_trace.jsonl").write_bytes(trace_bytes)
+    manifest = {
+        "runtime": runtime, "source_sha": SOURCE, "seed": seed,
+        "request_count": 1, "raw_trace_count": 1, "status": "pass",
+        "failure_count": 0, "measurement_class": "functional_conformance_only",
+        "capacity_score": None, "controlled_benchmark_host": False,
+        "fixture_sha256": "f" * 64, "workload_spec_sha256": "w" * 64,
+        "schedule_sha256": hashlib.sha256(schedule_bytes).hexdigest(),
+        "raw_trace_sha256": hashlib.sha256(trace_bytes).hexdigest(),
+        "binary_sha256": runtime + "-binary", "github_run_id": 1,
+        "github_run_attempt": 1,
+    }
+    manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+    (root / "run_manifest.json").write_bytes(manifest_bytes + b"\n")
+    (root / "run_manifest.sha256").write_text(
+        hashlib.sha256(manifest_bytes).hexdigest() + "  run_manifest.json\n",
+        encoding="ascii",
+    )
+
+
+class PairedTraceEquivalenceTests(unittest.TestCase):
+    def make_pair(self, root: Path, **go_kwargs):
+        rust, go = root / "rust", root / "go"
+        write_candidate(rust, "rust")
+        write_candidate(go, "go", **go_kwargs)
+        return rust, go
+
+    def test_ignores_per_run_ids_timestamps_latency_and_response_hash(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rust, go = self.make_pair(Path(tmp))
+            report = compare_pair(rust, go, source_sha=SOURCE, seed=SEED,
+                                  request_count=1, trace_count=1)
+            self.assertTrue(report["semantic_equivalence"])
+            self.assertEqual(report["blocking_mismatch_count"], 0)
+
+    def test_reports_authz_reason_code_as_diagnostic(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rust, go = self.make_pair(Path(tmp), reason="AUTHORIZED")
+            report = compare_pair(rust, go, source_sha=SOURCE, seed=SEED,
+                                  request_count=1, trace_count=1)
+            self.assertTrue(report["semantic_equivalence"])
+            self.assertEqual(report["diagnostic_differences_by_field"]["audit.authz_reason_code"], 1)
+
+    def test_rejects_job_admission_that_did_not_complete_handler(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rust, go = self.make_pair(Path(tmp), execution="not_executed")
+            # Exercise the durable-job contract explicitly.
+            for root in (rust, go):
+                row = json.loads((root / "raw_trace.jsonl").read_text())
+                row["request_class"] = "durable_job_admission"
+                row["job_id"] = "job-1"
+                row["audit_record"]["admission_outcome"] = "admitted"
+                (root / "raw_trace.jsonl").write_text(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n")
+                manifest = json.loads((root / "run_manifest.json").read_text())
+                raw = (root / "raw_trace.jsonl").read_bytes()
+                manifest["raw_trace_sha256"] = hashlib.sha256(raw).hexdigest()
+                manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+                (root / "run_manifest.json").write_bytes(manifest_bytes + b"\n")
+                (root / "run_manifest.sha256").write_text(hashlib.sha256(manifest_bytes).hexdigest() + "  run_manifest.json\n")
+            report = compare_pair(rust, go, source_sha=SOURCE, seed=SEED,
+                                  request_count=1, trace_count=1)
+            self.assertFalse(report["semantic_equivalence"])
+            self.assertIn("audit.execution_outcome", report["blocking_mismatches_by_field"])
+
+    def test_rejects_source_or_seed_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rust, go = self.make_pair(Path(tmp), seed="different-seed")
+            report = compare_pair(rust, go, source_sha=SOURCE, seed=SEED,
+                                  request_count=1, trace_count=1)
+            self.assertEqual(report["status"], "invalid")
+            self.assertTrue(report["metadata_errors"])
+
+    def test_rejects_idempotency_conflict_error_code_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rust, go = self.make_pair(Path(tmp))
+            for root, code in ((rust, "IDEMPOTENCY_PAYLOAD_CONFLICT"), (go, "CONFLICT")):
+                row = json.loads((root / "raw_trace.jsonl").read_text())
+                row["request_class"] = "out_of_mix_probe"
+                row["error_code"] = code
+                row["audit_record"]["admission_outcome"] = "rejected_idempotency_conflict"
+                row["audit_record"]["execution_outcome"] = "not_executed"
+                (root / "raw_trace.jsonl").write_text(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n")
+                manifest = json.loads((root / "run_manifest.json").read_text())
+                manifest["raw_trace_sha256"] = hashlib.sha256((root / "raw_trace.jsonl").read_bytes()).hexdigest()
+                manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+                (root / "run_manifest.json").write_bytes(manifest_bytes + b"\n")
+                (root / "run_manifest.sha256").write_text(hashlib.sha256(manifest_bytes).hexdigest() + "  run_manifest.json\n")
+            report = compare_pair(rust, go, source_sha=SOURCE, seed=SEED,
+                                  request_count=1, trace_count=1)
+            self.assertFalse(report["semantic_equivalence"])
+            self.assertIn("trace.error_code", report["blocking_mismatches_by_field"])
+
+
+if __name__ == "__main__":
+    unittest.main()
