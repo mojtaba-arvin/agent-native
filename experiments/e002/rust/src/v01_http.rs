@@ -654,7 +654,7 @@ mod tests {
         ).await;
         assert_eq!(conflict_status, 409, "{conflict_raw}");
         let conflict_body: Value = serde_json::from_str(conflict_raw.split("\r\n\r\n").last().unwrap()).unwrap();
-        assert_eq!(conflict_body["error"]["code"], "IDEMPOTENCY_PAYLOAD_CONFLICT");
+        assert_eq!(conflict_body["error"]["code"], "CONFLICT");
         assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 
