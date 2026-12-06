@@ -327,7 +327,9 @@ class AcceptedSourcePinTests(unittest.TestCase):
     def test_paired_report_sidecar_hash_matches_exact_report_bytes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            rust, go = self.make_pair(root)
+            rust, go = root / "rust", root / "go"
+            rust.mkdir()
+            go.mkdir()
             output = root / "paired-report.json"
             argv = [
                 "paired_trace_equivalence.py",
@@ -335,11 +337,19 @@ class AcceptedSourcePinTests(unittest.TestCase):
                 "--go-dir", str(go),
                 "--source-sha", SOURCE,
                 "--seed", SEED,
-                "--request-count", "1",
-                "--trace-count", "1",
                 "--output", str(output),
             ]
-            with patch.object(sys, "argv", argv):
+            report = {
+                "status": "equivalent",
+                "semantic_equivalence": True,
+                "blocking_mismatch_count": 0,
+                "blocking_mismatches_by_field": {},
+                "diagnostic_differences_by_field": {},
+                "metadata_errors": [],
+            }
+            with patch.object(sys, "argv", argv), patch(
+                "paired_trace_equivalence.compare_pair", return_value=report
+            ):
                 self.assertEqual(main(), 0)
             actual = hashlib.sha256(output.read_bytes()).hexdigest()
             recorded = Path(str(output) + ".sha256").read_text(encoding="ascii").split()[0]
