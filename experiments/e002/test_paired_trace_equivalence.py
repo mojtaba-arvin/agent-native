@@ -57,6 +57,23 @@ def write_candidate(root: Path, runtime: str, *, execution: str = "completed",
     )
 
 
+def rewrite_trace(root: Path, **changes: object) -> None:
+    trace_path = root / "raw_trace.jsonl"
+    row = json.loads(trace_path.read_text())
+    row.update(changes)
+    trace_bytes = (json.dumps(row, sort_keys=True, separators=(",", ":")) + "\\n").encode()
+    trace_path.write_bytes(trace_bytes)
+    manifest_path = root / "run_manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["raw_trace_sha256"] = hashlib.sha256(trace_bytes).hexdigest()
+    manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode() + b"\\n"
+    manifest_path.write_bytes(manifest_bytes)
+    (root / "run_manifest.sha256").write_text(
+        hashlib.sha256(manifest_bytes).hexdigest() + "  run_manifest.json\\n",
+        encoding="ascii",
+    )
+
+
 class PairedTraceEquivalenceTests(unittest.TestCase):
     def make_pair(self, root: Path, **go_kwargs):
         rust, go = root / "rust", root / "go"
@@ -144,6 +161,41 @@ class PairedTraceEquivalenceTests(unittest.TestCase):
             self.assertFalse(report["semantic_equivalence"])
             self.assertIn("trace.job_id_presence", report["blocking_mismatches_by_field"])
 
+    def test_opaque_resource_ids_are_candidate_local_but_presence_is_compared(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rust, go = self.make_pair(Path(tmp))
+            rewrite_trace(rust, resource_id="rust-generated-item")
+            rewrite_trace(go, resource_id="go-generated-item")
+            report = compare_pair(rust, go, source_sha=SOURCE, seed=SEED,
+                                  request_count=1, trace_count=1)
+            self.assertTrue(report["semantic_equivalence"])
+            self.assertEqual(report["blocking_mismatch_count"], 0)
+
+            rewrite_trace(go, resource_id=None)
+            report = compare_pair(rust, go, source_sha=SOURCE, seed=SEED,
+                                  request_count=1, trace_count=1)
+            self.assertFalse(report["semantic_equivalence"])
+            self.assertIn("trace.resource_id_presence", report["blocking_mismatches_by_field"])
+
+    def test_uncommitted_audit_failure_has_no_request_id_binding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rust, go = self.make_pair(Path(tmp))
+            for root in (rust, go):
+                rewrite_trace(root, audit_row_count=0, audit_commit_acknowledged=False,
+                              audit_record={})
+            report = compare_pair(rust, go, source_sha=SOURCE, seed=SEED,
+                                  request_count=1, trace_count=1)
+            self.assertTrue(report["semantic_equivalence"])
+            self.assertEqual(report["blocking_mismatch_count"], 0)
+
+            rewrite_trace(go, audit_row_count=1, audit_commit_acknowledged=True,
+                          audit_record={})
+            report = compare_pair(rust, go, source_sha=SOURCE, seed=SEED,
+                                  request_count=1, trace_count=1)
+            self.assertFalse(report["semantic_equivalence"])
+            self.assertIn("go.audit_record_missing_for_commit",
+                          report["blocking_mismatches_by_field"])
+
     def test_schedule_content_mismatch_is_blocking(self):
         with tempfile.TemporaryDirectory() as tmp:
             rust, go = self.make_pair(Path(tmp))
@@ -174,7 +226,7 @@ class PairedTraceEquivalenceTests(unittest.TestCase):
     def test_rejects_idempotency_conflict_error_code_mismatch(self):
         with tempfile.TemporaryDirectory() as tmp:
             rust, go = self.make_pair(Path(tmp))
-            for root, code in ((rust, "IDEMPOTENCY_PAYLOAD_CONFLICT"), (go, "CONFLICT")):
+            for root, code in ((rust, "CONFLICT"), (go, "IDEMPOTENCY_PAYLOAD_CONFLICT")):
                 row = json.loads((root / "raw_trace.jsonl").read_text())
                 row["request_class"] = "out_of_mix_probe"
                 row["error_code"] = code
