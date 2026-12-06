@@ -161,11 +161,15 @@ class PairedTraceEquivalenceTests(unittest.TestCase):
             self.assertFalse(report["semantic_equivalence"])
             self.assertIn("trace.job_id_presence", report["blocking_mismatches_by_field"])
 
-    def test_opaque_resource_ids_are_candidate_local_but_presence_is_compared(self):
+    def test_resource_ids_are_opaque_only_for_item_creation(self):
         with tempfile.TemporaryDirectory() as tmp:
             rust, go = self.make_pair(Path(tmp))
-            rewrite_trace(rust, resource_id="rust-generated-item")
-            rewrite_trace(go, resource_id="go-generated-item")
+            create_context = {
+                "request_class": "out_of_mix_probe", "method": "POST", "path": "/items",
+                "expected_http_status": 201, "http_status": 201,
+            }
+            rewrite_trace(rust, **create_context, resource_id="rust-generated-item")
+            rewrite_trace(go, **create_context, resource_id="go-generated-item")
             report = compare_pair(rust, go, source_sha=SOURCE, seed=SEED,
                                   request_count=1, trace_count=1)
             self.assertTrue(report["semantic_equivalence"])
@@ -176,6 +180,17 @@ class PairedTraceEquivalenceTests(unittest.TestCase):
                                   request_count=1, trace_count=1)
             self.assertFalse(report["semantic_equivalence"])
             self.assertIn("trace.resource_id_presence", report["blocking_mismatches_by_field"])
+
+            read_context = {
+                "request_class": "authorized_read", "method": "GET", "path": "/items/item-1",
+                "expected_http_status": 200, "http_status": 200,
+            }
+            rewrite_trace(rust, **read_context, resource_id="rust-item")
+            rewrite_trace(go, **read_context, resource_id="go-item")
+            report = compare_pair(rust, go, source_sha=SOURCE, seed=SEED,
+                                  request_count=1, trace_count=1)
+            self.assertFalse(report["semantic_equivalence"])
+            self.assertIn("trace.resource_id", report["blocking_mismatches_by_field"])
 
     def test_uncommitted_audit_failure_has_no_request_id_binding(self):
         with tempfile.TemporaryDirectory() as tmp:
