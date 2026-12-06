@@ -8,7 +8,7 @@ from typing import Any
 TOP_LEVEL_FIELDS = (
     "sequence", "request_class", "method", "path", "expected_http_status",
     "http_status", "error_code", "denial_variant", "plan_valid", "passed",
-    "audit_commit_acknowledged", "audit_row_count", "resource_id",
+    "audit_commit_acknowledged", "audit_row_count",
     "principal_id", "tenant_id", "violations",
 )
 AUDIT_FIELDS = (
@@ -21,6 +21,7 @@ DIAGNOSTIC_AUDIT_FIELDS = ("authz_reason_code",)
 IGNORED_FIELDS = (
     "top-level request_id", "top-level trace_id", "top-level latency_ms",
     "top-level response_sha256", "job_id value (presence is compared)",
+    "resource_id value (presence is compared; replay identity is candidate-local)",
     "audit_record.request_id", "audit_record.sequence (database sequence)",
     "audit_record.audit_written_at",
 )
@@ -214,20 +215,36 @@ def compare_pair(rust_dir: Path, go_dir: Path, *, source_sha: str, seed: str,
         if (rr.get("job_id") is None) != (gr.get("job_id") is None):
             mismatch("trace.job_id_presence", sequence, request_class,
                      rr.get("job_id") is not None, gr.get("job_id") is not None)
+        if (rr.get("resource_id") is None) != (gr.get("resource_id") is None):
+            mismatch("trace.resource_id_presence", sequence, request_class,
+                     rr.get("resource_id") is not None, gr.get("resource_id") is not None)
 
         ra, ga = rr.get("audit_record"), gr.get("audit_record")
-        if (ra is None) != (ga is None):
-            mismatch("audit_record.presence", sequence, request_class,
-                     ra is not None, ga is not None)
+        rust_audit_count = rr.get("audit_row_count", 0)
+        go_audit_count = gr.get("audit_row_count", 0)
+        if rust_audit_count > 0:
+            if not isinstance(ra, dict) or not ra:
+                mismatch("rust.audit_record_missing_for_commit", sequence,
+                         request_class, "committed audit record", ra)
+            elif ra.get("request_id") != rr.get("request_id"):
+                mismatch("rust.audit_request_id_binding", sequence, request_class,
+                         rr.get("request_id"), ra.get("request_id"))
+        elif ra not in (None, {}):
+            mismatch("rust.audit_record_without_commit", sequence,
+                     request_class, None, ra)
+        if go_audit_count > 0:
+            if not isinstance(ga, dict) or not ga:
+                mismatch("go.audit_record_missing_for_commit", sequence,
+                         request_class, "committed audit record", ga)
+            elif ga.get("request_id") != gr.get("request_id"):
+                mismatch("go.audit_request_id_binding", sequence, request_class,
+                         gr.get("request_id"), ga.get("request_id"))
+        elif ga not in (None, {}):
+            mismatch("go.audit_record_without_commit", sequence,
+                     request_class, None, ga)
+
+        if rust_audit_count == 0 or go_audit_count == 0:
             continue
-        if ra is None:
-            continue
-        if rr.get("request_id") and ra.get("request_id") != rr.get("request_id"):
-            mismatch("rust.audit_request_id_binding", sequence, request_class,
-                     rr.get("request_id"), ra.get("request_id"))
-        if gr.get("request_id") and ga.get("request_id") != gr.get("request_id"):
-            mismatch("go.audit_request_id_binding", sequence, request_class,
-                     gr.get("request_id"), ga.get("request_id"))
         for field in AUDIT_FIELDS:
             if ra.get(field) != ga.get(field):
                 mismatch(f"audit.{field}", sequence, request_class,
