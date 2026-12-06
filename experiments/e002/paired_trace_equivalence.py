@@ -304,8 +304,8 @@ def main() -> int:
         accepted_go_source_sha=args.accepted_go_source_sha,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    encoded = json.dumps(report, sort_keys=True, indent=2).encode("utf-8")
-    args.output.write_bytes(encoded + b"\n")
+    encoded = json.dumps(report, sort_keys=True, indent=2).encode("utf-8") + b"\n"
+    args.output.write_bytes(encoded)
     digest = sha256(encoded)
     args.output.with_suffix(args.output.suffix + ".sha256").write_text(
         f"{digest}  {args.output.name}\n", encoding="ascii"
