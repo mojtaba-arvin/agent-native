@@ -65,7 +65,7 @@ jobs:
 
   paired-equivalence:
     needs: pair-readiness
-    if: ${{ needs.pair-readiness.outputs.ready == 'true' }}
+    if: ${{ needs['pair-readiness'].outputs.ready == 'true' }}
     name: Rust Go paired 5,000-request semantic comparison
     runs-on: ubuntu-latest
     timeout-minutes: 45
