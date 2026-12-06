@@ -225,6 +225,20 @@ def analyze(data: dict[str, Any]) -> dict[str, Any]:
         "weight_sensitivity": None,
         "selection": "no_selection",
     }
+    values = {name: medians(records[name], runs[name]) for name in CANDIDATES}
+    report["run_level_medians"] = values
+    report["run_level_metrics"] = {
+        candidate: [
+            {"run_id": run["run_id"], "pair_id": run["pair_id"], "seed": run["seed"],
+             **{key: run[key] for key in METRICS}}
+            for run in runs[candidate]
+        ]
+        for candidate in CANDIDATES
+    }
+    report["stability"] = {
+        candidate: stability_summary(runs[candidate])
+        for candidate in CANDIDATES
+    }
     if any(failures.values()):
         if not failures[CANDIDATES[0]] and failures[CANDIDATES[1]]:
             report["selection"] = CANDIDATES[0]
@@ -237,7 +251,6 @@ def analyze(data: dict[str, Any]) -> dict[str, Any]:
             report["selection_reason"] = "neither candidate passes every hard gate"
         return report
 
-    values = {name: medians(records[name], runs[name]) for name in CANDIDATES}
     best = {key: min(values[name][key] for name in CANDIDATES) if key in LOWER else max(values[name][key] for name in CANDIDATES) for key in WEIGHTS}
     scores = {name: normalized_score(values[name], best, WEIGHTS) for name in CANDIDATES}
     difference = scores[CANDIDATES[0]] - scores[CANDIDATES[1]]
@@ -273,19 +286,6 @@ def analyze(data: dict[str, Any]) -> dict[str, Any]:
     report["minimum_margin_passed"] = margin_pass
     report["bootstrap"] = ci
     report["weight_sensitivity"] = sensitivity_result
-    report["run_level_medians"] = values
-    report["run_level_metrics"] = {
-        candidate: [
-            {"run_id": run["run_id"], "pair_id": run["pair_id"], "seed": run["seed"],
-             **{key: run[key] for key in METRICS}}
-            for run in runs[candidate]
-        ]
-        for candidate in CANDIDATES
-    }
-    report["stability"] = {
-        candidate: stability_summary(runs[candidate])
-        for candidate in CANDIDATES
-    }
     return report
 
 
