@@ -439,6 +439,19 @@ func TestV01JobSubmissionOptionAReplaysAfterCommitBeforeResponse(t *testing.T) {
 	if _, err := adapter.AdmitJob(context.Background(), request); !errors.Is(err, injected) {
 		t.Fatalf("expected post-commit ambiguity, got %v", err)
 	}
+	var ownerAdmissionOutcome, ownerExecutionOutcome string
+	var ownerHTTPStatus int
+	err := adapter.db.QueryRowContext(
+		context.Background(),
+		"SELECT admission_outcome, execution_outcome, http_status FROM "+adapter.table("e002_v01_audit")+" WHERE request_id=$1",
+		request.AuditEvent.RequestID,
+	).Scan(&ownerAdmissionOutcome, &ownerExecutionOutcome, &ownerHTTPStatus)
+	if err != nil {
+		t.Fatalf("read admission-owner audit: %v", err)
+	}
+	if ownerAdmissionOutcome != "admitted" || ownerExecutionOutcome != "completed" || ownerHTTPStatus != 202 {
+		t.Fatalf("admission-owner audit = (%s,%s,%d), want (admitted,completed,202)", ownerAdmissionOutcome, ownerExecutionOutcome, ownerHTTPStatus)
+	}
 	request.AuditEvent.RequestID = "00000000-0000-4000-8000-000000000102"
 	result, err := adapter.AdmitJob(context.Background(), request)
 	if err != nil || result.Status != "replayed" {
