@@ -26,7 +26,6 @@ WEIGHTS = {
 }
 LOWER = ("p99_ms", "peak_memory_bytes", "cpu_seconds", "startup_ms", "artifact_size_bytes")
 METRICS = ("completed_rps", "p50_ms", "p95_ms", "p99_ms", "max_ms", "peak_memory_bytes", "cpu_seconds", "startup_ms")
-LATENCY_METRICS = ("p50_ms", "p95_ms", "p99_ms", "max_ms")
 MEMORY_LIMIT = 1_073_741_824
 HEX_256 = re.compile(r"^[0-9a-f]{64}$")
 
