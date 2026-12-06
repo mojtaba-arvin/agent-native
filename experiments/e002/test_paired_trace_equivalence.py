@@ -228,10 +228,10 @@ class PairedTraceEquivalenceTests(unittest.TestCase):
         repo_root = Path(__file__).resolve().parents[2]
         workflow = (repo_root / ".github/workflows/e002-paired-equivalence.yml").read_text()
         self.assertIn("on:\n  push:", workflow)
-        self.assertIn("pair-readiness:", workflow)
+        self.assertIn("pair_readiness:", workflow)
         self.assertIn('ready: ${{ steps.verify.outputs.ready }}', workflow)
         self.assertIn('echo "ready=false" >> "$GITHUB_OUTPUT"', workflow)
-        self.assertIn("if: ${{ needs['pair-readiness'].outputs.ready == 'true' }}", workflow)
+        self.assertIn("if: ${{ needs.pair_readiness.outputs.ready == 'true' }}", workflow)
 
     def test_schedule_content_mismatch_is_blocking(self):
         with tempfile.TemporaryDirectory() as tmp:
