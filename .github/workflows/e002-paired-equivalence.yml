@@ -1,0 +1,158 @@
+name: E-002 Rust Go paired semantic trace equivalence
+
+on:
+  push:
+    branches:
+      - research/reboot-core
+    paths:
+      - ".github/workflows/e002-paired-equivalence.yml"
+      - "experiments/e002/paired_trace_equivalence.py"
+      - "experiments/e002/test_paired_trace_equivalence.py"
+      - "experiments/e002/t02/gate5_rust.py"
+      - "experiments/e002/t02/gate5_go.py"
+      - "experiments/e002/v01_workload.py"
+      - "experiments/e002/v01-rust-go-control-plane.json"
+      - "experiments/e002/rust/**"
+      - "experiments/e002/go/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e002-rust-go-paired-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  paired-equivalence:
+    name: Rust Go paired 5,000-request semantic comparison
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16.4
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: agent_native
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d agent_native"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      SOURCE_SHA: ${{ github.sha }}
+      PAIR_SEED: e002-rust-go-paired-20261206-v1
+      AGENT_NATIVE_E002_POSTGRES_DSN: postgresql://postgres:postgres@127.0.0.1:5432/agent_native
+      AGENT_NATIVE_TOKEN_HMAC_KEY_HEX: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+      CARGO_TARGET_DIR: target/e002-rust
+    steps:
+      - name: Checkout exact paired source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 0
+
+      - name: Verify exact paired source and unchanged accepted candidate code
+        env:
+          RUST_ACCEPTED_SHA: 94c01e0e0c26686b78dd7e8c5256876f5bfe21b5
+          GO_ACCEPTED_SHA: e1af84816d15375944d3ae654b61dec70da7916c
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          git diff --exit-code "$RUST_ACCEPTED_SHA" "$SOURCE_SHA" -- \
+            experiments/e002/rust \
+            experiments/e002/t02/gate5_rust.py \
+            experiments/e002/v01_workload.py \
+            experiments/e002/v01-rust-go-control-plane.json
+          git diff --exit-code "$GO_ACCEPTED_SHA" "$SOURCE_SHA" -- \
+            experiments/e002/go \
+            experiments/e002/t02/gate5_go.py \
+            experiments/e002/v01_workload.py \
+            experiments/e002/v01-rust-go-control-plane.json
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+
+      - name: Install pinned PostgreSQL driver
+        run: python -m pip install "psycopg[binary]==3.2.9"
+
+      - name: Set up pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@1.100.0
+
+      - name: Set up pinned Go toolchain
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23.12"
+          cache-dependency-path: experiments/e002/go/go.sum
+
+      - name: Test deterministic paired comparator
+        run: python -m unittest discover -s experiments/e002 -p "test_paired_trace_equivalence.py" -v
+
+      - name: Test Rust candidate
+        run: cargo test --locked --manifest-path experiments/e002/rust/Cargo.toml
+
+      - name: Test Go candidate
+        working-directory: experiments/e002/go
+        env:
+          AGENT_NATIVE_E002_POSTGRES_DSN: postgresql://postgres:postgres@127.0.0.1:5432/agent_native
+          AGENT_NATIVE_E002_POSTGRES_SCHEMA: e002_go_paired_contract_tests
+          AGENT_NATIVE_TOKEN_HMAC_KEY_HEX: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+        run: go test -count=1 ./...
+
+      - name: Build exact Rust candidate
+        run: cargo build --release --locked --manifest-path experiments/e002/rust/Cargo.toml
+
+      - name: Build exact Go candidate
+        working-directory: experiments/e002/go
+        env:
+          CGO_ENABLED: "0"
+        run: go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/agent-native-e002-go" .
+
+      - name: Run Rust 5,000-request paired workload
+        env:
+          AGENT_NATIVE_E002_POSTGRES_SCHEMA: e002_gate5_pair_rust
+          GITHUB_EVENT_NAME: paired_equivalence
+        run: |
+          python experiments/e002/t02/gate5_rust.py \
+            --binary "$CARGO_TARGET_DIR/release/agent-native-e002-rust" \
+            --source-sha "$SOURCE_SHA" \
+            --schema e002_gate5_pair_rust \
+            --output-dir artifacts/e002/paired/rust \
+            --request-count 5000 \
+            --seed "$PAIR_SEED"
+
+      - name: Run Go 5,000-request paired workload
+        env:
+          AGENT_NATIVE_E002_POSTGRES_SCHEMA: e002_gate5_pair_go
+          GITHUB_EVENT_NAME: paired_equivalence
+        run: |
+          python experiments/e002/t02/gate5_go.py \
+            --binary "$RUNNER_TEMP/agent-native-e002-go" \
+            --source-sha "$SOURCE_SHA" \
+            --schema e002_gate5_pair_go \
+            --output-dir artifacts/e002/paired/go \
+            --request-count 5000 \
+            --seed "$PAIR_SEED"
+
+      - name: Compare exact-seed Rust and Go traces
+        run: |
+          python experiments/e002/paired_trace_equivalence.py \
+            --rust-dir artifacts/e002/paired/rust \
+            --go-dir artifacts/e002/paired/go \
+            --source-sha "$SOURCE_SHA" \
+            --seed "$PAIR_SEED" \
+            --accepted-rust-source-sha 94c01e0e0c26686b78dd7e8c5256876f5bfe21b5 \
+            --accepted-go-source-sha e1af84816d15375944d3ae654b61dec70da7916c \
+            --output artifacts/e002/paired/paired-equivalence.json
+
+      - name: Upload immutable paired traces and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e002-rust-go-paired-equivalence-${{ env.SOURCE_SHA }}
+          path: artifacts/e002/paired
+          if-no-files-found: warn
+          retention-days: 90
