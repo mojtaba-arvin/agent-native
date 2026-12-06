@@ -231,7 +231,7 @@ class PairedTraceEquivalenceTests(unittest.TestCase):
         self.assertIn("pair-readiness:", workflow)
         self.assertIn('ready: ${{ steps.verify.outputs.ready }}', workflow)
         self.assertIn('echo "ready=false" >> "$GITHUB_OUTPUT"', workflow)
-        self.assertIn("if: ${{ needs.pair-readiness.outputs.ready == 'true' }}", workflow)
+        self.assertIn("if: ${{ needs['pair-readiness'].outputs.ready == 'true' }}", workflow)
 
     def test_schedule_content_mismatch_is_blocking(self):
         with tempfile.TemporaryDirectory() as tmp:
