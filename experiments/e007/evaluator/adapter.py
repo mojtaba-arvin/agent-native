@@ -1,6 +1,6 @@
 """Fail-closed OCI evaluator adapter; no oracle implementation is included."""
 from __future__ import annotations
-import argparse, hashlib, json, os, re, subprocess
+import argparse, hashlib, json, os, re, stat, subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -84,10 +84,21 @@ def run_evaluator(command:list[str],*,timeout:int,private_log_dir:Path):
     """Run evaluator while retaining raw logs privately and never returning their contents."""
     if timeout<1: raise AdapterError("timeout_must_be_positive")
     private_log_dir = Path(private_log_dir)
-    if private_log_dir.is_symlink(): raise AdapterError("private_log_dir_must_not_be_symlink")
-    private_log_dir.mkdir(parents=True,exist_ok=True,mode=0o700)
-    if not private_log_dir.is_dir(): raise AdapterError("private_log_dir_must_be_directory")
-    if os.name == "posix": os.chmod(private_log_dir,0o700)
+    absolute_path = Path(os.path.abspath(private_log_dir))
+    resolved_path = private_log_dir.resolve()
+    if absolute_path != resolved_path: raise AdapterError("private_log_dir_must_not_traverse_symlink")
+    private_log_dir = resolved_path
+    if not private_log_dir.exists():
+        private_log_dir.mkdir(parents=True,mode=0o700)
+        if os.name == "posix": os.chmod(private_log_dir,0o700)
+    if private_log_dir.is_symlink() or not private_log_dir.is_dir():
+        raise AdapterError("private_log_dir_must_be_directory")
+    if os.name == "posix":
+        metadata = private_log_dir.stat()
+        if metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) != 0o700:
+            raise AdapterError("private_log_dir_must_be_owner_only_0700")
+    if any(private_log_dir.iterdir()):
+        raise AdapterError("private_log_dir_must_be_empty")
     stdout_path = private_log_dir / "evaluator.stdout.raw"
     stderr_path = private_log_dir / "evaluator.stderr.raw"
     status = "evaluator_not_started"
@@ -133,7 +144,9 @@ def main():
     if a.private_log_dir is None: raise AdapterError("private_log_dir_required_for_execution")
     workspace = a.workspace.resolve(strict=True)
     output = a.output.resolve()
+    raw_private_logs = Path(os.path.abspath(a.private_log_dir))
     private_logs = a.private_log_dir.resolve()
+    if raw_private_logs != private_logs: raise AdapterError("private_log_dir_must_not_traverse_symlink")
     if (private_logs == workspace or workspace in private_logs.parents or private_logs in workspace.parents or private_logs == output or output in private_logs.parents or private_logs in output.parents):
         raise AdapterError("private_log_dir_must_be_outside_workspace_and_output")
     result=run_evaluator(command,timeout=lock["limits"]["wall_seconds"],private_log_dir=private_logs); print(json.dumps(result,indent=2))
