@@ -80,3 +80,14 @@ non-executable draft.
 These are preparation/evaluation primitives, not authorization to run an agent cohort. Real evaluation remains blocked until protected oracle custody, a separate ephemeral evaluator runner, and all owner setup requirements are verified. No productivity or cost claim is supported by these components.
 
 The public trace schema and metrics aggregator accept partial model-usage events. Token completeness and cost completeness are evaluated independently, so a cost-only record can contribute known cost while token totals remain null; a partial token record is never padded with zero.
+
+## Evaluator output confidentiality
+
+The operational adapter never returns evaluator stdout/stderr content: evaluator
+output can contain hidden oracle details or expected values. For execution,
+`--private-log-dir` is required and must be disjoint from both the agent
+workspace and the candidate/score output directory. Raw stdout/stderr are
+retained only in that owner-private directory (directory mode `0700`, files
+mode `0600` on POSIX); the adapter returns stable status, byte counts, and
+SHA-256 digests, not log contents or absolute paths. Keep this directory on the
+protected evaluator runner and do not upload it to agent-visible artifacts.
