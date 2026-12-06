@@ -210,8 +210,8 @@ class EvaluatorAdapterTests(unittest.TestCase):
             self.assertNotIn("private-diagnostic", json.dumps(result))
             stdout = private / "evaluator.stdout.raw"
             stderr = private / "evaluator.stderr.raw"
-            self.assertEqual(stdout.read_text(encoding="utf-8"), "oracle-secret\\n")
-            self.assertEqual(stderr.read_text(encoding="utf-8"), "private-diagnostic\\n")
+            self.assertEqual(stdout.read_text(encoding="utf-8"), "oracle-secret" + chr(10))
+            self.assertEqual(stderr.read_text(encoding="utf-8"), "private-diagnostic" + chr(10))
             self.assertEqual(result["stdout_sha256"], hashlib.sha256(stdout.read_bytes()).hexdigest())
             self.assertEqual(result["stderr_sha256"], hashlib.sha256(stderr.read_bytes()).hexdigest())
             self.assertEqual(result["stdout_bytes"], stdout.stat().st_size)
