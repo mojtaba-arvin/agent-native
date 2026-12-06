@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 try:
-    from evaluator.adapter import AdapterError, SandboxLimits, build_evaluator_command, classify_trial_failure, validate_run_lock
+    from evaluator.adapter import AdapterError, SandboxLimits, build_evaluator_command, classify_trial_failure, run_evaluator, validate_run_lock
     from evaluator.repeated_trials import TrialError, aggregate_trials
     from evaluator.telemetry import TelemetryError, normalize_ollama, normalize_openai_compatible, normalize_usage, preserve_raw_trace
 except ModuleNotFoundError:
@@ -193,6 +194,43 @@ class EvaluatorAdapterTests(unittest.TestCase):
         self.assertEqual(classify_trial_failure(agent_exit=0, evaluator_exit=0, evaluator_timed_out=True), "evaluator_timeout")
         self.assertEqual(classify_trial_failure(agent_exit=-1, agent_timed_out=True, evaluator_exit=0), "agent_timeout")
         self.assertEqual(classify_trial_failure(agent_exit=0, evaluator_exit=None), "evaluator_not_started")
+
+
+    def test_evaluator_output_is_retained_privately_but_never_returned(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            private = Path(tmp) / "private"
+            result = run_evaluator(
+                [sys.executable, "-c",
+                 "import sys; print('oracle-secret'); print('private-diagnostic', file=sys.stderr)"],
+                timeout=5,
+                private_log_dir=private,
+            )
+            self.assertEqual(result["status"], "evaluator_passed")
+            self.assertNotIn("oracle-secret", json.dumps(result))
+            self.assertNotIn("private-diagnostic", json.dumps(result))
+            stdout = private / "evaluator.stdout.raw"
+            stderr = private / "evaluator.stderr.raw"
+            self.assertEqual(stdout.read_text(encoding="utf-8"), "oracle-secret\\n")
+            self.assertEqual(stderr.read_text(encoding="utf-8"), "private-diagnostic\\n")
+            self.assertEqual(result["stdout_sha256"], hashlib.sha256(stdout.read_bytes()).hexdigest())
+            self.assertEqual(result["stderr_sha256"], hashlib.sha256(stderr.read_bytes()).hexdigest())
+            self.assertEqual(result["stdout_bytes"], stdout.stat().st_size)
+            self.assertEqual(private.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(stdout.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(stderr.stat().st_mode & 0o777, 0o600)
+
+    def test_evaluator_timeout_keeps_partial_output_private(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            private = Path(tmp) / "private"
+            result = run_evaluator(
+                [sys.executable, "-c",
+                 "import time; print('partial-oracle-secret', flush=True); time.sleep(3)"],
+                timeout=1,
+                private_log_dir=private,
+            )
+            self.assertEqual(result["status"], "evaluator_timeout")
+            self.assertNotIn("partial-oracle-secret", json.dumps(result))
+            self.assertIn("partial-oracle-secret", (private / "evaluator.stdout.raw").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
