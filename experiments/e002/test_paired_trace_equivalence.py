@@ -61,15 +61,15 @@ def rewrite_trace(root: Path, **changes: object) -> None:
     trace_path = root / "raw_trace.jsonl"
     row = json.loads(trace_path.read_text())
     row.update(changes)
-    trace_bytes = (json.dumps(row, sort_keys=True, separators=(",", ":")) + "\\n").encode()
+    trace_bytes = (json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n").encode()
     trace_path.write_bytes(trace_bytes)
     manifest_path = root / "run_manifest.json"
     manifest = json.loads(manifest_path.read_text())
     manifest["raw_trace_sha256"] = hashlib.sha256(trace_bytes).hexdigest()
-    manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode() + b"\\n"
+    manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode() + b"\n"
     manifest_path.write_bytes(manifest_bytes)
     (root / "run_manifest.sha256").write_text(
-        hashlib.sha256(manifest_bytes).hexdigest() + "  run_manifest.json\\n",
+        hashlib.sha256(manifest_bytes).hexdigest() + "  run_manifest.json\n",
         encoding="ascii",
     )
 
