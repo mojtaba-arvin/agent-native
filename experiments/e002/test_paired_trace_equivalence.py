@@ -101,6 +101,68 @@ class PairedTraceEquivalenceTests(unittest.TestCase):
             self.assertFalse(report["semantic_equivalence"])
             self.assertIn("audit.execution_outcome", report["blocking_mismatches_by_field"])
 
+    def test_job_id_values_are_ignored_but_presence_is_compared(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rust, go = self.make_pair(Path(tmp))
+            for root, job_id in ((rust, "rust-job"), (go, "go-job")):
+                row = json.loads((root / "raw_trace.jsonl").read_text())
+                row["request_class"] = "durable_job_admission"
+                row["job_id"] = job_id
+                row["audit_record"]["execution_outcome"] = "completed"
+                (root / "raw_trace.jsonl").write_text(
+                    json.dumps(row, sort_keys=True, separators=(",", ":")) + "\\n"
+                )
+                manifest = json.loads((root / "run_manifest.json").read_text())
+                manifest["raw_trace_sha256"] = hashlib.sha256(
+                    (root / "raw_trace.jsonl").read_bytes()
+                ).hexdigest()
+                manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+                (root / "run_manifest.json").write_bytes(manifest_bytes + b"\\n")
+                (root / "run_manifest.sha256").write_text(
+                    hashlib.sha256(manifest_bytes).hexdigest() + "  run_manifest.json\\n"
+                )
+            report = compare_pair(rust, go, source_sha=SOURCE, seed=SEED,
+                                  request_count=1, trace_count=1)
+            self.assertTrue(report["semantic_equivalence"])
+
+            row = json.loads((go / "raw_trace.jsonl").read_text())
+            row["job_id"] = None
+            (go / "raw_trace.jsonl").write_text(
+                json.dumps(row, sort_keys=True, separators=(",", ":")) + "\\n"
+            )
+            manifest = json.loads((go / "run_manifest.json").read_text())
+            manifest["raw_trace_sha256"] = hashlib.sha256(
+                (go / "raw_trace.jsonl").read_bytes()
+            ).hexdigest()
+            manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+            (go / "run_manifest.json").write_bytes(manifest_bytes + b"\\n")
+            (go / "run_manifest.sha256").write_text(
+                hashlib.sha256(manifest_bytes).hexdigest() + "  run_manifest.json\\n"
+            )
+            report = compare_pair(rust, go, source_sha=SOURCE, seed=SEED,
+                                  request_count=1, trace_count=1)
+            self.assertFalse(report["semantic_equivalence"])
+            self.assertIn("trace.job_id_presence", report["blocking_mismatches_by_field"])
+
+    def test_schedule_content_mismatch_is_blocking(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rust, go = self.make_pair(Path(tmp))
+            schedule = json.loads((go / "request_schedule.json").read_text())
+            schedule["schedule"][0]["request_class"] = "different_class"
+            schedule_bytes = json.dumps(schedule, sort_keys=True, separators=(",", ":")).encode()
+            (go / "request_schedule.json").write_bytes(schedule_bytes + b"\\n")
+            manifest = json.loads((go / "run_manifest.json").read_text())
+            manifest["schedule_sha256"] = hashlib.sha256(schedule_bytes).hexdigest()
+            manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+            (go / "run_manifest.json").write_bytes(manifest_bytes + b"\\n")
+            (go / "run_manifest.sha256").write_text(
+                hashlib.sha256(manifest_bytes).hexdigest() + "  run_manifest.json\\n"
+            )
+            report = compare_pair(rust, go, source_sha=SOURCE, seed=SEED,
+                                  request_count=1, trace_count=1)
+            self.assertFalse(report["semantic_equivalence"])
+            self.assertIn("request_schedule.content", report["blocking_mismatches_by_field"])
+
     def test_rejects_source_or_seed_mismatch(self):
         with tempfile.TemporaryDirectory() as tmp:
             rust, go = self.make_pair(Path(tmp), seed="different-seed")
