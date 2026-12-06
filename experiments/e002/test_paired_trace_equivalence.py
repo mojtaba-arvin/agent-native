@@ -224,6 +224,15 @@ class PairedTraceEquivalenceTests(unittest.TestCase):
             self.assertIn("go.audit_request_id_binding",
                           report["blocking_mismatches_by_field"])
 
+    def test_paired_workflow_defers_until_candidate_gate7_pins_match(self):
+        repo_root = Path(__file__).resolve().parents[2]
+        workflow = (repo_root / ".github/workflows/e002-paired-equivalence.yml").read_text()
+        self.assertIn("on:\\n  push:", workflow)
+        self.assertIn("pair-readiness:", workflow)
+        self.assertIn('ready: ${{ steps.verify.outputs.ready }}', workflow)
+        self.assertIn('echo "ready=false" >> "$GITHUB_OUTPUT"', workflow)
+        self.assertIn("if: ${{ needs.pair-readiness.outputs.ready == 'true' }}", workflow)
+
     def test_schedule_content_mismatch_is_blocking(self):
         with tempfile.TemporaryDirectory() as tmp:
             rust, go = self.make_pair(Path(tmp))
