@@ -303,7 +303,7 @@ class AcceptedSourcePinTests(unittest.TestCase):
     def test_paired_workflow_defers_until_candidate_gate7_pins_match(self):
         repo_root = Path(__file__).resolve().parents[2]
         workflow = (repo_root / ".github/workflows/e002-paired-equivalence.yml").read_text()
-        self.assertIn("on:\\n  push:", workflow)
+        self.assertIn("on:\n  push:", workflow)
         self.assertIn("id: verify", workflow)
         self.assertIn('echo "ready=false" >> "$GITHUB_OUTPUT"', workflow)
         self.assertIn("if: steps.verify.outputs.ready == 'true'", workflow)
@@ -312,8 +312,8 @@ class AcceptedSourcePinTests(unittest.TestCase):
         self.assertIn("experiments/e002/go", workflow)
 
         evidence = (repo_root / "research/e002-paired-equivalence-acceptance.md").read_text()
-        rust_pin = re.search(r"^\\s*RUST_ACCEPTED_SHA:\\s*([0-9a-f]{40})\\s*$", workflow, re.MULTILINE)
-        go_pin = re.search(r"^\\s*GO_ACCEPTED_SHA:\\s*([0-9a-f]{40})\\s*$", workflow, re.MULTILINE)
+        rust_pin = re.search(r"^\s*RUST_ACCEPTED_SHA:\s*([0-9a-f]{40})\s*$", workflow, re.MULTILINE)
+        go_pin = re.search(r"^\s*GO_ACCEPTED_SHA:\s*([0-9a-f]{40})\s*$", workflow, re.MULTILINE)
         rust_evidence = re.search(r"^Rust accepted source SHA: `([0-9a-f]{40})`$", evidence, re.MULTILINE)
         go_evidence = re.search(r"^Go accepted source SHA: `([0-9a-f]{40})`$", evidence, re.MULTILINE)
         self.assertIsNotNone(rust_pin, "paired workflow must pin a full Rust Gate 7 source SHA")
