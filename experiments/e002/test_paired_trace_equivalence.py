@@ -110,16 +110,16 @@ class PairedTraceEquivalenceTests(unittest.TestCase):
                 row["job_id"] = job_id
                 row["audit_record"]["execution_outcome"] = "completed"
                 (root / "raw_trace.jsonl").write_text(
-                    json.dumps(row, sort_keys=True, separators=(",", ":")) + "\\n"
+                    json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n"
                 )
                 manifest = json.loads((root / "run_manifest.json").read_text())
                 manifest["raw_trace_sha256"] = hashlib.sha256(
                     (root / "raw_trace.jsonl").read_bytes()
                 ).hexdigest()
                 manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
-                (root / "run_manifest.json").write_bytes(manifest_bytes + b"\\n")
+                (root / "run_manifest.json").write_bytes(manifest_bytes + b"\n")
                 (root / "run_manifest.sha256").write_text(
-                    hashlib.sha256(manifest_bytes).hexdigest() + "  run_manifest.json\\n"
+                    hashlib.sha256(manifest_bytes).hexdigest() + "  run_manifest.json\n"
                 )
             report = compare_pair(rust, go, source_sha=SOURCE, seed=SEED,
                                   request_count=1, trace_count=1)
@@ -128,16 +128,16 @@ class PairedTraceEquivalenceTests(unittest.TestCase):
             row = json.loads((go / "raw_trace.jsonl").read_text())
             row["job_id"] = None
             (go / "raw_trace.jsonl").write_text(
-                json.dumps(row, sort_keys=True, separators=(",", ":")) + "\\n"
+                json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n"
             )
             manifest = json.loads((go / "run_manifest.json").read_text())
             manifest["raw_trace_sha256"] = hashlib.sha256(
                 (go / "raw_trace.jsonl").read_bytes()
             ).hexdigest()
             manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
-            (go / "run_manifest.json").write_bytes(manifest_bytes + b"\\n")
+            (go / "run_manifest.json").write_bytes(manifest_bytes + b"\n")
             (go / "run_manifest.sha256").write_text(
-                hashlib.sha256(manifest_bytes).hexdigest() + "  run_manifest.json\\n"
+                hashlib.sha256(manifest_bytes).hexdigest() + "  run_manifest.json\n"
             )
             report = compare_pair(rust, go, source_sha=SOURCE, seed=SEED,
                                   request_count=1, trace_count=1)
@@ -150,13 +150,13 @@ class PairedTraceEquivalenceTests(unittest.TestCase):
             schedule = json.loads((go / "request_schedule.json").read_text())
             schedule["schedule"][0]["request_class"] = "different_class"
             schedule_bytes = json.dumps(schedule, sort_keys=True, separators=(",", ":")).encode()
-            (go / "request_schedule.json").write_bytes(schedule_bytes + b"\\n")
+            (go / "request_schedule.json").write_bytes(schedule_bytes + b"\n")
             manifest = json.loads((go / "run_manifest.json").read_text())
             manifest["schedule_sha256"] = hashlib.sha256(schedule_bytes).hexdigest()
             manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
-            (go / "run_manifest.json").write_bytes(manifest_bytes + b"\\n")
+            (go / "run_manifest.json").write_bytes(manifest_bytes + b"\n")
             (go / "run_manifest.sha256").write_text(
-                hashlib.sha256(manifest_bytes).hexdigest() + "  run_manifest.json\\n"
+                hashlib.sha256(manifest_bytes).hexdigest() + "  run_manifest.json\n"
             )
             report = compare_pair(rust, go, source_sha=SOURCE, seed=SEED,
                                   request_count=1, trace_count=1)
