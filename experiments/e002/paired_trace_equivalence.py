@@ -21,7 +21,7 @@ DIAGNOSTIC_AUDIT_FIELDS = ("authz_reason_code",)
 IGNORED_FIELDS = (
     "top-level request_id", "top-level trace_id", "top-level latency_ms",
     "top-level response_sha256", "job_id value (presence is compared)",
-    "resource_id value (presence is compared; replay identity is candidate-local)",
+    "resource_id value for POST /items (presence is compared; replay identity is candidate-local)",
     "audit_record.request_id", "audit_record.sequence (database sequence)",
     "audit_record.audit_written_at",
 )
@@ -218,6 +218,10 @@ def compare_pair(rust_dir: Path, go_dir: Path, *, source_sha: str, seed: str,
         if (rr.get("resource_id") is None) != (gr.get("resource_id") is None):
             mismatch("trace.resource_id_presence", sequence, request_class,
                      rr.get("resource_id") is not None, gr.get("resource_id") is not None)
+        elif not (rr.get("method") == "POST" and rr.get("path") == "/items"):
+            if rr.get("resource_id") != gr.get("resource_id"):
+                mismatch("trace.resource_id", sequence, request_class,
+                         rr.get("resource_id"), gr.get("resource_id"))
 
         ra, ga = rr.get("audit_record"), gr.get("audit_record")
         rust_audit_count = rr.get("audit_row_count", 0)
