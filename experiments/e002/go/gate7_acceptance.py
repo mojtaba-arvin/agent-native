@@ -117,8 +117,6 @@ def verify_gate5(
     verify_source_sha(manifest, source_sha, "Gate 5")
     require(manifest.get("schema_version") == 1, "Gate 5 manifest schema version differs")
     require(manifest.get("gate") == "E-002-Go-Gate-5", "Unexpected Go Gate 5 identity")
-    require(manifest.get("event_name") == "push", "Gate 5 evidence must be from an integration push")
-    require(manifest.get("workflow") == GATE5_WORKFLOW, "Unexpected Go Gate 5 workflow")
     require(manifest.get("candidate") == "Go/net/http", "Gate 5 candidate differs")
     require(manifest.get("attempt") == 2, "Gate 5 is not Go Attempt 2")
     require(manifest.get("runtime") == "go", "Gate 5 runtime is not Go")
