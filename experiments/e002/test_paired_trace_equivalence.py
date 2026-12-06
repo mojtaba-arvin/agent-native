@@ -196,6 +196,19 @@ class PairedTraceEquivalenceTests(unittest.TestCase):
             self.assertIn("go.audit_record_missing_for_commit",
                           report["blocking_mismatches_by_field"])
 
+    def test_committed_audit_must_bind_to_its_request_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rust, go = self.make_pair(Path(tmp))
+            go_row = json.loads((go / "raw_trace.jsonl").read_text())
+            go_audit = dict(go_row["audit_record"])
+            go_audit["request_id"] = "different-request"
+            rewrite_trace(go, audit_record=go_audit)
+            report = compare_pair(rust, go, source_sha=SOURCE, seed=SEED,
+                                  request_count=1, trace_count=1)
+            self.assertFalse(report["semantic_equivalence"])
+            self.assertIn("go.audit_request_id_binding",
+                          report["blocking_mismatches_by_field"])
+
     def test_schedule_content_mismatch_is_blocking(self):
         with tempfile.TemporaryDirectory() as tmp:
             rust, go = self.make_pair(Path(tmp))
