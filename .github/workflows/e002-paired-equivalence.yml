@@ -43,8 +43,9 @@ jobs:
           --health-retries 20
     env:
       SOURCE_SHA: ${{ github.sha }}
-      RUST_ACCEPTED_SHA: 94c01e0e0c26686b78dd7e8c5256876f5bfe21b5
-      GO_ACCEPTED_SHA: e1af84816d15375944d3ae654b61dec70da7916c
+      # These pins follow reviewed Gate 7 artifacts; see research/e002-paired-equivalence-acceptance.md.
+      RUST_ACCEPTED_SHA: d84302138b1ac4fce2d971d2ea8a673d2432605e
+      GO_ACCEPTED_SHA: 1a9a41af5e55ba960329ed9cd5635024bf1f23b7
       PAIR_SEED: e002-rust-go-paired-20261206-v1
       AGENT_NATIVE_E002_POSTGRES_DSN: postgresql://postgres:postgres@127.0.0.1:5432/agent_native
       AGENT_NATIVE_TOKEN_HMAC_KEY_HEX: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
