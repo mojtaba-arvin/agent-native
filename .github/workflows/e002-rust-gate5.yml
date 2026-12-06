@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/e002-rust-gate5.yml"
+      - ".github/workflows/e002-rust-gate6.yml"
       - "experiments/e002/t02/gate5_rust.py"
       - "experiments/e002/test_gate5_rust_runner.py"
       - "experiments/e002/v01_conformance.py"
@@ -15,6 +16,7 @@ on:
       - research/reboot-core
     paths:
       - ".github/workflows/e002-rust-gate5.yml"
+      - ".github/workflows/e002-rust-gate6.yml"
       - "experiments/e002/t02/gate5_rust.py"
       - "experiments/e002/test_gate5_rust_runner.py"
       - "experiments/e002/v01_conformance.py"
