@@ -237,24 +237,22 @@ def compare_pair(rust_dir: Path, go_dir: Path, *, source_sha: str, seed: str,
                 diagnostic(f"audit.{field}", sequence, request_class,
                            ra.get(field), ga.get(field))
 
-        outcome, execution = ra.get("admission_outcome"), ra.get("execution_outcome")
-        if outcome == "admitted" and request_class in {
-            "authorized_read", "validate_plan", "durable_job_admission"
-        } and execution != "completed":
-            mismatch("contract.admitted_handler_must_complete", sequence,
-                     request_class, "completed", execution)
-        if outcome in {
-            "replayed", "rejected_idempotency_conflict", "rejected_authz",
-            "rejected_validation", "rejected_parse", "rejected_principal",
-        } and execution != "not_executed":
-            mismatch("contract.non_owner_or_rejected_request_not_executed",
-                     sequence, request_class, "not_executed", execution)
-        if outcome == "rejected_idempotency_conflict" and rr.get("error_code") != "CONFLICT":
-            mismatch("contract.idempotency_conflict_error_code", sequence,
-                     request_class, "CONFLICT", rr.get("error_code"))
-        if outcome == "rejected_idempotency_conflict" and gr.get("error_code") != "CONFLICT":
-            mismatch("contract.idempotency_conflict_error_code", sequence,
-                     request_class, "CONFLICT", gr.get("error_code"))
+        for label, candidate_row, audit in (("rust", rr, ra), ("go", gr, ga)):
+            outcome, execution = audit.get("admission_outcome"), audit.get("execution_outcome")
+            if outcome == "admitted" and request_class in {
+                "authorized_read", "validate_plan", "durable_job_admission"
+            } and execution != "completed":
+                mismatch(f"contract.{label}.admitted_handler_must_complete", sequence,
+                         request_class, "completed", execution)
+            if outcome in {
+                "replayed", "rejected_idempotency_conflict", "rejected_authz",
+                "rejected_validation", "rejected_parse", "rejected_principal",
+            } and execution != "not_executed":
+                mismatch(f"contract.{label}.non_owner_or_rejected_request_not_executed",
+                         sequence, request_class, "not_executed", execution)
+            if outcome == "rejected_idempotency_conflict" and candidate_row.get("error_code") != "CONFLICT":
+                mismatch(f"contract.{label}.idempotency_conflict_error_code", sequence,
+                         request_class, "CONFLICT", candidate_row.get("error_code"))
 
     report["blocking_mismatches_by_field"] = dict(sorted(blocking.items()))
     report["blocking_mismatch_count"] = sum(blocking.values())
