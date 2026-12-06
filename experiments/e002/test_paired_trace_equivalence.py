@@ -196,9 +196,9 @@ class PairedTraceEquivalenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             rust, go = self.make_pair(Path(tmp))
             manifest_bytes = (rust / "run_manifest.json").read_bytes()
-            self.assertTrue(manifest_bytes.endswith(b"\\n"))
+            self.assertTrue(manifest_bytes.endswith(b"\n"))
             (rust / "run_manifest.sha256").write_text(
-                hashlib.sha256(manifest_bytes.rstrip(b"\\n")).hexdigest() + "  run_manifest.json\\n",
+                hashlib.sha256(manifest_bytes.rstrip(b"\n")).hexdigest() + "  run_manifest.json\n",
                 encoding="ascii",
             )
             report = compare_pair(rust, go, source_sha=SOURCE, seed=SEED,
