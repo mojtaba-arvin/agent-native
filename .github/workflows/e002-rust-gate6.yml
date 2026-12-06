@@ -2,6 +2,7 @@ name: E-002 Rust Gate 6 crash recovery
 
 on:
   pull_request:
+    # Keep aligned with Gate 5/7 so every Rust candidate change has exact-SHA evidence.
     paths:
       - ".github/workflows/e002-rust-gate5.yml"
       - ".github/workflows/e002-rust-gate6.yml"
