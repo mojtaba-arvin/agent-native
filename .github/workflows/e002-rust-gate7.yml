@@ -5,9 +5,18 @@ on:
     branches:
       - research/reboot-core
     paths:
-      - ".github/workflows/e002-rust-gate7.yml"
       - ".github/workflows/e002-rust-gate5.yml"
       - ".github/workflows/e002-rust-gate6.yml"
+      - ".github/workflows/e002-rust-gate7.yml"
+      - "experiments/e002/rust/**"
+      - "experiments/e002/t02/gate5_rust.py"
+      - "experiments/e002/test_gate5_rust_runner.py"
+      - "experiments/e002/v01_conformance.py"
+      - "experiments/e002/v01_workload.py"
+      - "experiments/e002/v01-rust-go-control-plane.json"
+      - "experiments/e002/test_gate6_rust_crash_recovery.py"
+      - "experiments/e002/lifecycle_evidence.py"
+      - "research/e002-rust-gate6-crash-recovery.md"
       - "experiments/e002/gate7_acceptance.py"
       - "experiments/e002/test_gate7_rust_acceptance.py"
       - "research/e002-rust-gate7-acceptance.md"
