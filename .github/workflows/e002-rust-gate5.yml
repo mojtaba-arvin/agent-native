@@ -2,6 +2,7 @@ name: E-002 Rust Gate 5 live conformance
 
 on:
   pull_request:
+    # Keep aligned with Gate 6/7 so the same candidate SHA gets a complete evidence chain.
     paths:
       - ".github/workflows/e002-rust-gate5.yml"
       - ".github/workflows/e002-rust-gate6.yml"
