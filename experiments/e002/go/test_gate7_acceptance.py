@@ -145,7 +145,7 @@ class GoGate7AcceptanceTests(unittest.TestCase):
     def test_gate7_manifest_preserves_go_attempt_and_non_selection_boundary(self) -> None:
         gate5 = {
             "workflow_run_id": "gate5-run",
-            "workflow_run_attempt": "1",
+            "workflow_run_attempt": 1,
             "artifact_id": 100,
             "artifact_name": "e002-go-gate5-source",
             "postgres_version": POSTGRES,
