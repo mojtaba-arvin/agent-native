@@ -70,3 +70,12 @@ boundary.py before constructing the container command. The output bind mount
 must reside on a runner filesystem with an externally enforced quota; Docker
 CPU/RAM/PID flags do not themselves impose a host disk quota. The outer runner
 must enforce the wall-clock timeout and destroy the container after each trial.
+
+## Evaluator log confidentiality
+
+Evaluator stdout/stderr may contain oracle-derived diagnostics. Retain raw
+streams only in an owner-private directory on the evaluator runner, separate
+from the agent workspace and score/candidate output mount. The adapter creates
+the directory as `0700` and files as `0600` on POSIX, computes SHA-256 and
+byte counts, and returns only stable status plus opaque filenames/hashes. Raw
+logs must not be sent to the agent or included in agent-visible artifacts.
