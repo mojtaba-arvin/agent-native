@@ -219,6 +219,32 @@ class EvaluatorAdapterTests(unittest.TestCase):
             self.assertEqual(stdout.stat().st_mode & 0o777, 0o600)
             self.assertEqual(stderr.stat().st_mode & 0o777, 0o600)
 
+    def test_evaluator_rejects_world_readable_private_log_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            private = Path(tmp) / "public"
+            private.mkdir(mode=0o755)
+            private.chmod(0o755)
+            with self.assertRaisesRegex(AdapterError, "private_log_dir_must_be_owner_only_0700"):
+                run_evaluator(
+                    [sys.executable, "-c", "print('not-run')"],
+                    timeout=5,
+                    private_log_dir=private,
+                )
+
+    def test_evaluator_rejects_symlinked_private_log_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "private"
+            target.mkdir(mode=0o700)
+            link = root / "private-link"
+            link.symlink_to(target, target_is_directory=True)
+            with self.assertRaisesRegex(AdapterError, "private_log_dir_must_not_traverse_symlink"):
+                run_evaluator(
+                    [sys.executable, "-c", "print('not-run')"],
+                    timeout=5,
+                    private_log_dir=link,
+                )
+
     def test_evaluator_timeout_keeps_partial_output_private(self):
         with tempfile.TemporaryDirectory() as tmp:
             private = Path(tmp) / "private"
