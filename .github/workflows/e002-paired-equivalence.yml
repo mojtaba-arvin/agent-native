@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  pair-readiness:
+  pair_readiness:
     name: Defer pair until both candidate Gate 7 pins are current
     runs-on: ubuntu-latest
     outputs:
@@ -64,8 +64,8 @@ jobs:
           fi
 
   paired-equivalence:
-    needs: pair-readiness
-    if: ${{ needs['pair-readiness'].outputs.ready == 'true' }}
+    needs: pair_readiness
+    if: ${{ needs.pair_readiness.outputs.ready == 'true' }}
     name: Rust Go paired 5,000-request semantic comparison
     runs-on: ubuntu-latest
     timeout-minutes: 45
