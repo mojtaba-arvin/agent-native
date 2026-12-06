@@ -27,18 +27,18 @@ jobs:
     name: Defer pair until both candidate Gate 7 pins are current
     runs-on: ubuntu-latest
     outputs:
-      ready: \${{ steps.verify.outputs.ready }}
+      ready: ${{ steps.verify.outputs.ready }}
     steps:
       - name: Checkout exact paired source
         uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
       - name: Verify accepted candidate code or defer paired evidence
         id: verify
         env:
-          SOURCE_SHA: \${{ github.sha }}
+          SOURCE_SHA: ${{ github.sha }}
           RUST_ACCEPTED_SHA: 94c01e0e0c26686b78dd7e8c5256876f5bfe21b5
           GO_ACCEPTED_SHA: e1af84816d15375944d3ae654b61dec70da7916c
         run: |
@@ -65,7 +65,7 @@ jobs:
 
   paired-equivalence:
     needs: pair-readiness
-    if: \${{ needs.pair-readiness.outputs.ready == 'true' }}
+    if: ${{ needs.pair-readiness.outputs.ready == 'true' }}
     name: Rust Go paired 5,000-request semantic comparison
     runs-on: ubuntu-latest
     timeout-minutes: 45
