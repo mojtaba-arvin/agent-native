@@ -1,0 +1,202 @@
+name: E-002 Go Gate 7 same-source provenance
+
+on:
+  push:
+    branches:
+      - research/reboot-core
+    paths:
+      - ".github/workflows/e002-go-gate5.yml"
+      - ".github/workflows/e002-go-gate6.yml"
+      - ".github/workflows/e002-go-gate7.yml"
+      - "experiments/e002/go/**"
+      - "experiments/e002/t02/gate5_go.py"
+      - "experiments/e002/lifecycle_evidence.py"
+      - "research/e002-go-gate7-acceptance.md"
+
+concurrency:
+  group: e002-go-gate7-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  SOURCE_SHA: ${{ github.sha }}
+
+jobs:
+  verify-go-gate7:
+    name: Go Attempt 2 same-source Gate 7
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact integration source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+
+      - name: Verify exact source checkout
+        run: test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Test Go Gate 7 evidence verifier
+        run: python -m unittest discover -s experiments/e002/go -p "test_gate7_acceptance.py" -v
+
+      - name: Wait for successful same-source Gate 5/6 runs and resolve exact artifacts
+        id: evidence
+        uses: actions/github-script@v7
+        env:
+          SOURCE_SHA: ${{ env.SOURCE_SHA }}
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const sha = process.env.SOURCE_SHA;
+            const deadline = Date.now() + 35 * 60 * 1000;
+            const targets = [
+              {
+                key: "gate5",
+                workflow: "e002-go-gate5.yml",
+                name: "E-002 Go Gate 5 live conformance",
+                artifactName: `e002-go-gate5-${sha}`,
+              },
+              {
+                key: "gate6",
+                workflow: "e002-go-gate6.yml",
+                name: "E-002 Go Gate 6 crash recovery",
+                artifactName: `e002-go-gate6-${sha}`,
+              },
+            ];
+
+            async function waitForEvidence(target) {
+              while (Date.now() < deadline) {
+                const response = await github.rest.actions.listWorkflowRunsForRepo({
+                  owner,
+                  repo,
+                  workflow_id: target.workflow,
+                  branch: "research/reboot-core",
+                  event: "push",
+                  per_page: 100,
+                });
+                const exact = response.data.workflow_runs
+                  .filter((run) =>
+                    run.head_sha === sha &&
+                    run.head_branch === "research/reboot-core" &&
+                    run.event === "push" &&
+                    run.name === target.name
+                  )
+                  .sort((a, b) =>
+                    (b.run_attempt || 0) - (a.run_attempt || 0) ||
+                    Date.parse(b.updated_at) - Date.parse(a.updated_at)
+                  );
+                const run = exact[0];
+                if (run?.status === "completed") {
+                  if (run.conclusion !== "success") {
+                    throw new Error(
+                      `${target.name} exact-head run ${run.id} attempt ${run.run_attempt} concluded ${run.conclusion}`
+                    );
+                  }
+                  const artifactsResponse = await github.rest.actions.listWorkflowRunArtifacts({
+                    owner,
+                    repo,
+                    run_id: run.id,
+                  });
+                  const startedAt = Date.parse(run.run_started_at || run.created_at);
+                  const artifacts = artifactsResponse.data.artifacts.filter((artifact) =>
+                    artifact.name === target.artifactName &&
+                    artifact.expired === false &&
+                    Date.parse(artifact.created_at) >= startedAt
+                  );
+                  if (artifacts.length !== 1) {
+                    throw new Error(
+                      `${target.name} run ${run.id} attempt ${run.run_attempt} must have exactly one current-attempt artifact named ${target.artifactName}; found ${artifacts.length}`
+                    );
+                  }
+                  const artifact = artifacts[0];
+                  core.setOutput(`${target.key}_run_id`, String(run.id));
+                  core.setOutput(`${target.key}_run_attempt`, String(run.run_attempt));
+                  core.setOutput(`${target.key}_artifact_id`, String(artifact.id));
+                  core.info(
+                    `${target.name}: run=${run.id}, attempt=${run.run_attempt}, artifact=${artifact.id}, name=${artifact.name}`
+                  );
+                  return;
+                }
+                core.info(
+                  `Waiting for ${target.name} exact source ${sha}; current status=${run?.status || "not found"}`
+                );
+                await new Promise((resolve) => setTimeout(resolve, 15000));
+              }
+              throw new Error(`Timed out waiting for ${target.name} exact-head evidence`);
+            }
+
+            for (const target of targets) {
+              await waitForEvidence(target);
+            }
+
+      - name: Download exact Gate 5 artifact
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ steps.evidence.outputs.gate5_artifact_id }}
+          path: artifacts/gate5
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.evidence.outputs.gate5_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download exact Gate 6 artifact
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ steps.evidence.outputs.gate6_artifact_id }}
+          path: artifacts/gate6
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.evidence.outputs.gate6_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify Go Gate 5/6 artifacts and write Gate 7 manifest
+        run: |
+          python experiments/e002/go/gate7_acceptance.py \
+            --source-sha "$SOURCE_SHA" \
+            --gate5-run-id "${{ steps.evidence.outputs.gate5_run_id }}" \
+            --gate5-run-attempt "${{ steps.evidence.outputs.gate5_run_attempt }}" \
+            --gate5-artifact-id "${{ steps.evidence.outputs.gate5_artifact_id }}" \
+            --gate6-run-id "${{ steps.evidence.outputs.gate6_run_id }}" \
+            --gate6-run-attempt "${{ steps.evidence.outputs.gate6_run_attempt }}" \
+            --gate6-artifact-id "${{ steps.evidence.outputs.gate6_artifact_id }}" \
+            --gate5-dir artifacts/gate5 \
+            --gate6-dir artifacts/gate6 \
+            --output artifacts/e002/gate7/go-attempt-2/gate7_manifest.json
+
+      - name: Publish Gate 7 evidence summary
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import hashlib
+          from pathlib import Path
+          manifest = Path("artifacts/e002/gate7/go-attempt-2/gate7_manifest.json")
+          digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
+          print("## Go Attempt 2 — Gate 7")
+          print(f"- Source SHA: `{SOURCE_SHA}`")
+          print(f"- Gate 5 run: `$GATE5_RUN_ID` attempt `$GATE5_RUN_ATTEMPT`")
+          print(f"- Gate 6 run: `$GATE6_RUN_ID` attempt `$GATE6_RUN_ATTEMPT`")
+          print(f"- Gate 7 manifest SHA-256: `{digest}`")
+          print("- Evidence class: functional conformance only")
+          print("- Capacity score: null")
+          print("- Runtime selection: No Selection")
+          PY
+        env:
+          SOURCE_SHA: ${{ env.SOURCE_SHA }}
+          GATE5_RUN_ID: ${{ steps.evidence.outputs.gate5_run_id }}
+          GATE5_RUN_ATTEMPT: ${{ steps.evidence.outputs.gate5_run_attempt }}
+          GATE6_RUN_ID: ${{ steps.evidence.outputs.gate6_run_id }}
+          GATE6_RUN_ATTEMPT: ${{ steps.evidence.outputs.gate6_run_attempt }}
+
+      - name: Upload immutable Go Gate 7 manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: e002-go-gate7-${{ env.SOURCE_SHA }}
+          path: artifacts/e002/gate7/go-attempt-2/
+          if-no-files-found: error
+          retention-days: 90
