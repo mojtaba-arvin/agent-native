@@ -1,5 +1,5 @@
 from __future__ import annotations
-import hashlib, json, tempfile, unittest
+import hashlib, json, re, tempfile, unittest
 from pathlib import Path
 from paired_trace_equivalence import compare_pair
 
@@ -232,6 +232,20 @@ class PairedTraceEquivalenceTests(unittest.TestCase):
         self.assertIn('echo "ready=false" >> "$GITHUB_OUTPUT"', workflow)
         self.assertIn("if: steps.verify.outputs.ready == 'true'", workflow)
         self.assertIn("if: always() && steps.verify.outputs.ready == 'true'", workflow)
+        self.assertIn("experiments/e002/rust", workflow)
+        self.assertIn("experiments/e002/go", workflow)
+
+        evidence = (repo_root / "research/e002-paired-equivalence-acceptance.md").read_text()
+        rust_pin = re.search(r"^\\s*RUST_ACCEPTED_SHA:\\s*([0-9a-f]{40})\\s*$", workflow, re.MULTILINE)
+        go_pin = re.search(r"^\\s*GO_ACCEPTED_SHA:\\s*([0-9a-f]{40})\\s*$", workflow, re.MULTILINE)
+        rust_evidence = re.search(r"^Rust accepted source SHA: `([0-9a-f]{40})`$", evidence, re.MULTILINE)
+        go_evidence = re.search(r"^Go accepted source SHA: `([0-9a-f]{40})`$", evidence, re.MULTILINE)
+        self.assertIsNotNone(rust_pin, "paired workflow must pin a full Rust Gate 7 source SHA")
+        self.assertIsNotNone(go_pin, "paired workflow must pin a full Go Gate 7 source SHA")
+        self.assertIsNotNone(rust_evidence, "evidence must identify the reviewed Rust Gate 7 source SHA")
+        self.assertIsNotNone(go_evidence, "evidence must identify the reviewed Go Gate 7 source SHA")
+        self.assertEqual(rust_pin.group(1), rust_evidence.group(1))
+        self.assertEqual(go_pin.group(1), go_evidence.group(1))
 
     def test_schedule_content_mismatch_is_blocking(self):
         with tempfile.TemporaryDirectory() as tmp:
