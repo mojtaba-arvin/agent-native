@@ -219,6 +219,7 @@ func (supervisor *goJobExecutionSupervisor) startClaimedJob(ctx context.Context,
 				supervisor.unregisterIfNoPendingCancellation(execution)
 				return
 			}
+			pauseGoSupervisorAfterPageForProcessCrashTest()
 			supervisor.observability.markProgress()
 			if page.Finished {
 				// Successful terminal completion has no stop acknowledgement;
