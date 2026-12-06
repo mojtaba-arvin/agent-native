@@ -47,6 +47,7 @@ jobs:
       AGENT_NATIVE_E002_POSTGRES_DSN: postgresql://postgres:postgres@127.0.0.1:5432/agent_native
       AGENT_NATIVE_TOKEN_HMAC_KEY_HEX: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
       CARGO_TARGET_DIR: target/e002-rust
+      AGENT_NATIVE_E002_POSTGRES_SCHEMA: e002_rust_paired_contract_tests
     steps:
       - name: Checkout exact paired source
         uses: actions/checkout@v4
@@ -119,7 +120,6 @@ jobs:
           python experiments/e002/t02/gate5_rust.py \
             --binary "$CARGO_TARGET_DIR/release/agent-native-e002-rust" \
             --source-sha "$SOURCE_SHA" \
-            --schema e002_gate5_pair_rust \
             --output-dir artifacts/e002/paired/rust \
             --request-count 5000 \
             --seed "$PAIR_SEED"
@@ -132,7 +132,6 @@ jobs:
           python experiments/e002/t02/gate5_go.py \
             --binary "$RUNNER_TEMP/agent-native-e002-go" \
             --source-sha "$SOURCE_SHA" \
-            --schema e002_gate5_pair_go \
             --output-dir artifacts/e002/paired/go \
             --request-count 5000 \
             --seed "$PAIR_SEED"
