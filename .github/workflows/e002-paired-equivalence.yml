@@ -43,6 +43,7 @@ jobs:
           --health-retries 20
     env:
       SOURCE_SHA: ${{ github.sha }}
+      # Candidate-local Gate 7 pins; these do not assert paired equivalence or select a runtime.
       RUST_ACCEPTED_SHA: d84302138b1ac4fce2d971d2ea8a673d2432605e
       GO_ACCEPTED_SHA: 1a9a41af5e55ba960329ed9cd5635024bf1f23b7
       PAIR_SEED: e002-rust-go-paired-20261206-v1
