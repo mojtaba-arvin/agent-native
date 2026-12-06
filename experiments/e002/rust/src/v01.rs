@@ -703,7 +703,7 @@ pub async fn process_request(
                 state.audit_written_at = Some(committed_at);
                 stages.push("response");
                 let body = serde_json::json!({
-                    "error":{"code":"IDEMPOTENCY_PAYLOAD_CONFLICT"},
+                    "error":{"code":"CONFLICT"},
                     "request_id":state.request_id
                 });
                 Response { status: 409, body, state, stage_events: stages }
@@ -1019,7 +1019,7 @@ mod tests {
             &store,
         ).await;
         assert_eq!(conflict.status, 409);
-        assert_eq!(conflict.body["error"]["code"], "IDEMPOTENCY_PAYLOAD_CONFLICT");
+        assert_eq!(conflict.body["error"]["code"], "CONFLICT");
         assert_eq!(conflict.state.admission_outcome, "rejected_idempotency_conflict");
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert_eq!(store.records.lock().unwrap().len(), 3);
