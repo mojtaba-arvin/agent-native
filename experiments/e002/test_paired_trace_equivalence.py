@@ -1,7 +1,8 @@
 from __future__ import annotations
-import hashlib, json, re, tempfile, unittest
+import hashlib, json, re, tempfile, unittest, sys
+from unittest.mock import patch
 from pathlib import Path
-from paired_trace_equivalence import compare_pair
+from paired_trace_equivalence import compare_pair, main
 
 SOURCE = "a" * 40
 SEED = "paired-seed-v1"
@@ -322,6 +323,27 @@ class AcceptedSourcePinTests(unittest.TestCase):
         self.assertIsNotNone(go_evidence, "evidence must identify the reviewed Go Gate 7 source SHA")
         self.assertEqual(rust_pin.group(1), rust_evidence.group(1))
         self.assertEqual(go_pin.group(1), go_evidence.group(1))
+
+    def test_paired_report_sidecar_hash_matches_exact_report_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rust, go = self.make_pair(root)
+            output = root / "paired-report.json"
+            argv = [
+                "paired_trace_equivalence.py",
+                "--rust-dir", str(rust),
+                "--go-dir", str(go),
+                "--source-sha", SOURCE,
+                "--seed", SEED,
+                "--request-count", "1",
+                "--trace-count", "1",
+                "--output", str(output),
+            ]
+            with patch.object(sys, "argv", argv):
+                self.assertEqual(main(), 0)
+            actual = hashlib.sha256(output.read_bytes()).hexdigest()
+            recorded = Path(str(output) + ".sha256").read_text(encoding="ascii").split()[0]
+            self.assertEqual(recorded, actual)
 
 
 if __name__ == "__main__":
