@@ -1094,7 +1094,7 @@ impl PostgresAdapter {
             } else {
                 (
                     "conflict",
-                    json!({"code":"IDEMPOTENCY_PAYLOAD_CONFLICT"}),
+                    json!({"code":"CONFLICT"}),
                     "deny",
                     "IDEMPOTENCY_PAYLOAD_CONFLICT",
                 )
