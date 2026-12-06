@@ -299,5 +299,21 @@ class PairedTraceEquivalenceTests(unittest.TestCase):
             )
 
 
+class AcceptedSourcePinTests(unittest.TestCase):
+    def test_paired_workflow_pins_only_reviewed_candidate_local_gate7_sources(self):
+        workflow = Path(".github/workflows/e002-paired-equivalence.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            "RUST_ACCEPTED_SHA: d84302138b1ac4fce2d971d2ea8a673d2432605e",
+            workflow,
+        )
+        self.assertIn(
+            "GO_ACCEPTED_SHA: 1a9a41af5e55ba960329ed9cd5635024bf1f23b7",
+            workflow,
+        )
+        self.assertIn("paired semantic trace equivalence", workflow.lower())
+
+
 if __name__ == "__main__":
     unittest.main()
