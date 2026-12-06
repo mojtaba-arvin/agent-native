@@ -22,7 +22,6 @@ on:
       - "experiments/e002/v01-rust-go-control-plane.json"
       - "experiments/e002/go/**"
 
-  workflow_dispatch:
 
 concurrency:
   group: e002-go-gate5-${{ github.event.pull_request.number || github.ref }}
@@ -64,9 +63,6 @@ jobs:
       - name: Verify exact candidate checkout
         run: test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
 
-      - name: Verify manual dispatch uses the integration branch
-        if: github.event_name == 'workflow_dispatch'
-        run: test "$GITHUB_REF" = "refs/heads/research/reboot-core"
       - name: Set up Python
         uses: actions/setup-python@v5
         with:

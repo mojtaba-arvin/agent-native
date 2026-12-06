@@ -12,7 +12,6 @@ on:
       - "experiments/e002/t02/gate5_go.py"
       - "experiments/e002/lifecycle_evidence.py"
 
-  workflow_dispatch:
 
 concurrency:
   group: e002-go-gate7-${{ github.ref }}
@@ -40,9 +39,6 @@ jobs:
       - name: Verify exact source checkout
         run: test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
 
-      - name: Verify manual dispatch uses the integration branch
-        if: github.event_name == 'workflow_dispatch'
-        run: test "$GITHUB_REF" = "refs/heads/research/reboot-core"
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -80,22 +76,19 @@ jobs:
 
             async function waitForEvidence(target) {
               while (Date.now() < deadline) {
-                const responses = await Promise.all(["push", "workflow_dispatch"].map((event) =>
-                  github.rest.actions.listWorkflowRunsForRepo({
-                    owner,
-                    repo,
-                    workflow_id: target.workflow,
-                    branch: "research/reboot-core",
-                    event,
-                    per_page: 100,
-                  })
-                ));
-                const exact = responses
-                  .flatMap((response) => response.data.workflow_runs)
+                const response = await github.rest.actions.listWorkflowRunsForRepo({
+                  owner,
+                  repo,
+                  workflow_id: target.workflow,
+                  branch: "research/reboot-core",
+                  event: "push",
+                  per_page: 100,
+                });
+                const exact = response.data.workflow_runs
                   .filter((run) =>
                     run.head_sha === sha &&
                     run.head_branch === "research/reboot-core" &&
-                    ["push", "workflow_dispatch"].includes(run.event) &&
+                    run.event === "push" &&
                     run.name === target.name
                   )
                   .sort((a, b) =>
