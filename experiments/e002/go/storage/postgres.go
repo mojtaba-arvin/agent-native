@@ -658,7 +658,7 @@ func (adapter *PostgresAdapter) AdmitJob(ctx context.Context, request AdmissionR
 	admissionAudit.Decision = "allow"
 	admissionAudit.ReasonCode = "JOB_ADMITTED"
 	admissionAudit.Outcome = outcome
-	setV01AdmissionOutcome(&admissionAudit, "admitted", "not_executed", 202)
+	setV01AdmissionOutcome(&admissionAudit, "admitted", "completed", 202)
 	if _, err := adapter.insertAuditTx(ctx, tx, admissionAudit); err != nil {
 		return AdmissionResult{}, err
 	}
