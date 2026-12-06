@@ -11,7 +11,6 @@ on:
       - "experiments/e002/go/**"
       - "experiments/e002/t02/gate5_go.py"
       - "experiments/e002/lifecycle_evidence.py"
-      - "research/e002-go-gate7-acceptance.md"
 
 concurrency:
   group: e002-go-gate7-${{ github.ref }}
@@ -174,13 +173,14 @@ jobs:
         run: |
           python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import hashlib
+          import os
           from pathlib import Path
           manifest = Path("artifacts/e002/gate7/go-attempt-2/gate7_manifest.json")
           digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
           print("## Go Attempt 2 — Gate 7")
-          print(f"- Source SHA: `{SOURCE_SHA}`")
-          print(f"- Gate 5 run: `$GATE5_RUN_ID` attempt `$GATE5_RUN_ATTEMPT`")
-          print(f"- Gate 6 run: `$GATE6_RUN_ID` attempt `$GATE6_RUN_ATTEMPT`")
+          print(f"- Source SHA: `{os.environ['SOURCE_SHA']}`")
+          print(f"- Gate 5 run: `{os.environ['GATE5_RUN_ID']}` attempt `{os.environ['GATE5_RUN_ATTEMPT']}`")
+          print(f"- Gate 6 run: `{os.environ['GATE6_RUN_ID']}` attempt `{os.environ['GATE6_RUN_ATTEMPT']}`")
           print(f"- Gate 7 manifest SHA-256: `{digest}`")
           print("- Evidence class: functional conformance only")
           print("- Capacity score: null")
