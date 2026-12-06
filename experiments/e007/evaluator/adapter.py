@@ -134,7 +134,7 @@ def main():
     workspace = a.workspace.resolve(strict=True)
     output = a.output.resolve()
     private_logs = a.private_log_dir.resolve()
-    if private_logs == workspace or workspace in private_logs.parents or private_logs == output or output in private_logs.parents:
+    if (private_logs == workspace or workspace in private_logs.parents or private_logs in workspace.parents or private_logs == output or output in private_logs.parents or private_logs in output.parents):
         raise AdapterError("private_log_dir_must_be_outside_workspace_and_output")
     result=run_evaluator(command,timeout=lock["limits"]["wall_seconds"],private_log_dir=private_logs); print(json.dumps(result,indent=2))
     if result["status"]!="evaluator_passed": raise SystemExit(1)
