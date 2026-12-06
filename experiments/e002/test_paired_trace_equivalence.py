@@ -227,7 +227,7 @@ class PairedTraceEquivalenceTests(unittest.TestCase):
     def test_paired_workflow_defers_until_candidate_gate7_pins_match(self):
         repo_root = Path(__file__).resolve().parents[2]
         workflow = (repo_root / ".github/workflows/e002-paired-equivalence.yml").read_text()
-        self.assertIn("on:\\n  push:", workflow)
+        self.assertIn("on:\n  push:", workflow)
         self.assertIn("pair-readiness:", workflow)
         self.assertIn('ready: ${{ steps.verify.outputs.ready }}', workflow)
         self.assertIn('echo "ready=false" >> "$GITHUB_OUTPUT"', workflow)
