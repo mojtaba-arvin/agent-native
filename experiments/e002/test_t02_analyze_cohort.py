@@ -36,7 +36,10 @@ def evidence() -> dict:
                 "pair_id": f"pair-{repetition}",
                 "seed": 1000 + repetition,
                 "completed_rps": 110 - index * 5,
+                "p50_ms": 20 + index * 2,
+                "p95_ms": 70 + index * 4,
                 "p99_ms": 90 + index * 5,
+                "max_ms": 120 + index * 6,
                 "peak_memory_bytes": 500_000_000 + index * 50_000_000,
                 "cpu_seconds": 20 + index,
                 "startup_ms": 100 + index * 10,
@@ -102,7 +105,7 @@ class T02AnalyzerTests(unittest.TestCase):
         go["artifact_size_bytes"] = rust["artifact_size_bytes"]
         go["ecosystem_score"] = rust["ecosystem_score"]
         for rust_run, go_run in zip(rust["runs"], go["runs"]):
-            for key in ("completed_rps", "p99_ms", "peak_memory_bytes", "cpu_seconds", "startup_ms"):
+            for key in ("completed_rps", "p50_ms", "p95_ms", "p99_ms", "max_ms", "peak_memory_bytes", "cpu_seconds", "startup_ms"):
                 go_run[key] = rust_run[key]
         report = analyze(data)
         self.assertTrue(report["evidence_complete"])
@@ -120,6 +123,8 @@ class T02AnalyzerTests(unittest.TestCase):
         self.assertEqual(report["selection"], CANDIDATES[0])
         self.assertIsNone(report["scores"])
         self.assertIsNone(report["bootstrap"])
+        self.assertEqual(len(report["run_level_metrics"][CANDIDATES[0]]), 10)
+        self.assertIn("p99_ms", report["stability"][CANDIDATES[1]])
 
     def test_both_candidates_failing_hard_gates_selects_neither(self):
         data = evidence()
@@ -130,6 +135,25 @@ class T02AnalyzerTests(unittest.TestCase):
         report = analyze(data)
         self.assertEqual(report["selection"], "select_neither")
         self.assertIsNone(report["scores"])
+
+    def test_latency_percentiles_must_be_monotonic(self):
+        data = evidence()
+        data["candidates"][CANDIDATES[0]]["runs"][0]["p95_ms"] = 95
+        data["candidates"][CANDIDATES[0]]["runs"][0]["p99_ms"] = 90
+        report = analyze(data)
+        self.assertFalse(report["evidence_complete"])
+        self.assertEqual(report["selection"], "no_selection")
+        self.assertIsNone(report["scores"])
+
+    def test_report_contains_latency_distribution_and_repetition_stability(self):
+        report = analyze(evidence())
+        self.assertTrue(report["evidence_complete"])
+        for candidate in CANDIDATES:
+            self.assertEqual(len(report["run_level_metrics"][candidate]), 10)
+            self.assertEqual(len(report["stability"][candidate]), 8)
+            for metric in ("p50_ms", "p95_ms", "p99_ms", "max_ms"):
+                self.assertIn(metric, report["stability"][candidate])
+            self.assertIn("coefficient_of_variation", report["stability"][candidate]["p99_ms"])
 
     def test_incomplete_candidate_evidence_never_becomes_a_hard_gate_failure(self):
         data = evidence()
