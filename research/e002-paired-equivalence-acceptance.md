@@ -26,8 +26,55 @@ These are candidate-local accepted source SHAs, not a claim that the two histori
 - Gate 7 run #47678970754; artifact #16000440832; `gate7_manifest.json` SHA-256: `bde1c828952510c273c85cf03c94fe8a43c89f0710067b1789acdfa8790252c2`.
 - Go Gate 7 manifest reports `status=pass`, `attempt=2`, and gates 1–7 accepted. Its Gate 5/6 manifests are accepted and their hashes are embedded in the Gate 7 manifest. The Gate 7 manifest checksum was independently recomputed and matches its `.sha256` file.
 
+## Paired semantic and trace equivalence — accepted 2026-12-07
+
+The push-only paired workflow passed on exact integration source SHA
+`1c6d3734eebed800ce95b023a512923ba6281e2e`:
+
+- Workflow run #47875636969; artifact #16085027352.
+- Paired report SHA-256: `1f99f9a2bfb277cff997d3a3a53f574e445f0771f1e6fdc729b4f55f1fcd5601`.
+- Result: `status=equivalent`, `semantic_equivalence=true`,
+  `blocking_mismatch_count=0`, `matched_sequence_count=5006`.
+- Both candidate manifests report `status=pass`, 5,000 requests, 5,006 raw
+  trace records, and zero failures.
+- Both candidates used seed `e002-rust-go-paired-20261206-v1`, schedule SHA-256
+  `b4ed6bced66c7a0b2c4e290b54ff812bd146c3246618b58959912992397de0d4`,
+  fixture SHA-256
+  `eb3bb8319e54401e7359463f8e0fe1d5c6b6ee96547c7a6a24da97ef5bffc19b`, and
+  workload-spec SHA-256
+  `d37e5459d4d0a2e85009bb7c20b8a5dcaad944edea89b940056d2118f7dac435`.
+- Rust manifest SHA-256:
+  `ad2db09f8665a5fe8ba987f1336dc889585bad7b9fd8db95d7b2a7cf17c89bea`;
+  Rust raw trace SHA-256:
+  `fe7b8d514f651698dde839a04ccf9e2ece81d3eb31258901f1f25cad243a9e71`.
+- Go manifest SHA-256:
+  `7725b565876bae0b76466bbf8d235f27107770937c155493466a25db100b91c2`;
+  Go raw trace SHA-256:
+  `d73760fc53b385c6a51c215e6ce7e77561592c5e07bcc589ee674df9747a856a`.
+- Both manifest sidecars were independently recomputed against the exact
+  `run_manifest.json` bytes; both raw-trace digests matched their manifests.
+- The only differences were 4,755 diagnostic-only
+  `audit.authz_reason_code` values. No blocking semantic mismatch was found.
+- The earlier run #47635545919 is retained as historical invalid evidence: it
+  correctly rejected the producer/validator manifest-checksum convention before
+  the exact-byte correction was merged and re-run.
+
+The current `research/reboot-core` head
+`d78db84d455b344a568549778ba55f0454aec9ed` is four commits ahead of the paired
+source. Its only changed paths are the T02 analyzer README, analyzer, and
+analyzer tests; neither candidate implementation, paired comparator, workload,
+nor paired workflow changed after the accepted paired run.
+
 ## Decision boundary
 
-Both candidate-local Gate 7 acceptance packages are reviewed and checksum-verified. This is not yet paired semantic/trace equivalence. The paired workflow must run both candidates with its registered identical seed on one exact current integration SHA, and its output must be inspected before #483 can close.
+Both candidate-local Gate 7 acceptance packages and the paired semantic/trace
+equivalence package are now reviewed and checksum-verified. This completes the
+#483 seven-gate Rust/Go workload acceptance. It does not complete #484's
+controlled-host decision cohort.
 
-The accepted Gate 5 evidence is functional conformance only. No controlled-host benchmark, capacity score, throughput/latency claim, production-SLO claim, or runtime choice is authorized. Keep `capacity_score=null`, `performance_claim=false`, and `runtime_selection=No Selection` until a separate decision explicitly authorizes otherwise.
+The accepted Gate 5 and paired evidence are functional conformance only. No
+controlled-host benchmark, capacity score, throughput/latency claim,
+production-SLO claim, or runtime choice is authorized. Keep
+`capacity_score=null`, `performance_claim=false`, and
+`runtime_selection=No Selection` until #484 completes its independent
+controlled-host and preregistration requirements.
