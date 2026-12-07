@@ -154,6 +154,12 @@ class T02AnalyzerTests(unittest.TestCase):
             for metric in ("p50_ms", "p95_ms", "p99_ms", "max_ms"):
                 self.assertIn(metric, report["stability"][candidate])
             self.assertIn("coefficient_of_variation", report["stability"][candidate]["p99_ms"])
+            for metric in ("completed_rps", "p50_ms", "p95_ms", "p99_ms", "max_ms", "peak_memory_bytes", "cpu_seconds", "startup_ms"):
+                summary = report["stability"][candidate][metric]
+                self.assertLessEqual(summary["minimum"], summary["median"])
+                self.assertLessEqual(summary["median"], summary["maximum"])
+                self.assertGreaterEqual(summary["sample_sd"], 0)
+                self.assertGreaterEqual(summary["coefficient_of_variation"], 0)
 
     def test_incomplete_candidate_evidence_never_becomes_a_hard_gate_failure(self):
         data = evidence()
