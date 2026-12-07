@@ -25,7 +25,7 @@ WEIGHTS = {
     "artifact_size_bytes": 5,
 }
 LOWER = ("p99_ms", "peak_memory_bytes", "cpu_seconds", "startup_ms", "artifact_size_bytes")
-METRICS = ("completed_rps", "p99_ms", "peak_memory_bytes", "cpu_seconds", "startup_ms")
+METRICS = ("completed_rps", "p50_ms", "p95_ms", "p99_ms", "max_ms", "peak_memory_bytes", "cpu_seconds", "startup_ms")
 MEMORY_LIMIT = 1_073_741_824
 HEX_256 = re.compile(r"^[0-9a-f]{64}$")
 
@@ -84,6 +84,7 @@ def validate_input(data: dict[str, Any]) -> tuple[bool, list[str], dict[str, lis
             for key in METRICS:
                 value = run.get(key)
                 require(isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0, f"{candidate}/{pair_id}: positive numeric {key} required")
+            require(run["p50_ms"] <= run["p95_ms"] <= run["p99_ms"] <= run["max_ms"], f"{candidate}/{pair_id}: latency percentiles must satisfy p50 <= p95 <= p99 <= max")
             require(isinstance(run.get("completed_requests"), int) and not isinstance(run.get("completed_requests"), bool) and run["completed_requests"] == 5000, f"{candidate}/{pair_id}: completed_requests must equal 5000")
             require(isinstance(run.get("functional_conformance_pass"), bool), f"{candidate}/{pair_id}: boolean functional_conformance_pass required")
             for key in ("integrity_violations", "failure_assertions_passed", "failure_assertions_total", "oom_events"):
@@ -142,6 +143,23 @@ def medians(record: dict[str, Any], runs: list[dict[str, Any]]) -> dict[str, flo
     result["failure_semantics"] = 1.0
     result["artifact_size_bytes"] = float(record["artifact_size_bytes"])
     return result
+
+
+def stability_summary(runs: list[dict[str, Any]]) -> dict[str, dict[str, float]]:
+    """Summarize between-repetition stability without pooling request-level samples."""
+    summary: dict[str, dict[str, float]] = {}
+    for key in METRICS:
+        values = [float(run[key]) for run in runs]
+        mean = statistics.mean(values)
+        sd = statistics.stdev(values) if len(values) > 1 else 0.0
+        summary[key] = {
+            "median": statistics.median(values),
+            "minimum": min(values),
+            "maximum": max(values),
+            "sample_sd": sd,
+            "coefficient_of_variation": sd / mean if mean else 0.0,
+        }
+    return summary
 
 
 def percentile(sorted_values: list[float], fraction: float) -> float:
@@ -207,6 +225,20 @@ def analyze(data: dict[str, Any]) -> dict[str, Any]:
         "weight_sensitivity": None,
         "selection": "no_selection",
     }
+    values = {name: medians(records[name], runs[name]) for name in CANDIDATES}
+    report["run_level_medians"] = values
+    report["run_level_metrics"] = {
+        candidate: [
+            {"run_id": run["run_id"], "pair_id": run["pair_id"], "seed": run["seed"],
+             **{key: run[key] for key in METRICS}}
+            for run in runs[candidate]
+        ]
+        for candidate in CANDIDATES
+    }
+    report["stability"] = {
+        candidate: stability_summary(runs[candidate])
+        for candidate in CANDIDATES
+    }
     if any(failures.values()):
         if not failures[CANDIDATES[0]] and failures[CANDIDATES[1]]:
             report["selection"] = CANDIDATES[0]
@@ -219,7 +251,6 @@ def analyze(data: dict[str, Any]) -> dict[str, Any]:
             report["selection_reason"] = "neither candidate passes every hard gate"
         return report
 
-    values = {name: medians(records[name], runs[name]) for name in CANDIDATES}
     best = {key: min(values[name][key] for name in CANDIDATES) if key in LOWER else max(values[name][key] for name in CANDIDATES) for key in WEIGHTS}
     scores = {name: normalized_score(values[name], best, WEIGHTS) for name in CANDIDATES}
     difference = scores[CANDIDATES[0]] - scores[CANDIDATES[1]]
@@ -255,7 +286,6 @@ def analyze(data: dict[str, Any]) -> dict[str, Any]:
     report["minimum_margin_passed"] = margin_pass
     report["bootstrap"] = ci
     report["weight_sensitivity"] = sensitivity_result
-    report["run_level_medians"] = values
     return report
 
 
