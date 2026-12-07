@@ -47,12 +47,13 @@ toolchain_version, artifact_size_bytes, the complete Linux amd64 deployable
 payload scope and evidence reference, ecosystem_score (0–5) with five
 evidence entries, and ten runs.
 
-Each run records run_id, pair_id, seed, all five run-level quantitative
-metrics (completed_rps, p99_ms, peak_memory_bytes, cpu_seconds, startup_ms),
-exactly 5,000 completed requests, functional conformance, integrity-violation
-count, failure-assertion pass/total, OOM count, raw trace SHA-256, ledger
-reference, and the same host/storage/fixture/schedule identities as the
-preregistration.
+Each run records run_id, pair_id, seed, the latency distribution summaries
+(p50_ms, p95_ms, p99_ms, max_ms), and the other run-level quantitative
+metrics (completed_rps, peak_memory_bytes, cpu_seconds, startup_ms). Each run
+also records exactly 5,000 completed requests, functional conformance,
+integrity-violation count, failure-assertion pass/total, OOM count, raw trace
+SHA-256, ledger reference, and the same host/storage/fixture/schedule identities
+as the preregistration.
 
 Expected denials count as completed requests, as specified by T02. Candidate
 pairs must share their pair ID and seed. Both candidates must use the same host,
@@ -64,7 +65,7 @@ database, storage durability, fixture and schedule identities.
       /secure/evidence/t02-cohort.json \
       --output /secure/evidence/t02-decision-report.json
 
-The tool is analysis-only. It:
+The tool is analysis-only. It validates monotonic p50/p95/p99/max values, retains every run-level metric, and reports between-repetition median, min/max, sample standard deviation, and coefficient of variation for stability. It:
 
 1. evaluates every hard gate for every repetition;
 2. refuses incomplete evidence and refuses to score a candidate that has not
