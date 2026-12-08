@@ -216,6 +216,7 @@ def verify_trace(trace_path: Path, dsn: str, schema: str, fixtures: list[str], e
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate", choices=("rust", "go"), required=True)
+    parser.add_argument("--pair-id")
     parser.add_argument("--binary", type=Path, required=True, help="already-built Go open-loop generator")
     parser.add_argument("--source-sha", required=True, help="full image source SHA")
     parser.add_argument("--accepted-integration-sha", default="1c6d3734eebed800ce95b023a512923ba6281e2e")
@@ -251,6 +252,7 @@ def main() -> int:
     if source_marker.get("accepted_rust_sha") != accepted_candidates["rust"] or source_marker.get("accepted_go_sha") != accepted_candidates["go"]:
         raise RuntimeError("accepted_candidate_source_pin_mismatch")
     preregistration = None
+    pair = None
     host_probe = None
     host_probe_sha256 = None
     if args.ci_smoke:
@@ -330,7 +332,7 @@ def main() -> int:
         if args.phase == "warmup":
             phase_manifest = {
                 "schema_version": 1, "phase": "warmup", "status": "pass",
-                "candidate": args.candidate, "source_sha": args.source_sha, "seed": args.seed,
+                "candidate": args.candidate, "pair_id": args.pair_id, "source_sha": args.source_sha, "seed": args.seed,
                 "database": database, "warmup_requests": args.warmup,
                 "target_rps": args.rate, "concurrency": args.concurrency,
                 "summary": warm_summary, "generator_cgroup": warmup_generator_cgroup,
@@ -350,7 +352,7 @@ def main() -> int:
         warmup_manifest = json.loads(warmup_bytes)
         if warmup_manifest.get("phase") != "warmup" or warmup_manifest.get("status") != "pass":
             raise RuntimeError("warmup_manifest_not_accepted")
-        if warmup_manifest.get("candidate") != args.candidate or warmup_manifest.get("source_sha") != args.source_sha or warmup_manifest.get("seed") != args.seed:
+        if warmup_manifest.get("candidate") != args.candidate or warmup_manifest.get("source_sha") != args.source_sha or warmup_manifest.get("seed") != args.seed or warmup_manifest.get("pair_id") != args.pair_id:
             raise RuntimeError("warmup_manifest_identity_mismatch")
         if warmup_manifest.get("database") != database or warmup_manifest.get("warmup_requests") != args.warmup:
             raise RuntimeError("warmup_manifest_database_or_count_mismatch")
@@ -364,9 +366,9 @@ def main() -> int:
     if preregistration is not None:
         if preregistration.get("workload_spec_sha256") != sha256_file(E002 / "v01-rust-go-control-plane.json"):
             raise RuntimeError("preregistration_workload_spec_hash_mismatch")
-        if preregistration.get("schedule_sha256") != sha256_file(schedule_path):
+        if pair.get("schedule_sha256") != sha256_file(schedule_path):
             raise RuntimeError("preregistration_schedule_hash_mismatch")
-        if preregistration.get("fixture_sha256") != sha256_file(fixtures_path):
+        if pair.get("fixture_sha256") != sha256_file(fixtures_path):
             raise RuntimeError("preregistration_fixture_hash_mismatch")
     measured_summary = run_generator(args.binary.resolve(), schedule_path, fixtures_path, args.base_url, measured_dir / "load", args.rate, args.concurrency)
     measured_generator_cgroup = cgroup_snapshot()
