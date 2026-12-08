@@ -194,7 +194,7 @@ def main() -> int:
     else:
         if args.preregistration is None or args.image_ref is None:
             raise RuntimeError("verified_frozen_preregistration_and_immutable_image_ref_required")
-        if not re.fullmatch(r"ghcr\\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}", args.image_ref):
+        if not re.fullmatch(r"ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}", args.image_ref):
             raise RuntimeError("immutable_ghcr_image_digest_required")
         preregistration = json.loads(args.preregistration.read_text(encoding="utf-8"))
         if preregistration.get("status") != "frozen" or not preregistration.get("frozen_at"):
