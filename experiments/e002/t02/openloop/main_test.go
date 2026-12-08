@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"strings"
 	"testing"
+	"net/http"
+	"net/http/httptest"
 	"time"
 )
 
@@ -54,5 +56,45 @@ func TestMakeRequestBuildsAuthenticatedRegisteredOperations(t *testing.T) {
 			if req.Header.Get("X-Trace-ID") == "" { t.Fatal("trace id missing") }
 			if tt.name=="admission" && (!strings.HasPrefix(req.Header.Get("Idempotency-Key"),"t02-") || !strings.HasSuffix(req.Header.Get("Idempotency-Key"),"-00002")) { t.Fatal("stable idempotency key missing") }
 		})
+	}
+}
+
+
+func TestDropReasonDistinguishesLateAndConcurrencyDrops(t *testing.T) {
+	if got := dropReason(300*time.Millisecond, 250*time.Millisecond, true); got != "dropped_late" {
+		t.Fatalf("late drop classification = %q", got)
+	}
+	if got := dropReason(5*time.Millisecond, 250*time.Millisecond, false); got != "dropped_concurrency" {
+		t.Fatalf("concurrency drop classification = %q", got)
+	}
+	if got := dropReason(5*time.Millisecond, 250*time.Millisecond, true); got != "" {
+		t.Fatalf("admitted arrival classified as drop = %q", got)
+	}
+}
+
+func TestRunOneRecordsTimeoutAndArrivalLateness(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(100 * time.Millisecond)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"item_id":"00000000-0000-0000-0000-000000000001"}}`))
+	}))
+	defer server.Close()
+	client := &http.Client{Timeout: 10 * time.Millisecond}
+	now := time.Now()
+	planned := now.Add(-30 * time.Millisecond)
+	out := make(chan result, 1)
+	var counts counters
+	ids := identities(now)
+	item := scheduledRequest{Sequence: 0, RequestClass: "authorized_read"}
+	runOne(client, server.URL, item, []string{"00000000-0000-0000-0000-000000000001"}, planned, ids, out, &counts, now, "timeout-test", 10*time.Millisecond)
+	row := <-out
+	if row.Outcome != "timeout" {
+		t.Fatalf("timeout outcome = %q, error=%q", row.Outcome, row.Error)
+	}
+	if counts.TimedOut != 1 {
+		t.Fatalf("timeout counter = %d, want 1", counts.TimedOut)
+	}
+	if counts.Late != 1 || row.ArrivalLatenessMS < 10 {
+		t.Fatalf("late accounting mismatch: count=%d lateness_ms=%f", counts.Late, row.ArrivalLatenessMS)
 	}
 }
