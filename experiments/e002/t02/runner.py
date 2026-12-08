@@ -220,6 +220,7 @@ def main() -> int:
     parser.add_argument("--source-sha", required=True, help="full image source SHA")
     parser.add_argument("--accepted-integration-sha", default="1c6d3734eebed800ce95b023a512923ba6281e2e")
     parser.add_argument("--preregistration", type=Path)
+    parser.add_argument("--host-probe", type=Path)
     parser.add_argument("--image-ref")
     parser.add_argument("--ci-smoke", action="store_true", help="functional CI only; cannot emit controlled-host evidence")
     parser.add_argument("--base-url", default="http://127.0.0.1:8080")
@@ -254,11 +255,23 @@ def main() -> int:
         if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("GITHUB_WORKFLOW") != "T02 self-contained image acceptance":
             raise RuntimeError("ci_smoke_mode_is_only_available_inside_the_t02_image_workflow")
     else:
-        if args.preregistration is None or args.image_ref is None:
-            raise RuntimeError("verified_frozen_preregistration_and_immutable_image_ref_required")
+        if args.preregistration is None or args.image_ref is None or args.host_probe is None:
+            raise RuntimeError("verified_frozen_preregistration_host_probe_and_immutable_image_ref_required")
         if not re.fullmatch(r"ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}", args.image_ref):
             raise RuntimeError("immutable_ghcr_image_digest_required")
         preregistration = json.loads(args.preregistration.read_text(encoding="utf-8"))
+        host_probe = json.loads(args.host_probe.read_text(encoding="utf-8"))
+        host_probe_sha256 = sha256_file(args.host_probe)
+        if host_probe.get("status") != "pass" or host_probe.get("image_ref") != args.image_ref or host_probe.get("source_sha") != args.source_sha:
+            raise RuntimeError("host_probe_identity_or_status_mismatch")
+        if host_probe.get("candidate_benchmark_dispatched") is not False or host_probe.get("preregistration_frozen") is not False:
+            raise RuntimeError("host_probe_must_be_preflight_only")
+        if host_probe.get("postgres", {}).get("distinct_clusters") is not True or host_probe.get("postgres", {}).get("equivalent_build_and_settings") is not True:
+            raise RuntimeError("host_probe_postgres_acceptance_missing")
+        if host_probe.get("load_generator", {}).get("status") != "pass":
+            raise RuntimeError("host_probe_load_generator_calibration_missing")
+        if preregistration.get("host_probe_sha256") != host_probe_sha256:
+            raise RuntimeError("preregistration_host_probe_hash_mismatch")
         if preregistration.get("status") != "frozen" or not preregistration.get("frozen_at"):
             raise RuntimeError("preregistration_not_frozen")
         for field, actual in (("source_sha", args.source_sha), ("accepted_integration_sha", args.accepted_integration_sha), ("image_ref", args.image_ref), ("seed", args.seed)):
