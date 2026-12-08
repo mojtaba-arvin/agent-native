@@ -51,7 +51,8 @@ docker info >/dev/null 2>&1 || fail "Docker daemon is not reachable"
 HOST_CPUS="$(getconf _NPROCESSORS_ONLN)"
 HOST_MEM_BYTES="$(awk '/MemTotal:/ {print $2 * 1024}' /proc/meminfo)"
 HOST_AVAILABLE_BYTES="$(awk '/MemAvailable:/ {print $2 * 1024}' /proc/meminfo)"
-FREE_DISK_KB="$(df -Pk "$PWD" | awk 'NR==2 {print $4}')"
+DOCKER_ROOT="$(docker info --format '{{.DockerRootDir}}')"
+FREE_DISK_KB="$(df -Pk "$DOCKER_ROOT" | awk 'NR==2 {print $4}')"
 (( HOST_CPUS >= 8 )) || fail "at least 8 logical CPUs required; found $HOST_CPUS"
 (( HOST_MEM_BYTES >= 15032385536 )) || fail "at least 14 GiB RAM required"
 (( HOST_AVAILABLE_BYTES >= 8589934592 )) || fail "at least 8 GiB currently available RAM required"
@@ -61,6 +62,8 @@ if ss -ltn | grep -Eq ":(5433|5434|18080|18081)$"; then fail "one of required T0
 mkdir -p "$EVIDENCE_DIR"
 EVIDENCE_DIR="$(cd "$EVIDENCE_DIR" && pwd)"
 chmod 700 "$EVIDENCE_DIR"
+FREE_EVIDENCE_DISK_KB="$(df -Pk "$EVIDENCE_DIR" | awk 'NR==2 {print $4}')"
+(( FREE_EVIDENCE_DISK_KB >= 1048576 )) || fail "at least 1 GiB free in evidence filesystem required"
 if ! docker image inspect "$IMAGE_REF" >/dev/null 2>&1 && ! docker pull "$IMAGE_REF"; then
   if [[ -z "${GHCR_USER:-}" ]]; then read -r -p "GHCR username: " GHCR_USER </dev/tty || fail "GHCR username input unavailable"; fi
   if [[ -z "${GHCR_TOKEN:-}" ]]; then
@@ -113,6 +116,11 @@ wait_postgres() {
 }
 wait_postgres "$PG_RUST" 5433
 wait_postgres "$PG_GO" 5434
+for name in "$PG_RUST" "$PG_GO"; do
+  checksum_version="$(docker exec "$name" pg_controldata /var/lib/postgresql/data/pgdata | awk -F: '/Data page checksum version/ {gsub(/[[:space:]]/, "", $2); print $2}')"
+  [[ "$checksum_version" == "1" ]] || fail "$name data checksums are not enabled"
+  printf '%s data_page_checksum_version=%s\\n' "$name" "$checksum_version" >> "$EVIDENCE_DIR/postgres-storage-profile.txt"
+done
 
 cgroup_dir_for_container() {
   local name="$1" pid rel dir
