@@ -143,6 +143,17 @@ for pg_container in "$PG_RUST_CONTAINER" "$PG_GO_CONTAINER"; do
 done
 
 
+container_cgroup_dir() {
+  local name="$1" pid rel dir
+  pid="$(docker inspect --format '{{.State.Pid}}' "$name")"
+  [[ "$pid" =~ ^[1-9][0-9]*$ ]] || fail "invalid host PID for container $name"
+  rel="$(awk -F: '$1=="0" {print $3}' "$PROC_ROOT/$pid/cgroup")"
+  [[ "$rel" == /* && "$rel" != *"/../"* && "$rel" != */.. ]] || fail "unsafe cgroup path for $name"
+  dir="$(readlink -f "$CGROUP_ROOT$rel")"
+  [[ "$dir" == "$CGROUP_ROOT"/* && -d "$dir" ]] || fail "cannot resolve cgroup for $name"
+  printf '%s' "$dir"
+}
+
 run_candidate() {
   local candidate="$1" dsn="$2" schema="$3" binary="$4" pair_id="$5" seed="$6" pg_container="$7"
   local name="t02-$pair_id-$candidate" ready=0 cgroup_dir cpu_before oom_before oom_kill_before pg_cgroup_dir pg_cpu_before
