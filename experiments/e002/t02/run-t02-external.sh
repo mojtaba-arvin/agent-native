@@ -12,6 +12,7 @@ EVIDENCE_DIR="${T02_EVIDENCE_DIR:-$PWD/t02-evidence-$(date -u +%Y%m%dT%H%M%SZ)}"
 LOGIN_DONE=0
 ACTIVE_CONTAINER=""
 RELEASE_META=""
+IMAGE_LOCK_META=""
 UPLOAD_RESPONSE=""
 RELEASE_UPLOAD_URL=""
 RELEASE_ID=""
@@ -37,6 +38,7 @@ cleanup() {
     printf 'WARNING: Docker registry logout did not complete\n' >&2
   fi
   [[ -z "$RELEASE_META" ]] || rm -f "$RELEASE_META"
+  [[ -z "$IMAGE_LOCK_META" ]] || rm -f "$IMAGE_LOCK_META"
   [[ -z "$UPLOAD_RESPONSE" ]] || rm -f "$UPLOAD_RESPONSE"
   unset GHCR_TOKEN GH_TOKEN AGENT_NATIVE_E002_POSTGRES_DSN
   exit "$status"
@@ -102,11 +104,32 @@ if [[ "$T02_TEST_MODE" != "1" ]]; then
 import json,sys
 release=json.load(open(sys.argv[1],encoding="utf-8"))
 assert release.get("tag_name")==f"t02-image-{sys.argv[2]}" and not release.get("draft")
-assets={asset.get("name") for asset in release.get("assets",[])}
+assets={asset.get("name"):asset for asset in release.get("assets",[])}
 assert {"t02-image-lock.json","t02-sbom.spdx.json"}.issubset(assets)
 print(release["id"])
 PY
 )" || fail "versioned T02 image release lacks its immutable lock or SBOM"
+  IMAGE_LOCK_URL="$(python3 - "$RELEASE_META" <<'PY'
+import json,sys
+assets={asset.get("name"):asset for asset in json.load(open(sys.argv[1],encoding="utf-8")).get("assets",[])}
+print(assets["t02-image-lock.json"]["browser_download_url"])
+PY
+)" || fail "could not resolve image-lock download URL"
+  IMAGE_LOCK_META="$(mktemp)"
+  curl --fail --silent --show-error --retry 3 --retry-delay 2 \
+    -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
+    "$IMAGE_LOCK_URL" -o "$IMAGE_LOCK_META" || fail "could not download immutable T02 image lock"
+  python3 - "$IMAGE_LOCK_META" "$IMAGE_REF" "$SOURCE_SHA" <<'PY'
+import json,re,sys
+lock=json.load(open(sys.argv[1],encoding="utf-8"))
+assert lock.get("image_ref")==sys.argv[2] and lock.get("source_sha")==sys.argv[3]
+assert lock.get("platform")=="linux/amd64"
+assert isinstance(lock.get("base_images"),dict) and set(lock["base_images"])=={"go","rust","postgres"}
+assert all(re.fullmatch(r".+@sha256:[0-9a-f]{64}",value) for value in lock["base_images"].values())
+assert re.fullmatch(r"[0-9a-f]{64}",lock.get("sbom_sha256",""))
+assert lock.get("provenance")=="GitHub artifact attestation"
+PY
+  || fail "immutable image lock does not match the requested image digest or source"
   RELEASE_UPLOAD_URL="$(python3 - "$RELEASE_META" <<'PY'
 import json,sys
 print(json.load(open(sys.argv[1],encoding="utf-8"))["upload_url"].split("{",1)[0])
