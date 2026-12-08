@@ -6,6 +6,7 @@ case "$mode" in
   candidate-rust) exec /opt/t02/bin/agent-native-e002-rust "$@" ;;
   candidate-go) exec /opt/t02/bin/agent-native-e002-go "$@" ;;
   runner) exec python3 /opt/t02/experiments/e002/t02/runner.py "$@" ;;
+  postgres) exec /usr/local/bin/docker-entrypoint.sh postgres "$@" ;;
   openloop) exec /opt/t02/bin/t02-openloop "$@" ;;
   help)
     echo "Usage: image {candidate-rust|candidate-go|runner|openloop} [arguments]"
