@@ -228,7 +228,7 @@ PY
   ACTIVE_CONTAINER=""
   printf 'PASS: %s %s warmup, measured workload and candidate cgroup evidence completed\n' "$pair_id" "$candidate"
 }
-while IFS=
+while read -r pair_id seed first_candidate second_candidate; do
   for candidate in "$first_candidate" "$second_candidate"; do
     case "$candidate" in
       rust) run_candidate rust "$T02_RUST_DSN" e002_t02_rust /opt/t02/bin/agent-native-e002-rust "$pair_id" "$seed" ;;
