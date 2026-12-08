@@ -7,6 +7,7 @@ IMAGE_REF="${1:-}"
 IMAGE_NAME="ghcr.io/mojtaba-arvin/agent-native-t02"
 KEY_HEX="000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
 TOKEN_KEY_SHA256="$(printf '%s' "$KEY_HEX" | sha256sum | awk '{print $1}')"
+export TOKEN_KEY_SHA256
 EVIDENCE_DIR="${T02_EVIDENCE_DIR:-$PWD/t02-evidence-$(date -u +%Y%m%dT%H%M%SZ)}"
 LOGIN_DONE=0
 ACTIVE_CONTAINER=""
