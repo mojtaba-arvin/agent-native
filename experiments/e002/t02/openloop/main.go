@@ -219,7 +219,7 @@ func main() {
 		late:=time.Since(planned)
 		if reason:=dropReason(late,*maxLate,true); reason!="" { atomic.AddInt64(&c.Late,1); atomic.AddInt64(&c.Dropped,1); rows<-result{Sequence:item.Sequence,RequestClass:item.RequestClass,DenialVariant:item.DenialVariant,TraceID:deterministicTrace(sf.Seed,item.Sequence),PlannedAt:planned.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:reason}; continue }
 		select { case slots<-struct{}{}: atomic.AddInt64(&c.Admitted,1); go func(it scheduledRequest, at time.Time){ defer func(){<-slots}(); runOne(client,*baseURL,it,fixtures,at,ids,rows,&c,issued,sf.Seed,lateThreshold) }(item,planned)
-		default: if reason:=dropReason(late,*maxLate,false); reason!="" { if reason=="dropped_late" { atomic.AddInt64(&c.Late,1) } }; if late>lateThreshold { atomic.AddInt64(&c.Late,1) }; atomic.AddInt64(&c.Dropped,1); rows<-result{Sequence:item.Sequence,RequestClass:item.RequestClass,PlannedAt:planned.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:"dropped_concurrency"} }
+		default: if late>lateThreshold { atomic.AddInt64(&c.Late,1) }; atomic.AddInt64(&c.Dropped,1); rows<-result{Sequence:item.Sequence,RequestClass:item.RequestClass,PlannedAt:planned.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:"dropped_concurrency"} }
 	}
 	for len(slots)>0 { time.Sleep(time.Millisecond) }
 	finished:=time.Now(); close(rows)
