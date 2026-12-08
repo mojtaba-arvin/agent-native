@@ -119,7 +119,7 @@ wait_postgres "$PG_GO" 5434
 for name in "$PG_RUST" "$PG_GO"; do
   checksum_version="$(docker exec "$name" pg_controldata /var/lib/postgresql/data/pgdata | awk -F: '/Data page checksum version/ {gsub(/[[:space:]]/, "", $2); print $2}')"
   [[ "$checksum_version" == "1" ]] || fail "$name data checksums are not enabled"
-  printf '%s data_page_checksum_version=%s\\n' "$name" "$checksum_version" >> "$EVIDENCE_DIR/postgres-storage-profile.txt"
+  printf '%s data_page_checksum_version=%s\n' "$name" "$checksum_version" >> "$EVIDENCE_DIR/postgres-storage-profile.txt"
 done
 
 cgroup_dir_for_container() {
