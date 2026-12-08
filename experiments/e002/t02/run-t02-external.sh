@@ -173,6 +173,18 @@ run_candidate() {
     sleep 1
   done
   [[ "$ready" == "1" ]] || fail "$candidate candidate did not become healthy; inspect $EVIDENCE_DIR/$pair_id/$name.log"
+  cgroup_dir="$(container_cgroup_dir "$name")"
+  [[ "$(cat "$cgroup_dir/cpu.max")" == "100000 100000" ]] || fail "$candidate candidate cpu.max mismatch"
+  [[ "$(cat "$cgroup_dir/memory.max")" == "1073741824" ]] || fail "$candidate candidate memory.max mismatch"
+  [[ "$(cat "$cgroup_dir/memory.swap.max")" == "0" ]] || fail "$candidate candidate swap must be disabled"
+  oom_before="$(awk '$1=="oom" {print $2}' "$cgroup_dir/memory.events")"
+  oom_kill_before="$(awk '$1=="oom_kill" {print $2}' "$cgroup_dir/memory.events")"
+  pg_cgroup_dir="$(container_cgroup_dir "$pg_container")"
+  [[ "$(cat "$pg_cgroup_dir/cpu.max")" == "200000 100000" ]] || fail "$candidate PostgreSQL cpu.max mismatch"
+  [[ "$(cat "$pg_cgroup_dir/memory.max")" == "4294967296" ]] || fail "$candidate PostgreSQL memory.max mismatch"
+  [[ "$(cat "$pg_cgroup_dir/memory.swap.max")" == "0" ]] || fail "$candidate PostgreSQL swap must be disabled"
+  [[ -r "$pg_cgroup_dir/io.stat" ]] || fail "$candidate PostgreSQL io.stat unavailable"
+  awk '{print}' "$pg_cgroup_dir/memory.events" > "$EVIDENCE_DIR/$pair_id/.pg-$candidate-memory-events-before"
   AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --rm --network host --user "$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 --cpus=2 --memory=2g --memory-swap=2g \
     --tmpfs /tmp:rw,noexec,nosuid,size=128m --tmpfs /var/lib/postgresql/data:rw,size=64m --env PYTHONDONTWRITEBYTECODE=1 \
     --volume "$EVIDENCE_DIR:/evidence" --volume "$T02_PREREGISTRATION:/preregistration.json:ro" --volume "$HOST_PROBE_JSON:/host-probe.json:ro" \
@@ -181,22 +193,10 @@ run_candidate() {
     --source-sha "$SOURCE_SHA" --base-url http://127.0.0.1:8080 \
     --output-dir "/evidence/$pair_id/$candidate-warmup" --schema "$schema" --seed "$seed" --phase warmup \
     --preregistration /preregistration.json --host-probe /host-probe.json --image-ref "$IMAGE_REF"
-  cgroup_dir="$(container_cgroup_dir "$name")"
-  [[ "$(cat "$cgroup_dir/cpu.max")" == "100000 100000" ]] || fail "$candidate candidate cpu.max mismatch"
-  [[ "$(cat "$cgroup_dir/memory.max")" == "1073741824" ]] || fail "$candidate candidate memory.max mismatch"
-  [[ "$(cat "$cgroup_dir/memory.swap.max")" == "0" ]] || fail "$candidate candidate swap must be disabled"
   cpu_before="$(awk '$1=="usage_usec" {print $2}' "$cgroup_dir/cpu.stat")"
-  oom_before="$(awk '$1=="oom" {print $2}' "$cgroup_dir/memory.events")"
-  oom_kill_before="$(awk '$1=="oom_kill" {print $2}' "$cgroup_dir/memory.events")"
-  pg_cgroup_dir="$(container_cgroup_dir "$pg_container")"
-  [[ "$(cat "$pg_cgroup_dir/cpu.max")" == "200000 100000" ]] || fail "$candidate PostgreSQL cpu.max mismatch"
-  [[ "$(cat "$pg_cgroup_dir/memory.max")" == "4294967296" ]] || fail "$candidate PostgreSQL memory.max mismatch"
-  [[ "$(cat "$pg_cgroup_dir/memory.swap.max")" == "0" ]] || fail "$candidate PostgreSQL swap must be disabled"
-  [[ -r "$pg_cgroup_dir/io.stat" ]] || fail "$candidate PostgreSQL io.stat unavailable"
   pg_cpu_before="$(awk '$1=="usage_usec" {print $2}' "$pg_cgroup_dir/cpu.stat")"
   printf '%s\n' "$pg_cpu_before" > "$EVIDENCE_DIR/$pair_id/.pg-$candidate-cpu-before"
   cp "$pg_cgroup_dir/io.stat" "$EVIDENCE_DIR/$pair_id/.pg-$candidate-io-before"
-  cp "$pg_cgroup_dir/memory.events" "$EVIDENCE_DIR/$pair_id/.pg-$candidate-memory-events-before"
   AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --rm --network host --user "$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 --cpus=2 --memory=2g --memory-swap=2g \
     --tmpfs /tmp:rw,noexec,nosuid,size=128m --tmpfs /var/lib/postgresql/data:rw,size=64m --env PYTHONDONTWRITEBYTECODE=1 \
     --volume "$EVIDENCE_DIR:/evidence" --volume "$T02_PREREGISTRATION:/preregistration.json:ro" --volume "$HOST_PROBE_JSON:/host-probe.json:ro" \
