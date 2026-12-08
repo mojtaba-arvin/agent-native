@@ -126,7 +126,7 @@ func makeRequest(base string, item scheduledRequest, fixtures []string, ids map[
 	if item.RequestClass == "authorized_read" || item.RequestClass == "expected_denial" {
 		if path == "" { if len(fixtures)==0 { return nil, 0, errors.New("fixture_ids_required") }; path = "/items/"+fixtures[item.Sequence%len(fixtures)] }
 	}
-	if item.RequestClass == "durable_job_admission" { path = "/items/rebuild" }
+	if item.RequestClass == "durable_job_admission" { path = "/items/rebuild"; if item.Body == nil { item.Body = map[string]any{} } }
 	if item.RequestClass == "validate_plan" && path == "" { path = "/control/validate-plan" }
 	var body io.Reader
 	if item.Body != nil { b, e := json.Marshal(item.Body); if e != nil { return nil,0,e }; body=bytes.NewReader(b) }
@@ -135,7 +135,7 @@ func makeRequest(base string, item scheduledRequest, fixtures []string, ids map[
 	req.Header.Set("Accept","application/json"); req.Header.Set("X-Trace-ID", deterministicTrace(seed,item.Sequence))
 	req.Header.Set("Connection","close")
 	if item.Body != nil { req.Header.Set("Content-Type","application/json") }
-	if item.RequestClass == "durable_job_admission" { req.Header.Set("Idempotency-Key",fmt.Sprintf("t02-%05d",item.Sequence)) }
+	if item.RequestClass == "durable_job_admission" { seedHash:=sha256.Sum256([]byte(seed)); req.Header.Set("Idempotency-Key",fmt.Sprintf("t02-%x-%05d",seedHash[:4],item.Sequence)) }
 	return req,status,nil
 }
 func deterministicTrace(seed string, n int) string {
