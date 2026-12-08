@@ -434,7 +434,7 @@ def main() -> int:
             if (warmup_generator_cgroup or {}).get(key) != expected_lg.get(key):
                 raise RuntimeError(f"warmup_manifest_generator_cgroup_mismatch:{key}")
     measured_dir = output / "measured" if args.phase == "full" else output
-    measured_dir.mkdir()
+    measured_dir.mkdir(exist_ok=True)
     schedule_path, fixtures_path, item_ids, _ = write_inputs(measured_dir, args.seed, args.requests, args.schema)
     if preregistration is not None:
         if preregistration.get("workload_spec_sha256") != sha256_file(E002 / "v01-rust-go-control-plane.json"):
