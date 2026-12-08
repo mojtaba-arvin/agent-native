@@ -359,7 +359,16 @@ def main() -> int:
         if warmup_manifest.get("target_rps") != args.rate or warmup_manifest.get("concurrency") != args.concurrency:
             raise RuntimeError("warmup_manifest_workload_mismatch")
         warm_summary = warmup_manifest.get("summary")
+        warm_counters = (warm_summary or {}).get("counters", {})
+        if warm_counters.get("offered") != args.warmup or warm_counters.get("admitted") != args.warmup or warm_counters.get("completed") != args.warmup:
+            raise RuntimeError("warmup_manifest_request_accounting_mismatch")
+        if warm_counters.get("dropped") or warm_counters.get("timed_out") or warm_counters.get("rejected"):
+            raise RuntimeError("warmup_manifest_has_drops_timeouts_or_rejections")
         warmup_generator_cgroup = warmup_manifest.get("generator_cgroup")
+        expected_lg = preregistration.get("load_generator_cgroup") or {}
+        for key in ("cpu_max", "memory_max", "memory_swap_max"):
+            if (warmup_generator_cgroup or {}).get(key) != expected_lg.get(key):
+                raise RuntimeError(f"warmup_manifest_generator_cgroup_mismatch:{key}")
     measured_dir = output / "measured" if args.phase == "full" else output
     measured_dir.mkdir()
     schedule_path, fixtures_path, item_ids, _ = write_inputs(measured_dir, args.seed, args.requests, args.schema)
