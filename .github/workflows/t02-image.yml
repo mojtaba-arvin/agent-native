@@ -178,7 +178,6 @@ jobs:
           docker run --rm --entrypoint python3 agent-native-t02:ci -m py_compile \
             /opt/t02/experiments/e002/t02/runner.py \
             /opt/t02/experiments/e002/t02/gate5_go.py \
-            /opt/t02/experiments/e002/t02/gate5_rust.py \
             /opt/t02/experiments/e002/t02/calibrate-loadgen.py \
             /opt/t02/experiments/e002/t02/host-probe.py \
             /opt/t02/experiments/e002/t02/prepare-preregistration.py
