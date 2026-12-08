@@ -62,6 +62,7 @@ class LauncherMockTest(unittest.TestCase):
                 "preregistration_frozen": False,
                 "postgres": postgres,
                 "load_generator": {"status": "pass"},
+                "load_generator_capacity": {"quota_cores": 2.0, "duration_seconds": 25.0, "cpu_seconds": 1.0, "cpu_utilization_ratio": 0.02, "throttled_period_ratio": 0.0, "memory_peak_ratio": 0.01},
                 "load_generator_cgroup": {
                     "cpu_max": "200000 100000",
                     "memory_max": 2147483648,
@@ -87,6 +88,7 @@ class LauncherMockTest(unittest.TestCase):
                     "memory_max": 2147483648,
                     "memory_swap_max": 0,
                 },
+                "load_generator_capacity": {"quota_cores": 2.0, "duration_seconds": 25.0, "cpu_seconds": 1.0, "cpu_utilization_ratio": 0.02, "throttled_period_ratio": 0.0, "memory_peak_ratio": 0.01},
                 "postgres_by_candidate": {"rust": postgres["rust"], "go": postgres["go"]},
                 "seed": "t02-pair-01-seed",
                 "request_count": 5000,
