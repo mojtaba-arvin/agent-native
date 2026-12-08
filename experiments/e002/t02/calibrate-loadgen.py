@@ -72,9 +72,9 @@ def write_inputs(directory: Path, seed: str, count: int, item_ids: list[str]) ->
     spec = load_spec()
     schedule = generate_schedule(count, seed=seed, spec=spec)
     schedule_path = directory / "schedule.json"
-    schedule_path.write_text(json.dumps({"spec_id": spec["spec_id"], "seed": seed, "request_count": count, "schedule": schedule}, sort_keys=True, separators=(",", ":")) + "\\n", encoding="utf-8")
+    schedule_path.write_text(json.dumps({"spec_id": spec["spec_id"], "seed": seed, "request_count": count, "schedule": schedule}, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
     fixtures_path = directory / "fixtures.json"
-    fixtures_path.write_text(json.dumps({"item_ids": item_ids}, sort_keys=True, separators=(",", ":")) + "\\n", encoding="utf-8")
+    fixtures_path.write_text(json.dumps({"item_ids": item_ids}, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
     return schedule_path, fixtures_path
 
 
@@ -163,7 +163,7 @@ def main() -> int:
         "trace_sha256": digest(trace),
         "host": {"platform": platform.platform(), "machine": platform.machine(), "logical_cpus": os.cpu_count()},
     }
-    (output / "calibration.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+    (output / "calibration.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2, sort_keys=True))
     return 0
 
