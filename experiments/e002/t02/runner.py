@@ -361,7 +361,7 @@ def main() -> int:
     output.mkdir(parents=True, exist_ok=False)
     started = datetime.now(timezone.utc).isoformat()
     database = pg_fingerprint(dsn)
-    if database["fsync"] != "on" or database["synchronous_commit"] != "on":
+    if database["settings"]["fsync"] != "on" or database["settings"]["synchronous_commit"] != "on":
         raise RuntimeError("postgres_durability_profile_mismatch")
     if preregistration is not None:
         expected_database = (preregistration.get("postgres_by_candidate") or {}).get(args.candidate)
