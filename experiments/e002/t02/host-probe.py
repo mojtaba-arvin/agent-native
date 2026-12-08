@@ -46,6 +46,34 @@ def postgres_fingerprint(dsn: str) -> dict[str, Any]:
     }
 
 
+def cgroup_evidence(expected_cpu_max: str | None, expected_memory_max: int | None) -> dict[str, Any]:
+    root = Path("/sys/fs/cgroup")
+    if not (root / "cgroup.controllers").is_file():
+        raise RuntimeError("loadgen_container_not_in_unified_cgroup_v2")
+    cpu_max = (root / "cpu.max").read_text(encoding="utf-8").strip()
+    memory_max = int((root / "memory.max").read_text(encoding="utf-8").strip())
+    memory_swap_max = int((root / "memory.swap.max").read_text(encoding="utf-8").strip())
+    memory_peak = int((root / "memory.peak").read_text(encoding="utf-8").strip())
+    events = {}
+    for line in (root / "memory.events").read_text(encoding="utf-8").splitlines():
+        key, value = line.split()
+        events[key] = int(value)
+    cpu_stat = {}
+    for line in (root / "cpu.stat").read_text(encoding="utf-8").splitlines():
+        key, value = line.split()
+        cpu_stat[key] = int(value)
+    if expected_cpu_max and cpu_max != expected_cpu_max:
+        raise RuntimeError(f"loadgen_cpu_quota_mismatch:{cpu_max}:{expected_cpu_max}")
+    if expected_memory_max is not None and memory_max != expected_memory_max:
+        raise RuntimeError(f"loadgen_memory_limit_mismatch:{memory_max}:{expected_memory_max}")
+    if memory_swap_max != 0:
+        raise RuntimeError(f"loadgen_swap_not_disabled:{memory_swap_max}")
+    if events.get("oom", 0) or events.get("oom_kill", 0):
+        raise RuntimeError(f"loadgen_cgroup_oom_events:{events}")
+    return {"cpu_max": cpu_max, "memory_max": memory_max, "memory_swap_max": memory_swap_max,
+            "memory_peak": memory_peak, "memory_events": events, "cpu_stat": cpu_stat}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rust-dsn", default=os.environ.get("T02_RUST_DSN"))
@@ -53,6 +81,8 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--rust-port", type=int, default=5433)
     parser.add_argument("--go-port", type=int, default=5434)
+    parser.add_argument("--expected-cpu-max")
+    parser.add_argument("--expected-memory-max", type=int)
     args = parser.parse_args()
     if not args.rust_dsn or not args.go_dsn:
         raise RuntimeError("T02_RUST_DSN_and_T02_GO_DSN_environment_variables_required")
@@ -86,12 +116,14 @@ def main() -> int:
     if calibration.returncode != 0:
         raise RuntimeError(f"loadgen_calibration_failed:{calibration.returncode}:{calibration.stdout[-1200:]}")
     calibration_result = json.loads((calibration_dir / "calibration.json").read_text(encoding="utf-8"))
+    loadgen_cgroup = cgroup_evidence(args.expected_cpu_max, args.expected_memory_max)
     report = {
         "schema_version": 1,
         "status": "pass",
         "measurement_class": "host_preflight_only_not_candidate_capacity",
         "postgres": {"rust": rust, "go": go, "distinct_clusters": True, "equivalent_build_and_settings": True},
         "load_generator": calibration_result,
+        "load_generator_cgroup": loadgen_cgroup,
         "candidate_benchmark_dispatched": False,
         "preregistration_frozen": False,
         "capacity_decision_authorized": False,
