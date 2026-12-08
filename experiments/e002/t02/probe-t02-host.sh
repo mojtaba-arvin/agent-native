@@ -16,7 +16,7 @@ PG_GO="t02-pg-go-$SUFFIX"
 VOL_RUST="t02-pg-rust-$SUFFIX"
 VOL_GO="t02-pg-go-$SUFFIX"
 KEY_HEX="000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
-TOKEN_KEY_SHA256="$(printf '%s' "$KEY_HEX" | sha256sum | awk '{print $1}')"
+TOKEN_KEY_SHA256="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(bytes.fromhex(sys.argv[1])).hexdigest())' "$KEY_HEX")"
 
 cleanup() {
   local status=$?
