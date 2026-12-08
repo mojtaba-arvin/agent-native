@@ -122,6 +122,8 @@ def verify_trace(trace_path: Path, dsn: str, schema: str, fixtures: list[str], e
         expected_status = 403 if kind == "expected_denial" else 202 if kind == "durable_job_admission" else 200
         if trace.get("http_status") != expected_status:
             violations.append(f"status_mismatch:{trace.get('http_status')}:{expected_status}")
+        if trace.get("connection_header", "").lower() != "close":
+            violations.append("response_connection_must_be_close")
         if trace.get("outcome") != "completed":
             violations.append(f"request_not_completed:{trace.get('outcome')}")
         if kind == "authorized_read" and trace.get("resource_id") != fixtures[sequence % len(fixtures)]:
