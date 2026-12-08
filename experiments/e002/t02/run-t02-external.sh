@@ -11,6 +11,10 @@ export TOKEN_KEY_SHA256
 EVIDENCE_DIR="${T02_EVIDENCE_DIR:-$PWD/t02-evidence-$(date -u +%Y%m%dT%H%M%SZ)}"
 LOGIN_DONE=0
 ACTIVE_CONTAINER=""
+RELEASE_META=""
+UPLOAD_RESPONSE=""
+RELEASE_UPLOAD_URL=""
+RELEASE_ID=""
 T02_TEST_MODE="${T02_TEST_MODE:-0}"
 PROC_ROOT="${T02_PROC_ROOT:-/proc}"
 CGROUP_ROOT="${T02_CGROUP_ROOT:-/sys/fs/cgroup}"
@@ -32,7 +36,9 @@ cleanup() {
   if [[ "$LOGIN_DONE" == "1" ]] && ! docker logout ghcr.io >/dev/null 2>&1; then
     printf 'WARNING: Docker registry logout did not complete\n' >&2
   fi
-  unset GHCR_TOKEN AGENT_NATIVE_E002_POSTGRES_DSN
+  [[ -z "$RELEASE_META" ]] || rm -f "$RELEASE_META"
+  [[ -z "$UPLOAD_RESPONSE" ]] || rm -f "$UPLOAD_RESPONSE"
+  unset GHCR_TOKEN GH_TOKEN AGENT_NATIVE_E002_POSTGRES_DSN
   exit "$status"
 }
 trap cleanup EXIT
@@ -77,6 +83,37 @@ actual_platform="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$I
 [[ "$actual_platform" == "linux/amd64" ]] || fail "image platform mismatch: $actual_platform"
 SOURCE_SHA="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE_REF")"
 [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "image source revision label is missing or invalid"
+if [[ "$T02_TEST_MODE" != "1" ]]; then
+  if [[ -z "\${GH_TOKEN:-}" ]] && command -v gh >/dev/null 2>&1; then
+    GH_TOKEN="$(gh auth token --hostname github.com 2>/dev/null || true)"
+  fi
+  if [[ -z "\${GH_TOKEN:-}" ]]; then
+    printf 'GitHub token with release-asset upload permission (input hidden): ' >/dev/tty
+    IFS= read -r -s GH_TOKEN </dev/tty || fail "GitHub token input unavailable"
+    printf '\n' >/dev/tty
+  fi
+  [[ -n "$GH_TOKEN" ]] || fail "GitHub release upload token is required before benchmark dispatch"
+  RELEASE_META="$(mktemp)"
+  curl --fail --silent --show-error --retry 3 --retry-all-errors \
+    -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+    "https://api.github.com/repos/mojtaba-arvin/agent-native/releases/tags/t02-image-$SOURCE_SHA" \
+    -o "$RELEASE_META" || fail "versioned T02 image release is unavailable; refusing benchmark dispatch"
+  RELEASE_ID="$(python3 - "$RELEASE_META" "$SOURCE_SHA" <<'PY'
+import json,sys
+release=json.load(open(sys.argv[1],encoding="utf-8"))
+assert release.get("tag_name")==f"t02-image-{sys.argv[2]}" and not release.get("draft")
+assets={asset.get("name") for asset in release.get("assets",[])}
+assert {"t02-image-lock.json","t02-sbom.spdx.json"}.issubset(assets)
+print(release["id"])
+PY
+)" || fail "versioned T02 image release lacks its immutable lock or SBOM"
+  RELEASE_UPLOAD_URL="$(python3 - "$RELEASE_META" <<'PY'
+import json,sys
+print(json.load(open(sys.argv[1],encoding="utf-8"))["upload_url"].split("{",1)[0])
+PY
+)" || fail "could not resolve GitHub release asset upload endpoint"
+  [[ "$RELEASE_ID" =~ ^[1-9][0-9]*$ && "$RELEASE_UPLOAD_URL" == https://uploads.github.com/* ]] || fail "invalid GitHub release upload metadata"
+fi
 T02_PREREGISTRATION="$(cd "$(dirname "$T02_PREREGISTRATION")" && pwd)/$(basename "$T02_PREREGISTRATION")"
 T02_HOST_PROBE_DIR="$(cd "$T02_HOST_PROBE_DIR" && pwd)"
 HOST_PROBE_JSON="$T02_HOST_PROBE_DIR/host-probe/host-probe.json"
@@ -371,5 +408,25 @@ PY
   cd "$EVIDENCE_DIR"
   find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
 )
+if [[ "$T02_TEST_MODE" != "1" ]]; then
+  ASSET_NAME="t02-evidence-$SOURCE_SHA-\${HOST_FINGERPRINT_SHA256:0:12}.tar.gz"
+  ARCHIVE_PATH="$EVIDENCE_DIR/../$ASSET_NAME"
+  tar -czf "$ARCHIVE_PATH" -C "$(dirname "$EVIDENCE_DIR")" "$(basename "$EVIDENCE_DIR")"
+  ARCHIVE_SHA256="$(sha256sum "$ARCHIVE_PATH" | awk '{print $1}')"
+  UPLOAD_RESPONSE="$(mktemp)"
+  curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 \
+    -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+    -H "Content-Type: application/gzip" --data-binary "@$ARCHIVE_PATH" \
+    "$RELEASE_UPLOAD_URL?name=$ASSET_NAME" -o "$UPLOAD_RESPONSE" \
+    || fail "evidence archive upload failed; local archive retained at $ARCHIVE_PATH"
+  python3 - "$UPLOAD_RESPONSE" "$ASSET_NAME" "$ARCHIVE_SHA256" <<'PY'
+import json,sys
+asset=json.load(open(sys.argv[1],encoding="utf-8"))
+assert asset.get("name")==sys.argv[2] and asset.get("state")=="uploaded" and asset.get("size",0)>0
+print(json.dumps({"asset":asset["name"],"size":asset["size"],"url":asset.get("browser_download_url"),"archive_sha256":sys.argv[3]},indent=2))
+PY
+  rm -f "$ARCHIVE_PATH"
+  printf 'PASS: versioned evidence archive uploaded to T02 image release. SHA-256: %s\n' "$ARCHIVE_SHA256"
+fi
 printf 'PASS: ten matched pairs collected. Evidence: %s\n' "$EVIDENCE_DIR"
 printf 'No capacity score or D-0016 selection is authorized by this collection step.\n'
