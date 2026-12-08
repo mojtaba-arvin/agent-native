@@ -57,9 +57,3 @@ func TestMakeRequestBuildsAuthenticatedRegisteredOperations(t *testing.T) {
 		})
 	}
 }
-
-func TestOpenLoopSchedulerCountsLateAndConcurrencyDrops(t *testing.T) {
-	server := httptest.NewServer(httpHandlerFunc(func(w httpResponseWriter, r *httpRequest) {}))
-	defer server.Close()
-	_ = server
-}
