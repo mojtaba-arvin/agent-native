@@ -164,7 +164,7 @@ jobs:
             /opt/t02/experiments/e002/t02/runner.py --candidate rust \
             --binary /opt/t02/bin/t02-openloop --source-sha "$SOURCE_SHA" \
             --base-url http://127.0.0.1:8080 --output-dir /evidence/run \
-            --schema e002_t02_ci_rust --seed t02-ci-rust-20261208
+            --schema e002_t02_ci_rust --seed t02-ci-rust-20261208 --ci-smoke
           docker logs t02-ci-rust > "$RUNNER_TEMP/t02-rust/server.log" 2>&1
           docker stop t02-ci-rust
           docker rm t02-ci-rust
@@ -191,7 +191,7 @@ jobs:
             /opt/t02/experiments/e002/t02/runner.py --candidate go \
             --binary /opt/t02/bin/t02-openloop --source-sha "$SOURCE_SHA" \
             --base-url http://127.0.0.1:8080 --output-dir /evidence/run \
-            --schema e002_t02_ci_go --seed t02-ci-go-20261208
+            --schema e002_t02_ci_go --seed t02-ci-go-20261208 --ci-smoke
           docker logs t02-ci-go > "$RUNNER_TEMP/t02-go/server.log" 2>&1
           docker stop t02-ci-go
           docker rm t02-ci-go
