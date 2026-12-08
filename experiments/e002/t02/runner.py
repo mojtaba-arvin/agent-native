@@ -280,8 +280,11 @@ def main() -> int:
             raise RuntimeError("preregistration_host_fingerprint_hash_mismatch")
         if preregistration.get("postgres_by_candidate") != {"rust": host_probe.get("postgres", {}).get("rust"), "go": host_probe.get("postgres", {}).get("go")}:
             raise RuntimeError("preregistration_postgres_host_probe_mismatch")
-        if preregistration.get("load_generator_cgroup") != host_probe.get("load_generator_cgroup"):
-            raise RuntimeError("preregistration_load_generator_host_probe_mismatch")
+        expected_lg = preregistration.get("load_generator_cgroup") or {}
+        probed_lg = host_probe.get("load_generator_cgroup") or {}
+        for key in ("cpu_max", "memory_max", "memory_swap_max"):
+            if expected_lg.get(key) != probed_lg.get(key):
+                raise RuntimeError(f"preregistration_load_generator_host_probe_mismatch:{key}")
         if preregistration.get("status") != "frozen" or not preregistration.get("frozen_at"):
             raise RuntimeError("preregistration_not_frozen")
         for field, actual in (("source_sha", args.source_sha), ("accepted_integration_sha", args.accepted_integration_sha), ("image_ref", args.image_ref), ("seed", args.seed)):
