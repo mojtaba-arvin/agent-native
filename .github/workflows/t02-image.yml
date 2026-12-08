@@ -142,6 +142,8 @@ jobs:
             /opt/t02/experiments/e002/t02/host-probe.py
           docker run --rm --entrypoint bash agent-native-t02:ci -n /opt/t02/bin/t02-entrypoint
           bash -n experiments/e002/t02/run-t02-external.sh
+          bash -n experiments/e002/t02/probe-t02-host.sh
+          python3 experiments/e002/t02/test_launcher_mock.py
           GO111MODULE=off go test ./experiments/e002/t02/openloop -count=1 -v
 
       - name: Calibrate the Go generator at twice the registered arrival rate
