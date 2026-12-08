@@ -84,10 +84,10 @@ actual_platform="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$I
 SOURCE_SHA="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE_REF")"
 [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "image source revision label is missing or invalid"
 if [[ "$T02_TEST_MODE" != "1" ]]; then
-  if [[ -z "\${GH_TOKEN:-}" ]] && command -v gh >/dev/null 2>&1; then
+  if [[ -z "${GH_TOKEN:-}" ]] && command -v gh >/dev/null 2>&1; then
     GH_TOKEN="$(gh auth token --hostname github.com 2>/dev/null || true)"
   fi
-  if [[ -z "\${GH_TOKEN:-}" ]]; then
+  if [[ -z "${GH_TOKEN:-}" ]]; then
     printf 'GitHub token with release-asset upload permission (input hidden): ' >/dev/tty
     IFS= read -r -s GH_TOKEN </dev/tty || fail "GitHub token input unavailable"
     printf '\n' >/dev/tty
@@ -409,7 +409,7 @@ PY
   find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
 )
 if [[ "$T02_TEST_MODE" != "1" ]]; then
-  ASSET_NAME="t02-evidence-$SOURCE_SHA-\${HOST_FINGERPRINT_SHA256:0:12}.tar.gz"
+  ASSET_NAME="t02-evidence-$SOURCE_SHA-${HOST_FINGERPRINT_SHA256:0:12}.tar.gz"
   ARCHIVE_PATH="$EVIDENCE_DIR/../$ASSET_NAME"
   tar -czf "$ARCHIVE_PATH" -C "$(dirname "$EVIDENCE_DIR")" "$(basename "$EVIDENCE_DIR")"
   ARCHIVE_SHA256="$(sha256sum "$ARCHIVE_PATH" | awk '{print $1}')"
