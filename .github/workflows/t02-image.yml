@@ -354,6 +354,7 @@ jobs:
           set -euo pipefail
           SOURCE_SHA="$GITHUB_SHA"
           IMAGE_REF="$(cat "$RUNNER_TEMP/published-image-ref.txt")"
+          echo "$IMAGE_REF"
           mv "$GITHUB_WORKSPACE/t02-sbom.spdx.json" "$RUNNER_TEMP/t02-sbom.spdx.json"
           bases="$RUNNER_TEMP/build-evidence/t02-base-images.json"
           test -s "$bases"
