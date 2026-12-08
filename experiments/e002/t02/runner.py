@@ -104,6 +104,16 @@ def cgroup_snapshot() -> dict[str, Any]:
     return evidence
 
 
+def verify_generator_envelope(summary: dict[str, Any], cgroup: dict[str, Any], preregistration: dict[str, Any] | None) -> None:
+    if summary.get("late_threshold_ms") != 10 or summary.get("max_lateness_ms") != 250:
+        raise RuntimeError("generator_lateness_policy_mismatch")
+    if preregistration is not None:
+        expected = preregistration.get("load_generator_cgroup") or {}
+        for key in ("cpu_max", "memory_max", "memory_swap_max"):
+            if cgroup.get(key) != expected.get(key):
+                raise RuntimeError(f"load_generator_cgroup_{key}_mismatch")
+
+
 def run_generator(binary: Path, schedule: Path, fixtures: Path, base_url: str, output: Path, rate: int, concurrency: int) -> dict[str, Any]:
     output.mkdir(parents=True, exist_ok=True)
     command = [str(binary), "--schedule", str(schedule), "--fixtures", str(fixtures),
@@ -277,6 +287,7 @@ def main() -> int:
         if warm_counters.get("dropped") or warm_counters.get("timed_out") or warm_counters.get("rejected"):
             raise RuntimeError(f"warmup_nonzero_drop_timeout_or_rejection:{warm_counters}")
         warmup_generator_cgroup = cgroup_snapshot()
+        verify_generator_envelope(warm_summary, warmup_generator_cgroup, preregistration)
         if args.phase == "warmup":
             phase_manifest = {
                 "schema_version": 1, "phase": "warmup", "status": "pass",
@@ -320,6 +331,7 @@ def main() -> int:
             raise RuntimeError("preregistration_fixture_hash_mismatch")
     measured_summary = run_generator(args.binary.resolve(), schedule_path, fixtures_path, args.base_url, measured_dir / "load", args.rate, args.concurrency)
     measured_generator_cgroup = cgroup_snapshot()
+    verify_generator_envelope(measured_summary, measured_generator_cgroup, preregistration)
     if args.phase in ("full", "measured"):
         counters = measured_summary.get("counters", {})
         if counters.get("offered") != args.requests or counters.get("admitted") != args.requests or counters.get("completed") != args.requests:
