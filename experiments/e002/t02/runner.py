@@ -209,7 +209,7 @@ def main() -> int:
             raise RuntimeError("preregistration_candidate_not_registered")
         if preregistration.get("candidate_source_shas") != accepted_candidates:
             raise RuntimeError("preregistration_candidate_source_pins_mismatch")
-        if preregistration.get("request_count") != 5000 or preregistration.get("warmup_requests") != 250 or preregistration.get("target_rps") != 100 or preregistration.get("concurrency") != 32:
+        if preregistration.get("request_count") != 5000 or preregistration.get("warmup_requests") != 250 or preregistration.get("target_rps") != 100 or preregistration.get("concurrency") != 32 or preregistration.get("late_threshold_ms") != 10 or preregistration.get("max_lateness_ms") != 250:
             raise RuntimeError("preregistration_workload_envelope_mismatch")
     dsn = os.environ["AGENT_NATIVE_E002_POSTGRES_DSN"]
     output = args.output_dir.resolve()
@@ -249,6 +249,8 @@ def main() -> int:
     manifest = {
         "schema_version": 1, "suite": "T02", "candidate": args.candidate,
         "measurement_class": "ci-functional-smoke" if args.ci_smoke else "t02_authenticated_open_loop_candidate_run",
+        "late_threshold_ms": measured_summary.get("late_threshold_ms"),
+        "max_lateness_ms": measured_summary.get("max_lateness_ms"),
         "controlled_host": False, "capacity_score": None, "capacity_evidence_authorized": False,
         "evidence_boundary": "Functional authenticated workload only; separate host cgroup and PostgreSQL acceptance evidence is required before capacity claims.",
         "source_sha": args.source_sha, "accepted_integration_sha": args.accepted_integration_sha,
