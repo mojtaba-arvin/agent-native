@@ -46,7 +46,7 @@ func TestMakeRequestBuildsAuthenticatedRegisteredOperations(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			req, status, err := makeRequest("http://candidate", tt.item, fixtures, ids, now)
+			req, status, err := makeRequest("http://candidate", tt.item, fixtures, ids, now, "test-seed")
 			if err != nil { t.Fatal(err) }
 			if req.Method != tt.wantMethod || req.URL.Path != tt.wantPath || status != tt.wantStatus { t.Fatalf("got %s %s status=%d", req.Method, req.URL.Path, status) }
 			if !strings.HasPrefix(req.Header.Get("Authorization"), "Bearer AN-CAP-V1|") { t.Fatal("missing bearer token") }
