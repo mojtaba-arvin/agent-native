@@ -406,12 +406,12 @@ PY
 
 (
   cd "$EVIDENCE_DIR"
-  find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+  find . -type f ! -name SHA256SUMS ! -name pg-credentials.env ! -name '*.env' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
 )
 if [[ "$T02_TEST_MODE" != "1" ]]; then
   ASSET_NAME="t02-evidence-$SOURCE_SHA-${HOST_FINGERPRINT_SHA256:0:12}.tar.gz"
   ARCHIVE_PATH="$EVIDENCE_DIR/../$ASSET_NAME"
-  tar -czf "$ARCHIVE_PATH" -C "$(dirname "$EVIDENCE_DIR")" "$(basename "$EVIDENCE_DIR")"
+  tar --exclude=pg-credentials.env --exclude=\*.env -czf "$ARCHIVE_PATH" -C "$(dirname "$EVIDENCE_DIR")" "$(basename "$EVIDENCE_DIR")"
   ARCHIVE_SHA256="$(sha256sum "$ARCHIVE_PATH" | awk '{print $1}')"
   UPLOAD_RESPONSE="$(mktemp)"
   curl --fail --silent --show-error --retry 5 --retry-delay 2 \
