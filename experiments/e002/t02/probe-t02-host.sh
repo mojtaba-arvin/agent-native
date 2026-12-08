@@ -139,6 +139,7 @@ capture_cgroup() {
   mem="$(cat "$dir/memory.max")"
   swap="$(cat "$dir/memory.swap.max")"
   [[ -r "$dir/memory.peak" ]] || fail "memory.peak unavailable for $name"
+  [[ -r "$dir/io.stat" ]] || fail "io.stat unavailable for $name"
   [[ "$cpu" == "$expected_cpu" ]] || fail "$name cpu.max mismatch: $cpu"
   [[ "$mem" == "$expected_mem" ]] || fail "$name memory.max mismatch: $mem"
   [[ "$swap" == "0" ]] || fail "$name memory.swap.max must be 0, found $swap"
@@ -150,6 +151,7 @@ capture_cgroup() {
       "$name" "$dir" "$cpu" "$mem" "$swap" "$(cat "$dir/memory.peak")"
     printf 'memory.events:\n'; cat "$dir/memory.events"
     printf 'cpu.stat:\n'; cat "$dir/cpu.stat"
+    printf 'io.stat:\n'; cat "$dir/io.stat"
   } > "$outfile"
 }
 capture_cgroup "$PG_RUST" "200000 100000" "4294967296" "$EVIDENCE_DIR/cgroup-postgres-rust.txt"
