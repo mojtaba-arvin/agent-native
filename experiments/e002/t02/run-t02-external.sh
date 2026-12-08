@@ -120,7 +120,7 @@ for pair in pairs:
     assert re.fullmatch(r"[0-9a-f]{64}",pair.get("fixture_sha256",""))
 assert firsts["rust"] >= 4 and firsts["go"] >= 4
 for pair in pairs:
-    print("\\t".join((pair["pair_id"],pair["seed"],pair["candidate_order"][0],pair["candidate_order"][1])))
+    print("\t".join((pair["pair_id"],pair["seed"],pair["candidate_order"][0],pair["candidate_order"][1])))
 PY
 mkdir -p "$EVIDENCE_DIR/host-preflight"
 cp "$HOST_PROBE_JSON" "$EVIDENCE_DIR/host-preflight/host-probe.json"
@@ -139,7 +139,7 @@ run_candidate() {
   local warm_dir="$EVIDENCE_DIR/$pair_id/$candidate-warmup"
   local measured_dir="$EVIDENCE_DIR/$pair_id/$candidate"
   mkdir -p "$EVIDENCE_DIR/$pair_id"
-  printf '\\n=== T02 %s candidate / %s: source %s ===\\n' "$pair_id" "$candidate" "$SOURCE_SHA"
+  printf '\n=== T02 %s candidate / %s: source %s ===\n' "$pair_id" "$candidate" "$SOURCE_SHA"
   AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --detach --name "$name" --network host --user 65532:65532 --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 \
     --cpus=1 --memory=1g --memory-swap=1g --tmpfs /tmp:rw,noexec,nosuid,size=64m --tmpfs /var/lib/postgresql/data:rw,size=64m \
     --env AGENT_NATIVE_E002_POSTGRES_DSN --env "AGENT_NATIVE_E002_POSTGRES_SCHEMA=$schema" \
@@ -204,7 +204,7 @@ report={"cpu_max":cpu_max,"memory_max":memory_max,"memory_swap_max":swap_max,
         "cpu_usage_usec_delta":usage_delta,"cpu_seconds_per_5000":usage_delta/1_000_000,
         "cpu_stat_after":cpu_after,"memory_peak_bytes":memory_peak,
         "memory_events_after":events,"oom_delta":oom_delta,"oom_kill_delta":oom_kill_delta}
-pathlib.Path(sys.argv[5]).write_text(json.dumps(report,indent=2,sort_keys=True)+"\\n")
+pathlib.Path(sys.argv[5]).write_text(json.dumps(report,indent=2,sort_keys=True)+"\n")
 PY
   python3 - "$measured_dir/run_manifest.json" "$measured_dir/candidate_cgroup.json" "$HOST_PROBE_SHA256" "$HOST_FINGERPRINT_SHA256" "$PREREG_SHA256" "$IMAGE_REF" <<'PY'
 import hashlib, json, os, pathlib, sys
@@ -219,21 +219,70 @@ manifest["host_probe_sha256"]=sys.argv[3]
 manifest["host_fingerprint_sha256"]=sys.argv[4]
 manifest["preregistration_sha256"]=sys.argv[5]
 manifest["image_ref"]=sys.argv[6]
-encoded=json.dumps(manifest,indent=2,sort_keys=True).encode()+b"\\n"
+encoded=json.dumps(manifest,indent=2,sort_keys=True).encode()+b"\n"
 manifest_path.write_bytes(encoded)
-(manifest_path.parent/"run_manifest.sha256").write_text(hashlib.sha256(encoded).hexdigest()+"  run_manifest.json\\n",encoding="ascii")
+(manifest_path.parent/"run_manifest.sha256").write_text(hashlib.sha256(encoded).hexdigest()+"  run_manifest.json\n",encoding="ascii")
 PY
   docker stop --time 10 "$name" >/dev/null
   docker rm "$name" >/dev/null
   ACTIVE_CONTAINER=""
-  printf 'PASS: %s %s warmup, measured workload and candidate cgroup evidence completed\\n' "$pair_id" "$candidate"
+  printf 'PASS: %s %s warmup, measured workload and candidate cgroup evidence completed\n' "$pair_id" "$candidate"
 }
-run_candidate rust "$T02_RUST_DSN" e002_t02_rust /opt/t02/bin/agent-native-e002-rust "$SEED"
-run_candidate go "$T02_GO_DSN" e002_t02_go /opt/t02/bin/agent-native-e002-go "$SEED"
+while IFS=$'\\t' read -r pair_id seed first_candidate second_candidate; do
+  for candidate in "$first_candidate" "$second_candidate"; do
+    case "$candidate" in
+      rust) run_candidate rust "$T02_RUST_DSN" e002_t02_rust /opt/t02/bin/agent-native-e002-rust "$pair_id" "$seed" ;;
+      go) run_candidate go "$T02_GO_DSN" e002_t02_go /opt/t02/bin/agent-native-e002-go "$pair_id" "$seed" ;;
+      *) fail "invalid candidate in preregistration pair: $candidate" ;;
+    esac
+  done
+done < "$EVIDENCE_DIR/pairs.tsv"
+
+python3 - "$EVIDENCE_DIR" "$SOURCE_SHA" "$IMAGE_REF" "$PREREG_SHA256" "$HOST_PROBE_SHA256" "$HOST_FINGERPRINT_SHA256" <<'PY'
+import hashlib, json, os, pathlib, sys
+root=pathlib.Path(sys.argv[1])
+prereg=json.loads((root/"preregistration.json").read_text(encoding="utf-8"))
+paired=[]
+for pair in prereg["pairs"]:
+    pair_id=pair["pair_id"]
+    candidates={}
+    for candidate in ("rust","go"):
+        manifest_path=root/pair_id/candidate/"run_manifest.json"
+        cgroup_path=root/pair_id/candidate/"candidate_cgroup.json"
+        manifest=json.loads(manifest_path.read_text(encoding="utf-8"))
+        cgroup=json.loads(cgroup_path.read_text(encoding="utf-8"))
+        if manifest.get("status")!="pass" or manifest.get("pair_id")!=pair_id or manifest.get("candidate")!=candidate:
+            raise SystemExit(f"invalid_run_manifest:{pair_id}:{candidate}")
+        if cgroup.get("cpu_seconds_per_5000", 1e9)>25 or cgroup.get("memory_peak_bytes", 1e18)>1073741824 or cgroup.get("oom_delta") or cgroup.get("oom_kill_delta"):
+            raise SystemExit(f"candidate_cgroup_gate_failed:{pair_id}:{candidate}")
+        candidates[candidate]={
+            "run_manifest_sha256":hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
+            "raw_trace_sha256":manifest.get("raw_trace_sha256"),
+            "candidate_cgroup_sha256":hashlib.sha256(cgroup_path.read_bytes()).hexdigest(),
+            "p99_ms":manifest.get("latency_ms",{}).get("p99"),
+            "cpu_seconds_per_5000":cgroup["cpu_seconds_per_5000"],
+            "memory_peak_bytes":cgroup["memory_peak_bytes"],
+        }
+    paired.append({"pair_id":pair_id,"seed":pair["seed"],"candidate_order":pair["candidate_order"],"runs":candidates})
+controlled=(os.environ.get("T02_TEST_MODE")!="1")
+cohort={
+    "schema_version":1,"status":"collected","image_ref":sys.argv[3],"source_sha":sys.argv[2],
+    "preregistration_sha256":sys.argv[4],"host_probe_sha256":sys.argv[5],
+    "host_fingerprint_sha256":sys.argv[6],"controlled_host":controlled,
+    "pair_count":len(paired),"candidate_run_count":sum(len(item["runs"]) for item in paired),
+    "pairs":paired,"capacity_evidence_authorized":False,"selection_authorized":False,
+    "decision":"not_selected","note":"Collection only; D-0016 selection requires separate acceptance and analysis."
+}
+if cohort["pair_count"]!=10 or cohort["candidate_run_count"]!=20:
+    raise SystemExit("incomplete_ten_pair_cohort")
+encoded=json.dumps(cohort,indent=2,sort_keys=True).encode()+b"\n"
+(root/"cohort_manifest.json").write_bytes(encoded)
+(root/"cohort_manifest.sha256").write_text(hashlib.sha256(encoded).hexdigest()+"  cohort_manifest.json\n",encoding="ascii")
+PY
 
 (
   cd "$EVIDENCE_DIR"
   find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
 )
-printf '\nT02 candidate runs completed. Evidence: %s\n' "$EVIDENCE_DIR"
-printf 'This is not a ten-pair preregistered cohort and does not authorize D-0016 selection.\n'
+printf 'PASS: ten matched pairs collected. Evidence: %s\n' "$EVIDENCE_DIR"
+printf 'No capacity score or D-0016 selection is authorized by this collection step.\n'
