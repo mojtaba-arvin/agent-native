@@ -306,21 +306,21 @@ jobs:
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
-          password: \${{ github.token }}
+          password: ${{ github.token }}
       - name: Download exact tested image and base-image evidence
         uses: actions/download-artifact@v4
         with:
-          name: t02-tested-image-\${{ github.sha }}
-          path: \${{ runner.temp }}/tested-image
+          name: t02-tested-image-${{ github.sha }}
+          path: ${{ runner.temp }}/tested-image
       - name: Download exact build base-image evidence
         uses: actions/download-artifact@v4
         with:
-          name: t02-image-ci-\${{ github.sha }}
-          path: \${{ runner.temp }}/build-evidence
+          name: t02-image-ci-${{ github.sha }}
+          path: ${{ runner.temp }}/build-evidence
       - name: Push the exact image that passed CI
         id: push
         env:
-          SOURCE_SHA: \${{ github.sha }}
+          SOURCE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           docker load -i "$RUNNER_TEMP/tested-image/agent-native-t02-tested.tar"
