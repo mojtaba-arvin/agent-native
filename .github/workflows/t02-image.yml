@@ -151,14 +151,14 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/t02-host-probe"
           printf '%s\n' \
-            "image_ref=ci-functional-smoke" \\
-            "source_sha=$SOURCE_SHA" \\
-            "host_kernel=$(uname -r)" \\
-            "host_cpus=$(getconf _NPROCESSORS_ONLN)" \\
-            "host_mem_bytes=$(awk '/MemTotal:/ {print $2 * 1024}' /proc/meminfo)" \\
-            "docker_server=$(docker version --format '{{.Server.Version}}')" \\
-            "postgres_rust_container=t02-ci-pg-rust" \\
-            "postgres_go_container=t02-ci-pg-go" \\
+            "image_ref=ci-functional-smoke" \
+            "source_sha=$SOURCE_SHA" \
+            "host_kernel=$(uname -r)" \
+            "host_cpus=$(getconf _NPROCESSORS_ONLN)" \
+            "host_mem_bytes=$(awk '/MemTotal:/ {print $2 * 1024}' /proc/meminfo)" \
+            "docker_server=$(docker version --format '{{.Server.Version}}')" \
+            "postgres_rust_container=t02-ci-pg-rust" \
+            "postgres_go_container=t02-ci-pg-go" \
             > "$RUNNER_TEMP/t02-host-probe/host-fingerprint.txt"
           sha256sum "$RUNNER_TEMP/t02-host-probe/host-fingerprint.txt" > "$RUNNER_TEMP/t02-host-probe/host-fingerprint.sha256"
           T02_RUST_DSN="$T02_RUST_DSN" T02_GO_DSN="$T02_GO_DSN" T02_IMAGE_REF=ci-functional-smoke T02_TOKEN_HMAC_KEY_SHA256=630dcd2966c4336691125448bbb25b4ff412a49c732db2c8abc1b8581bd710dd \
@@ -194,7 +194,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/t02-calibration"
-          docker run --rm -v "$RUNNER_TEMP/t02-calibration:/evidence" agent-native-t02:ci \\
+          docker run --rm -v "$RUNNER_TEMP/t02-calibration:/evidence" agent-native-t02:ci \
             calibrate --output-dir /evidence/run
 
       - name: Run exact image against Rust candidate in isolated service cgroup
