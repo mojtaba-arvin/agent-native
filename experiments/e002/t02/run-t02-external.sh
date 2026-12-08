@@ -116,7 +116,7 @@ print(assets["t02-image-lock.json"]["browser_download_url"])
 PY
 )" || fail "could not resolve image-lock download URL"
   IMAGE_LOCK_META="$(mktemp)"
-  curl --fail --silent --show-error --retry 3 --retry-delay 2 \
+  curl --location --fail --silent --show-error --retry 3 --retry-delay 2 \
     -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
     "$IMAGE_LOCK_URL" -o "$IMAGE_LOCK_META" || fail "could not download immutable T02 image lock"
   python3 - "$IMAGE_LOCK_META" "$IMAGE_REF" "$SOURCE_SHA" <<'PY' || fail "immutable image lock does not match the requested image digest or source"
