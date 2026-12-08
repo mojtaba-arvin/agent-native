@@ -166,7 +166,7 @@ GO_MOUNT="$(volume_mount "$VOL_GO")"
 RUST_FS="$(findmnt -n -o SOURCE,FSTYPE,OPTIONS -T "$RUST_MOUNT")"
 GO_FS="$(findmnt -n -o SOURCE,FSTYPE,OPTIONS -T "$GO_MOUNT")"
 [[ "$RUST_FS" == "$GO_FS" ]] || fail "PostgreSQL storage filesystem/source/options differ"
-printf '%s\n' "$RUST_FS" > "$EVIDENCE_DIR/postgres-storage-profile.txt"
+printf 'storage_profile=%s\n' "$RUST_FS" >> "$EVIDENCE_DIR/postgres-storage-profile.txt"
 
 probe_candidate() {
   local candidate="$1" dsn="$2" schema="$3" binary="$4" port="$5"
