@@ -33,6 +33,10 @@ jobs:
   exact-image:
     name: Build and execute exact T02 image
     runs-on: ubuntu-24.04
+    outputs:
+      go_builder_image: ${{ steps.bases.outputs.go }}
+      rust_builder_image: ${{ steps.bases.outputs.rust }}
+      postgres_runtime_image: ${{ steps.bases.outputs.postgres }}
     timeout-minutes: 35
     env:
       SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
