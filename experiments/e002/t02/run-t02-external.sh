@@ -13,15 +13,26 @@ ACTIVE_CONTAINER=""
 cleanup() {
   local status=$?
   if [[ -n "$ACTIVE_CONTAINER" ]]; then
-    docker logs "$ACTIVE_CONTAINER" > "$EVIDENCE_DIR/$ACTIVE_CONTAINER.log" 2>&1 || :
-    docker stop --time 10 "$ACTIVE_CONTAINER" >/dev/null 2>&1 || :
+    if ! docker logs "$ACTIVE_CONTAINER" > "$EVIDENCE_DIR/$ACTIVE_CONTAINER.log" 2>&1; then
+      printf 'WARNING: could not collect logs for %s\\n' "$ACTIVE_CONTAINER" >&2
+    fi
+    if ! docker stop --time 10 "$ACTIVE_CONTAINER" >/dev/null 2>&1; then
+      printf 'WARNING: could not stop %s during cleanup\\n' "$ACTIVE_CONTAINER" >&2
+    fi
+    if ! docker rm "$ACTIVE_CONTAINER" >/dev/null 2>&1; then
+      printf 'WARNING: could not remove %s during cleanup\\n' "$ACTIVE_CONTAINER" >&2
+    fi
     ACTIVE_CONTAINER=""
   fi
-  if [[ "$LOGIN_DONE" == "1" ]]; then docker logout ghcr.io >/dev/null 2>&1 || :; fi
+  if [[ "$LOGIN_DONE" == "1" ]] && ! docker logout ghcr.io >/dev/null 2>&1; then
+    printf 'WARNING: Docker registry logout did not complete\\n' >&2
+  fi
   unset GHCR_TOKEN AGENT_NATIVE_E002_POSTGRES_DSN
   exit "$status"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 2; }
 [[ "$#" -eq 1 ]] || fail "usage: run-t02-external.sh ghcr.io/mojtaba-arvin/agent-native-t02@sha256:<64 hex>"
@@ -34,6 +45,7 @@ docker info >/dev/null 2>&1 || fail "Docker daemon is not reachable"
 [[ -n "${T02_RUST_DSN:-}" && -n "${T02_GO_DSN:-}" ]] || fail "set T02_RUST_DSN and T02_GO_DSN to two separately provisioned PostgreSQL instances"
 [[ "$T02_RUST_DSN" != "$T02_GO_DSN" ]] || fail "Rust and Go must use distinct PostgreSQL DSNs"
 mkdir -p "$EVIDENCE_DIR"
+EVIDENCE_DIR="$(cd "$EVIDENCE_DIR" && pwd)"
 chmod 700 "$EVIDENCE_DIR"
 
 if ! docker pull "$IMAGE_REF"; then
@@ -81,6 +93,7 @@ run_candidate() {
     --output-dir "/evidence/$candidate" --schema "$schema" --seed "$seed"
   docker logs "$name" > "$EVIDENCE_DIR/$name.log" 2>&1
   docker stop --time 10 "$name" >/dev/null
+  docker rm "$name" >/dev/null
   ACTIVE_CONTAINER=""
   printf 'PASS: %s T02 authenticated open-loop run completed\n' "$candidate"
 }
