@@ -18,6 +18,7 @@ RUN cargo build --release --locked --manifest-path experiments/e002/rust/Cargo.t
 RUN install -D experiments/e002/rust/target/release/agent-native-e002-rust /out/agent-native-e002-rust
 
 FROM ${POSTGRES_RUNTIME_IMAGE} AS runtime
+USER root
 ARG GO_BUILDER_IMAGE
 ARG RUST_BUILDER_IMAGE
 ARG POSTGRES_RUNTIME_IMAGE
