@@ -9,23 +9,26 @@ KEY_HEX="000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
 EVIDENCE_DIR="${T02_EVIDENCE_DIR:-$PWD/t02-evidence-$(date -u +%Y%m%dT%H%M%SZ)}"
 LOGIN_DONE=0
 ACTIVE_CONTAINER=""
+T02_TEST_MODE="${T02_TEST_MODE:-0}"
+PROC_ROOT="${T02_PROC_ROOT:-/proc}"
+CGROUP_ROOT="${T02_CGROUP_ROOT:-/sys/fs/cgroup}"
 
 cleanup() {
   local status=$?
   if [[ -n "$ACTIVE_CONTAINER" ]]; then
     if ! docker logs "$ACTIVE_CONTAINER" > "$EVIDENCE_DIR/$ACTIVE_CONTAINER.log" 2>&1; then
-      printf 'WARNING: could not collect logs for %s\\n' "$ACTIVE_CONTAINER" >&2
+      printf 'WARNING: could not collect logs for %s\n' "$ACTIVE_CONTAINER" >&2
     fi
     if ! docker stop --time 10 "$ACTIVE_CONTAINER" >/dev/null 2>&1; then
-      printf 'WARNING: could not stop %s during cleanup\\n' "$ACTIVE_CONTAINER" >&2
+      printf 'WARNING: could not stop %s during cleanup\n' "$ACTIVE_CONTAINER" >&2
     fi
     if ! docker rm "$ACTIVE_CONTAINER" >/dev/null 2>&1; then
-      printf 'WARNING: could not remove %s during cleanup\\n' "$ACTIVE_CONTAINER" >&2
+      printf 'WARNING: could not remove %s during cleanup\n' "$ACTIVE_CONTAINER" >&2
     fi
     ACTIVE_CONTAINER=""
   fi
   if [[ "$LOGIN_DONE" == "1" ]] && ! docker logout ghcr.io >/dev/null 2>&1; then
-    printf 'WARNING: Docker registry logout did not complete\\n' >&2
+    printf 'WARNING: Docker registry logout did not complete\n' >&2
   fi
   unset GHCR_TOKEN AGENT_NATIVE_E002_POSTGRES_DSN
   exit "$status"
@@ -43,6 +46,7 @@ command -v docker >/dev/null 2>&1 || fail "Docker CLI is required"
 command -v curl >/dev/null 2>&1 || fail "curl is required"
 command -v python3 >/dev/null 2>&1 || fail "python3 is required to verify preregistration"
 command -v ss >/dev/null 2>&1 || fail "ss is required to check the candidate listen port"
+if [[ "$T02_TEST_MODE" != "1" && ( -n "${T02_PROC_ROOT:-}" || -n "${T02_CGROUP_ROOT:-}" ) ]]; then fail "cgroup root overrides are restricted to T02_TEST_MODE=1"; fi
 docker info >/dev/null 2>&1 || fail "Docker daemon is not reachable"
 [[ -n "${T02_RUST_DSN:-}" && -n "${T02_GO_DSN:-}" ]] || fail "set T02_RUST_DSN and T02_GO_DSN to two separately provisioned PostgreSQL instances"
 [[ -n "${T02_PREREGISTRATION:-}" && -f "$T02_PREREGISTRATION" ]] || fail "T02_PREREGISTRATION must point to a frozen preregistration JSON"
@@ -123,10 +127,10 @@ container_cgroup_dir() {
   local name="$1" pid rel dir
   pid="$(docker inspect --format '{{.State.Pid}}' "$name")"
   [[ "$pid" =~ ^[1-9][0-9]*$ ]] || fail "invalid host PID for candidate $name"
-  rel="$(awk -F: '$1=="0" {print $3}' "/proc/$pid/cgroup")"
+  rel="$(awk -F: '$1=="0" {print $3}' "$PROC_ROOT/$pid/cgroup")"
   [[ "$rel" == /* && "$rel" != *"/../"* && "$rel" != */.. ]] || fail "unsafe cgroup path for candidate $name"
-  dir="$(readlink -f "/sys/fs/cgroup$rel")"
-  [[ "$dir" == /sys/fs/cgroup/* && -d "$dir" ]] || fail "cannot resolve candidate cgroup for $name"
+  dir="$(readlink -f "$CGROUP_ROOT$rel")"
+  [[ "$dir" == "$CGROUP_ROOT"/* && -d "$dir" ]] || fail "cannot resolve candidate cgroup for $name"
   printf '%s' "$dir"
 }
 
@@ -135,7 +139,7 @@ run_candidate() {
   local name="t02-$candidate-$$" ready=0 cgroup_dir cpu_before oom_before oom_kill_before
   local warm_dir="$EVIDENCE_DIR/$candidate-warmup"
   local measured_dir="$EVIDENCE_DIR/$candidate"
-  printf '\\n=== T02 %s candidate: source %s ===\\n' "$candidate" "$SOURCE_SHA"
+  printf '\n=== T02 %s candidate: source %s ===\n' "$candidate" "$SOURCE_SHA"
   AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --detach --name "$name" --network host \
     --cpus=1 --memory=1g --memory-swap=1g --tmpfs /var/lib/postgresql/data:rw,size=64m \
     --env AGENT_NATIVE_E002_POSTGRES_DSN --env "AGENT_NATIVE_E002_POSTGRES_SCHEMA=$schema" \
@@ -201,7 +205,7 @@ report={"cpu_max":cpu_max,"memory_max":memory_max,"memory_swap_max":swap_max,
         "cpu_usage_usec_delta":usage_delta,"cpu_seconds_per_5000":usage_delta/1_000_000,
         "cpu_stat_after":cpu_after,"memory_peak_bytes":memory_peak,
         "memory_events_after":events,"oom_delta":oom_delta,"oom_kill_delta":oom_kill_delta}
-pathlib.Path(sys.argv[5]).write_text(json.dumps(report,indent=2,sort_keys=True)+"\\n")
+pathlib.Path(sys.argv[5]).write_text(json.dumps(report,indent=2,sort_keys=True)+"\n")
 PY
   python3 - "$measured_dir/run_manifest.json" "$measured_dir/candidate_cgroup.json" "$HOST_PROBE_SHA256" "$HOST_FINGERPRINT_SHA256" "$PREREG_SHA256" "$IMAGE_REF" <<'PY'
 import hashlib, json, pathlib, sys
@@ -210,20 +214,20 @@ manifest=json.loads(manifest_path.read_text(encoding="utf-8"))
 cgroup=json.loads(cgroup_path.read_text(encoding="utf-8"))
 manifest["candidate_cgroup"]=cgroup
 manifest["candidate_cgroup_sha256"]=hashlib.sha256(cgroup_path.read_bytes()).hexdigest()
-manifest["controlled_host"]=True
+manifest["controlled_host"]=(os.environ.get("T02_TEST_MODE") != "1")
 manifest["capacity_evidence_authorized"]=False
 manifest["host_probe_sha256"]=sys.argv[3]
 manifest["host_fingerprint_sha256"]=sys.argv[4]
 manifest["preregistration_sha256"]=sys.argv[5]
 manifest["image_ref"]=sys.argv[6]
-encoded=json.dumps(manifest,indent=2,sort_keys=True).encode()+b"\\n"
+encoded=json.dumps(manifest,indent=2,sort_keys=True).encode()+b"\n"
 manifest_path.write_bytes(encoded)
-(manifest_path.parent/"run_manifest.sha256").write_text(hashlib.sha256(encoded).hexdigest()+"  run_manifest.json\\n",encoding="ascii")
+(manifest_path.parent/"run_manifest.sha256").write_text(hashlib.sha256(encoded).hexdigest()+"  run_manifest.json\n",encoding="ascii")
 PY
   docker stop --time 10 "$name" >/dev/null
   docker rm "$name" >/dev/null
   ACTIVE_CONTAINER=""
-  printf 'PASS: %s T02 warmup, measured workload and candidate cgroup evidence completed\\n' "$candidate"
+  printf 'PASS: %s T02 warmup, measured workload and candidate cgroup evidence completed\n' "$candidate"
 }
 run_candidate rust "$T02_RUST_DSN" e002_t02_rust /opt/t02/bin/agent-native-e002-rust "$SEED"
 run_candidate go "$T02_GO_DSN" e002_t02_go /opt/t02/bin/agent-native-e002-go "$SEED"
