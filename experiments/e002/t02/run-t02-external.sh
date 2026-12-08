@@ -142,7 +142,7 @@ done
 
 run_candidate() {
   local candidate="$1" dsn="$2" schema="$3" binary="$4" pair_id="$5" seed="$6" pg_container="$7"
-  local name="t02-$pair_id-$candidate-$" ready=0 cgroup_dir cpu_before oom_before oom_kill_before pg_cgroup_dir pg_cpu_before
+  local name="t02-$pair_id-$candidate" ready=0 cgroup_dir cpu_before oom_before oom_kill_before pg_cgroup_dir pg_cpu_before
   local warm_dir="$EVIDENCE_DIR/$pair_id/$candidate-warmup"
   local measured_dir="$EVIDENCE_DIR/$pair_id/$candidate"
   mkdir -p "$EVIDENCE_DIR/$pair_id"
