@@ -94,7 +94,7 @@ def main() -> int:
         "capacity_decision_authorized": False,
     }
     report_path = output / "host-probe.json"
-    report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+    report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0
 
