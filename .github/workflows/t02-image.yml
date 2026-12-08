@@ -138,7 +138,8 @@ jobs:
             /opt/t02/experiments/e002/t02/runner.py \
             /opt/t02/experiments/e002/t02/gate5_go.py \
             /opt/t02/experiments/e002/t02/gate5_rust.py \
-            /opt/t02/experiments/e002/t02/calibrate-loadgen.py
+            /opt/t02/experiments/e002/t02/calibrate-loadgen.py \
+            /opt/t02/experiments/e002/t02/host-probe.py
           docker run --rm --entrypoint bash agent-native-t02:ci -n /opt/t02/bin/t02-entrypoint
           bash -n experiments/e002/t02/run-t02-external.sh
           GO111MODULE=off go test ./experiments/e002/t02/openloop -count=1 -v
