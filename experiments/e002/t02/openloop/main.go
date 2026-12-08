@@ -55,6 +55,12 @@ type result struct {
 	ExpectedStatus int `json:"expected_status"`
 	RequestID string `json:"request_id,omitempty"`
 	ResponseSHA256 string `json:"response_sha256,omitempty"`
+	ResponseRequestID string `json:"response_request_id,omitempty"`
+	TraceIDEchoed bool `json:"trace_id_echoed"`
+	ResponseErrorCode string `json:"response_error_code,omitempty"`
+	PlanValid *bool `json:"plan_valid,omitempty"`
+	JobID string `json:"job_id,omitempty"`
+	ResourceID string `json:"resource_id,omitempty"`
 	Error string `json:"error,omitempty"`
 }
 type counters struct {
@@ -149,7 +155,15 @@ func runOne(client *http.Client, base string, item scheduledRequest, fixtures []
 	}
 	data,readErr:=io.ReadAll(resp.Body); _=resp.Body.Close()
 	row.LatencyMS=float64(time.Since(start).Microseconds())/1000; row.HTTPStatus=resp.StatusCode
-	row.RequestID=resp.Header.Get("X-Request-ID"); sum:=sha256.Sum256(data); row.ResponseSHA256=hex.EncodeToString(sum[:])
+	row.RequestID=resp.Header.Get("X-Request-ID"); row.TraceIDEchoed=resp.Header.Get("X-Trace-ID")==req.Header.Get("X-Trace-ID")
+	var payload map[string]any; _=json.Unmarshal(data,&payload)
+	if value,ok:=payload["request_id"].(string); ok { row.ResponseRequestID=value }
+	if value,ok:=payload["error"].(map[string]any); ok { if code,ok:=value["code"].(string); ok { row.ResponseErrorCode=code } }
+	if value,ok:=payload["data"].(map[string]any); ok {
+	 if valid,ok:=value["valid"].(bool); ok { row.PlanValid=&valid }
+	 if id,ok:=value["job_id"].(string); ok { row.JobID=id }; if id,ok:=value["item_id"].(string); ok { row.ResourceID=id } else if id,ok:=value["id"].(string); ok { if item.RequestClass=="durable_job_admission" { row.JobID=id } else { row.ResourceID=id } }
+	}
+	sum:=sha256.Sum256(data); row.ResponseSHA256=hex.EncodeToString(sum[:])
 	row.FinishedAt=time.Now().UTC().Format(time.RFC3339Nano)
 	if readErr!=nil { row.Error=readErr.Error(); row.Outcome="read_error" } else if resp.StatusCode==want {
 		row.Outcome="completed"; atomic.AddInt64(&c.Completed,1)
