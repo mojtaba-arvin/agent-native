@@ -150,7 +150,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/t02-host-probe"
-          printf '%s\\n' \\
+          printf '%s\n' \
             "image_ref=ci-functional-smoke" \\
             "source_sha=$SOURCE_SHA" \\
             "host_kernel=$(uname -r)" \\
