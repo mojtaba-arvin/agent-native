@@ -344,7 +344,7 @@ controlled=(os.environ.get("T02_TEST_MODE")!="1")
 cohort={
     "schema_version":1,"status":"collected","image_ref":sys.argv[3],"source_sha":sys.argv[2],
     "preregistration_sha256":sys.argv[4],"host_probe_sha256":sys.argv[5],
-    "host_fingerprint_sha256":sys.argv[6],"controlled_host":controlled,
+    "host_fingerprint_sha256":sys.argv[6],"token_hmac_key_sha256":prereg.get("token_hmac_key_sha256"),"controlled_host":controlled,
     "pair_count":len(paired),"candidate_run_count":sum(len(item["runs"]) for item in paired),
     "pairs":paired,"capacity_evidence_authorized":False,"selection_authorized":False,
     "decision":"not_selected","note":"Collection only; D-0016 selection requires separate acceptance and analysis."
