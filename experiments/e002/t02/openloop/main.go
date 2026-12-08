@@ -121,7 +121,7 @@ func expected(item scheduledRequest) (string, string, int, error) {
 	default: return "", "", 0, fmt.Errorf("unknown_request_class:%s", item.RequestClass)
 	}
 }
-func makeRequest(base string, item scheduledRequest, fixtures []string, ids map[string]identity, issued time.Time) (*http.Request, int, error) {
+func makeRequest(base string, item scheduledRequest, fixtures []string, ids map[string]identity, issued time.Time, seed string) (*http.Request, int, error) {
 	key, method, status, err := expected(item); if err != nil { return nil, 0, err }
 	path := item.Path
 	if item.RequestClass == "authorized_read" || item.RequestClass == "expected_denial" {
@@ -133,21 +133,21 @@ func makeRequest(base string, item scheduledRequest, fixtures []string, ids map[
 	if item.Body != nil { b, e := json.Marshal(item.Body); if e != nil { return nil,0,e }; body=bytes.NewReader(b) }
 	req, err := http.NewRequest(method, strings.TrimRight(base,"/")+path, body); if err != nil { return nil,0,err }
 	req.Header.Set("Authorization","Bearer "+issueToken(ids[key],issued))
-	req.Header.Set("Accept","application/json"); req.Header.Set("X-Trace-ID", deterministicTrace(item.Sequence))
+	req.Header.Set("Accept","application/json"); req.Header.Set("X-Trace-ID", deterministicTrace(seed,item.Sequence))
 	req.Header.Set("Connection","close")
 	if item.Body != nil { req.Header.Set("Content-Type","application/json") }
 	if item.RequestClass == "durable_job_admission" { req.Header.Set("Idempotency-Key",fmt.Sprintf("t02-%05d",item.Sequence)) }
 	return req,status,nil
 }
-func deterministicTrace(n int) string {
-	h:=sha256.Sum256([]byte(fmt.Sprintf("agent-native-t02:%d",n)))
+func deterministicTrace(seed string, n int) string {
+	h:=sha256.Sum256([]byte(fmt.Sprintf("agent-native-t02:%s:%d",seed,n)))
 	b:=append([]byte(nil),h[:16]...); b[6]=(b[6]&0x0f)|0x50; b[8]=(b[8]&0x3f)|0x80
 	x:=hex.EncodeToString(b); return x[:8]+"-"+x[8:12]+"-"+x[12:16]+"-"+x[16:20]+"-"+x[20:]
 }
-func runOne(client *http.Client, base string, item scheduledRequest, fixtures []string, planned time.Time, ids map[string]identity, out chan<- result, c *counters, issued time.Time) {
+func runOne(client *http.Client, base string, item scheduledRequest, fixtures []string, planned time.Time, ids map[string]identity, out chan<- result, c *counters, issued time.Time, seed string) {
 	now:=time.Now(); late:=now.Sub(planned); if late<0 { late=0 }; if late>0 { atomic.AddInt64(&c.Late,1) }
-	row:=result{Sequence:item.Sequence,RequestClass:item.RequestClass,DenialVariant:item.DenialVariant,TraceID:deterministicTrace(item.Sequence),PlannedAt:planned.UTC().Format(time.RFC3339Nano),StartedAt:now.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:"failed"}
-	req,want,err:=makeRequest(base,item,fixtures,ids,issued)
+	row:=result{Sequence:item.Sequence,RequestClass:item.RequestClass,DenialVariant:item.DenialVariant,TraceID:deterministicTrace(sf.Seed,item.Sequence),PlannedAt:planned.UTC().Format(time.RFC3339Nano),StartedAt:now.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:"failed"}
+	req,want,err:=makeRequest(base,item,fixtures,ids,issued,seed)
 	if err!=nil { row.Error=err.Error(); out<-row; return }
 	start:=time.Now(); resp,err:=client.Do(req)
 	if err!=nil {
@@ -206,7 +206,7 @@ func main() {
 		atomic.AddInt64(&c.Offered,1)
 		late:=time.Since(planned)
 		if late>*maxLate { atomic.AddInt64(&c.Late,1); atomic.AddInt64(&c.Dropped,1); rows<-result{Sequence:item.Sequence,RequestClass:item.RequestClass,DenialVariant:item.DenialVariant,TraceID:deterministicTrace(item.Sequence),PlannedAt:planned.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:"dropped_late"}; continue }
-		select { case slots<-struct{}{}: atomic.AddInt64(&c.Admitted,1); go func(it scheduledRequest, at time.Time){ defer func(){<-slots}(); runOne(client,*baseURL,it,fixtures,at,ids,rows,&c,issued) }(item,planned)
+		select { case slots<-struct{}{}: atomic.AddInt64(&c.Admitted,1); go func(it scheduledRequest, at time.Time){ defer func(){<-slots}(); runOne(client,*baseURL,it,fixtures,at,ids,rows,&c,issued,sf.Seed) }(item,planned)
 		default: atomic.AddInt64(&c.Dropped,1); rows<-result{Sequence:item.Sequence,RequestClass:item.RequestClass,PlannedAt:planned.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:"dropped_concurrency"} }
 	}
 	for len(slots)>0 { time.Sleep(time.Millisecond) }
