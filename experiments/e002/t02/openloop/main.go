@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -32,6 +31,7 @@ type scheduleFile struct {
 	RequestCount int `json:"request_count"`
 	Schedule []scheduledRequest `json:"schedule"`
 }
+type fixtureFile struct { IDs []string `json:"item_ids"` }
 type scheduledRequest struct {
 	Sequence int `json:"sequence"`
 	RequestClass string `json:"request_class"`
@@ -81,11 +81,10 @@ type summary struct {
 	TraceSHA256 string `json:"trace_sha256"`
 }
 
-var schemaHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func issueToken(id identity, now time.Time) string {
 	grants := make([]string, 0, len(id.grants))
-	for _, g := range id.grants { grants = append(grants, g.capability+"~"+g.resource+"~-~-0") }
+	for _, g := range id.grants { grants = append(grants, g.capability+"~"+g.resource+"~-~0") }
 	payload := strings.Join([]string{"AN-CAP-V1","agent-native","agent-native-api",fmt.Sprint(now.Unix()),fmt.Sprint(now.Add(15*time.Minute).Unix()),id.principal,id.tenant,strings.Join(grants,",")}, "|")
 	key, _ := hex.DecodeString(signingKeyHex)
 	mac := hmac.New(sha256.New, key); _, _ = mac.Write([]byte(payload))
@@ -113,11 +112,11 @@ func expected(item scheduledRequest) (string, string, int, error) {
 	default: return "", "", 0, fmt.Errorf("unknown_request_class:%s", item.RequestClass)
 	}
 }
-func makeRequest(base string, item scheduledRequest, ids map[string]identity, issued time.Time) (*http.Request, int, error) {
+func makeRequest(base string, item scheduledRequest, fixtures []string, ids map[string]identity, issued time.Time) (*http.Request, int, error) {
 	key, method, status, err := expected(item); if err != nil { return nil, 0, err }
 	path := item.Path
 	if item.RequestClass == "authorized_read" || item.RequestClass == "expected_denial" {
-		if path == "" { return nil, 0, errors.New("schedule_missing_path_or_fixture_expansion") }
+		if path == "" { if len(fixtures)==0 { return nil, 0, errors.New("fixture_ids_required") }; path = "/items/"+fixtures[item.Sequence%len(fixtures)] }
 	}
 	if item.RequestClass == "durable_job_admission" { path = "/items/rebuild" }
 	if item.RequestClass == "validate_plan" && path == "" { path = "/control/validate-plan" }
@@ -136,10 +135,10 @@ func deterministicTrace(n int) string {
 	b:=append([]byte(nil),h[:16]...); b[6]=(b[6]&0x0f)|0x50; b[8]=(b[8]&0x3f)|0x80
 	x:=hex.EncodeToString(b); return x[:8]+"-"+x[8:12]+"-"+x[12:16]+"-"+x[16:20]+"-"+x[20:]
 }
-func runOne(client *http.Client, base string, item scheduledRequest, planned time.Time, ids map[string]identity, out chan<- result, c *counters, issued time.Time) {
+func runOne(client *http.Client, base string, item scheduledRequest, fixtures []string, planned time.Time, ids map[string]identity, out chan<- result, c *counters, issued time.Time) {
 	now:=time.Now(); late:=now.Sub(planned); if late<0 { late=0 }; if late>0 { atomic.AddInt64(&c.Late,1) }
 	row:=result{Sequence:item.Sequence,RequestClass:item.RequestClass,PlannedAt:planned.UTC().Format(time.RFC3339Nano),StartedAt:now.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:"failed"}
-	req,want,err:=makeRequest(base,item,ids,issued)
+	req,want,err:=makeRequest(base,item,fixtures,ids,issued)
 	if err!=nil { row.Error=err.Error(); out<-row; return }
 	start:=time.Now(); resp,err:=client.Do(req)
 	if err!=nil {
@@ -160,6 +159,7 @@ func runOne(client *http.Client, base string, item scheduledRequest, planned tim
 }
 func main() {
 	schedulePath:=flag.String("schedule","","JSON schedule generated from the registered v0.1 spec")
+	fixturesPath:=flag.String("fixtures","","JSON fixture file containing item_ids")
 	baseURL:=flag.String("base-url","http://127.0.0.1:8080","candidate HTTP base URL")
 	rps:=flag.Int("rate",100,"fixed open-loop arrival rate")
 	concurrency:=flag.Int("concurrency",32,"maximum in-flight requests")
@@ -167,10 +167,14 @@ func main() {
 	output:=flag.String("output","/evidence/open-loop","output directory")
 	maxLate:=flag.Duration("max-lateness",250*time.Millisecond,"maximum tolerated scheduler lag before counting a drop")
 	flag.Parse()
-	if *schedulePath=="" || *rps<=0 || *concurrency<=0 || *timeout<=0 { fmt.Fprintln(os.Stderr,"invalid_arguments"); os.Exit(2) }
+	if *schedulePath=="" || *fixturesPath=="" || *rps<=0 || *concurrency<=0 || *timeout<=0 { fmt.Fprintln(os.Stderr,"invalid_arguments"); os.Exit(2) }
 	raw,err:=os.ReadFile(*schedulePath); if err!=nil { fatal(err) }
 	var sf scheduleFile; if err=json.Unmarshal(raw,&sf); err!=nil { fatal(err) }
 	if sf.RequestCount!=len(sf.Schedule) || sf.RequestCount==0 { fatal(errors.New("schedule_count_mismatch")) }
+	fixtureRaw,err:=os.ReadFile(*fixturesPath); if err!=nil {fatal(err)}
+	var ff fixtureFile; if err=json.Unmarshal(fixtureRaw,&ff); err!=nil {fatal(err)}
+	if len(ff.IDs)==0 {fatal(errors.New("fixture_ids_empty"))}
+	fixtures:=ff.IDs
 	for i,item:=range sf.Schedule { if item.Sequence!=i { fatal(fmt.Errorf("schedule_sequence_not_contiguous:%d",i)) } }
 	if err=os.MkdirAll(*output,0755); err!=nil { fatal(err) }
 	issued:=time.Now(); ids:=identities(issued)
@@ -185,7 +189,7 @@ func main() {
 		atomic.AddInt64(&c.Offered,1)
 		late:=time.Since(planned)
 		if late>*maxLate { atomic.AddInt64(&c.Late,1); atomic.AddInt64(&c.Dropped,1); rows<-result{Sequence:item.Sequence,RequestClass:item.RequestClass,PlannedAt:planned.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:"dropped_late"}; continue }
-		select { case slots<-struct{}{}: atomic.AddInt64(&c.Admitted,1); go func(it scheduledRequest, at time.Time){ defer func(){<-slots}(); runOne(client,*baseURL,it,at,ids,rows,&c,issued) }(item,planned)
+		select { case slots<-struct{}{}: atomic.AddInt64(&c.Admitted,1); go func(it scheduledRequest, at time.Time){ defer func(){<-slots}(); runOne(client,*baseURL,it,fixtures,at,ids,rows,&c,issued) }(item,planned)
 		default: atomic.AddInt64(&c.Dropped,1); rows<-result{Sequence:item.Sequence,RequestClass:item.RequestClass,PlannedAt:planned.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:"dropped_concurrency"} }
 	}
 	for len(slots)>0 { time.Sleep(time.Millisecond) }
