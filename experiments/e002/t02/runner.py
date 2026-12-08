@@ -385,13 +385,13 @@ def main() -> int:
     if latency_ms["p99"] > 100:
         failures.append(f"p99_latency_exceeded:{latency_ms['p99']}:100")
     manifest = {
-        "schema_version": 1, "suite": "T02", "candidate": args.candidate,
+        "schema_version": 1, "suite": "T02", "candidate": args.candidate, "pair_id": args.pair_id,
         "measurement_class": "ci-functional-smoke" if args.ci_smoke else "t02_authenticated_open_loop_candidate_run",
         "late_threshold_ms": measured_summary.get("late_threshold_ms"),
         "max_lateness_ms": measured_summary.get("max_lateness_ms"),
         "controlled_host": False, "capacity_score": None, "capacity_evidence_authorized": False,
         "evidence_boundary": "Functional authenticated workload only; separate host cgroup and PostgreSQL acceptance evidence is required before capacity claims.",
-        "source_sha": args.source_sha, "accepted_integration_sha": args.accepted_integration_sha,
+        "source_sha": args.source_sha, "candidate_source_sha": accepted_candidates[args.candidate], "accepted_integration_sha": args.accepted_integration_sha,
         "started_at": started, "finished_at": datetime.now(timezone.utc).isoformat(),
         "seed": args.seed, "target_rps": args.rate, "concurrency": args.concurrency,
         "warmup_requests": args.warmup, "measured_requests": args.requests,
