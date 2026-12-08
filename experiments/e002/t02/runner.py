@@ -24,8 +24,8 @@ import gate5_go  # noqa: E402
 from v01_conformance import black_box_violations  # noqa: E402
 from v01_workload import generate_schedule, load_spec  # noqa: E402
 
-SHA_RE = re.compile(r"[0-9a-f]{40}\\Z")
-SCHEMA_RE = re.compile(r"[a-z][a-z0-9_]{0,62}\\Z")
+SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
+SCHEMA_RE = re.compile(r"[a-z][a-z0-9_]{0,62}\Z")
 EXPECTED_COUNTS = {"authorized_read": 3000, "validate_plan": 1000, "durable_job_admission": 500, "expected_denial": 500}
 
 
