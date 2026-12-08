@@ -147,7 +147,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/t02-host-probe"
           T02_RUST_DSN="$T02_RUST_DSN" T02_GO_DSN="$T02_GO_DSN" \
-            docker run --rm --network host -e T02_RUST_DSN -e T02_GO_DSN \
+            docker run --rm --network host -e T02_RUST_DSN -e T02_GO_DSN --tmpfs /var/lib/postgresql/data:rw,size=64m \
             -v "$RUNNER_TEMP/t02-host-probe:/evidence" agent-native-t02:ci \
             host-probe --output-dir /evidence/probe
 
@@ -185,7 +185,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/t02-rust"
-          AGENT_NATIVE_E002_POSTGRES_DSN="$T02_RUST_DSN" docker run -d --name t02-ci-rust --network host --cpus=1 --memory=1g --memory-swap=1g \
+          AGENT_NATIVE_E002_POSTGRES_DSN="$T02_RUST_DSN" docker run -d --name t02-ci-rust --network host --cpus=1 --memory=1g --memory-swap=1g --tmpfs /var/lib/postgresql/data:rw,size=64m \
             -e AGENT_NATIVE_E002_POSTGRES_DSN \
             -e AGENT_NATIVE_TOKEN_HMAC_KEY_HEX \
             -e AGENT_NATIVE_BIND_ADDR=127.0.0.1:8080 \
@@ -197,7 +197,7 @@ jobs:
             sleep 1
           done
           test "$ready" = 1
-          AGENT_NATIVE_E002_POSTGRES_DSN="$T02_RUST_DSN" docker run --rm --network host -e AGENT_NATIVE_E002_POSTGRES_DSN -e GITHUB_ACTIONS -e GITHUB_WORKFLOW \
+          AGENT_NATIVE_E002_POSTGRES_DSN="$T02_RUST_DSN" docker run --rm --network host -e AGENT_NATIVE_E002_POSTGRES_DSN -e GITHUB_ACTIONS -e GITHUB_WORKFLOW --tmpfs /var/lib/postgresql/data:rw,size=64m \
             -v "$RUNNER_TEMP/t02-rust:/evidence" --entrypoint python3 agent-native-t02:ci \
             /opt/t02/experiments/e002/t02/runner.py --candidate rust \
             --binary /opt/t02/bin/t02-openloop --source-sha "$SOURCE_SHA" \
@@ -212,7 +212,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/t02-go"
-          AGENT_NATIVE_E002_POSTGRES_DSN="$T02_GO_DSN" docker run -d --name t02-ci-go --network host --cpus=1 --memory=1g --memory-swap=1g \
+          AGENT_NATIVE_E002_POSTGRES_DSN="$T02_GO_DSN" docker run -d --name t02-ci-go --network host --cpus=1 --memory=1g --memory-swap=1g --tmpfs /var/lib/postgresql/data:rw,size=64m \
             -e AGENT_NATIVE_E002_POSTGRES_DSN \
             -e AGENT_NATIVE_TOKEN_HMAC_KEY_HEX \
             -e AGENT_NATIVE_BIND_ADDR=127.0.0.1:8080 \
