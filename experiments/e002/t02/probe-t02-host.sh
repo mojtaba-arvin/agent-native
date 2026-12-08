@@ -90,10 +90,10 @@ docker volume create "$VOL_GO" >/dev/null
 start_postgres() {
   local name="$1" volume="$2" port="$3"
   POSTGRES_PASSWORD="$PG_PASSWORD" POSTGRES_USER=postgres POSTGRES_DB=agent_native \
-  POSTGRES_INITDB_ARGS="--data-checksums" PGDATA=/var/lib/postgresql/data/pgdata \
+  POSTGRES_INITDB_ARGS="--data-checksums" PGDATA=/var/lib/postgresql/data/pgdata PGPORT="$port" \
   docker run --detach --name "$name" --network host --cpus=2 --memory=4g --memory-swap=4g \
     --volume "$volume:/var/lib/postgresql/data" \
-    --env POSTGRES_PASSWORD --env POSTGRES_USER --env POSTGRES_DB --env POSTGRES_INITDB_ARGS --env PGDATA \
+    --env POSTGRES_PASSWORD --env POSTGRES_USER --env POSTGRES_DB --env POSTGRES_INITDB_ARGS --env PGDATA --env PGPORT \
     --entrypoint /opt/t02/bin/t02-entrypoint "$IMAGE_REF" postgres \
     -c "port=$port" -c listen_addresses=127.0.0.1 -c fsync=on -c synchronous_commit=on \
     -c wal_level=replica -c max_connections=100 -c shared_buffers=512MB -c work_mem=4MB \
