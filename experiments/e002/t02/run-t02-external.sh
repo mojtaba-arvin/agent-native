@@ -41,8 +41,10 @@ fail() { printf 'ERROR: %s\n' "$*" >&2; exit 2; }
 [[ -r /sys/fs/cgroup/cgroup.controllers ]] || fail "unified cgroup v2 is required"
 command -v docker >/dev/null 2>&1 || fail "Docker CLI is required"
 command -v curl >/dev/null 2>&1 || fail "curl is required"
+command -v python3 >/dev/null 2>&1 || fail "python3 is required to verify preregistration"
 docker info >/dev/null 2>&1 || fail "Docker daemon is not reachable"
 [[ -n "${T02_RUST_DSN:-}" && -n "${T02_GO_DSN:-}" ]] || fail "set T02_RUST_DSN and T02_GO_DSN to two separately provisioned PostgreSQL instances"
+[[ -n "${T02_PREREGISTRATION:-}" && -f "$T02_PREREGISTRATION" ]] || fail "T02_PREREGISTRATION must point to a frozen preregistration JSON"
 [[ "$T02_RUST_DSN" != "$T02_GO_DSN" ]] || fail "Rust and Go must use distinct PostgreSQL DSNs"
 mkdir -p "$EVIDENCE_DIR"
 EVIDENCE_DIR="$(cd "$EVIDENCE_DIR" && pwd)"
@@ -66,6 +68,8 @@ actual_platform="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$I
 [[ "$actual_platform" == "linux/amd64" ]] || fail "image platform mismatch: $actual_platform"
 SOURCE_SHA="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE_REF")"
 [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "image source revision label is missing or invalid"
+T02_PREREGISTRATION="$(cd "$(dirname "$T02_PREREGISTRATION")" && pwd)/$(basename "$T02_PREREGISTRATION")"
+SEED="$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1], encoding="utf-8")); assert p.get("status")=="frozen" and p.get("frozen_at"); assert p.get("image_ref")==sys.argv[2]; assert p.get("source_sha")==sys.argv[3]; assert p.get("accepted_integration_sha")=="1c6d3734eebed800ce95b023a512923ba6281e2e"; assert p.get("candidate_order")==["rust","go"]; assert p.get("request_count")==5000 and p.get("warmup_requests")==250 and p.get("target_rps")==100 and p.get("concurrency")==32; print(p["seed"])' "$T02_PREREGISTRATION" "$IMAGE_REF" "$SOURCE_SHA") || fail "frozen preregistration verification failed"
 
 run_candidate() {
   local candidate="$1" dsn="$2" schema="$3" binary="$4" seed="$5"
@@ -86,11 +90,12 @@ run_candidate() {
   [[ "$ready" == "1" ]] || fail "$candidate candidate did not become healthy; inspect $EVIDENCE_DIR/$name.log"
   AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --rm --network host \
     --env AGENT_NATIVE_E002_POSTGRES_DSN \
-    --volume "$EVIDENCE_DIR:/evidence" \
+    --volume "$EVIDENCE_DIR:/evidence" --volume "$T02_PREREGISTRATION:/preregistration.json:ro" \
     --entrypoint python3 "$IMAGE_REF" /opt/t02/experiments/e002/t02/runner.py \
     --candidate "$candidate" --binary /opt/t02/bin/t02-openloop \
     --source-sha "$SOURCE_SHA" --base-url http://127.0.0.1:8080 \
-    --output-dir "/evidence/$candidate" --schema "$schema" --seed "$seed"
+    --output-dir "/evidence/$candidate" --schema "$schema" --seed "$seed" \
+    --preregistration /preregistration.json --image-ref "$IMAGE_REF"
   docker logs "$name" > "$EVIDENCE_DIR/$name.log" 2>&1
   docker stop --time 10 "$name" >/dev/null
   docker rm "$name" >/dev/null
@@ -98,8 +103,8 @@ run_candidate() {
   printf 'PASS: %s T02 authenticated open-loop run completed\n' "$candidate"
 }
 
-run_candidate rust "$T02_RUST_DSN" e002_t02_rust /opt/t02/bin/agent-native-e002-rust "t02-pair-01-rust"
-run_candidate go "$T02_GO_DSN" e002_t02_go /opt/t02/bin/agent-native-e002-go "t02-pair-01-go"
+run_candidate rust "$T02_RUST_DSN" e002_t02_rust /opt/t02/bin/agent-native-e002-rust "$SEED"
+run_candidate go "$T02_GO_DSN" e002_t02_go /opt/t02/bin/agent-native-e002-go "$SEED"
 
 (
   cd "$EVIDENCE_DIR"
