@@ -47,10 +47,10 @@ def write_inputs(output: Path, seed: str, count: int, schema: str) -> tuple[Path
     spec = load_spec()
     schedule = generate_schedule(count, seed=seed, spec=spec)
     schedule_path = output / "request_schedule.json"
-    schedule_path.write_bytes(canonical({"spec_id": spec["spec_id"], "seed": seed, "request_count": count, "schedule": schedule}) + b"\\n")
+    schedule_path.write_bytes(canonical({"spec_id": spec["spec_id"], "seed": seed, "request_count": count, "schedule": schedule}) + b"\n")
     item_ids = gate5_go.seed_items(os.environ["AGENT_NATIVE_E002_POSTGRES_DSN"], schema, 250)
     fixtures_path = output / "fixtures.json"
-    fixtures_path.write_bytes(canonical({"item_ids": item_ids}) + b"\\n")
+    fixtures_path.write_bytes(canonical({"item_ids": item_ids}) + b"\n")
     return schedule_path, fixtures_path, item_ids, spec
 
 
@@ -287,9 +287,9 @@ def main() -> int:
                 "schedule_sha256": sha256_file(warm_schedule),
                 "fixture_sha256": sha256_file(warm_fixtures),
             }
-            encoded_phase = json.dumps(phase_manifest, indent=2, sort_keys=True).encode("utf-8") + b"\\n"
+            encoded_phase = json.dumps(phase_manifest, indent=2, sort_keys=True).encode("utf-8") + b"\n"
             (output / "phase_manifest.json").write_bytes(encoded_phase)
-            (output / "phase_manifest.sha256").write_text(hashlib.sha256(encoded_phase).hexdigest() + "  phase_manifest.json\\n", encoding="ascii")
+            (output / "phase_manifest.sha256").write_text(hashlib.sha256(encoded_phase).hexdigest() + "  phase_manifest.json\n", encoding="ascii")
             print(json.dumps({"phase": "warmup", "status": "pass", "counters": warm_counters}, indent=2))
             return 0
     else:
@@ -348,9 +348,9 @@ def main() -> int:
         "status": "pass" if not failures else "fail",
     }
     manifest_path = output / "run_manifest.json"
-    encoded = json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8") + b"\\n"
+    encoded = json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8") + b"\n"
     manifest_path.write_bytes(encoded)
-    (output / "run_manifest.sha256").write_text(hashlib.sha256(encoded).hexdigest()+"  run_manifest.json\\n", encoding="ascii")
+    (output / "run_manifest.sha256").write_text(hashlib.sha256(encoded).hexdigest()+"  run_manifest.json\n", encoding="ascii")
     print(json.dumps({"status":manifest["status"],"measured":measured_summary["counters"],"trace_sha256":manifest["raw_trace_sha256"],"failures":failures[:20]},indent=2))
     return 0 if not failures else 1
 
