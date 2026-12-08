@@ -251,6 +251,8 @@ def main() -> int:
     if source_marker.get("accepted_rust_sha") != accepted_candidates["rust"] or source_marker.get("accepted_go_sha") != accepted_candidates["go"]:
         raise RuntimeError("accepted_candidate_source_pin_mismatch")
     preregistration = None
+    host_probe = None
+    host_probe_sha256 = None
     if args.ci_smoke:
         if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("GITHUB_WORKFLOW") != "T02 self-contained image acceptance":
             raise RuntimeError("ci_smoke_mode_is_only_available_inside_the_t02_image_workflow")
@@ -264,6 +266,8 @@ def main() -> int:
         host_probe_sha256 = sha256_file(args.host_probe)
         if host_probe.get("status") != "pass" or host_probe.get("image_ref") != args.image_ref or host_probe.get("source_sha") != args.source_sha:
             raise RuntimeError("host_probe_identity_or_status_mismatch")
+        if host_probe.get("accepted_integration_sha") != args.accepted_integration_sha or host_probe.get("candidate_source_shas") != accepted_candidates:
+            raise RuntimeError("host_probe_accepted_source_pins_mismatch")
         if host_probe.get("candidate_benchmark_dispatched") is not False or host_probe.get("preregistration_frozen") is not False:
             raise RuntimeError("host_probe_must_be_preflight_only")
         if host_probe.get("postgres", {}).get("distinct_clusters") is not True or host_probe.get("postgres", {}).get("equivalent_build_and_settings") is not True:
@@ -272,6 +276,12 @@ def main() -> int:
             raise RuntimeError("host_probe_load_generator_calibration_missing")
         if preregistration.get("host_probe_sha256") != host_probe_sha256:
             raise RuntimeError("preregistration_host_probe_hash_mismatch")
+        if preregistration.get("host_fingerprint_sha256") != host_probe.get("host_fingerprint_sha256"):
+            raise RuntimeError("preregistration_host_fingerprint_hash_mismatch")
+        if preregistration.get("postgres_by_candidate") != {"rust": host_probe.get("postgres", {}).get("rust"), "go": host_probe.get("postgres", {}).get("go")}:
+            raise RuntimeError("preregistration_postgres_host_probe_mismatch")
+        if preregistration.get("load_generator_cgroup") != host_probe.get("load_generator_cgroup"):
+            raise RuntimeError("preregistration_load_generator_host_probe_mismatch")
         if preregistration.get("status") != "frozen" or not preregistration.get("frozen_at"):
             raise RuntimeError("preregistration_not_frozen")
         for field, actual in (("source_sha", args.source_sha), ("accepted_integration_sha", args.accepted_integration_sha), ("image_ref", args.image_ref), ("seed", args.seed)):
@@ -379,6 +389,8 @@ def main() -> int:
         "seed": args.seed, "target_rps": args.rate, "concurrency": args.concurrency,
         "warmup_requests": args.warmup, "measured_requests": args.requests,
         "phase": args.phase, "warmup_manifest_sha256": warmup_manifest_sha256,
+        "host_probe_sha256": host_probe_sha256,
+        "host_fingerprint_sha256": host_probe.get("host_fingerprint_sha256") if host_probe is not None else None,
         "warmup_generator_cgroup": warmup_generator_cgroup, "measured_generator_cgroup": measured_generator_cgroup,
         "postgres": database, "database_schema": args.schema,
         "workload_mix": mix, "warmup_summary": warm_summary,
