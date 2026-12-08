@@ -321,6 +321,8 @@ def main() -> int:
             raise RuntimeError("host_probe_load_generator_calibration_missing")
         if preregistration.get("host_probe_sha256") != host_probe_sha256:
             raise RuntimeError("preregistration_host_probe_hash_mismatch")
+        if preregistration.get("token_hmac_key_sha256") != host_probe.get("token_hmac_key_sha256"):
+            raise RuntimeError("preregistration_token_key_fingerprint_mismatch")
         if preregistration.get("host_fingerprint_sha256") != host_probe.get("host_fingerprint_sha256"):
             raise RuntimeError("preregistration_host_fingerprint_hash_mismatch")
         if preregistration.get("load_generator_capacity") != host_probe.get("load_generator_capacity"):
@@ -461,6 +463,7 @@ def main() -> int:
         "phase": args.phase, "warmup_manifest_sha256": warmup_manifest_sha256,
         "host_probe_sha256": host_probe_sha256,
         "host_fingerprint_sha256": host_probe.get("host_fingerprint_sha256") if host_probe is not None else None,
+        "token_hmac_key_sha256": host_probe.get("token_hmac_key_sha256") if host_probe is not None else None,
         "warmup_generator_cgroup": warmup_generator_cgroup, "measured_generator_cgroup": measured_generator_cgroup,
         "postgres": database, "database_schema": args.schema,
         "postgres_metrics_before": postgres_metrics_before, "postgres_metrics_after": postgres_metrics_after,
