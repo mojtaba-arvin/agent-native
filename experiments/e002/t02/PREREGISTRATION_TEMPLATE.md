@@ -20,6 +20,7 @@
 | Image lock / SBOM / provenance digests | `<immutable release assets>` |
 | Host preflight JSON SHA-256 | `<host-probe.json sha256>` |
 | Host fingerprint SHA-256 | `<host-fingerprint.txt sha256>` |
+| Benchmark token HMAC key SHA-256 | `<deterministic fixture key hash; key is benchmark-only>` |
 | Fixture corpus SHA-256 | `<digest>` |
 | Request schedule SHA-256 | `<digest>` |
 | Storage configuration SHA-256 | `<digest>` |
