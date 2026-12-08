@@ -336,9 +336,20 @@ def main() -> int:
                 raise RuntimeError(f"preregistration_load_generator_host_probe_mismatch:{key}")
         if preregistration.get("status") != "frozen" or not preregistration.get("frozen_at"):
             raise RuntimeError("preregistration_not_frozen")
-        for field, actual in (("source_sha", args.source_sha), ("accepted_integration_sha", args.accepted_integration_sha), ("image_ref", args.image_ref), ("seed", args.seed)):
+        for field, actual in (("source_sha", args.source_sha), ("accepted_integration_sha", args.accepted_integration_sha), ("image_ref", args.image_ref)):
             if preregistration.get(field) != actual:
                 raise RuntimeError(f"preregistration_{field}_mismatch")
+        pairs = preregistration.get("pairs")
+        if not isinstance(pairs, list) or len(pairs) != 10:
+            raise RuntimeError("preregistration_must_contain_exactly_ten_pairs")
+        matches = [entry for entry in pairs if entry.get("pair_id") == args.pair_id]
+        if len(matches) != 1:
+            raise RuntimeError("preregistration_pair_id_missing_or_duplicated")
+        pair = matches[0]
+        if pair.get("seed") != args.seed:
+            raise RuntimeError("preregistration_pair_seed_mismatch")
+        if args.candidate not in pair.get("candidate_order", []):
+            raise RuntimeError("preregistration_candidate_not_in_pair_order")
         if args.candidate not in preregistration.get("candidates", ["rust", "go"]):
             raise RuntimeError("preregistration_candidate_not_registered")
         if preregistration.get("candidate_source_shas") != accepted_candidates:
