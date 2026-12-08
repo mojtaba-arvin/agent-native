@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [research/reboot-core]
     paths:
-      - "Dockerfile.t02"
+      - "experiments/e002/t02/Dockerfile"
       - "experiments/e002/t02/**"
       - "experiments/e002/go/**"
       - "experiments/e002/rust/**"
@@ -14,7 +14,7 @@ on:
   push:
     branches: [research/reboot-core]
     paths:
-      - "Dockerfile.t02"
+      - "experiments/e002/t02/Dockerfile"
       - "experiments/e002/t02/**"
       - "experiments/e002/go/**"
       - "experiments/e002/rust/**"
@@ -115,7 +115,7 @@ jobs:
         run: |
           set -euo pipefail
           docker buildx build --platform linux/amd64 --load \
-            --file Dockerfile.t02 \
+            --file experiments/e002/t02/Dockerfile \
             --tag agent-native-t02:ci \
             --build-arg "SOURCE_SHA=$SOURCE_SHA" \
             --build-arg "ACCEPTED_INTEGRATION_SHA=$ACCEPTED_INTEGRATION_SHA" \
