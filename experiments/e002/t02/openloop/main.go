@@ -137,7 +137,7 @@ func makeRequest(base string, item scheduledRequest, fixtures []string, ids map[
 	req, err := http.NewRequest(method, strings.TrimRight(base,"/")+path, body); if err != nil { return nil,0,err }
 	req.Header.Set("Authorization","Bearer "+issueToken(ids[key],issued))
 	req.Header.Set("Accept","application/json"); req.Header.Set("X-Trace-ID", deterministicTrace(seed,item.Sequence))
-	req.Header.Set("Connection","close")
+	req.Header.Set("Connection","close"); req.Close=true
 	if item.Body != nil { req.Header.Set("Content-Type","application/json") }
 	if item.RequestClass == "durable_job_admission" { seedHash:=sha256.Sum256([]byte(seed)); req.Header.Set("Idempotency-Key",fmt.Sprintf("t02-%x-%05d",seedHash[:4],item.Sequence)) }
 	return req,status,nil
