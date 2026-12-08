@@ -278,6 +278,8 @@ def main() -> int:
             raise RuntimeError("preregistration_host_probe_hash_mismatch")
         if preregistration.get("host_fingerprint_sha256") != host_probe.get("host_fingerprint_sha256"):
             raise RuntimeError("preregistration_host_fingerprint_hash_mismatch")
+        if preregistration.get("load_generator_capacity") != host_probe.get("load_generator_capacity"):
+            raise RuntimeError("preregistration_load_generator_capacity_mismatch")
         if preregistration.get("postgres_by_candidate") != {"rust": host_probe.get("postgres", {}).get("rust"), "go": host_probe.get("postgres", {}).get("go")}:
             raise RuntimeError("preregistration_postgres_host_probe_mismatch")
         expected_lg = preregistration.get("load_generator_cgroup") or {}
