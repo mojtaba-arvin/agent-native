@@ -45,6 +45,8 @@ type identity struct { principal, tenant string; grants []grant }
 type result struct {
 	Sequence int `json:"sequence"`
 	RequestClass string `json:"request_class"`
+	DenialVariant string `json:"denial_variant,omitempty"`
+	TraceID string `json:"trace_id,omitempty"`
 	PlannedAt string `json:"planned_at"`
 	StartedAt string `json:"started_at,omitempty"`
 	FinishedAt string `json:"finished_at,omitempty"`
@@ -143,7 +145,7 @@ func deterministicTrace(n int) string {
 }
 func runOne(client *http.Client, base string, item scheduledRequest, fixtures []string, planned time.Time, ids map[string]identity, out chan<- result, c *counters, issued time.Time) {
 	now:=time.Now(); late:=now.Sub(planned); if late<0 { late=0 }; if late>0 { atomic.AddInt64(&c.Late,1) }
-	row:=result{Sequence:item.Sequence,RequestClass:item.RequestClass,PlannedAt:planned.UTC().Format(time.RFC3339Nano),StartedAt:now.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:"failed"}
+	row:=result{Sequence:item.Sequence,RequestClass:item.RequestClass,DenialVariant:item.DenialVariant,TraceID:deterministicTrace(item.Sequence),PlannedAt:planned.UTC().Format(time.RFC3339Nano),StartedAt:now.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:"failed"}
 	req,want,err:=makeRequest(base,item,fixtures,ids,issued)
 	if err!=nil { row.Error=err.Error(); out<-row; return }
 	start:=time.Now(); resp,err:=client.Do(req)
@@ -202,7 +204,7 @@ func main() {
 		delay:=time.Until(planned); if delay>0 { time.Sleep(delay) }
 		atomic.AddInt64(&c.Offered,1)
 		late:=time.Since(planned)
-		if late>*maxLate { atomic.AddInt64(&c.Late,1); atomic.AddInt64(&c.Dropped,1); rows<-result{Sequence:item.Sequence,RequestClass:item.RequestClass,PlannedAt:planned.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:"dropped_late"}; continue }
+		if late>*maxLate { atomic.AddInt64(&c.Late,1); atomic.AddInt64(&c.Dropped,1); rows<-result{Sequence:item.Sequence,RequestClass:item.RequestClass,DenialVariant:item.DenialVariant,TraceID:deterministicTrace(item.Sequence),PlannedAt:planned.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:"dropped_late"}; continue }
 		select { case slots<-struct{}{}: atomic.AddInt64(&c.Admitted,1); go func(it scheduledRequest, at time.Time){ defer func(){<-slots}(); runOne(client,*baseURL,it,fixtures,at,ids,rows,&c,issued) }(item,planned)
 		default: atomic.AddInt64(&c.Dropped,1); rows<-result{Sequence:item.Sequence,RequestClass:item.RequestClass,PlannedAt:planned.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:"dropped_concurrency"} }
 	}
