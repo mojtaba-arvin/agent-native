@@ -29,6 +29,16 @@ cleanup() {
     fi
     ACTIVE_CANDIDATE=""
   fi
+  if [[ "$status" -ne 0 ]]; then
+    for name in "$PG_RUST" "$PG_GO"; do
+      if docker inspect "$name" >/dev/null 2>&1; then
+        docker stop --time 10 "$name" >/dev/null 2>&1 || true
+        docker rm "$name" >/dev/null 2>&1 || true
+      fi
+    done
+    docker volume rm "$VOL_RUST" "$VOL_GO" >/dev/null 2>&1 || true
+    if [[ -n "$EVIDENCE_DIR" ]]; then rm -f "$EVIDENCE_DIR/pg-credentials.env"; fi
+  fi
   if [[ "$LOGIN_DONE" == "1" ]] && ! docker logout ghcr.io >/dev/null 2>&1; then
     printf 'WARNING: Docker registry logout did not complete\n' >&2
   fi
