@@ -305,7 +305,7 @@ jobs:
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
-          username: \${{ github.actor }}
+          username: ${{ github.actor }}
           password: \${{ github.token }}
       - name: Download exact tested image and base-image evidence
         uses: actions/download-artifact@v4
