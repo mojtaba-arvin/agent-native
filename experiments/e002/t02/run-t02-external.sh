@@ -76,7 +76,7 @@ run_candidate() {
   local name="t02-$candidate-$$"
   printf '\n=== T02 %s candidate: source %s ===\n' "$candidate" "$SOURCE_SHA"
   AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --detach --name "$name" --network host \
-    --cpus=1 --memory=1g --memory-swap=1g \
+    --cpus=1 --memory=1g --memory-swap=1g --tmpfs /var/lib/postgresql/data:rw,size=64m \
     --env AGENT_NATIVE_E002_POSTGRES_DSN --env "AGENT_NATIVE_E002_POSTGRES_SCHEMA=$schema" \
     --env "AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=$KEY_HEX" --env AGENT_NATIVE_BIND_ADDR=127.0.0.1:8080 \
     --entrypoint "$binary" "$IMAGE_REF" >/dev/null
@@ -90,7 +90,7 @@ run_candidate() {
   [[ "$ready" == "1" ]] || fail "$candidate candidate did not become healthy; inspect $EVIDENCE_DIR/$name.log"
   AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --rm --network host \
     --env AGENT_NATIVE_E002_POSTGRES_DSN \
-    --volume "$EVIDENCE_DIR:/evidence" --volume "$T02_PREREGISTRATION:/preregistration.json:ro" \
+    --tmpfs /var/lib/postgresql/data:rw,size=64m --volume "$EVIDENCE_DIR:/evidence" --volume "$T02_PREREGISTRATION:/preregistration.json:ro" \
     --entrypoint python3 "$IMAGE_REF" /opt/t02/experiments/e002/t02/runner.py \
     --candidate "$candidate" --binary /opt/t02/bin/t02-openloop \
     --source-sha "$SOURCE_SHA" --base-url http://127.0.0.1:8080 \
