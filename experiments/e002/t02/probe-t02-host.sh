@@ -21,15 +21,15 @@ cleanup() {
   local status=$?
   if [[ -n "$ACTIVE_CANDIDATE" ]]; then
     if ! docker stop --time 10 "$ACTIVE_CANDIDATE" >/dev/null 2>&1; then
-      printf 'WARNING: could not stop candidate probe container %s\\n' "$ACTIVE_CANDIDATE" >&2
+      printf 'WARNING: could not stop candidate probe container %s\n' "$ACTIVE_CANDIDATE" >&2
     fi
     if ! docker rm "$ACTIVE_CANDIDATE" >/dev/null 2>&1; then
-      printf 'WARNING: could not remove candidate probe container %s\\n' "$ACTIVE_CANDIDATE" >&2
+      printf 'WARNING: could not remove candidate probe container %s\n' "$ACTIVE_CANDIDATE" >&2
     fi
     ACTIVE_CANDIDATE=""
   fi
   if [[ "$LOGIN_DONE" == "1" ]] && ! docker logout ghcr.io >/dev/null 2>&1; then
-    printf 'WARNING: Docker registry logout did not complete\\n' >&2
+    printf 'WARNING: Docker registry logout did not complete\n' >&2
   fi
   unset GHCR_TOKEN POSTGRES_PASSWORD T02_RUST_DSN T02_GO_DSN
   exit "$status"
@@ -38,12 +38,12 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-fail() { printf 'ERROR: %s\\n' "$*" >&2; exit 2; }
+fail() { printf 'ERROR: %s\n' "$*" >&2; exit 2; }
 [[ "$#" -eq 1 ]] || fail "usage: probe-t02-host.sh ghcr.io/mojtaba-arvin/agent-native-t02@sha256:<64 hex>"
 [[ "$IMAGE_REF" =~ ^ghcr\\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$ ]] || fail "immutable GHCR image digest required"
 [[ "$(uname -s)" == "Linux" && "$(uname -m)" == "x86_64" ]] || fail "Linux amd64 required"
 [[ -r /sys/fs/cgroup/cgroup.controllers ]] || fail "unified cgroup v2 required"
-for utility in docker curl python3 awk findmnt readlink df lscpu free sha256sum find sort xargs; do
+for utility in docker curl python3 awk findmnt readlink df lscpu free sha256sum find sort xargs getconf grep seq ss; do
   command -v "$utility" >/dev/null 2>&1 || fail "required host utility missing: $utility"
 done
 docker info >/dev/null 2>&1 || fail "Docker daemon is not reachable"
@@ -56,6 +56,7 @@ FREE_DISK_KB="$(df -Pk "$PWD" | awk 'NR==2 {print $4}')"
 (( HOST_MEM_BYTES >= 15032385536 )) || fail "at least 14 GiB RAM required"
 (( HOST_AVAILABLE_BYTES >= 8589934592 )) || fail "at least 8 GiB currently available RAM required"
 (( FREE_DISK_KB >= 10485760 )) || fail "at least 10 GiB free disk space required"
+if ss -ltn | grep -Eq ":(5433|5434|18080|18081)$"; then fail "one of required T02 host ports is already in use"; fi
 
 mkdir -p "$EVIDENCE_DIR"
 EVIDENCE_DIR="$(cd "$EVIDENCE_DIR" && pwd)"
@@ -65,7 +66,7 @@ if ! docker pull "$IMAGE_REF"; then
   if [[ -z "${GHCR_TOKEN:-}" ]]; then
     printf 'GHCR package-read token (input hidden): ' >/dev/tty
     IFS= read -r -s GHCR_TOKEN </dev/tty || fail "GHCR token input unavailable"
-    printf '\\n' >/dev/tty
+    printf '\n' >/dev/tty
   fi
   [[ -n "$GHCR_USER" && -n "$GHCR_TOKEN" ]] || fail "empty GHCR credentials are not accepted"
   printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USER" --password-stdin >/dev/null
@@ -81,7 +82,7 @@ docker run --rm --entrypoint cat "$IMAGE_REF" /opt/t02/source.json > "$EVIDENCE_
 PG_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
 RUST_DSN="postgresql://postgres:$PG_PASSWORD@127.0.0.1:5433/agent_native?sslmode=disable"
 GO_DSN="postgresql://postgres:$PG_PASSWORD@127.0.0.1:5434/agent_native?sslmode=disable"
-printf 'export T02_RUST_DSN=%q\\nexport T02_GO_DSN=%q\\n' "$RUST_DSN" "$GO_DSN" > "$EVIDENCE_DIR/pg-credentials.env"
+printf 'export T02_RUST_DSN=%q\nexport T02_GO_DSN=%q\n' "$RUST_DSN" "$GO_DSN" > "$EVIDENCE_DIR/pg-credentials.env"
 chmod 600 "$EVIDENCE_DIR/pg-credentials.env"
 
 docker volume create "$VOL_RUST" >/dev/null
@@ -137,10 +138,10 @@ capture_cgroup() {
   oomkill="$(awk '$1=="oom_kill" {print $2}' "$dir/memory.events")"
   [[ "${oom:-0}" == "0" && "${oomkill:-0}" == "0" ]] || fail "$name has OOM events"
   {
-    printf 'container=%s\\ncgroup=%s\\ncpu.max=%s\\nmemory.max=%s\\nmemory.swap.max=%s\\nmemory.peak=%s\\n' \
+    printf 'container=%s\ncgroup=%s\ncpu.max=%s\nmemory.max=%s\nmemory.swap.max=%s\nmemory.peak=%s\n' \
       "$name" "$dir" "$cpu" "$mem" "$swap" "$(cat "$dir/memory.peak")"
-    printf 'memory.events:\\n'; cat "$dir/memory.events"
-    printf 'cpu.stat:\\n'; cat "$dir/cpu.stat"
+    printf 'memory.events:\n'; cat "$dir/memory.events"
+    printf 'cpu.stat:\n'; cat "$dir/cpu.stat"
   } > "$outfile"
 }
 capture_cgroup "$PG_RUST" "200000 100000" "4294967296" "$EVIDENCE_DIR/cgroup-postgres-rust.txt"
@@ -154,20 +155,20 @@ GO_MOUNT="$(volume_mount "$VOL_GO")"
 RUST_FS="$(findmnt -n -o SOURCE,FSTYPE,OPTIONS -T "$RUST_MOUNT")"
 GO_FS="$(findmnt -n -o SOURCE,FSTYPE,OPTIONS -T "$GO_MOUNT")"
 [[ "$RUST_FS" == "$GO_FS" ]] || fail "PostgreSQL storage filesystem/source/options differ"
-printf '%s\\n' "$RUST_FS" > "$EVIDENCE_DIR/postgres-storage-profile.txt"
+printf '%s\n' "$RUST_FS" > "$EVIDENCE_DIR/postgres-storage-profile.txt"
 
 probe_candidate() {
-  local candidate="$1" dsn="$2" schema="$3" binary="$4"
+  local candidate="$1" dsn="$2" schema="$3" binary="$4" port="$5"
   local name="t02-host-probe-$candidate-$SUFFIX" ready=0
   AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --detach --name "$name" --network host \
     --cpus=1 --memory=1g --memory-swap=1g \
     --env AGENT_NATIVE_E002_POSTGRES_DSN --env "AGENT_NATIVE_E002_POSTGRES_SCHEMA=$schema" \
-    --env "AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=$KEY_HEX" --env AGENT_NATIVE_BIND_ADDR=127.0.0.1:8080 \
+    --env "AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=$KEY_HEX" --env "AGENT_NATIVE_BIND_ADDR=127.0.0.1:$port" \
     --entrypoint "$binary" "$IMAGE_REF" >/dev/null
   ACTIVE_CANDIDATE="$name"
   for _ in $(seq 1 120); do
-    if curl --silent --fail http://127.0.0.1:8080/health >/dev/null; then ready=1; break; fi
     if ! docker inspect --format '{{.State.Running}}' "$name" 2>/dev/null | grep -q true; then break; fi
+    if curl --silent --fail "http://127.0.0.1:$port/health" >/dev/null; then ready=1; break; fi
     sleep 1
   done
   [[ "$ready" == "1" ]] || fail "$candidate candidate startup/DB readiness failed"
@@ -177,17 +178,17 @@ probe_candidate() {
   docker rm "$name" >/dev/null
   ACTIVE_CANDIDATE=""
 }
-probe_candidate rust "$RUST_DSN" e002_t02_rust /opt/t02/bin/agent-native-e002-rust
-probe_candidate go "$GO_DSN" e002_t02_go /opt/t02/bin/agent-native-e002-go
+probe_candidate rust "$RUST_DSN" e002_t02_rust /opt/t02/bin/agent-native-e002-rust 18080
+probe_candidate go "$GO_DSN" e002_t02_go /opt/t02/bin/agent-native-e002-go 18081
 
 T02_RUST_DSN="$RUST_DSN" T02_GO_DSN="$GO_DSN" docker run --rm --network host \
   --env T02_RUST_DSN --env T02_GO_DSN --volume "$EVIDENCE_DIR:/evidence" \
   "$IMAGE_REF" host-probe --output-dir /evidence/host-probe
 
 {
-  printf 'image_ref=%s\\nsource_sha=%s\\nhost_kernel=%s\\nhost_cpus=%s\\nhost_mem_bytes=%s\\nhost_mem_available_bytes=%s\\ndocker_server=%s\\n' \
+  printf 'image_ref=%s\nsource_sha=%s\nhost_kernel=%s\nhost_cpus=%s\nhost_mem_bytes=%s\nhost_mem_available_bytes=%s\ndocker_server=%s\n' \
     "$IMAGE_REF" "$SOURCE_SHA" "$(uname -r)" "$HOST_CPUS" "$HOST_MEM_BYTES" "$HOST_AVAILABLE_BYTES" "$(docker version --format '{{.Server.Version}}')"
-  printf 'postgres_rust_container=%s\\npostgres_go_container=%s\\npostgres_rust_volume=%s\\npostgres_go_volume=%s\\n' \
+  printf 'postgres_rust_container=%s\npostgres_go_container=%s\npostgres_rust_volume=%s\npostgres_go_volume=%s\n' \
     "$PG_RUST" "$PG_GO" "$VOL_RUST" "$VOL_GO"
 } > "$EVIDENCE_DIR/host-fingerprint.txt"
 (
