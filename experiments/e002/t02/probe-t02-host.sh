@@ -161,7 +161,7 @@ probe_candidate() {
   local candidate="$1" dsn="$2" schema="$3" binary="$4" port="$5"
   local name="t02-host-probe-$candidate-$SUFFIX" ready=0
   AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --detach --name "$name" --network host \
-    --cpus=1 --memory=1g --memory-swap=1g \
+    --cpus=1 --memory=1g --memory-swap=1g --tmpfs /var/lib/postgresql/data:rw,size=64m \
     --env AGENT_NATIVE_E002_POSTGRES_DSN --env "AGENT_NATIVE_E002_POSTGRES_SCHEMA=$schema" \
     --env "AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=$KEY_HEX" --env "AGENT_NATIVE_BIND_ADDR=127.0.0.1:$port" \
     --entrypoint "$binary" "$IMAGE_REF" >/dev/null
@@ -182,7 +182,7 @@ probe_candidate rust "$RUST_DSN" e002_t02_rust /opt/t02/bin/agent-native-e002-ru
 probe_candidate go "$GO_DSN" e002_t02_go /opt/t02/bin/agent-native-e002-go 18081
 
 T02_RUST_DSN="$RUST_DSN" T02_GO_DSN="$GO_DSN" docker run --rm --network host \
-  --env T02_RUST_DSN --env T02_GO_DSN --volume "$EVIDENCE_DIR:/evidence" \
+  --env T02_RUST_DSN --env T02_GO_DSN --tmpfs /var/lib/postgresql/data:rw,size=64m --volume "$EVIDENCE_DIR:/evidence" \
   "$IMAGE_REF" host-probe --output-dir /evidence/host-probe
 
 {
