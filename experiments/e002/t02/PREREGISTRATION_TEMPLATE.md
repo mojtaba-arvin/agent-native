@@ -125,9 +125,9 @@ The request mix is fixed: 60% authorized reads, 20% validate/plan, 10% durable j
 
 Before execution, commit the exact seeded request sequence and candidate order for every pair. Do not regenerate or selectively omit failed runs.
 
-| Pair | Seed | First candidate | Rust run ID | Go run ID | Status |
+| Pair | Seed | First candidate | Schedule SHA-256 | Fixture SHA-256 | Rust run ID | Go run ID | Status |
 |---:|---|---|---|---|---|
-| 1 | `<seed>` | `<Rust or Go>` | `<pending>` | `<pending>` | not run |
+| 1 | `<seed>` | `<Rust or Go>` | `<64-hex digest>` | `<64-hex digest>` | `<pending>` | `<pending>` | not run |
 | 2 | `<seed>` | `<Rust or Go>` | `<pending>` | `<pending>` | not run |
 | 3 | `<seed>` | `<Rust or Go>` | `<pending>` | `<pending>` | not run |
 | 4 | `<seed>` | `<Rust or Go>` | `<pending>` | `<pending>` | not run |
@@ -158,7 +158,7 @@ Dispatch is forbidden until every item is checked with exact evidence.
 - [ ] #483 accepted and merged; Rust Attempt 1 and Go Attempt 2 each 7/7 plus paired semantic/trace parity.
 - [ ] #514 complete and merged; all ten children accepted, including #556, #565, and #566.
 - [ ] #571 host, PostgreSQL, and load-generator acceptance evidence complete.
-- [ ] Both candidate source SHAs and immutable image digests are final.
+- [ ] Both candidate source SHAs and the unified immutable T02 image digest are final.
 - [ ] All fixture, schedule, database-config, host, toolchain, and artifact digests are frozen.
 - [ ] Candidate order and paired seeds are committed before first measured request.
 - [ ] D-0015 and D-0016 are unchanged.
