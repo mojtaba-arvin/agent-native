@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -47,12 +48,14 @@ def postgres_fingerprint(dsn: str) -> dict[str, Any]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--rust-dsn", required=True)
-    parser.add_argument("--go-dsn", required=True)
+    parser.add_argument("--rust-dsn", default=os.environ.get("T02_RUST_DSN"))
+    parser.add_argument("--go-dsn", default=os.environ.get("T02_GO_DSN"))
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--rust-port", type=int, default=5433)
     parser.add_argument("--go-port", type=int, default=5434)
     args = parser.parse_args()
+    if not args.rust_dsn or not args.go_dsn:
+        raise RuntimeError("T02_RUST_DSN_and_T02_GO_DSN_environment_variables_required")
     output = args.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=False)
     rust = postgres_fingerprint(args.rust_dsn)
