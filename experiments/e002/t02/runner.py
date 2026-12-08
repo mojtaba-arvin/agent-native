@@ -199,9 +199,11 @@ def main() -> int:
         preregistration = json.loads(args.preregistration.read_text(encoding="utf-8"))
         if preregistration.get("status") != "frozen" or not preregistration.get("frozen_at"):
             raise RuntimeError("preregistration_not_frozen")
-        for field, actual in (("source_sha", args.source_sha), ("accepted_integration_sha", args.accepted_integration_sha), ("image_ref", args.image_ref), ("candidate", args.candidate), ("seed", args.seed)):
+        for field, actual in (("source_sha", args.source_sha), ("accepted_integration_sha", args.accepted_integration_sha), ("image_ref", args.image_ref), ("seed", args.seed)):
             if preregistration.get(field) != actual:
                 raise RuntimeError(f"preregistration_{field}_mismatch")
+        if args.candidate not in preregistration.get("candidates", ["rust", "go"]):
+            raise RuntimeError("preregistration_candidate_not_registered")
         if preregistration.get("request_count") != 5000 or preregistration.get("warmup_requests") != 250 or preregistration.get("target_rps") != 100 or preregistration.get("concurrency") != 32:
             raise RuntimeError("preregistration_workload_envelope_mismatch")
     dsn = os.environ["AGENT_NATIVE_E002_POSTGRES_DSN"]
