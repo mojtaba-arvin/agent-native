@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# T02 host preflight only. It provisions two equivalent PostgreSQL containers,
+# verifies candidate cgroup limits, and calibrates the Go generator against a stub.
+# It does NOT send the measured workload to either candidate.
+set -Eeuo pipefail
+umask 077
+
+IMAGE_REF="${1:-}"
+EVIDENCE_DIR="${T02_EVIDENCE_DIR:-$PWD/t02-host-probe-$(date -u +%Y%m%dT%H%M%SZ)}"
+ACTIVE_CANDIDATE=""
+LOGIN_DONE=0
+PG_PASSWORD=""
+SUFFIX="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+PG_RUST="t02-pg-rust-$SUFFIX"
+PG_GO="t02-pg-go-$SUFFIX"
+VOL_RUST="t02-pg-rust-$SUFFIX"
+VOL_GO="t02-pg-go-$SUFFIX"
+KEY_HEX="000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+
+cleanup() {
+  local status=$?
+  if [[ -n "$ACTIVE_CANDIDATE" ]]; then
+    if ! docker stop --time 10 "$ACTIVE_CANDIDATE" >/dev/null 2>&1; then
+      printf 'WARNING: could not stop candidate probe container %s\\n' "$ACTIVE_CANDIDATE" >&2
+    fi
+    if ! docker rm "$ACTIVE_CANDIDATE" >/dev/null 2>&1; then
+      printf 'WARNING: could not remove candidate probe container %s\\n' "$ACTIVE_CANDIDATE" >&2
+    fi
+    ACTIVE_CANDIDATE=""
+  fi
+  if [[ "$LOGIN_DONE" == "1" ]] && ! docker logout ghcr.io >/dev/null 2>&1; then
+    printf 'WARNING: Docker registry logout did not complete\\n' >&2
+  fi
+  unset GHCR_TOKEN POSTGRES_PASSWORD T02_RUST_DSN T02_GO_DSN
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+fail() { printf 'ERROR: %s\\n' "$*" >&2; exit 2; }
+[[ "$#" -eq 1 ]] || fail "usage: probe-t02-host.sh ghcr.io/mojtaba-arvin/agent-native-t02@sha256:<64 hex>"
+[[ "$IMAGE_REF" =~ ^ghcr\\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$ ]] || fail "immutable GHCR image digest required"
+[[ "$(uname -s)" == "Linux" && "$(uname -m)" == "x86_64" ]] || fail "Linux amd64 required"
+[[ -r /sys/fs/cgroup/cgroup.controllers ]] || fail "unified cgroup v2 required"
+for utility in docker curl python3 awk findmnt readlink df lscpu free sha256sum find sort xargs; do
+  command -v "$utility" >/dev/null 2>&1 || fail "required host utility missing: $utility"
+done
+docker info >/dev/null 2>&1 || fail "Docker daemon is not reachable"
+[[ "$(docker info --format '{{.CgroupVersion}}')" == "2" ]] || fail "Docker daemon must use cgroup v2"
+HOST_CPUS="$(getconf _NPROCESSORS_ONLN)"
+HOST_MEM_BYTES="$(awk '/MemTotal:/ {print $2 * 1024}' /proc/meminfo)"
+HOST_AVAILABLE_BYTES="$(awk '/MemAvailable:/ {print $2 * 1024}' /proc/meminfo)"
+FREE_DISK_KB="$(df -Pk "$PWD" | awk 'NR==2 {print $4}')"
+(( HOST_CPUS >= 8 )) || fail "at least 8 logical CPUs required; found $HOST_CPUS"
+(( HOST_MEM_BYTES >= 15032385536 )) || fail "at least 14 GiB RAM required"
+(( HOST_AVAILABLE_BYTES >= 8589934592 )) || fail "at least 8 GiB currently available RAM required"
+(( FREE_DISK_KB >= 10485760 )) || fail "at least 10 GiB free disk space required"
+
+mkdir -p "$EVIDENCE_DIR"
+EVIDENCE_DIR="$(cd "$EVIDENCE_DIR" && pwd)"
+chmod 700 "$EVIDENCE_DIR"
+if ! docker pull "$IMAGE_REF"; then
+  if [[ -z "${GHCR_USER:-}" ]]; then read -r -p "GHCR username: " GHCR_USER </dev/tty || fail "GHCR username input unavailable"; fi
+  if [[ -z "${GHCR_TOKEN:-}" ]]; then
+    printf 'GHCR package-read token (input hidden): ' >/dev/tty
+    IFS= read -r -s GHCR_TOKEN </dev/tty || fail "GHCR token input unavailable"
+    printf '\\n' >/dev/tty
+  fi
+  [[ -n "$GHCR_USER" && -n "$GHCR_TOKEN" ]] || fail "empty GHCR credentials are not accepted"
+  printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USER" --password-stdin >/dev/null
+  LOGIN_DONE=1
+  unset GHCR_TOKEN
+  docker pull "$IMAGE_REF"
+fi
+[[ "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE_REF")" == "linux/amd64" ]] || fail "image platform mismatch"
+SOURCE_SHA="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE_REF")"
+[[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "image source SHA label missing"
+docker run --rm --entrypoint cat "$IMAGE_REF" /opt/t02/source.json > "$EVIDENCE_DIR/image-source.json"
+
+PG_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+RUST_DSN="postgresql://postgres:$PG_PASSWORD@127.0.0.1:5433/agent_native?sslmode=disable"
+GO_DSN="postgresql://postgres:$PG_PASSWORD@127.0.0.1:5434/agent_native?sslmode=disable"
+printf 'export T02_RUST_DSN=%q\\nexport T02_GO_DSN=%q\\n' "$RUST_DSN" "$GO_DSN" > "$EVIDENCE_DIR/pg-credentials.env"
+chmod 600 "$EVIDENCE_DIR/pg-credentials.env"
+
+docker volume create "$VOL_RUST" >/dev/null
+docker volume create "$VOL_GO" >/dev/null
+start_postgres() {
+  local name="$1" volume="$2" port="$3"
+  POSTGRES_PASSWORD="$PG_PASSWORD" POSTGRES_USER=postgres POSTGRES_DB=agent_native \
+  POSTGRES_INITDB_ARGS="--data-checksums" PGDATA=/var/lib/postgresql/data/pgdata \
+  docker run --detach --name "$name" --network host --cpus=2 --memory=4g --memory-swap=4g \
+    --volume "$volume:/var/lib/postgresql/data" \
+    --env POSTGRES_PASSWORD --env POSTGRES_USER --env POSTGRES_DB --env POSTGRES_INITDB_ARGS --env PGDATA \
+    --entrypoint /opt/t02/bin/t02-entrypoint "$IMAGE_REF" postgres \
+    -c "port=$port" -c listen_addresses=127.0.0.1 -c fsync=on -c synchronous_commit=on \
+    -c wal_level=replica -c max_connections=100 -c shared_buffers=512MB -c work_mem=4MB \
+    -c max_wal_size=1GB -c checkpoint_timeout=5min -c full_page_writes=on -c track_io_timing=on \
+    -c effective_cache_size=2GB -c random_page_cost=4 -c effective_io_concurrency=1 >/dev/null
+}
+start_postgres "$PG_RUST" "$VOL_RUST" 5433
+start_postgres "$PG_GO" "$VOL_GO" 5434
+
+wait_postgres() {
+  local name="$1" port="$2" ready=0
+  for _ in $(seq 1 120); do
+    if docker exec "$name" pg_isready -h 127.0.0.1 -p "$port" -U postgres -d agent_native >/dev/null 2>&1; then ready=1; break; fi
+    sleep 1
+  done
+  [[ "$ready" == "1" ]] || fail "PostgreSQL container $name did not become ready"
+}
+wait_postgres "$PG_RUST" 5433
+wait_postgres "$PG_GO" 5434
+
+cgroup_dir_for_container() {
+  local name="$1" pid rel dir
+  pid="$(docker inspect --format '{{.State.Pid}}' "$name")"
+  [[ "$pid" =~ ^[1-9][0-9]*$ ]] || fail "invalid host PID for $name"
+  rel="$(awk -F: '$1=="0" {print $3}' "/proc/$pid/cgroup")"
+  [[ "$rel" == /* && "$rel" != *"/../"* && "$rel" != */.. ]] || fail "unsafe cgroup path for $name"
+  dir="$(readlink -f "/sys/fs/cgroup$rel")"
+  [[ "$dir" == /sys/fs/cgroup/* && -d "$dir" ]] || fail "cannot resolve cgroup for $name"
+  printf '%s' "$dir"
+}
+capture_cgroup() {
+  local name="$1" expected_cpu="$2" expected_mem="$3" outfile="$4" dir cpu mem swap oom oomkill
+  dir="$(cgroup_dir_for_container "$name")"
+  cpu="$(cat "$dir/cpu.max")"
+  mem="$(cat "$dir/memory.max")"
+  swap="$(cat "$dir/memory.swap.max")"
+  [[ -r "$dir/memory.peak" ]] || fail "memory.peak unavailable for $name"
+  [[ "$cpu" == "$expected_cpu" ]] || fail "$name cpu.max mismatch: $cpu"
+  [[ "$mem" == "$expected_mem" ]] || fail "$name memory.max mismatch: $mem"
+  [[ "$swap" == "0" ]] || fail "$name memory.swap.max must be 0, found $swap"
+  oom="$(awk '$1=="oom" {print $2}' "$dir/memory.events")"
+  oomkill="$(awk '$1=="oom_kill" {print $2}' "$dir/memory.events")"
+  [[ "${oom:-0}" == "0" && "${oomkill:-0}" == "0" ]] || fail "$name has OOM events"
+  {
+    printf 'container=%s\\ncgroup=%s\\ncpu.max=%s\\nmemory.max=%s\\nmemory.swap.max=%s\\nmemory.peak=%s\\n' \
+      "$name" "$dir" "$cpu" "$mem" "$swap" "$(cat "$dir/memory.peak")"
+    printf 'memory.events:\\n'; cat "$dir/memory.events"
+    printf 'cpu.stat:\\n'; cat "$dir/cpu.stat"
+  } > "$outfile"
+}
+capture_cgroup "$PG_RUST" "200000 100000" "4294967296" "$EVIDENCE_DIR/cgroup-postgres-rust.txt"
+capture_cgroup "$PG_GO" "200000 100000" "4294967296" "$EVIDENCE_DIR/cgroup-postgres-go.txt"
+
+volume_mount() {
+  docker volume inspect --format '{{.Mountpoint}}' "$1"
+}
+RUST_MOUNT="$(volume_mount "$VOL_RUST")"
+GO_MOUNT="$(volume_mount "$VOL_GO")"
+RUST_FS="$(findmnt -n -o SOURCE,FSTYPE,OPTIONS -T "$RUST_MOUNT")"
+GO_FS="$(findmnt -n -o SOURCE,FSTYPE,OPTIONS -T "$GO_MOUNT")"
+[[ "$RUST_FS" == "$GO_FS" ]] || fail "PostgreSQL storage filesystem/source/options differ"
+printf '%s\\n' "$RUST_FS" > "$EVIDENCE_DIR/postgres-storage-profile.txt"
+
+probe_candidate() {
+  local candidate="$1" dsn="$2" schema="$3" binary="$4"
+  local name="t02-host-probe-$candidate-$SUFFIX" ready=0
+  AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --detach --name "$name" --network host \
+    --cpus=1 --memory=1g --memory-swap=1g \
+    --env AGENT_NATIVE_E002_POSTGRES_DSN --env "AGENT_NATIVE_E002_POSTGRES_SCHEMA=$schema" \
+    --env "AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=$KEY_HEX" --env AGENT_NATIVE_BIND_ADDR=127.0.0.1:8080 \
+    --entrypoint "$binary" "$IMAGE_REF" >/dev/null
+  ACTIVE_CANDIDATE="$name"
+  for _ in $(seq 1 120); do
+    if curl --silent --fail http://127.0.0.1:8080/health >/dev/null; then ready=1; break; fi
+    if ! docker inspect --format '{{.State.Running}}' "$name" 2>/dev/null | grep -q true; then break; fi
+    sleep 1
+  done
+  [[ "$ready" == "1" ]] || fail "$candidate candidate startup/DB readiness failed"
+  capture_cgroup "$name" "100000 100000" "1073741824" "$EVIDENCE_DIR/cgroup-candidate-$candidate.txt"
+  docker logs "$name" > "$EVIDENCE_DIR/candidate-$candidate-startup.log" 2>&1
+  docker stop --time 10 "$name" >/dev/null
+  docker rm "$name" >/dev/null
+  ACTIVE_CANDIDATE=""
+}
+probe_candidate rust "$RUST_DSN" e002_t02_rust /opt/t02/bin/agent-native-e002-rust
+probe_candidate go "$GO_DSN" e002_t02_go /opt/t02/bin/agent-native-e002-go
+
+T02_RUST_DSN="$RUST_DSN" T02_GO_DSN="$GO_DSN" docker run --rm --network host \
+  --env T02_RUST_DSN --env T02_GO_DSN --volume "$EVIDENCE_DIR:/evidence" \
+  "$IMAGE_REF" host-probe --output-dir /evidence/host-probe
+
+{
+  printf 'image_ref=%s\\nsource_sha=%s\\nhost_kernel=%s\\nhost_cpus=%s\\nhost_mem_bytes=%s\\nhost_mem_available_bytes=%s\\ndocker_server=%s\\n' \
+    "$IMAGE_REF" "$SOURCE_SHA" "$(uname -r)" "$HOST_CPUS" "$HOST_MEM_BYTES" "$HOST_AVAILABLE_BYTES" "$(docker version --format '{{.Server.Version}}')"
+  printf 'postgres_rust_container=%s\\npostgres_go_container=%s\\npostgres_rust_volume=%s\\npostgres_go_volume=%s\\n' \
+    "$PG_RUST" "$PG_GO" "$VOL_RUST" "$VOL_GO"
+} > "$EVIDENCE_DIR/host-fingerprint.txt"
+(
+  cd "$EVIDENCE_DIR"
+  find . -type f ! -name SHA256SUMS ! -name pg-credentials.env -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+)
+printf '\n<badge color="success">PASS</badge> T02 host preflight completed; no candidate capacity workload was run.\n'
+printf 'Evidence: %s\n' "$EVIDENCE_DIR"
+printf 'PostgreSQL containers remain running: %s (5433), %s (5434).\n' "$PG_RUST" "$PG_GO"
+printf 'Load credentials only when needed: source "%s/pg-credentials.env"\n' "$EVIDENCE_DIR"
+printf 'This probe does not freeze preregistration or authorize the ten-pair cohort.\n'
