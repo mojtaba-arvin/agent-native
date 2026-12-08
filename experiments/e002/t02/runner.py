@@ -69,6 +69,7 @@ def pg_fingerprint(dsn: str) -> dict[str, str]:
 
 
 def run_generator(binary: Path, schedule: Path, fixtures: Path, base_url: str, output: Path, rate: int, concurrency: int) -> dict[str, Any]:
+    output.mkdir(parents=True, exist_ok=True)
     command = [str(binary), "--schedule", str(schedule), "--fixtures", str(fixtures),
                "--base-url", base_url, "--rate", str(rate), "--concurrency", str(concurrency),
                "--timeout", "2s", "--output", str(output)]
@@ -85,9 +86,13 @@ def verify_trace(trace_path: Path, dsn: str, schema: str, fixtures: list[str], e
     lines = trace_path.read_text(encoding="utf-8").splitlines()
     if len(lines) != expected_count:
         failures.append(f"trace_count:{len(lines)}:expected:{expected_count}")
+    seen_sequences: set[int] = set()
     for line in lines:
         trace = json.loads(line)
         sequence = int(trace["sequence"])
+        if sequence in seen_sequences:
+            failures.append(f"duplicate_sequence:{sequence}")
+        seen_sequences.add(sequence)
         kind = trace["request_class"]
         counts[kind] += 1
         variant = None
@@ -132,8 +137,20 @@ def verify_trace(trace_path: Path, dsn: str, schema: str, fixtures: list[str], e
             violations.append("plan_validation_not_true")
         if kind == "durable_job_admission" and not trace.get("job_id"):
             violations.append("durable_admission_missing_job_id")
+        if records:
+            record = records[0]
+            if kind in ("authorized_read", "expected_denial") and record.get("route") == f"/items/{fixtures[sequence % len(fixtures)]}":
+                violations.append("audit_route_not_canonicalized")
+            expected_authz = "deny" if kind == "expected_denial" else "allow"
+            if record.get("authz_decision") != expected_authz:
+                violations.append("audit_authz_decision_mismatch")
+            expected_validation = "pass" if kind in ("validate_plan", "durable_job_admission") else "skipped"
+            if record.get("validation_result") != expected_validation:
+                violations.append("audit_validation_result_mismatch")
         if violations:
             failures.append(f"request_{sequence}:" + "|".join(violations))
+    if seen_sequences != set(range(expected_count)):
+        failures.append("trace_sequence_not_exact")
     if counts != EXPECTED_COUNTS:
         failures.append(f"request_mix_mismatch:{counts}")
     return failures, counts
@@ -183,11 +200,19 @@ def main() -> int:
     measured_dir.mkdir()
     schedule_path, fixtures_path, item_ids, _ = write_inputs(measured_dir, args.seed, args.requests, args.schema)
     measured_summary = run_generator(args.binary.resolve(), schedule_path, fixtures_path, args.base_url, measured_dir / "load", args.rate, args.concurrency)
+    for label, summary, count in (("warmup", warm_summary, args.warmup), ("measured", measured_summary, args.requests)):
+        counters = summary.get("counters", {})
+        if counters.get("offered") != count or counters.get("admitted") != count or counters.get("completed") != count:
+            raise RuntimeError(f"{label}_request_accounting_mismatch:{counters}")
+        if counters.get("dropped") or counters.get("timed_out") or counters.get("rejected"):
+            raise RuntimeError(f"{label}_nonzero_drop_timeout_or_rejection:{counters}")
     trace_path = measured_dir / "load" / "raw_trace.jsonl"
     failures, mix = verify_trace(trace_path, dsn, args.schema, item_ids, args.requests)
     manifest = {
         "schema_version": 1, "suite": "T02", "candidate": args.candidate,
-        "measurement_class": "controlled_host_capacity_candidate_run",
+        "measurement_class": "t02_authenticated_open_loop_candidate_run",
+        "controlled_host": False, "capacity_score": None, "capacity_evidence_authorized": False,
+        "evidence_boundary": "Functional authenticated workload only; separate host cgroup and PostgreSQL acceptance evidence is required before capacity claims.",
         "source_sha": args.source_sha, "accepted_integration_sha": args.accepted_integration_sha,
         "started_at": started, "finished_at": datetime.now(timezone.utc).isoformat(),
         "seed": args.seed, "target_rps": args.rate, "concurrency": args.concurrency,
