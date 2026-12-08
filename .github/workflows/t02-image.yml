@@ -159,7 +159,8 @@ jobs:
             "docker_server=$(docker version --format '{{.Server.Version}}')" \\
             "postgres_rust_container=t02-ci-pg-rust" \\
             "postgres_go_container=t02-ci-pg-go" \\
-            > "$RUNNER_TEMP/t02-host-probe/host-fingerprint.txt"\n          sha256sum "$RUNNER_TEMP/t02-host-probe/host-fingerprint.txt" > "$RUNNER_TEMP/t02-host-probe/host-fingerprint.sha256"
+            > "$RUNNER_TEMP/t02-host-probe/host-fingerprint.txt"
+          sha256sum "$RUNNER_TEMP/t02-host-probe/host-fingerprint.txt" > "$RUNNER_TEMP/t02-host-probe/host-fingerprint.sha256"
           T02_RUST_DSN="$T02_RUST_DSN" T02_GO_DSN="$T02_GO_DSN" T02_IMAGE_REF=ci-functional-smoke T02_TOKEN_HMAC_KEY_SHA256=630dcd2966c4336691125448bbb25b4ff412a49c732db2c8abc1b8581bd710dd \
             docker run --rm --network host --user "$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 --cpus=1 --memory=1g --memory-swap=1g --tmpfs /tmp:rw,noexec,nosuid,size=128m -e PYTHONDONTWRITEBYTECODE=1 -e T02_RUST_DSN -e T02_GO_DSN -e T02_IMAGE_REF -e T02_TOKEN_HMAC_KEY_SHA256 --tmpfs /var/lib/postgresql/data:rw,size=64m \
             -v "$RUNNER_TEMP/t02-host-probe:/evidence" agent-native-t02:ci \
