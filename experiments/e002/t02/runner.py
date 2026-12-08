@@ -187,6 +187,9 @@ def main() -> int:
         raise RuntimeError("image_source_sha_mismatch")
     if source_marker.get("accepted_integration_sha") != args.accepted_integration_sha:
         raise RuntimeError("accepted_integration_sha_mismatch")
+    accepted_candidates = {"rust": "d84302138b1ac4fce2d971d2ea8a673d2432605e", "go": "1a9a41af5e55ba960329ed9cd5635024bf1f23b7"}
+    if source_marker.get("accepted_rust_sha") != accepted_candidates["rust"] or source_marker.get("accepted_go_sha") != accepted_candidates["go"]:
+        raise RuntimeError("accepted_candidate_source_pin_mismatch")
     preregistration = None
     if args.ci_smoke:
         if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("GITHUB_WORKFLOW") != "T02 self-contained image acceptance":
@@ -204,6 +207,8 @@ def main() -> int:
                 raise RuntimeError(f"preregistration_{field}_mismatch")
         if args.candidate not in preregistration.get("candidates", ["rust", "go"]):
             raise RuntimeError("preregistration_candidate_not_registered")
+        if preregistration.get("candidate_source_shas") != accepted_candidates:
+            raise RuntimeError("preregistration_candidate_source_pins_mismatch")
         if preregistration.get("request_count") != 5000 or preregistration.get("warmup_requests") != 250 or preregistration.get("target_rps") != 100 or preregistration.get("concurrency") != 32:
             raise RuntimeError("preregistration_workload_envelope_mismatch")
     dsn = os.environ["AGENT_NATIVE_E002_POSTGRES_DSN"]
