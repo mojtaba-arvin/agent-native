@@ -120,7 +120,7 @@ def main() -> int:
     loadgen_cgroup = cgroup_evidence(args.expected_cpu_max, args.expected_memory_max)
     quota, period = (int(value) for value in loadgen_cgroup["cpu_max"].split())
     quota_cores = quota / period
-    duration = float(calibration_result["duration_seconds"])
+    duration = float(calibration_result["wall_seconds"])
     cpu_seconds = loadgen_cgroup["cpu_stat"].get("usage_usec", 0) / 1_000_000
     cpu_utilization = cpu_seconds / max(duration * quota_cores, 0.000001)
     throttle_ratio = loadgen_cgroup["cpu_stat"].get("nr_throttled", 0) / max(loadgen_cgroup["cpu_stat"].get("nr_periods", 0), 1)
