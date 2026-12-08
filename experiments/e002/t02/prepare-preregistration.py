@@ -170,6 +170,7 @@ def main() -> int:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     encoded = json.dumps(prereg, indent=2, sort_keys=True).encode("utf-8") + b"\n"
     args.output.write_bytes(encoded)
+    args.output.chmod(0o444)
     print(json.dumps({
         "status": "frozen",
         "output": str(args.output),
