@@ -100,6 +100,7 @@ assert h.get("preregistration_frozen") is False
 assert h.get("postgres", {}).get("distinct_clusters") is True
 assert h.get("postgres", {}).get("equivalent_build_and_settings") is True
 assert h.get("load_generator", {}).get("status") == "pass"
+assert p.get("load_generator_capacity") == h.get("load_generator_capacity")
 lg=h.get("load_generator_cgroup", {})
 assert lg.get("cpu_max") == "200000 100000" and lg.get("memory_max") == 2147483648 and lg.get("memory_swap_max") == 0
 assert p.get("load_generator_cgroup") == {"cpu_max": "200000 100000", "memory_max": 2147483648, "memory_swap_max": 0}
