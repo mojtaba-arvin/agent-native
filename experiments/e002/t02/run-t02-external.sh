@@ -131,11 +131,18 @@ cp "$T02_HOST_PROBE_DIR"/cgroup-*.txt "$EVIDENCE_DIR/host-preflight/"
 cp "$T02_HOST_PROBE_DIR/postgres-storage-profile.txt" "$EVIDENCE_DIR/host-preflight/"
 cp -a "$T02_HOST_PROBE_DIR/host-probe" "$EVIDENCE_DIR/host-preflight/"
 cp "$T02_PREREGISTRATION" "$EVIDENCE_DIR/preregistration.json"
+PG_RUST_CONTAINER="$(awk -F= '$1=="postgres_rust_container" {print $2}' "$T02_HOST_PROBE_DIR/host-fingerprint.txt")"
+PG_GO_CONTAINER="$(awk -F= '$1=="postgres_go_container" {print $2}' "$T02_HOST_PROBE_DIR/host-fingerprint.txt")"
+[[ -n "$PG_RUST_CONTAINER" && -n "$PG_GO_CONTAINER" && "$PG_RUST_CONTAINER" != "$PG_GO_CONTAINER" ]] || fail "PostgreSQL container names missing from host fingerprint"
+for pg_container in "$PG_RUST_CONTAINER" "$PG_GO_CONTAINER"; do
+  [[ "$(docker inspect --format '{{.State.Running}}' "$pg_container")" == "true" ]] || fail "PostgreSQL container is not running: $pg_container"
+  [[ "$(docker inspect --format '{{.Config.Image}}' "$pg_container")" == "$IMAGE_REF" ]] || fail "PostgreSQL container image digest mismatch: $pg_container"
+done
 
 
 run_candidate() {
-  local candidate="$1" dsn="$2" schema="$3" binary="$4" pair_id="$5" seed="$6"
-  local name="t02-$pair_id-$candidate-$$" ready=0 cgroup_dir cpu_before oom_before oom_kill_before
+  local candidate="$1" dsn="$2" schema="$3" binary="$4" pair_id="$5" seed="$6" pg_container="$7"
+  local name="t02-$pair_id-$candidate-$" ready=0 cgroup_dir cpu_before oom_before oom_kill_before pg_cgroup_dir pg_cpu_before
   local warm_dir="$EVIDENCE_DIR/$pair_id/$candidate-warmup"
   local measured_dir="$EVIDENCE_DIR/$pair_id/$candidate"
   mkdir -p "$EVIDENCE_DIR/$pair_id"
@@ -167,6 +174,15 @@ run_candidate() {
   cpu_before="$(awk '$1=="usage_usec" {print $2}' "$cgroup_dir/cpu.stat")"
   oom_before="$(awk '$1=="oom" {print $2}' "$cgroup_dir/memory.events")"
   oom_kill_before="$(awk '$1=="oom_kill" {print $2}' "$cgroup_dir/memory.events")"
+  pg_cgroup_dir="$(container_cgroup_dir "$pg_container")"
+  [[ "$(cat "$pg_cgroup_dir/cpu.max")" == "200000 100000" ]] || fail "$candidate PostgreSQL cpu.max mismatch"
+  [[ "$(cat "$pg_cgroup_dir/memory.max")" == "4294967296" ]] || fail "$candidate PostgreSQL memory.max mismatch"
+  [[ "$(cat "$pg_cgroup_dir/memory.swap.max")" == "0" ]] || fail "$candidate PostgreSQL swap must be disabled"
+  [[ -r "$pg_cgroup_dir/io.stat" ]] || fail "$candidate PostgreSQL io.stat unavailable"
+  pg_cpu_before="$(awk '$1=="usage_usec" {print $2}' "$pg_cgroup_dir/cpu.stat")"
+  printf '%s\\n' "$pg_cpu_before" > "$EVIDENCE_DIR/$pair_id/.pg-$candidate-cpu-before"
+  cp "$pg_cgroup_dir/io.stat" "$EVIDENCE_DIR/$pair_id/.pg-$candidate-io-before"
+  cp "$pg_cgroup_dir/memory.events" "$EVIDENCE_DIR/$pair_id/.pg-$candidate-memory-events-before"
   AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --rm --network host --user "$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 --cpus=2 --memory=2g --memory-swap=2g \
     --tmpfs /tmp:rw,noexec,nosuid,size=128m --tmpfs /var/lib/postgresql/data:rw,size=64m --env PYTHONDONTWRITEBYTECODE=1 \
     --volume "$EVIDENCE_DIR:/evidence" --volume "$T02_PREREGISTRATION:/preregistration.json:ro" --volume "$HOST_PROBE_JSON:/host-probe.json:ro" \
@@ -206,12 +222,58 @@ report={"cpu_max":cpu_max,"memory_max":memory_max,"memory_swap_max":swap_max,
         "memory_events_after":events,"oom_delta":oom_delta,"oom_kill_delta":oom_kill_delta}
 pathlib.Path(sys.argv[5]).write_text(json.dumps(report,indent=2,sort_keys=True)+"\n")
 PY
+  python3 - "$pg_cgroup_dir" "$EVIDENCE_DIR/$pair_id/.pg-$candidate-cpu-before" "$EVIDENCE_DIR/$pair_id/.pg-$candidate-io-before" "$EVIDENCE_DIR/$pair_id/.pg-$candidate-memory-events-before" "$measured_dir/postgres_cgroup.json" <<'PY'
+import json, pathlib, sys
+root=pathlib.Path(sys.argv[1])
+cpu_before=int(pathlib.Path(sys.argv[2]).read_text().strip())
+def pairs(path):
+    return {k:int(v) for k,v in (line.split() for line in path.read_text().splitlines())}
+def io_pairs(path):
+    result={}
+    for line in path.read_text().splitlines():
+        fields=line.split()
+        if not fields: continue
+        result[fields[0]]={key:int(value) for key,value in (item.split("=") for item in fields[1:])}
+    return result
+io_before=io_pairs(pathlib.Path(sys.argv[3]))
+events_before=pairs(pathlib.Path(sys.argv[4]))
+cpu_after=pairs(root/"cpu.stat")
+io_after=io_pairs(root/"io.stat")
+events_after=pairs(root/"memory.events")
+usage_delta=cpu_after["usage_usec"]-cpu_before
+io_delta={}
+for device in sorted(set(io_before)|set(io_after)):
+    io_delta[device]={}
+    for key,value in io_after.get(device,{}).items():
+        delta=value-io_before.get(device,{}).get(key,0)
+        if delta<0: raise SystemExit(f"postgres_io_stats_reset:{device}:{key}")
+        io_delta[device][key]=delta
+memory_peak=int((root/"memory.peak").read_text())
+cpu_max=(root/"cpu.max").read_text().strip()
+memory_max=int((root/"memory.max").read_text())
+swap_max=int((root/"memory.swap.max").read_text())
+oom_delta=events_after.get("oom",0)-events_before.get("oom",0)
+oom_kill_delta=events_after.get("oom_kill",0)-events_before.get("oom_kill",0)
+if cpu_max!="200000 100000" or memory_max!=4294967296 or swap_max!=0:
+    raise SystemExit("postgres_cgroup_limit_mismatch")
+if memory_peak>4294967296 or oom_delta or oom_kill_delta:
+    raise SystemExit("postgres_memory_or_oom_gate_failed")
+report={"cpu_max":cpu_max,"memory_max":memory_max,"memory_swap_max":swap_max,
+        "cpu_usage_usec_delta":usage_delta,"cpu_seconds":usage_delta/1_000_000,
+        "cpu_stat_after":cpu_after,"io_stat_delta":io_delta,"memory_peak_bytes":memory_peak,
+        "memory_events_after":events_after,"oom_delta":oom_delta,"oom_kill_delta":oom_kill_delta}
+pathlib.Path(sys.argv[5]).write_text(json.dumps(report,indent=2,sort_keys=True)+"\\n")
+PY
   python3 - "$measured_dir/run_manifest.json" "$measured_dir/candidate_cgroup.json" "$HOST_PROBE_SHA256" "$HOST_FINGERPRINT_SHA256" "$PREREG_SHA256" "$IMAGE_REF" <<'PY'
 import hashlib, json, os, pathlib, sys
 manifest_path=pathlib.Path(sys.argv[1]); cgroup_path=pathlib.Path(sys.argv[2])
 manifest=json.loads(manifest_path.read_text(encoding="utf-8"))
 cgroup=json.loads(cgroup_path.read_text(encoding="utf-8"))
 manifest["candidate_cgroup"]=cgroup
+postgres_cgroup_path=manifest_path.parent/"postgres_cgroup.json"
+postgres_cgroup=json.loads(postgres_cgroup_path.read_text(encoding="utf-8"))
+manifest["postgres_cgroup"]=postgres_cgroup
+manifest["postgres_cgroup_sha256"]=hashlib.sha256(postgres_cgroup_path.read_bytes()).hexdigest()
 manifest["candidate_cgroup_sha256"]=hashlib.sha256(cgroup_path.read_bytes()).hexdigest()
 manifest["controlled_host"]=(os.environ.get("T02_TEST_MODE") != "1")
 manifest["capacity_evidence_authorized"]=False
@@ -231,8 +293,8 @@ PY
 while read -r pair_id seed first_candidate second_candidate; do
   for candidate in "$first_candidate" "$second_candidate"; do
     case "$candidate" in
-      rust) run_candidate rust "$T02_RUST_DSN" e002_t02_rust /opt/t02/bin/agent-native-e002-rust "$pair_id" "$seed" ;;
-      go) run_candidate go "$T02_GO_DSN" e002_t02_go /opt/t02/bin/agent-native-e002-go "$pair_id" "$seed" ;;
+      rust) run_candidate rust "$T02_RUST_DSN" e002_t02_rust /opt/t02/bin/agent-native-e002-rust "$pair_id" "$seed" "$PG_RUST_CONTAINER" ;;
+      go) run_candidate go "$T02_GO_DSN" e002_t02_go /opt/t02/bin/agent-native-e002-go "$pair_id" "$seed" "$PG_GO_CONTAINER" ;;
       *) fail "invalid candidate in preregistration pair: $candidate" ;;
     esac
   done
@@ -259,6 +321,7 @@ for pair in prereg["pairs"]:
             "run_manifest_sha256":hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
             "raw_trace_sha256":manifest.get("raw_trace_sha256"),
             "candidate_cgroup_sha256":hashlib.sha256(cgroup_path.read_bytes()).hexdigest(),
+            "postgres_cgroup_sha256":hashlib.sha256((manifest_path.parent/"postgres_cgroup.json").read_bytes()).hexdigest(),
             "p99_ms":manifest.get("latency_ms",{}).get("p99"),
             "cpu_seconds_per_5000":cgroup["cpu_seconds_per_5000"],
             "memory_peak_bytes":cgroup["memory_peak_bytes"],
