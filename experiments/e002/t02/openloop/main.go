@@ -18,7 +18,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -148,6 +147,7 @@ func runOne(client *http.Client, base string, item scheduledRequest, fixtures []
 	now:=time.Now(); late:=now.Sub(planned); if late<0 { late=0 }; if late>0 { atomic.AddInt64(&c.Late,1) }
 	row:=result{Sequence:item.Sequence,RequestClass:item.RequestClass,DenialVariant:item.DenialVariant,TraceID:deterministicTrace(seed,item.Sequence),PlannedAt:planned.UTC().Format(time.RFC3339Nano),StartedAt:now.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:"failed"}
 	req,want,err:=makeRequest(base,item,fixtures,ids,issued,seed)
+	row.ExpectedStatus=want
 	if err!=nil { row.Error=err.Error(); out<-row; return }
 	start:=time.Now(); resp,err:=client.Do(req)
 	if err!=nil {
