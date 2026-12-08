@@ -319,7 +319,7 @@ jobs:
           digest="$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/t02-image-metadata.json")"
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           image_ref="$image@$digest"
-          printf '{"schema_version":1,"image_ref":"%s","source_sha":"%s","platform":"linux/amd64","build_run_id":"%s","provenance":true,"sbom":true}\n' "$image_ref" "$SOURCE_SHA" "$GITHUB_RUN_ID" > "$RUNNER_TEMP/t02-image-lock.json"
+          printf '{"schema_version":1,"image_ref":"%s","source_sha":"%s","platform":"linux/amd64","build_run_id":"%s","base_images":{"go":"%s","rust":"%s","postgres":"%s"},"provenance":true,"sbom":true}\n' "$image_ref" "$SOURCE_SHA" "$GITHUB_RUN_ID" "${{ needs.exact-image.outputs.go_builder_image }}" "${{ needs.exact-image.outputs.rust_builder_image }}" "${{ needs.exact-image.outputs.postgres_runtime_image }}" > "$RUNNER_TEMP/t02-image-lock.json"
           echo "image_ref=$image_ref" >> "$GITHUB_OUTPUT"
       - name: Create immutable image release
         env:
