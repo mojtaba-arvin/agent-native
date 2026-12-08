@@ -9,6 +9,8 @@ import os
 import re
 import subprocess
 import sys
+import psycopg
+from psycopg.rows import dict_row
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -52,20 +54,54 @@ def write_inputs(output: Path, seed: str, count: int, schema: str) -> tuple[Path
     return schedule_path, fixtures_path, item_ids, spec
 
 
-def pg_fingerprint(dsn: str) -> dict[str, str]:
-    row = gate5_go.query_one(dsn, "SELECT version() AS version")
-    values = {}
-    for key, query in (
-        ("server_version", "SHOW server_version"),
-        ("fsync", "SHOW fsync"),
-        ("synchronous_commit", "SHOW synchronous_commit"),
-        ("wal_level", "SHOW wal_level"),
-        ("max_connections", "SHOW max_connections"),
-    ):
-        result = gate5_go.query_one(dsn, query)
-        values[key] = str(next(iter(result.values())))
-    values["version"] = str(row["version"])
-    return values
+def pg_fingerprint(dsn: str) -> dict[str, Any]:
+    with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT system_identifier::text AS system_identifier FROM pg_control_system()")
+            identity = cursor.fetchone()
+            cursor.execute(
+                "SELECT version() AS version, inet_server_addr()::text AS server_addr, "
+                "inet_server_port() AS server_port, current_database() AS database, "
+                "pg_postmaster_start_time()::text AS postmaster_start_time"
+            )
+            instance = cursor.fetchone()
+            settings = {}
+            for name in (
+                "server_version", "fsync", "synchronous_commit", "wal_level",
+                "max_connections", "shared_buffers", "work_mem", "max_wal_size",
+                "checkpoint_timeout", "full_page_writes", "track_io_timing",
+                "effective_cache_size", "random_page_cost", "effective_io_concurrency",
+            ):
+                cursor.execute("SELECT current_setting(%s) AS value", (name,))
+                settings[name] = cursor.fetchone()["value"]
+    return {"system_identifier": identity["system_identifier"], **instance, "settings": settings}
+
+
+def cgroup_snapshot() -> dict[str, Any]:
+    root = Path("/sys/fs/cgroup")
+    if not (root / "cgroup.controllers").is_file():
+        raise RuntimeError("runner_container_not_in_unified_cgroup_v2")
+    cpu_stat = {}
+    for line in (root / "cpu.stat").read_text(encoding="utf-8").splitlines():
+        key, value = line.split()
+        cpu_stat[key] = int(value)
+    memory_events = {}
+    for line in (root / "memory.events").read_text(encoding="utf-8").splitlines():
+        key, value = line.split()
+        memory_events[key] = int(value)
+    evidence = {
+        "cpu_max": (root / "cpu.max").read_text(encoding="utf-8").strip(),
+        "memory_max": int((root / "memory.max").read_text(encoding="utf-8").strip()),
+        "memory_swap_max": int((root / "memory.swap.max").read_text(encoding="utf-8").strip()),
+        "memory_peak": int((root / "memory.peak").read_text(encoding="utf-8").strip()),
+        "memory_events": memory_events,
+        "cpu_stat": cpu_stat,
+    }
+    if evidence["memory_swap_max"] != 0:
+        raise RuntimeError("runner_swap_must_be_disabled")
+    if memory_events.get("oom", 0) or memory_events.get("oom_kill", 0):
+        raise RuntimeError("runner_cgroup_oom_event")
+    return evidence
 
 
 def run_generator(binary: Path, schedule: Path, fixtures: Path, base_url: str, output: Path, rate: int, concurrency: int) -> dict[str, Any]:
@@ -172,6 +208,8 @@ def main() -> int:
     parser.add_argument("--rate", type=int, default=100)
     parser.add_argument("--concurrency", type=int, default=32)
     parser.add_argument("--warmup", type=int, default=250)
+    parser.add_argument("--phase", choices=("full", "warmup", "measured"), default="full")
+    parser.add_argument("--warmup-manifest", type=Path)
     parser.add_argument("--requests", type=int, default=5000)
     args = parser.parse_args()
     if not SHA_RE.fullmatch(args.source_sha) or not SHA_RE.fullmatch(args.accepted_integration_sha):
@@ -222,12 +260,55 @@ def main() -> int:
         expected_database = (preregistration.get("postgres_by_candidate") or {}).get(args.candidate)
         if expected_database != database:
             raise RuntimeError("preregistration_postgres_fingerprint_mismatch")
-    spec = load_spec()
-    warm_dir = output / "warmup"
-    warm_dir.mkdir()
-    warm_schedule, warm_fixtures, item_ids, _ = write_inputs(warm_dir, args.seed + ":warmup", args.warmup, args.schema)
-    warm_summary = run_generator(args.binary.resolve(), warm_schedule, warm_fixtures, args.base_url, warm_dir / "load", args.rate, args.concurrency)
-    measured_dir = output / "measured"
+        expected_generator = preregistration.get("load_generator_cgroup") or {}
+        if expected_generator.get("cpu_max") != "200000 100000" or expected_generator.get("memory_max") != 2147483648 or expected_generator.get("memory_swap_max") != 0:
+            raise RuntimeError("preregistration_load_generator_cgroup_mismatch")
+    warm_summary = None
+    warmup_manifest_sha256 = None
+    warmup_generator_cgroup = None
+    if args.phase in ("full", "warmup"):
+        warm_dir = output / "warmup" if args.phase == "full" else output
+        warm_dir.mkdir()
+        warm_schedule, warm_fixtures, item_ids, _ = write_inputs(warm_dir, args.seed + ":warmup", args.warmup, args.schema)
+        warm_summary = run_generator(args.binary.resolve(), warm_schedule, warm_fixtures, args.base_url, warm_dir / "load", args.rate, args.concurrency)
+        warm_counters = warm_summary.get("counters", {})
+        if warm_counters.get("offered") != args.warmup or warm_counters.get("admitted") != args.warmup or warm_counters.get("completed") != args.warmup:
+            raise RuntimeError(f"warmup_request_accounting_mismatch:{warm_counters}")
+        if warm_counters.get("dropped") or warm_counters.get("timed_out") or warm_counters.get("rejected"):
+            raise RuntimeError(f"warmup_nonzero_drop_timeout_or_rejection:{warm_counters}")
+        warmup_generator_cgroup = cgroup_snapshot()
+        if args.phase == "warmup":
+            phase_manifest = {
+                "schema_version": 1, "phase": "warmup", "status": "pass",
+                "candidate": args.candidate, "source_sha": args.source_sha, "seed": args.seed,
+                "database": database, "warmup_requests": args.warmup,
+                "target_rps": args.rate, "concurrency": args.concurrency,
+                "summary": warm_summary, "generator_cgroup": warmup_generator_cgroup,
+                "schedule_sha256": sha256_file(warm_schedule),
+                "fixture_sha256": sha256_file(warm_fixtures),
+            }
+            encoded_phase = json.dumps(phase_manifest, indent=2, sort_keys=True).encode("utf-8") + b"\\n"
+            (output / "phase_manifest.json").write_bytes(encoded_phase)
+            (output / "phase_manifest.sha256").write_text(hashlib.sha256(encoded_phase).hexdigest() + "  phase_manifest.json\\n", encoding="ascii")
+            print(json.dumps({"phase": "warmup", "status": "pass", "counters": warm_counters}, indent=2))
+            return 0
+    else:
+        if args.warmup_manifest is None or not args.warmup_manifest.is_file():
+            raise RuntimeError("measured_phase_requires_completed_warmup_manifest")
+        warmup_bytes = args.warmup_manifest.read_bytes()
+        warmup_manifest_sha256 = hashlib.sha256(warmup_bytes).hexdigest()
+        warmup_manifest = json.loads(warmup_bytes)
+        if warmup_manifest.get("phase") != "warmup" or warmup_manifest.get("status") != "pass":
+            raise RuntimeError("warmup_manifest_not_accepted")
+        if warmup_manifest.get("candidate") != args.candidate or warmup_manifest.get("source_sha") != args.source_sha or warmup_manifest.get("seed") != args.seed:
+            raise RuntimeError("warmup_manifest_identity_mismatch")
+        if warmup_manifest.get("database") != database or warmup_manifest.get("warmup_requests") != args.warmup:
+            raise RuntimeError("warmup_manifest_database_or_count_mismatch")
+        if warmup_manifest.get("target_rps") != args.rate or warmup_manifest.get("concurrency") != args.concurrency:
+            raise RuntimeError("warmup_manifest_workload_mismatch")
+        warm_summary = warmup_manifest.get("summary")
+        warmup_generator_cgroup = warmup_manifest.get("generator_cgroup")
+    measured_dir = output / "measured" if args.phase == "full" else output
     measured_dir.mkdir()
     schedule_path, fixtures_path, item_ids, _ = write_inputs(measured_dir, args.seed, args.requests, args.schema)
     if preregistration is not None:
@@ -238,12 +319,13 @@ def main() -> int:
         if preregistration.get("fixture_sha256") != sha256_file(fixtures_path):
             raise RuntimeError("preregistration_fixture_hash_mismatch")
     measured_summary = run_generator(args.binary.resolve(), schedule_path, fixtures_path, args.base_url, measured_dir / "load", args.rate, args.concurrency)
-    for label, summary, count in (("warmup", warm_summary, args.warmup), ("measured", measured_summary, args.requests)):
-        counters = summary.get("counters", {})
-        if counters.get("offered") != count or counters.get("admitted") != count or counters.get("completed") != count:
-            raise RuntimeError(f"{label}_request_accounting_mismatch:{counters}")
+    measured_generator_cgroup = cgroup_snapshot()
+    if args.phase in ("full", "measured"):
+        counters = measured_summary.get("counters", {})
+        if counters.get("offered") != args.requests or counters.get("admitted") != args.requests or counters.get("completed") != args.requests:
+            raise RuntimeError(f"measured_request_accounting_mismatch:{counters}")
         if counters.get("dropped") or counters.get("timed_out") or counters.get("rejected"):
-            raise RuntimeError(f"{label}_nonzero_drop_timeout_or_rejection:{counters}")
+            raise RuntimeError(f"measured_nonzero_drop_timeout_or_rejection:{counters}")
     trace_path = measured_dir / "load" / "raw_trace.jsonl"
     failures, mix = verify_trace(trace_path, dsn, args.schema, item_ids, args.requests)
     manifest = {
@@ -257,6 +339,8 @@ def main() -> int:
         "started_at": started, "finished_at": datetime.now(timezone.utc).isoformat(),
         "seed": args.seed, "target_rps": args.rate, "concurrency": args.concurrency,
         "warmup_requests": args.warmup, "measured_requests": args.requests,
+        "phase": args.phase, "warmup_manifest_sha256": warmup_manifest_sha256,
+        "warmup_generator_cgroup": warmup_generator_cgroup, "measured_generator_cgroup": measured_generator_cgroup,
         "postgres": database, "database_schema": args.schema,
         "workload_mix": mix, "warmup_summary": warm_summary,
         "measured_summary": measured_summary, "raw_trace": str(trace_path.relative_to(output)),
