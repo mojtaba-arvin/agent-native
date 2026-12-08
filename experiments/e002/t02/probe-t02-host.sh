@@ -16,6 +16,7 @@ PG_GO="t02-pg-go-$SUFFIX"
 VOL_RUST="t02-pg-rust-$SUFFIX"
 VOL_GO="t02-pg-go-$SUFFIX"
 KEY_HEX="000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+TOKEN_KEY_SHA256="$(printf '%s' "$KEY_HEX" | sha256sum | awk '{print $1}')"
 
 cleanup() {
   local status=$?
@@ -203,8 +204,8 @@ lscpu >> "$EVIDENCE_DIR/host-fingerprint.txt"
 printf "\\nMemory inventory:\\n" >> "$EVIDENCE_DIR/host-fingerprint.txt"
 free -b >> "$EVIDENCE_DIR/host-fingerprint.txt"
 sha256sum "$EVIDENCE_DIR/host-fingerprint.txt" > "$EVIDENCE_DIR/host-fingerprint.sha256"
-T02_RUST_DSN="$RUST_DSN" T02_GO_DSN="$GO_DSN" T02_IMAGE_REF="$IMAGE_REF" docker run --rm --network host --user "$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 --cpus=2 --memory=2g --memory-swap=2g \
-  --tmpfs /tmp:rw,noexec,nosuid,size=128m --env PYTHONDONTWRITEBYTECODE=1 --env T02_RUST_DSN --env T02_GO_DSN --env T02_IMAGE_REF --tmpfs /var/lib/postgresql/data:rw,size=64m --volume "$EVIDENCE_DIR:/evidence" \
+T02_RUST_DSN="$RUST_DSN" T02_GO_DSN="$GO_DSN" T02_IMAGE_REF="$IMAGE_REF" T02_TOKEN_HMAC_KEY_SHA256="$TOKEN_KEY_SHA256" docker run --rm --network host --user "$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 --cpus=2 --memory=2g --memory-swap=2g \
+  --tmpfs /tmp:rw,noexec,nosuid,size=128m --env PYTHONDONTWRITEBYTECODE=1 --env T02_RUST_DSN --env T02_GO_DSN --env T02_IMAGE_REF --env T02_TOKEN_HMAC_KEY_SHA256 --tmpfs /var/lib/postgresql/data:rw,size=64m --volume "$EVIDENCE_DIR:/evidence" \
   "$IMAGE_REF" host-probe --output-dir /evidence/host-probe --expected-cpu-max "200000 100000" --expected-memory-max 2147483648
 
 (
