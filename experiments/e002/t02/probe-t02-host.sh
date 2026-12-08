@@ -189,9 +189,9 @@ probe_candidate() {
 probe_candidate rust "$RUST_DSN" e002_t02_rust /opt/t02/bin/agent-native-e002-rust 18080
 probe_candidate go "$GO_DSN" e002_t02_go /opt/t02/bin/agent-native-e002-go 18081
 
-T02_RUST_DSN="$RUST_DSN" T02_GO_DSN="$GO_DSN" docker run --rm --network host \
+T02_RUST_DSN="$RUST_DSN" T02_GO_DSN="$GO_DSN" docker run --rm --network host --cpus=2 --memory=2g --memory-swap=2g \
   --env T02_RUST_DSN --env T02_GO_DSN --tmpfs /var/lib/postgresql/data:rw,size=64m --volume "$EVIDENCE_DIR:/evidence" \
-  "$IMAGE_REF" host-probe --output-dir /evidence/host-probe
+  "$IMAGE_REF" host-probe --output-dir /evidence/host-probe --expected-cpu-max "200000 100000" --expected-memory-max 2147483648
 
 {
   printf 'image_ref=%s\nsource_sha=%s\nhost_kernel=%s\nhost_cpus=%s\nhost_mem_bytes=%s\nhost_mem_available_bytes=%s\ndocker_server=%s\n' \
