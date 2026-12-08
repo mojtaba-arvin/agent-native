@@ -118,6 +118,23 @@ def main() -> int:
         raise RuntimeError(f"loadgen_calibration_failed:{calibration.returncode}:{calibration.stdout[-1200:]}")
     calibration_result = json.loads((calibration_dir / "calibration.json").read_text(encoding="utf-8"))
     loadgen_cgroup = cgroup_evidence(args.expected_cpu_max, args.expected_memory_max)
+    quota, period = (int(value) for value in loadgen_cgroup["cpu_max"].split())
+    quota_cores = quota / period
+    duration = float(calibration_result["duration_seconds"])
+    cpu_seconds = loadgen_cgroup["cpu_stat"].get("usage_usec", 0) / 1_000_000
+    cpu_utilization = cpu_seconds / max(duration * quota_cores, 0.000001)
+    throttle_ratio = loadgen_cgroup["cpu_stat"].get("nr_throttled", 0) / max(loadgen_cgroup["cpu_stat"].get("nr_periods", 0), 1)
+    memory_peak_ratio = loadgen_cgroup["memory_peak"] / loadgen_cgroup["memory_max"]
+    loadgen_capacity = {
+        "quota_cores": quota_cores,
+        "duration_seconds": duration,
+        "cpu_seconds": cpu_seconds,
+        "cpu_utilization_ratio": cpu_utilization,
+        "throttled_period_ratio": throttle_ratio,
+        "memory_peak_ratio": memory_peak_ratio,
+    }
+    if cpu_utilization >= 0.80 or throttle_ratio >= 0.10 or memory_peak_ratio >= 0.80:
+        raise RuntimeError(f"loadgen_saturation_or_throttling:{loadgen_capacity}")
     source_marker = json.loads((ROOT / "source.json").read_text(encoding="utf-8"))
     image_ref = os.environ.get("T02_IMAGE_REF")
     fingerprint_path = Path("/evidence/host-fingerprint.txt")
@@ -138,6 +155,7 @@ def main() -> int:
         "postgres": {"rust": rust, "go": go, "distinct_clusters": True, "equivalent_build_and_settings": True},
         "load_generator": calibration_result,
         "load_generator_cgroup": loadgen_cgroup,
+        "load_generator_capacity": loadgen_capacity,
         "candidate_benchmark_dispatched": False,
         "preregistration_frozen": False,
         "capacity_decision_authorized": False,
