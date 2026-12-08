@@ -42,10 +42,13 @@ fail() { printf 'ERROR: %s\n' "$*" >&2; exit 2; }
 command -v docker >/dev/null 2>&1 || fail "Docker CLI is required"
 command -v curl >/dev/null 2>&1 || fail "curl is required"
 command -v python3 >/dev/null 2>&1 || fail "python3 is required to verify preregistration"
+command -v ss >/dev/null 2>&1 || fail "ss is required to check the candidate listen port"
 docker info >/dev/null 2>&1 || fail "Docker daemon is not reachable"
 [[ -n "${T02_RUST_DSN:-}" && -n "${T02_GO_DSN:-}" ]] || fail "set T02_RUST_DSN and T02_GO_DSN to two separately provisioned PostgreSQL instances"
 [[ -n "${T02_PREREGISTRATION:-}" && -f "$T02_PREREGISTRATION" ]] || fail "T02_PREREGISTRATION must point to a frozen preregistration JSON"
+[[ -n "${T02_HOST_PROBE_DIR:-}" && -f "$T02_HOST_PROBE_DIR/host-probe/host-probe.json" ]] || fail "T02_HOST_PROBE_DIR must point to a successful host preflight evidence directory"
 [[ "$T02_RUST_DSN" != "$T02_GO_DSN" ]] || fail "Rust and Go must use distinct PostgreSQL DSNs"
+if ss -ltn | grep -Eq ":8080$"; then fail "candidate port 8080 is already in use"; fi
 mkdir -p "$EVIDENCE_DIR"
 EVIDENCE_DIR="$(cd "$EVIDENCE_DIR" && pwd)"
 chmod 700 "$EVIDENCE_DIR"
@@ -69,40 +72,159 @@ actual_platform="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$I
 SOURCE_SHA="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE_REF")"
 [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "image source revision label is missing or invalid"
 T02_PREREGISTRATION="$(cd "$(dirname "$T02_PREREGISTRATION")" && pwd)/$(basename "$T02_PREREGISTRATION")"
-SEED="$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1], encoding="utf-8")); assert p.get("status")=="frozen" and p.get("frozen_at"); assert p.get("image_ref")==sys.argv[2]; assert p.get("source_sha")==sys.argv[3]; assert p.get("accepted_integration_sha")=="1c6d3734eebed800ce95b023a512923ba6281e2e"; assert p.get("candidate_order")==["rust","go"]; assert p.get("request_count")==5000 and p.get("warmup_requests")==250 and p.get("target_rps")==100 and p.get("concurrency")==32 and p.get("late_threshold_ms")==10 and p.get("max_lateness_ms")==250; print(p["seed"])' "$T02_PREREGISTRATION" "$IMAGE_REF" "$SOURCE_SHA") || fail "frozen preregistration verification failed"
+T02_HOST_PROBE_DIR="$(cd "$T02_HOST_PROBE_DIR" && pwd)"
+HOST_PROBE_JSON="$T02_HOST_PROBE_DIR/host-probe/host-probe.json"
+HOST_PROBE_SHA256="$(sha256sum "$HOST_PROBE_JSON" | awk '{print $1}')"
+HOST_FINGERPRINT_SHA256="$(sha256sum "$T02_HOST_PROBE_DIR/host-fingerprint.txt" | awk '{print $1}')"
+PREREG_SHA256="$(sha256sum "$T02_PREREGISTRATION" | awk '{print $1}')"
+SEED="$(python3 - "$T02_PREREGISTRATION" "$HOST_PROBE_JSON" "$IMAGE_REF" "$SOURCE_SHA" "$HOST_PROBE_SHA256" "$HOST_FINGERPRINT_SHA256" <<'PY'
+import json, sys
+p=json.load(open(sys.argv[1], encoding="utf-8"))
+h=json.load(open(sys.argv[2], encoding="utf-8"))
+assert p.get("status") == "frozen" and p.get("frozen_at")
+assert p.get("image_ref") == sys.argv[3] and h.get("image_ref") == sys.argv[3]
+assert p.get("source_sha") == sys.argv[4] and h.get("source_sha") == sys.argv[4]
+assert p.get("accepted_integration_sha") == "1c6d3734eebed800ce95b023a512923ba6281e2e"
+assert p.get("host_probe_sha256") == sys.argv[5] == h.get("host_probe_sha256", sys.argv[5])
+assert p.get("host_fingerprint_sha256") == sys.argv[6] == h.get("host_fingerprint_sha256")
+assert p.get("candidate_source_shas") == h.get("candidate_source_shas") == {
+    "rust": "d84302138b1ac4fce2d971d2ea8a673d2432605e",
+    "go": "1a9a41af5e55ba960329ed9cd5635024bf1f23b7",
+}
+assert h.get("status") == "pass" and h.get("candidate_benchmark_dispatched") is False
+assert h.get("preregistration_frozen") is False
+assert h.get("postgres", {}).get("distinct_clusters") is True
+assert h.get("postgres", {}).get("equivalent_build_and_settings") is True
+assert h.get("load_generator", {}).get("status") == "pass"
+lg=h.get("load_generator_cgroup", {})
+assert lg.get("cpu_max") == "200000 100000" and lg.get("memory_max") == 2147483648 and lg.get("memory_swap_max") == 0
+assert p.get("load_generator_cgroup") == {"cpu_max": "200000 100000", "memory_max": 2147483648, "memory_swap_max": 0}
+assert p.get("postgres_by_candidate") == {"rust": h["postgres"]["rust"], "go": h["postgres"]["go"]}
+assert p.get("candidate_order") == ["rust", "go"]
+assert p.get("request_count") == 5000 and p.get("warmup_requests") == 250
+assert p.get("target_rps") == 100 and p.get("concurrency") == 32
+assert p.get("late_threshold_ms") == 10 and p.get("max_lateness_ms") == 250
+assert p.get("seed")
+print(p["seed"])
+PY
+)" || fail "frozen preregistration or host-probe evidence verification failed"
+mkdir -p "$EVIDENCE_DIR/host-preflight"
+cp "$HOST_PROBE_JSON" "$EVIDENCE_DIR/host-preflight/host-probe.json"
+cp "$T02_HOST_PROBE_DIR/host-fingerprint.txt" "$EVIDENCE_DIR/host-preflight/"
+cp "$T02_HOST_PROBE_DIR/host-fingerprint.sha256" "$EVIDENCE_DIR/host-preflight/"
+cp "$T02_HOST_PROBE_DIR/image-source.json" "$EVIDENCE_DIR/host-preflight/"
+cp "$T02_HOST_PROBE_DIR"/cgroup-*.txt "$EVIDENCE_DIR/host-preflight/"
+cp "$T02_HOST_PROBE_DIR/postgres-storage-profile.txt" "$EVIDENCE_DIR/host-preflight/"
+cp -a "$T02_HOST_PROBE_DIR/host-probe" "$EVIDENCE_DIR/host-preflight/"
+cp "$T02_PREREGISTRATION" "$EVIDENCE_DIR/preregistration.json"
+
+
+container_cgroup_dir() {
+  local name="$1" pid rel dir
+  pid="$(docker inspect --format '{{.State.Pid}}' "$name")"
+  [[ "$pid" =~ ^[1-9][0-9]*$ ]] || fail "invalid host PID for candidate $name"
+  rel="$(awk -F: '$1=="0" {print $3}' "/proc/$pid/cgroup")"
+  [[ "$rel" == /* && "$rel" != *"/../"* && "$rel" != */.. ]] || fail "unsafe cgroup path for candidate $name"
+  dir="$(readlink -f "/sys/fs/cgroup$rel")"
+  [[ "$dir" == /sys/fs/cgroup/* && -d "$dir" ]] || fail "cannot resolve candidate cgroup for $name"
+  printf '%s' "$dir"
+}
 
 run_candidate() {
   local candidate="$1" dsn="$2" schema="$3" binary="$4" seed="$5"
-  local name="t02-$candidate-$$"
-  printf '\n=== T02 %s candidate: source %s ===\n' "$candidate" "$SOURCE_SHA"
+  local name="t02-$candidate-$$" ready=0 cgroup_dir cpu_before oom_before oom_kill_before
+  local warm_dir="$EVIDENCE_DIR/$candidate-warmup"
+  local measured_dir="$EVIDENCE_DIR/$candidate"
+  printf '\\n=== T02 %s candidate: source %s ===\\n' "$candidate" "$SOURCE_SHA"
   AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --detach --name "$name" --network host \
     --cpus=1 --memory=1g --memory-swap=1g --tmpfs /var/lib/postgresql/data:rw,size=64m \
     --env AGENT_NATIVE_E002_POSTGRES_DSN --env "AGENT_NATIVE_E002_POSTGRES_SCHEMA=$schema" \
     --env "AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=$KEY_HEX" --env AGENT_NATIVE_BIND_ADDR=127.0.0.1:8080 \
     --entrypoint "$binary" "$IMAGE_REF" >/dev/null
   ACTIVE_CONTAINER="$name"
-  local ready=0
   for _ in $(seq 1 120); do
-    if curl --silent --fail http://127.0.0.1:8080/health >/dev/null; then ready=1; break; fi
     if ! docker inspect --format '{{.State.Running}}' "$name" 2>/dev/null | grep -q true; then break; fi
+    if curl --silent --max-time 2 --fail http://127.0.0.1:8080/health >/dev/null; then ready=1; break; fi
     sleep 1
   done
   [[ "$ready" == "1" ]] || fail "$candidate candidate did not become healthy; inspect $EVIDENCE_DIR/$name.log"
-  AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --rm --network host \
-    --env AGENT_NATIVE_E002_POSTGRES_DSN \
-    --tmpfs /var/lib/postgresql/data:rw,size=64m --volume "$EVIDENCE_DIR:/evidence" --volume "$T02_PREREGISTRATION:/preregistration.json:ro" \
+  AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --rm --network host --cpus=2 --memory=2g --memory-swap=2g \
+    --tmpfs /var/lib/postgresql/data:rw,size=64m --volume "$EVIDENCE_DIR:/evidence" \
+    --volume "$T02_PREREGISTRATION:/preregistration.json:ro" --volume "$HOST_PROBE_JSON:/host-probe.json:ro" \
     --entrypoint python3 "$IMAGE_REF" /opt/t02/experiments/e002/t02/runner.py \
     --candidate "$candidate" --binary /opt/t02/bin/t02-openloop \
     --source-sha "$SOURCE_SHA" --base-url http://127.0.0.1:8080 \
-    --output-dir "/evidence/$candidate" --schema "$schema" --seed "$seed" \
-    --preregistration /preregistration.json --image-ref "$IMAGE_REF"
+    --output-dir "/evidence/$candidate-warmup" --schema "$schema" --seed "$seed" --phase warmup \
+    --preregistration /preregistration.json --host-probe /host-probe.json --image-ref "$IMAGE_REF"
+  cgroup_dir="$(container_cgroup_dir "$name")"
+  [[ "$(cat "$cgroup_dir/cpu.max")" == "100000 100000" ]] || fail "$candidate candidate cpu.max mismatch"
+  [[ "$(cat "$cgroup_dir/memory.max")" == "1073741824" ]] || fail "$candidate candidate memory.max mismatch"
+  [[ "$(cat "$cgroup_dir/memory.swap.max")" == "0" ]] || fail "$candidate candidate swap must be disabled"
+  cpu_before="$(awk '$1=="usage_usec" {print $2}' "$cgroup_dir/cpu.stat")"
+  oom_before="$(awk '$1=="oom" {print $2}' "$cgroup_dir/memory.events")"
+  oom_kill_before="$(awk '$1=="oom_kill" {print $2}' "$cgroup_dir/memory.events")"
+  AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --rm --network host --cpus=2 --memory=2g --memory-swap=2g \
+    --tmpfs /var/lib/postgresql/data:rw,size=64m --volume "$EVIDENCE_DIR:/evidence" \
+    --volume "$T02_PREREGISTRATION:/preregistration.json:ro" --volume "$HOST_PROBE_JSON:/host-probe.json:ro" \
+    --entrypoint python3 "$IMAGE_REF" /opt/t02/experiments/e002/t02/runner.py \
+    --candidate "$candidate" --binary /opt/t02/bin/t02-openloop \
+    --source-sha "$SOURCE_SHA" --base-url http://127.0.0.1:8080 \
+    --output-dir "/evidence/$candidate" --schema "$schema" --seed "$seed" --phase measured \
+    --warmup-manifest "/evidence/$candidate-warmup/phase_manifest.json" \
+    --preregistration /preregistration.json --host-probe /host-probe.json --image-ref "$IMAGE_REF"
   docker logs "$name" > "$EVIDENCE_DIR/$name.log" 2>&1
+  python3 - "$cgroup_dir" "$cpu_before" "$oom_before" "$oom_kill_before" "$measured_dir/candidate_cgroup.json" <<'PY'
+import json, pathlib, sys
+root=pathlib.Path(sys.argv[1])
+cpu_before=int(sys.argv[2]); oom_before=int(sys.argv[3] or 0); oom_kill_before=int(sys.argv[4] or 0)
+def pairs(path):
+    return {k:int(v) for k,v in (line.split() for line in path.read_text().splitlines())}
+cpu_after=pairs(root/"cpu.stat")
+events=pairs(root/"memory.events")
+cpu_before_stat={"usage_usec":cpu_before}
+usage_delta=cpu_after["usage_usec"]-cpu_before
+memory_peak=int((root/"memory.peak").read_text())
+cpu_max=(root/"cpu.max").read_text().strip()
+memory_max=int((root/"memory.max").read_text())
+swap_max=int((root/"memory.swap.max").read_text())
+oom_delta=events.get("oom",0)-oom_before
+oom_kill_delta=events.get("oom_kill",0)-oom_kill_before
+if cpu_max!="100000 100000" or memory_max!=1073741824 or swap_max!=0:
+    raise SystemExit("candidate_cgroup_limit_mismatch")
+if usage_delta/1_000_000>25.0:
+    raise SystemExit(f"candidate_cpu_budget_exceeded:{usage_delta/1_000_000:.6f}")
+if memory_peak>1073741824:
+    raise SystemExit(f"candidate_memory_budget_exceeded:{memory_peak}")
+if oom_delta or oom_kill_delta:
+    raise SystemExit(f"candidate_oom_event:{oom_delta}:{oom_kill_delta}")
+report={"cpu_max":cpu_max,"memory_max":memory_max,"memory_swap_max":swap_max,
+        "cpu_usage_usec_delta":usage_delta,"cpu_seconds_per_5000":usage_delta/1_000_000,
+        "cpu_stat_after":cpu_after,"memory_peak_bytes":memory_peak,
+        "memory_events_after":events,"oom_delta":oom_delta,"oom_kill_delta":oom_kill_delta}
+pathlib.Path(sys.argv[5]).write_text(json.dumps(report,indent=2,sort_keys=True)+"\\n")
+PY
+  python3 - "$measured_dir/run_manifest.json" "$measured_dir/candidate_cgroup.json" "$HOST_PROBE_SHA256" "$HOST_FINGERPRINT_SHA256" "$PREREG_SHA256" "$IMAGE_REF" <<'PY'
+import hashlib, json, pathlib, sys
+manifest_path=pathlib.Path(sys.argv[1]); cgroup_path=pathlib.Path(sys.argv[2])
+manifest=json.loads(manifest_path.read_text(encoding="utf-8"))
+cgroup=json.loads(cgroup_path.read_text(encoding="utf-8"))
+manifest["candidate_cgroup"]=cgroup
+manifest["candidate_cgroup_sha256"]=hashlib.sha256(cgroup_path.read_bytes()).hexdigest()
+manifest["controlled_host"]=True
+manifest["capacity_evidence_authorized"]=False
+manifest["host_probe_sha256"]=sys.argv[3]
+manifest["host_fingerprint_sha256"]=sys.argv[4]
+manifest["preregistration_sha256"]=sys.argv[5]
+manifest["image_ref"]=sys.argv[6]
+encoded=json.dumps(manifest,indent=2,sort_keys=True).encode()+b"\\n"
+manifest_path.write_bytes(encoded)
+(manifest_path.parent/"run_manifest.sha256").write_text(hashlib.sha256(encoded).hexdigest()+"  run_manifest.json\\n",encoding="ascii")
+PY
   docker stop --time 10 "$name" >/dev/null
   docker rm "$name" >/dev/null
   ACTIVE_CONTAINER=""
-  printf 'PASS: %s T02 authenticated open-loop run completed\n' "$candidate"
+  printf 'PASS: %s T02 warmup, measured workload and candidate cgroup evidence completed\\n' "$candidate"
 }
-
 run_candidate rust "$T02_RUST_DSN" e002_t02_rust /opt/t02/bin/agent-native-e002-rust "$SEED"
 run_candidate go "$T02_GO_DSN" e002_t02_go /opt/t02/bin/agent-native-e002-go "$SEED"
 
