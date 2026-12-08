@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Verify paired PostgreSQL instances and calibrate the Go generator; never load a candidate."""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import psycopg
+from psycopg.rows import dict_row
+
+ROOT = Path(__file__).resolve().parents[3]
+CALIBRATION = Path(__file__).with_name("calibrate-loadgen.py")
+
+SETTINGS = (
+    "server_version", "fsync", "synchronous_commit", "wal_level",
+    "max_connections", "shared_buffers", "work_mem", "max_wal_size",
+    "checkpoint_timeout", "full_page_writes", "track_io_timing",
+    "effective_cache_size", "random_page_cost", "effective_io_concurrency",
+)
+
+
+def postgres_fingerprint(dsn: str) -> dict[str, Any]:
+    with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT system_identifier::text AS system_identifier FROM pg_control_system()")
+            identity = cursor.fetchone()
+            cursor.execute(
+                "SELECT version() AS version, inet_server_addr()::text AS server_addr, "
+                "inet_server_port() AS server_port, current_database() AS database, "
+                "pg_postmaster_start_time()::text AS postmaster_start_time"
+            )
+            instance = cursor.fetchone()
+            settings = {}
+            for name in SETTINGS:
+                cursor.execute("SELECT current_setting(%s) AS value", (name,))
+                settings[name] = cursor.fetchone()["value"]
+    return {
+        "system_identifier": identity["system_identifier"],
+        **instance,
+        "settings": settings,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rust-dsn", required=True)
+    parser.add_argument("--go-dsn", required=True)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--rust-port", type=int, default=5433)
+    parser.add_argument("--go-port", type=int, default=5434)
+    args = parser.parse_args()
+    output = args.output_dir.resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    rust = postgres_fingerprint(args.rust_dsn)
+    go = postgres_fingerprint(args.go_dsn)
+    if rust["system_identifier"] == go["system_identifier"]:
+        raise RuntimeError("postgres_instances_are_the_same_cluster")
+    if rust["version"] != go["version"] or rust["settings"] != go["settings"]:
+        raise RuntimeError("postgres_build_or_configuration_not_equivalent")
+    if rust["server_port"] != args.rust_port or go["server_port"] != args.go_port:
+        raise RuntimeError("postgres_instance_port_mismatch")
+    required = {
+        "fsync": "on", "synchronous_commit": "on", "wal_level": "replica",
+        "max_connections": "100", "shared_buffers": "512MB", "work_mem": "4MB",
+        "max_wal_size": "1GB", "checkpoint_timeout": "5min",
+        "full_page_writes": "on", "track_io_timing": "on",
+        "effective_cache_size": "2GB", "random_page_cost": "4",
+        "effective_io_concurrency": "1",
+    }
+    for candidate, fingerprint in (("rust", rust), ("go", go)):
+        for name, value in required.items():
+            if fingerprint["settings"].get(name) != value:
+                raise RuntimeError(f"{candidate}_postgres_setting_mismatch:{name}:{fingerprint['settings'].get(name)}:{value}")
+    calibration_dir = output / "loadgen-calibration"
+    command = [sys.executable, str(CALIBRATION), "--binary", "/opt/t02/bin/t02-openloop",
+               "--output-dir", str(calibration_dir)]
+    calibration = subprocess.run(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False, timeout=240)
+    (output / "calibration.log").write_text(calibration.stdout, encoding="utf-8")
+    if calibration.returncode != 0:
+        raise RuntimeError(f"loadgen_calibration_failed:{calibration.returncode}:{calibration.stdout[-1200:]}")
+    calibration_result = json.loads((calibration_dir / "calibration.json").read_text(encoding="utf-8"))
+    report = {
+        "schema_version": 1,
+        "status": "pass",
+        "measurement_class": "host_preflight_only_not_candidate_capacity",
+        "postgres": {"rust": rust, "go": go, "distinct_clusters": True, "equivalent_build_and_settings": True},
+        "load_generator": calibration_result,
+        "candidate_benchmark_dispatched": False,
+        "preregistration_frozen": False,
+        "capacity_decision_authorized": False,
+    }
+    report_path = output / "host-probe.json"
+    report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as error:  # noqa: BLE001
+        print(f"T02 host probe failed: {type(error).__name__}: {error}", file=sys.stderr)
+        raise SystemExit(1)
