@@ -125,6 +125,11 @@ jobs:
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' agent-native-t02:ci)" = "linux/amd64"
           test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' agent-native-t02:ci)" = "$SOURCE_SHA"
 
+      - name: Set up Go for deterministic generator tests
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23.12"
+
       - name: Test Go open-loop generator and embedded runner
         run: |
           set -euo pipefail
