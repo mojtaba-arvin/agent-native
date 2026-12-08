@@ -47,6 +47,7 @@ type result struct {
 	RequestClass string `json:"request_class"`
 	DenialVariant string `json:"denial_variant,omitempty"`
 	TraceID string `json:"trace_id,omitempty"`
+	ConnectionHeader string `json:"connection_header,omitempty"`
 	PlannedAt string `json:"planned_at"`
 	StartedAt string `json:"started_at,omitempty"`
 	FinishedAt string `json:"finished_at,omitempty"`
@@ -157,7 +158,7 @@ func runOne(client *http.Client, base string, item scheduledRequest, fixtures []
 	}
 	data,readErr:=io.ReadAll(resp.Body); _=resp.Body.Close()
 	row.LatencyMS=float64(time.Since(start).Microseconds())/1000; row.HTTPStatus=resp.StatusCode
-	row.RequestID=resp.Header.Get("X-Request-ID"); row.TraceIDEchoed=resp.Header.Get("X-Trace-ID")==req.Header.Get("X-Trace-ID")
+	row.RequestID=resp.Header.Get("X-Request-ID"); row.ConnectionHeader=resp.Header.Get("Connection"); row.TraceIDEchoed=resp.Header.Get("X-Trace-ID")==req.Header.Get("X-Trace-ID")
 	var payload map[string]any; _=json.Unmarshal(data,&payload)
 	if value,ok:=payload["request_id"].(string); ok { row.ResponseRequestID=value }
 	if value,ok:=payload["error"].(map[string]any); ok { if code,ok:=value["code"].(string); ok { row.ResponseErrorCode=code } }
