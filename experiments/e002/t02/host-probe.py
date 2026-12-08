@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -119,6 +120,10 @@ def main() -> int:
     loadgen_cgroup = cgroup_evidence(args.expected_cpu_max, args.expected_memory_max)
     source_marker = json.loads((ROOT / "source.json").read_text(encoding="utf-8"))
     image_ref = os.environ.get("T02_IMAGE_REF")
+    fingerprint_path = Path("/evidence/host-fingerprint.txt")
+    if not fingerprint_path.is_file():
+        raise RuntimeError("host_fingerprint_file_missing")
+    host_fingerprint_sha256 = hashlib.sha256(fingerprint_path.read_bytes()).hexdigest()
     if not image_ref:
         raise RuntimeError("T02_IMAGE_REF_environment_variable_required")
     report = {
@@ -127,6 +132,7 @@ def main() -> int:
         "source_sha": source_marker.get("source_sha"),
         "accepted_integration_sha": source_marker.get("accepted_integration_sha"),
         "candidate_source_shas": {"rust": source_marker.get("accepted_rust_sha"), "go": source_marker.get("accepted_go_sha")},
+        "host_fingerprint_sha256": host_fingerprint_sha256,
         "status": "pass",
         "measurement_class": "host_preflight_only_not_candidate_capacity",
         "postgres": {"rust": rust, "go": go, "distinct_clusters": True, "equivalent_build_and_settings": True},
