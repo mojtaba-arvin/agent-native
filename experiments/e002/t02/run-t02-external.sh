@@ -119,7 +119,7 @@ PY
   curl --fail --silent --show-error --retry 3 --retry-delay 2 \
     -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
     "$IMAGE_LOCK_URL" -o "$IMAGE_LOCK_META" || fail "could not download immutable T02 image lock"
-  python3 - "$IMAGE_LOCK_META" "$IMAGE_REF" "$SOURCE_SHA" <<'PY'
+  python3 - "$IMAGE_LOCK_META" "$IMAGE_REF" "$SOURCE_SHA" <<'PY' || fail "immutable image lock does not match the requested image digest or source"
 import json,re,sys
 lock=json.load(open(sys.argv[1],encoding="utf-8"))
 assert lock.get("image_ref")==sys.argv[2] and lock.get("source_sha")==sys.argv[3]
@@ -129,7 +129,6 @@ assert all(re.fullmatch(r".+@sha256:[0-9a-f]{64}",value) for value in lock["base
 assert re.fullmatch(r"[0-9a-f]{64}",lock.get("sbom_sha256",""))
 assert lock.get("provenance")=="GitHub artifact attestation"
 PY
-  || fail "immutable image lock does not match the requested image digest or source"
   RELEASE_UPLOAD_URL="$(python3 - "$RELEASE_META" <<'PY'
 import json,sys
 print(json.load(open(sys.argv[1],encoding="utf-8"))["upload_url"].split("{",1)[0])
