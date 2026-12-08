@@ -84,6 +84,8 @@ type summary struct {
 	StartedAt string `json:"started_at"`
 	FinishedAt string `json:"finished_at"`
 	DurationSeconds float64 `json:"duration_seconds"`
+	LateThresholdMS float64 `json:"late_threshold_ms"`
+	MaxLatenessMS float64 `json:"max_lateness_ms"`
 	Counters counters `json:"counters"`
 	TraceFile string `json:"trace_file"`
 	TraceSHA256 string `json:"trace_sha256"`
@@ -143,8 +145,8 @@ func deterministicTrace(seed string, n int) string {
 	b:=append([]byte(nil),h[:16]...); b[6]=(b[6]&0x0f)|0x50; b[8]=(b[8]&0x3f)|0x80
 	x:=hex.EncodeToString(b); return x[:8]+"-"+x[8:12]+"-"+x[12:16]+"-"+x[16:20]+"-"+x[20:]
 }
-func runOne(client *http.Client, base string, item scheduledRequest, fixtures []string, planned time.Time, ids map[string]identity, out chan<- result, c *counters, issued time.Time, seed string) {
-	now:=time.Now(); late:=now.Sub(planned); if late<0 { late=0 }; if late>0 { atomic.AddInt64(&c.Late,1) }
+func runOne(client *http.Client, base string, item scheduledRequest, fixtures []string, planned time.Time, ids map[string]identity, out chan<- result, c *counters, issued time.Time, seed string, lateThreshold time.Duration) {
+	now:=time.Now(); late:=now.Sub(planned); if late<0 { late=0 }; if late>lateThreshold { atomic.AddInt64(&c.Late,1) }
 	row:=result{Sequence:item.Sequence,RequestClass:item.RequestClass,DenialVariant:item.DenialVariant,TraceID:deterministicTrace(seed,item.Sequence),PlannedAt:planned.UTC().Format(time.RFC3339Nano),StartedAt:now.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:"failed"}
 	req,want,err:=makeRequest(base,item,fixtures,ids,issued,seed)
 	row.ExpectedStatus=want
@@ -199,15 +201,15 @@ func main() {
 	client:=&http.Client{Transport:transport,Timeout:*timeout}
 	defer transport.CloseIdleConnections()
 	var c counters; rows:=make(chan result,len(sf.Schedule)); slots:=make(chan struct{},*concurrency)
-	started:=time.Now(); interval:=time.Second/time.Duration(*rps)
+	started:=time.Now(); interval:=time.Second/time.Duration(*rps); lateThreshold:=interval
 	for i,item:=range sf.Schedule {
 		planned:=started.Add(time.Duration(i)*interval)
 		delay:=time.Until(planned); if delay>0 { time.Sleep(delay) }
 		atomic.AddInt64(&c.Offered,1)
 		late:=time.Since(planned)
 		if late>*maxLate { atomic.AddInt64(&c.Late,1); atomic.AddInt64(&c.Dropped,1); rows<-result{Sequence:item.Sequence,RequestClass:item.RequestClass,DenialVariant:item.DenialVariant,TraceID:deterministicTrace(sf.Seed,item.Sequence),PlannedAt:planned.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:"dropped_late"}; continue }
-		select { case slots<-struct{}{}: atomic.AddInt64(&c.Admitted,1); go func(it scheduledRequest, at time.Time){ defer func(){<-slots}(); runOne(client,*baseURL,it,fixtures,at,ids,rows,&c,issued,sf.Seed) }(item,planned)
-		default: atomic.AddInt64(&c.Dropped,1); rows<-result{Sequence:item.Sequence,RequestClass:item.RequestClass,PlannedAt:planned.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:"dropped_concurrency"} }
+		select { case slots<-struct{}{}: atomic.AddInt64(&c.Admitted,1); go func(it scheduledRequest, at time.Time){ defer func(){<-slots}(); runOne(client,*baseURL,it,fixtures,at,ids,rows,&c,issued,sf.Seed,lateThreshold) }(item,planned)
+		default: if late>lateThreshold { atomic.AddInt64(&c.Late,1) }; atomic.AddInt64(&c.Dropped,1); rows<-result{Sequence:item.Sequence,RequestClass:item.RequestClass,PlannedAt:planned.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:"dropped_concurrency"} }
 	}
 	for len(slots)>0 { time.Sleep(time.Millisecond) }
 	finished:=time.Now(); close(rows)
@@ -216,7 +218,7 @@ func main() {
 	sort.Slice(all,func(i,j int)bool{return all[i].Sequence<all[j].Sequence})
 	for _,row:=range all { b,_:=json.Marshal(row); _,_=w.Write(append(b,'\n')) }; if err=w.Flush(); err!=nil {fatal(err)}; if err=f.Close(); err!=nil {fatal(err)}
 	trace,err:=os.ReadFile(tracePath); if err!=nil {fatal(err)}; digest:=sha256.Sum256(trace)
-	s:=summary{SchemaVersion:1,Mode:"open_loop_fixed_arrival_no_coordinated_omission",TargetRPS:*rps,Concurrency:*concurrency,Seed:sf.Seed,StartedAt:started.UTC().Format(time.RFC3339Nano),FinishedAt:finished.UTC().Format(time.RFC3339Nano),DurationSeconds:finished.Sub(started).Seconds(),Counters:c,TraceFile:"raw_trace.jsonl",TraceSHA256:hex.EncodeToString(digest[:])}
+	s:=summary{SchemaVersion:1,Mode:"open_loop_fixed_arrival_no_coordinated_omission",TargetRPS:*rps,Concurrency:*concurrency,Seed:sf.Seed,StartedAt:started.UTC().Format(time.RFC3339Nano),FinishedAt:finished.UTC().Format(time.RFC3339Nano),DurationSeconds:finished.Sub(started).Seconds(),LateThresholdMS:float64(lateThreshold.Microseconds())/1000,MaxLatenessMS:float64((*maxLate).Microseconds())/1000,Counters:c,TraceFile:"raw_trace.jsonl",TraceSHA256:hex.EncodeToString(digest[:])}
 	b,_:=json.MarshalIndent(s,"","  "); if err=os.WriteFile(filepath.Join(*output,"summary.json"),append(b,'\n'),0644); err!=nil {fatal(err)}
 	fmt.Println(string(b))
 	if c.Dropped>0 || c.TimedOut>0 || c.Rejected>0 || c.Completed!=c.Offered { os.Exit(1) }
