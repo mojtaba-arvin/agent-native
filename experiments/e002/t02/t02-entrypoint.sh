@@ -10,8 +10,9 @@ case "$mode" in
   openloop) exec /opt/t02/bin/t02-openloop "$@" ;;
   calibrate) exec python3 /opt/t02/experiments/e002/t02/calibrate-loadgen.py "$@" ;;
   host-probe) exec python3 /opt/t02/experiments/e002/t02/host-probe.py "$@" ;;
+  prepare-preregistration) exec python3 /opt/t02/experiments/e002/t02/prepare-preregistration.py "$@" ;;
   help)
-    echo "Usage: image {candidate-rust|candidate-go|runner|openloop} [arguments]"
+    echo "Usage: image {candidate-rust|candidate-go|runner|openloop|prepare-preregistration} [arguments]"
     exit 0
     ;;
   *) echo "unknown T02 image mode: $mode" >&2; exit 2 ;;
