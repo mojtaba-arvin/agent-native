@@ -162,6 +162,9 @@ def main() -> int:
     parser.add_argument("--binary", type=Path, required=True, help="already-built Go open-loop generator")
     parser.add_argument("--source-sha", required=True, help="full image source SHA")
     parser.add_argument("--accepted-integration-sha", default="1c6d3734eebed800ce95b023a512923ba6281e2e")
+    parser.add_argument("--preregistration", type=Path)
+    parser.add_argument("--image-ref")
+    parser.add_argument("--ci-smoke", action="store_true", help="functional CI only; cannot emit controlled-host evidence")
     parser.add_argument("--base-url", default="http://127.0.0.1:8080")
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--schema", required=True)
@@ -184,6 +187,23 @@ def main() -> int:
         raise RuntimeError("image_source_sha_mismatch")
     if source_marker.get("accepted_integration_sha") != args.accepted_integration_sha:
         raise RuntimeError("accepted_integration_sha_mismatch")
+    preregistration = None
+    if args.ci_smoke:
+        if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("GITHUB_WORKFLOW") != "T02 self-contained image acceptance":
+            raise RuntimeError("ci_smoke_mode_is_only_available_inside_the_t02_image_workflow")
+    else:
+        if args.preregistration is None or args.image_ref is None:
+            raise RuntimeError("verified_frozen_preregistration_and_immutable_image_ref_required")
+        if not re.fullmatch(r"ghcr\\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}", args.image_ref):
+            raise RuntimeError("immutable_ghcr_image_digest_required")
+        preregistration = json.loads(args.preregistration.read_text(encoding="utf-8"))
+        if preregistration.get("status") != "frozen" or not preregistration.get("frozen_at"):
+            raise RuntimeError("preregistration_not_frozen")
+        for field, actual in (("source_sha", args.source_sha), ("accepted_integration_sha", args.accepted_integration_sha), ("image_ref", args.image_ref), ("candidate", args.candidate), ("seed", args.seed)):
+            if preregistration.get(field) != actual:
+                raise RuntimeError(f"preregistration_{field}_mismatch")
+        if preregistration.get("request_count") != 5000 or preregistration.get("warmup_requests") != 250 or preregistration.get("target_rps") != 100 or preregistration.get("concurrency") != 32:
+            raise RuntimeError("preregistration_workload_envelope_mismatch")
     dsn = os.environ["AGENT_NATIVE_E002_POSTGRES_DSN"]
     output = args.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -191,6 +211,10 @@ def main() -> int:
     database = pg_fingerprint(dsn)
     if database["fsync"] != "on" or database["synchronous_commit"] != "on":
         raise RuntimeError("postgres_durability_profile_mismatch")
+    if preregistration is not None:
+        expected_database = (preregistration.get("postgres_by_candidate") or {}).get(args.candidate)
+        if expected_database != database:
+            raise RuntimeError("preregistration_postgres_fingerprint_mismatch")
     spec = load_spec()
     warm_dir = output / "warmup"
     warm_dir.mkdir()
@@ -199,6 +223,13 @@ def main() -> int:
     measured_dir = output / "measured"
     measured_dir.mkdir()
     schedule_path, fixtures_path, item_ids, _ = write_inputs(measured_dir, args.seed, args.requests, args.schema)
+    if preregistration is not None:
+        if preregistration.get("workload_spec_sha256") != sha256_file(E002 / "v01-rust-go-control-plane.json"):
+            raise RuntimeError("preregistration_workload_spec_hash_mismatch")
+        if preregistration.get("schedule_sha256") != sha256_file(schedule_path):
+            raise RuntimeError("preregistration_schedule_hash_mismatch")
+        if preregistration.get("fixture_sha256") != sha256_file(fixtures_path):
+            raise RuntimeError("preregistration_fixture_hash_mismatch")
     measured_summary = run_generator(args.binary.resolve(), schedule_path, fixtures_path, args.base_url, measured_dir / "load", args.rate, args.concurrency)
     for label, summary, count in (("warmup", warm_summary, args.warmup), ("measured", measured_summary, args.requests)):
         counters = summary.get("counters", {})
@@ -210,7 +241,7 @@ def main() -> int:
     failures, mix = verify_trace(trace_path, dsn, args.schema, item_ids, args.requests)
     manifest = {
         "schema_version": 1, "suite": "T02", "candidate": args.candidate,
-        "measurement_class": "t02_authenticated_open_loop_candidate_run",
+        "measurement_class": "ci-functional-smoke" if args.ci_smoke else "t02_authenticated_open_loop_candidate_run",
         "controlled_host": False, "capacity_score": None, "capacity_evidence_authorized": False,
         "evidence_boundary": "Functional authenticated workload only; separate host cgroup and PostgreSQL acceptance evidence is required before capacity claims.",
         "source_sha": args.source_sha, "accepted_integration_sha": args.accepted_integration_sha,
