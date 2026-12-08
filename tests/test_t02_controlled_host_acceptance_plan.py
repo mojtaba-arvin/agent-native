@@ -49,10 +49,10 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
 
     def test_plan_keeps_unknown_external_facts_unclaimed(self):
         for expected in (
-            "not yet provisioned or verified",
-            "No paid cloud instance",
+            "not yet independently provisioned or verified",
+            "no paid cloud instance",
             "No T02 image digest",
-            "No cohort has been dispatched",
+            "T02 cohort dispatch",
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, self.text)
