@@ -150,6 +150,7 @@ def main() -> int:
         "accepted_integration_sha": source_marker.get("accepted_integration_sha"),
         "candidate_source_shas": {"rust": source_marker.get("accepted_rust_sha"), "go": source_marker.get("accepted_go_sha")},
         "host_fingerprint_sha256": host_fingerprint_sha256,
+        "token_hmac_key_sha256": os.environ.get("T02_TOKEN_HMAC_KEY_SHA256"),
         "status": "pass",
         "measurement_class": "host_preflight_only_not_candidate_capacity",
         "postgres": {"rust": rust, "go": go, "distinct_clusters": True, "equivalent_build_and_settings": True},
