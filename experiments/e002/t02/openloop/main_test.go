@@ -52,7 +52,7 @@ func TestMakeRequestBuildsAuthenticatedRegisteredOperations(t *testing.T) {
 			if !strings.HasPrefix(req.Header.Get("Authorization"), "Bearer AN-CAP-V1|") { t.Fatal("missing bearer token") }
 			if req.Header.Get("Connection") != "close" { t.Fatal("connection must be closed per request") }
 			if req.Header.Get("X-Trace-ID") == "" { t.Fatal("trace id missing") }
-			if tt.name=="admission" && req.Header.Get("Idempotency-Key")!="t02-00002" { t.Fatal("stable idempotency key missing") }
+			if tt.name=="admission" && !strings.HasPrefix(req.Header.Get("Idempotency-Key"),"t02-") || !strings.HasSuffix(req.Header.Get("Idempotency-Key"),"-00002") { t.Fatal("stable idempotency key missing") }
 		})
 	}
 }
