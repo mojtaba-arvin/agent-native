@@ -6,6 +6,7 @@ umask 077
 IMAGE_REF="${1:-}"
 IMAGE_NAME="ghcr.io/mojtaba-arvin/agent-native-t02"
 KEY_HEX="000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+TOKEN_KEY_SHA256="$(printf '%s' "$KEY_HEX" | sha256sum | awk '{print $1}')"
 EVIDENCE_DIR="${T02_EVIDENCE_DIR:-$PWD/t02-evidence-$(date -u +%Y%m%dT%H%M%SZ)}"
 LOGIN_DONE=0
 ACTIVE_CONTAINER=""
@@ -81,7 +82,7 @@ HOST_PROBE_JSON="$T02_HOST_PROBE_DIR/host-probe/host-probe.json"
 HOST_PROBE_SHA256="$(sha256sum "$HOST_PROBE_JSON" | awk '{print $1}')"
 HOST_FINGERPRINT_SHA256="$(sha256sum "$T02_HOST_PROBE_DIR/host-fingerprint.txt" | awk '{print $1}')"
 PREREG_SHA256="$(sha256sum "$T02_PREREGISTRATION" | awk '{print $1}')"
-python3 - "$T02_PREREGISTRATION" "$HOST_PROBE_JSON" "$IMAGE_REF" "$SOURCE_SHA" "$HOST_PROBE_SHA256" "$HOST_FINGERPRINT_SHA256" > "$EVIDENCE_DIR/pairs.tsv" <<'PY'
+python3 - "$T02_PREREGISTRATION" "$HOST_PROBE_JSON" "$IMAGE_REF" "$SOURCE_SHA" "$HOST_PROBE_SHA256" "$HOST_FINGERPRINT_SHA256" "$TOKEN_KEY_SHA256" > "$EVIDENCE_DIR/pairs.tsv" <<'PY'
 import json, re, sys
 p=json.load(open(sys.argv[1], encoding="utf-8"))
 h=json.load(open(sys.argv[2], encoding="utf-8"))
@@ -91,6 +92,7 @@ assert p.get("source_sha") == sys.argv[4] and h.get("source_sha") == sys.argv[4]
 assert p.get("accepted_integration_sha") == "1c6d3734eebed800ce95b023a512923ba6281e2e"
 assert p.get("host_probe_sha256") == sys.argv[5]
 assert p.get("host_fingerprint_sha256") == sys.argv[6] == h.get("host_fingerprint_sha256")
+assert p.get("token_hmac_key_sha256") == sys.argv[7] == h.get("token_hmac_key_sha256")
 expected={"rust":"d84302138b1ac4fce2d971d2ea8a673d2432605e","go":"1a9a41af5e55ba960329ed9cd5635024bf1f23b7"}
 assert p.get("candidate_source_shas") == h.get("candidate_source_shas") == expected
 assert h.get("status") == "pass" and h.get("candidate_benchmark_dispatched") is False
@@ -279,6 +281,7 @@ manifest["controlled_host"]=(os.environ.get("T02_TEST_MODE") != "1")
 manifest["capacity_evidence_authorized"]=False
 manifest["host_probe_sha256"]=sys.argv[3]
 manifest["host_fingerprint_sha256"]=sys.argv[4]
+manifest["token_hmac_key_sha256"]=os.environ.get("TOKEN_KEY_SHA256", "")
 manifest["preregistration_sha256"]=sys.argv[5]
 manifest["image_ref"]=sys.argv[6]
 encoded=json.dumps(manifest,indent=2,sort_keys=True).encode()+b"\n"
