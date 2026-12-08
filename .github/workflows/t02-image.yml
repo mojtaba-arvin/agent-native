@@ -121,7 +121,7 @@ jobs:
             docker run --detach --name "$name" --network host --cpus=1 --memory=1g --memory-swap=1g \
               --tmpfs /var/lib/postgresql/data:rw,size=2g \
               --env POSTGRES_PASSWORD=postgres --env POSTGRES_USER=postgres --env POSTGRES_DB=agent_native \
-              --env POSTGRES_INITDB_ARGS=--data-checksums --env PGDATA=/var/lib/postgresql/data/pgdata \
+              --env POSTGRES_INITDB_ARGS=--data-checksums --env PGDATA=/var/lib/postgresql/data/pgdata --env "PGPORT=$port" \
               --entrypoint /opt/t02/bin/t02-entrypoint agent-native-t02:ci postgres \
               -c "port=$port" -c listen_addresses=127.0.0.1 -c fsync=on -c synchronous_commit=on \
               -c wal_level=replica -c max_connections=100 -c shared_buffers=512MB -c work_mem=4MB \
