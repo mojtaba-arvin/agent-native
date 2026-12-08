@@ -77,6 +77,49 @@ def pg_fingerprint(dsn: str) -> dict[str, Any]:
     return {"system_identifier": identity["system_identifier"], **instance, "settings": settings}
 
 
+def pg_metrics(dsn: str) -> dict[str, Any]:
+    with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT xact_commit, xact_rollback, blks_read, blks_hit, tup_returned, tup_fetched, "
+                "tup_inserted, tup_updated, tup_deleted, conflicts, temp_files, temp_bytes, deadlocks, "
+                "blk_read_time, blk_write_time FROM pg_stat_database WHERE datname=current_database()"
+            )
+            database = {key: int(value or 0) for key, value in cursor.fetchone().items()}
+            cursor.execute("SELECT wal_records, wal_fpi, wal_bytes, wal_buffers_full FROM pg_stat_wal")
+            wal = {key: int(value or 0) for key, value in cursor.fetchone().items()}
+            cursor.execute(
+                "SELECT COALESCE(SUM(reads),0) AS reads, COALESCE(SUM(writes),0) AS writes, "
+                "COALESCE(SUM(writebacks),0) AS writebacks, COALESCE(SUM(extends),0) AS extends, "
+                "COALESCE(SUM(hits),0) AS hits, COALESCE(SUM(evictions),0) AS evictions, "
+                "COALESCE(SUM(reuses),0) AS reuses, COALESCE(SUM(fsyncs),0) AS fsyncs, "
+                "COALESCE(SUM(read_time),0) AS read_time_ms, COALESCE(SUM(write_time),0) AS write_time_ms, "
+                "COALESCE(SUM(fsync_time),0) AS fsync_time_ms FROM pg_stat_io"
+            )
+            io = {key: float(value or 0) if key.endswith("_ms") else int(value or 0) for key, value in cursor.fetchone().items()}
+            cursor.execute(
+                "SELECT count(*) FILTER (WHERE state='active') AS active, "
+                "count(*) FILTER (WHERE state='idle') AS idle, "
+                "count(*) FILTER (WHERE state='idle in transaction') AS idle_in_transaction, "
+                "count(*) AS total FROM pg_stat_activity WHERE datname=current_database()"
+            )
+            connections = {key: int(value or 0) for key, value in cursor.fetchone().items()}
+    return {"database_counters": database, "wal_counters": wal, "io_counters": io, "connections": connections}
+
+
+def pg_metrics_delta(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
+    result = {}
+    for group in ("database_counters", "wal_counters", "io_counters"):
+        result[group] = {}
+        for key, value in after[group].items():
+            delta = value - before[group][key]
+            if delta < 0:
+                raise RuntimeError(f"postgres_stats_reset_during_run:{group}:{key}")
+            result[group][key] = delta
+    result["connections_after"] = after["connections"]
+    return result
+
+
 def cgroup_snapshot() -> dict[str, Any]:
     root = Path("/sys/fs/cgroup")
     if not (root / "cgroup.controllers").is_file():
@@ -320,6 +363,7 @@ def main() -> int:
     if args.phase in ("full", "warmup"):
         warm_dir = output / "warmup" if args.phase == "full" else output
         warm_dir.mkdir()
+        warm_pg_metrics_before = pg_metrics(dsn)
         warm_schedule, warm_fixtures, item_ids, _ = write_inputs(warm_dir, args.seed + ":warmup", args.warmup, args.schema)
         warm_summary = run_generator(args.binary.resolve(), warm_schedule, warm_fixtures, args.base_url, warm_dir / "load", args.rate, args.concurrency)
         warm_counters = warm_summary.get("counters", {})
@@ -327,6 +371,8 @@ def main() -> int:
             raise RuntimeError(f"warmup_request_accounting_mismatch:{warm_counters}")
         if warm_counters.get("dropped") or warm_counters.get("timed_out") or warm_counters.get("rejected"):
             raise RuntimeError(f"warmup_nonzero_drop_timeout_or_rejection:{warm_counters}")
+        warm_pg_metrics_after = pg_metrics(dsn)
+        warm_pg_metrics_delta = pg_metrics_delta(warm_pg_metrics_before, warm_pg_metrics_after)
         warmup_generator_cgroup = cgroup_snapshot()
         verify_generator_envelope(warm_summary, warmup_generator_cgroup, preregistration)
         if args.phase == "warmup":
@@ -336,6 +382,8 @@ def main() -> int:
                 "database": database, "warmup_requests": args.warmup,
                 "target_rps": args.rate, "concurrency": args.concurrency,
                 "summary": warm_summary, "generator_cgroup": warmup_generator_cgroup,
+                "postgres_metrics_before": warm_pg_metrics_before, "postgres_metrics_after": warm_pg_metrics_after,
+                "postgres_metrics_delta": warm_pg_metrics_delta,
                 "schedule_sha256": sha256_file(warm_schedule),
                 "fixture_sha256": sha256_file(warm_fixtures),
             }
@@ -359,6 +407,9 @@ def main() -> int:
         if warmup_manifest.get("target_rps") != args.rate or warmup_manifest.get("concurrency") != args.concurrency:
             raise RuntimeError("warmup_manifest_workload_mismatch")
         warm_summary = warmup_manifest.get("summary")
+        warm_pg_metrics_before = warmup_manifest.get("postgres_metrics_before")
+        warm_pg_metrics_after = warmup_manifest.get("postgres_metrics_after")
+        warm_pg_metrics_delta = warmup_manifest.get("postgres_metrics_delta")
         warm_counters = (warm_summary or {}).get("counters", {})
         if warm_counters.get("offered") != args.warmup or warm_counters.get("admitted") != args.warmup or warm_counters.get("completed") != args.warmup:
             raise RuntimeError("warmup_manifest_request_accounting_mismatch")
@@ -379,7 +430,10 @@ def main() -> int:
             raise RuntimeError("preregistration_schedule_hash_mismatch")
         if pair.get("fixture_sha256") != sha256_file(fixtures_path):
             raise RuntimeError("preregistration_fixture_hash_mismatch")
+    postgres_metrics_before = pg_metrics(dsn)
     measured_summary = run_generator(args.binary.resolve(), schedule_path, fixtures_path, args.base_url, measured_dir / "load", args.rate, args.concurrency)
+    postgres_metrics_after = pg_metrics(dsn)
+    postgres_metrics_change = pg_metrics_delta(postgres_metrics_before, postgres_metrics_after)
     measured_generator_cgroup = cgroup_snapshot()
     verify_generator_envelope(measured_summary, measured_generator_cgroup, preregistration)
     if args.phase in ("full", "measured"):
@@ -409,6 +463,8 @@ def main() -> int:
         "host_fingerprint_sha256": host_probe.get("host_fingerprint_sha256") if host_probe is not None else None,
         "warmup_generator_cgroup": warmup_generator_cgroup, "measured_generator_cgroup": measured_generator_cgroup,
         "postgres": database, "database_schema": args.schema,
+        "postgres_metrics_before": postgres_metrics_before, "postgres_metrics_after": postgres_metrics_after,
+        "postgres_metrics_delta": postgres_metrics_change, "warmup_postgres_metrics_delta": warm_pg_metrics_delta,
         "workload_mix": mix, "warmup_summary": warm_summary,
         "measured_summary": measured_summary, "latency_ms": latency_ms, "raw_trace": str(trace_path.relative_to(output)),
         "raw_trace_sha256": sha256_file(trace_path), "failures": failures[:100],
