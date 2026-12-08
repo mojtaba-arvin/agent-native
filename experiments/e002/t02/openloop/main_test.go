@@ -102,3 +102,27 @@ func TestRunOneRecordsTimeoutAndArrivalLateness(t *testing.T) {
 		t.Fatalf("late accounting mismatch: count=%d lateness_ms=%f", counts.Late, row.ArrivalLatenessMS)
 	}
 }
+
+func TestRunOneRecordsConnectionClosePolicy(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Request-ID", "00000000-0000-4000-8000-000000000001")
+		w.Header().Set("X-Trace-ID", r.Header.Get("X-Trace-ID"))
+		_, _ = w.Write([]byte(`{"data":{"item_id":"00000000-0000-0000-0000-000000000001"},"request_id":"00000000-0000-4000-8000-000000000001"}`))
+	}))
+	defer server.Close()
+	transport := &http.Transport{DisableKeepAlives: true}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, Timeout: time.Second}
+	now := time.Now()
+	out := make(chan result, 1)
+	var counts counters
+	runOne(client, server.URL, scheduledRequest{Sequence: 0, RequestClass: "authorized_read"}, []string{"00000000-0000-0000-0000-000000000001"}, now, identities(now), out, &counts, now, "close-policy-test", 10*time.Millisecond)
+	row := <-out
+	if row.Outcome != "completed" {
+		t.Fatalf("request outcome = %q, error=%q", row.Outcome, row.Error)
+	}
+	if !row.RequestCloseRequested || !row.ConnectionReuseDisabled {
+		t.Fatalf("connection close policy not recorded: request_close=%t reuse_disabled=%t", row.RequestCloseRequested, row.ConnectionReuseDisabled)
+	}
+}
