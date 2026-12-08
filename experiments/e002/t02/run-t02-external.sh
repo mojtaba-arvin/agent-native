@@ -94,7 +94,7 @@ if [[ "$T02_TEST_MODE" != "1" ]]; then
   fi
   [[ -n "$GH_TOKEN" ]] || fail "GitHub release upload token is required before benchmark dispatch"
   RELEASE_META="$(mktemp)"
-  curl --fail --silent --show-error --retry 3 --retry-all-errors \
+  curl --fail --silent --show-error --retry 3 \
     -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
     "https://api.github.com/repos/mojtaba-arvin/agent-native/releases/tags/t02-image-$SOURCE_SHA" \
     -o "$RELEASE_META" || fail "versioned T02 image release is unavailable; refusing benchmark dispatch"
@@ -414,7 +414,7 @@ if [[ "$T02_TEST_MODE" != "1" ]]; then
   tar -czf "$ARCHIVE_PATH" -C "$(dirname "$EVIDENCE_DIR")" "$(basename "$EVIDENCE_DIR")"
   ARCHIVE_SHA256="$(sha256sum "$ARCHIVE_PATH" | awk '{print $1}')"
   UPLOAD_RESPONSE="$(mktemp)"
-  curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 \
+  curl --fail --silent --show-error --retry 5 --retry-delay 2 \
     -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
     -H "Content-Type: application/gzip" --data-binary "@$ARCHIVE_PATH" \
     "$RELEASE_UPLOAD_URL?name=$ASSET_NAME" -o "$UPLOAD_RESPONSE" \
