@@ -227,8 +227,8 @@ def verify_trace(trace_path: Path, dsn: str, schema: str, fixtures: list[str], e
         expected_status = 403 if kind == "expected_denial" else 202 if kind == "durable_job_admission" else 200
         if trace.get("http_status") != expected_status:
             violations.append(f"status_mismatch:{trace.get('http_status')}:{expected_status}")
-        if trace.get("connection_header", "").lower() != "close":
-            violations.append("response_connection_must_be_close")
+        if trace.get("request_close_requested") is not True or trace.get("connection_reuse_disabled") is not True:
+            violations.append("client_connection_close_policy_not_enforced")
         if trace.get("outcome") != "completed":
             violations.append(f"request_not_completed:{trace.get('outcome')}")
         if kind == "authorized_read" and trace.get("resource_id") != fixtures[sequence % len(fixtures)]:
@@ -244,7 +244,7 @@ def verify_trace(trace_path: Path, dsn: str, schema: str, fixtures: list[str], e
             expected_authz = "deny" if kind == "expected_denial" else "allow"
             if record.get("authz_decision") != expected_authz:
                 violations.append("audit_authz_decision_mismatch")
-            expected_validation = "pass" if kind in ("validate_plan", "durable_job_admission") else "skipped"
+            expected_validation = "skipped" if kind == "expected_denial" else "pass"
             if record.get("validation_result") != expected_validation:
                 violations.append("audit_validation_result_mismatch")
         if violations:
