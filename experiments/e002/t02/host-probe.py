@@ -117,8 +117,16 @@ def main() -> int:
         raise RuntimeError(f"loadgen_calibration_failed:{calibration.returncode}:{calibration.stdout[-1200:]}")
     calibration_result = json.loads((calibration_dir / "calibration.json").read_text(encoding="utf-8"))
     loadgen_cgroup = cgroup_evidence(args.expected_cpu_max, args.expected_memory_max)
+    source_marker = json.loads((ROOT / "source.json").read_text(encoding="utf-8"))
+    image_ref = os.environ.get("T02_IMAGE_REF")
+    if not image_ref:
+        raise RuntimeError("T02_IMAGE_REF_environment_variable_required")
     report = {
         "schema_version": 1,
+        "image_ref": image_ref,
+        "source_sha": source_marker.get("source_sha"),
+        "accepted_integration_sha": source_marker.get("accepted_integration_sha"),
+        "candidate_source_shas": {"rust": source_marker.get("accepted_rust_sha"), "go": source_marker.get("accepted_go_sha")},
         "status": "pass",
         "measurement_class": "host_preflight_only_not_candidate_capacity",
         "postgres": {"rust": rust, "go": go, "distinct_clusters": True, "equivalent_build_and_settings": True},
