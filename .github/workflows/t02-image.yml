@@ -137,10 +137,19 @@ jobs:
           docker run --rm --entrypoint python3 agent-native-t02:ci -m py_compile \
             /opt/t02/experiments/e002/t02/runner.py \
             /opt/t02/experiments/e002/t02/gate5_go.py \
-            /opt/t02/experiments/e002/t02/gate5_rust.py
+            /opt/t02/experiments/e002/t02/gate5_rust.py \
+            /opt/t02/experiments/e002/t02/calibrate-loadgen.py
           docker run --rm --entrypoint bash agent-native-t02:ci -n /opt/t02/bin/t02-entrypoint
           bash -n experiments/e002/t02/run-t02-external.sh
           GO111MODULE=off go test ./experiments/e002/t02/openloop -count=1 -v
+
+      - name: Calibrate the Go generator at twice the registered arrival rate
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/t02-calibration"
+          docker run --rm -v "$RUNNER_TEMP/t02-calibration:/evidence" agent-native-t02:ci \\
+            calibrate --output-dir /evidence/run
 
       - name: Run exact image against Rust candidate in isolated service cgroup
         shell: bash
@@ -203,6 +212,7 @@ jobs:
           name: t02-image-ci-${{ env.SOURCE_SHA }}
           path: |
             ${{ runner.temp }}/t02-base-images.json
+            ${{ runner.temp }}/t02-calibration
             ${{ runner.temp }}/t02-rust
             ${{ runner.temp }}/t02-go
           if-no-files-found: warn
