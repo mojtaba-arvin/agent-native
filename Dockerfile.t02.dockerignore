@@ -28,3 +28,6 @@ tests
 docs
 research
 project-control
+experiments/*
+!experiments/e002
+!experiments/e002/**
