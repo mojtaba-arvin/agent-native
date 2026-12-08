@@ -18,6 +18,8 @@
 | Go candidate source SHA | `<exact accepted SHA>` |
 | T02 runner image (Rust + Go binaries) immutable digest | `ghcr.io/mojtaba-arvin/agent-native-t02@sha256:<digest>` |
 | Image lock / SBOM / provenance digests | `<immutable release assets>` |
+| Host preflight JSON SHA-256 | `<host-probe.json sha256>` |
+| Host fingerprint SHA-256 | `<host-fingerprint.txt sha256>` |
 | Fixture corpus SHA-256 | `<digest>` |
 | Request schedule SHA-256 | `<digest>` |
 | Storage configuration SHA-256 | `<digest>` |
@@ -81,12 +83,14 @@ Any difference that can affect latency, durability, CPU, memory, or I/O invalida
 | Scheduler drop threshold | `250 ms` |
 | Calibration envelope | `250 warm-up + 5,000 measured at 200 requests/second (2x target)` |
 | Calibration duration and repetitions | `one complete 5,000-request run; repeat only if preregistered` |
+| Calibration evidence | `loadgen cgroup cpu.stat, memory.peak, memory.events and latency percentiles` |
 | Achieved offered/admitted/completed rates | `<raw measurements>` |
 | Dropped, late, queued, and timed-out arrivals | `<raw counts>` |
 | Late definition | `arrival lateness > one inter-arrival interval (10 ms at 100 RPS)` |
 | Drop definition | `scheduler lateness > 250 ms or no available concurrency slot` |
 | Coordinated-omission controls | `<evidence>` |
 | Generator cgroup | `2 vCPU / 2 GiB; separate from candidate and PostgreSQL` |
+| Generator saturation | `CPU utilization < 80%; throttled periods < 10%; memory peak < 80% of limit; zero OOM` |
 | Generator CPU/memory saturation | `<cgroup cpu.stat, throttling, memory.peak and memory.events>` |
 | Calibration artifact SHA-256 | `<digest>` |
 
