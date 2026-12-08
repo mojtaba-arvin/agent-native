@@ -126,6 +126,17 @@ def run_generator(binary: Path, schedule: Path, fixtures: Path, base_url: str, o
     return json.loads((output / "summary.json").read_text(encoding="utf-8"))
 
 
+def latency_summary(trace_path: Path) -> dict[str, float]:
+    values = sorted(float(json.loads(line)["latency_ms"]) for line in trace_path.read_text(encoding="utf-8").splitlines())
+    if not values:
+        raise RuntimeError("empty_latency_trace")
+    def percentile(q: float) -> float:
+        index = max(0, min(len(values) - 1, int((len(values) * q) + 0.999999) - 1))
+        return values[index]
+    return {"p50": percentile(0.50), "p95": percentile(0.95), "p99": percentile(0.99),
+            "max": values[-1], "mean": sum(values) / len(values)}
+
+
 def verify_trace(trace_path: Path, dsn: str, schema: str, fixtures: list[str], expected_count: int) -> tuple[list[str], dict[str, int]]:
     failures: list[str] = []
     counts = {"authorized_read": 0, "validate_plan": 0, "durable_job_admission": 0, "expected_denial": 0}
@@ -340,6 +351,9 @@ def main() -> int:
             raise RuntimeError(f"measured_nonzero_drop_timeout_or_rejection:{counters}")
     trace_path = measured_dir / "load" / "raw_trace.jsonl"
     failures, mix = verify_trace(trace_path, dsn, args.schema, item_ids, args.requests)
+    latency_ms = latency_summary(trace_path)
+    if latency_ms["p99"] > 100:
+        failures.append(f"p99_latency_exceeded:{latency_ms['p99']}:100")
     manifest = {
         "schema_version": 1, "suite": "T02", "candidate": args.candidate,
         "measurement_class": "ci-functional-smoke" if args.ci_smoke else "t02_authenticated_open_loop_candidate_run",
@@ -355,7 +369,7 @@ def main() -> int:
         "warmup_generator_cgroup": warmup_generator_cgroup, "measured_generator_cgroup": measured_generator_cgroup,
         "postgres": database, "database_schema": args.schema,
         "workload_mix": mix, "warmup_summary": warm_summary,
-        "measured_summary": measured_summary, "raw_trace": str(trace_path.relative_to(output)),
+        "measured_summary": measured_summary, "latency_ms": latency_ms, "raw_trace": str(trace_path.relative_to(output)),
         "raw_trace_sha256": sha256_file(trace_path), "failures": failures[:100],
         "status": "pass" if not failures else "fail",
     }
