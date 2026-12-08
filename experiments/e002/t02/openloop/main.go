@@ -47,6 +47,8 @@ type result struct {
 	DenialVariant string `json:"denial_variant,omitempty"`
 	TraceID string `json:"trace_id,omitempty"`
 	ConnectionHeader string `json:"connection_header,omitempty"`
+	RequestCloseRequested bool `json:"request_close_requested"`
+	ConnectionReuseDisabled bool `json:"connection_reuse_disabled"`
 	PlannedAt string `json:"planned_at"`
 	StartedAt string `json:"started_at,omitempty"`
 	FinishedAt string `json:"finished_at,omitempty"`
@@ -145,6 +147,11 @@ func deterministicTrace(seed string, n int) string {
 	b:=append([]byte(nil),h[:16]...); b[6]=(b[6]&0x0f)|0x50; b[8]=(b[8]&0x3f)|0x80
 	x:=hex.EncodeToString(b); return x[:8]+"-"+x[8:12]+"-"+x[12:16]+"-"+x[16:20]+"-"+x[20:]
 }
+func connectionReuseDisabled(client *http.Client) bool {
+	transport, ok := client.Transport.(*http.Transport)
+	return ok && transport.DisableKeepAlives
+}
+
 func runOne(client *http.Client, base string, item scheduledRequest, fixtures []string, planned time.Time, ids map[string]identity, out chan<- result, c *counters, issued time.Time, seed string, lateThreshold time.Duration) {
 	now:=time.Now(); late:=now.Sub(planned); if late<0 { late=0 }; if late>lateThreshold { atomic.AddInt64(&c.Late,1) }
 	row:=result{Sequence:item.Sequence,RequestClass:item.RequestClass,DenialVariant:item.DenialVariant,TraceID:deterministicTrace(seed,item.Sequence),PlannedAt:planned.UTC().Format(time.RFC3339Nano),StartedAt:now.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:"failed"}
@@ -160,7 +167,7 @@ func runOne(client *http.Client, base string, item scheduledRequest, fixtures []
 	}
 	data,readErr:=io.ReadAll(resp.Body); _=resp.Body.Close()
 	row.LatencyMS=float64(time.Since(start).Microseconds())/1000; row.HTTPStatus=resp.StatusCode
-	row.RequestID=resp.Header.Get("X-Request-ID"); row.ConnectionHeader=resp.Header.Get("Connection"); row.TraceIDEchoed=resp.Header.Get("X-Trace-ID")==req.Header.Get("X-Trace-ID")
+	row.RequestID=resp.Header.Get("X-Request-ID"); row.ConnectionHeader=resp.Header.Get("Connection"); row.RequestCloseRequested=req.Close; row.ConnectionReuseDisabled=connectionReuseDisabled(client); row.TraceIDEchoed=resp.Header.Get("X-Trace-ID")==req.Header.Get("X-Trace-ID")
 	var payload map[string]any; _=json.Unmarshal(data,&payload)
 	if value,ok:=payload["request_id"].(string); ok { row.ResponseRequestID=value }
 	if value,ok:=payload["error"].(map[string]any); ok { if code,ok:=value["code"].(string); ok { row.ResponseErrorCode=code } }
