@@ -224,7 +224,7 @@ jobs:
             sleep 1
           done
           test "$ready" = 1
-          AGENT_NATIVE_E002_POSTGRES_DSN="$T02_GO_DSN" docker run --rm --network host -e AGENT_NATIVE_E002_POSTGRES_DSN -e GITHUB_ACTIONS -e GITHUB_WORKFLOW \
+          AGENT_NATIVE_E002_POSTGRES_DSN="$T02_GO_DSN" docker run --rm --network host --cpus=1 --memory=1g --memory-swap=1g -e AGENT_NATIVE_E002_POSTGRES_DSN -e GITHUB_ACTIONS -e GITHUB_WORKFLOW \
             -v "$RUNNER_TEMP/t02-go:/evidence" --entrypoint python3 agent-native-t02:ci \
             /opt/t02/experiments/e002/t02/runner.py --candidate go \
             --binary /opt/t02/bin/t02-openloop --source-sha "$SOURCE_SHA" \
