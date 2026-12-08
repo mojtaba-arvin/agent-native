@@ -41,6 +41,7 @@ RUN test -n "${SOURCE_SHA}" && echo "${SOURCE_SHA}" | grep -Eq '^[0-9a-f]{40}$' 
  && /opt/t02/venv/bin/pip install --no-cache-dir 'psycopg[binary]==3.2.9'
 COPY experiments/e002/t02/runner.py /opt/t02/experiments/e002/t02/runner.py
 COPY experiments/e002/t02/gate5_go.py /opt/t02/experiments/e002/t02/gate5_go.py
+COPY experiments/e002/t02/calibrate-loadgen.py /opt/t02/experiments/e002/t02/calibrate-loadgen.py
 COPY experiments/e002/t16/tokens.py /opt/t02/experiments/e002/t16/tokens.py
 COPY experiments/e002/v01_conformance.py /opt/t02/experiments/e002/v01_conformance.py
 COPY experiments/e002/v01_workload.py /opt/t02/experiments/e002/v01_workload.py
