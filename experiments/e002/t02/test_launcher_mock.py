@@ -14,6 +14,8 @@ HERE = Path(__file__).resolve().parent
 LAUNCHER = HERE / "run-t02-external.sh"
 SOURCE_SHA = "a" * 40
 IMAGE_REF = "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:" + "b" * 64
+TOKEN_KEY_HEX = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+TOKEN_KEY_SHA256 = hashlib.sha256(TOKEN_KEY_HEX.encode()).hexdigest()
 ACCEPTED_SHA = "1c6d3734eebed800ce95b023a512923ba6281e2e"
 RUST_SHA = "d84302138b1ac4fce2d971d2ea8a673d2432605e"
 GO_SHA = "1a9a41af5e55ba960329ed9cd5635024bf1f23b7"
@@ -65,7 +67,7 @@ class LauncherMockTest(unittest.TestCase):
             host_report = {
                 "schema_version": 1, "status": "pass", "image_ref": IMAGE_REF, "source_sha": SOURCE_SHA,
                 "accepted_integration_sha": ACCEPTED_SHA, "candidate_source_shas": {"rust": RUST_SHA, "go": GO_SHA},
-                "host_fingerprint_sha256": fingerprint_sha, "candidate_benchmark_dispatched": False,
+                "host_fingerprint_sha256": fingerprint_sha, "token_hmac_key_sha256": TOKEN_KEY_SHA256, "candidate_benchmark_dispatched": False,
                 "preregistration_frozen": False, "postgres": postgres, "load_generator": {"status": "pass"},
                 "load_generator_cgroup": loadgen_cgroup, "load_generator_capacity": capacity,
             }
@@ -85,7 +87,7 @@ class LauncherMockTest(unittest.TestCase):
                 "status": "frozen", "frozen_at": "2026-12-08T00:00:00Z",
                 "image_ref": IMAGE_REF, "source_sha": SOURCE_SHA, "accepted_integration_sha": ACCEPTED_SHA,
                 "candidate_source_shas": {"rust": RUST_SHA, "go": GO_SHA},
-                "host_probe_sha256": host_sha, "host_fingerprint_sha256": fingerprint_sha,
+                "host_probe_sha256": host_sha, "host_fingerprint_sha256": fingerprint_sha, "token_hmac_key_sha256": TOKEN_KEY_SHA256,
                 "load_generator_cgroup": loadgen_cgroup, "load_generator_capacity": capacity,
                 "postgres_by_candidate": {"rust": postgres["rust"], "go": postgres["go"]},
                 "request_count": 5000, "warmup_requests": 250, "target_rps": 100, "concurrency": 32,
