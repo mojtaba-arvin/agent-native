@@ -31,7 +31,7 @@ cleanup() {
   if [[ "$LOGIN_DONE" == "1" ]] && ! docker logout ghcr.io >/dev/null 2>&1; then
     printf 'WARNING: Docker registry logout did not complete\n' >&2
   fi
-  unset GHCR_TOKEN POSTGRES_PASSWORD T02_RUST_DSN T02_GO_DSN
+  unset GHCR_TOKEN POSTGRES_PASSWORD PG_PASSWORD RUST_DSN GO_DSN T02_RUST_DSN T02_GO_DSN
   exit "$status"
 }
 trap cleanup EXIT
@@ -40,7 +40,7 @@ trap 'exit 143' TERM
 
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 2; }
 [[ "$#" -eq 1 ]] || fail "usage: probe-t02-host.sh ghcr.io/mojtaba-arvin/agent-native-t02@sha256:<64 hex>"
-[[ "$IMAGE_REF" =~ ^ghcr\\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$ ]] || fail "immutable GHCR image digest required"
+[[ "$IMAGE_REF" =~ ^ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$ ]] || fail "immutable GHCR image digest required"
 [[ "$(uname -s)" == "Linux" && "$(uname -m)" == "x86_64" ]] || fail "Linux amd64 required"
 [[ -r /sys/fs/cgroup/cgroup.controllers ]] || fail "unified cgroup v2 required"
 for utility in docker curl python3 awk findmnt readlink df lscpu free sha256sum find sort xargs getconf grep seq ss; do
@@ -191,6 +191,11 @@ T02_RUST_DSN="$RUST_DSN" T02_GO_DSN="$GO_DSN" docker run --rm --network host \
   printf 'postgres_rust_container=%s\npostgres_go_container=%s\npostgres_rust_volume=%s\npostgres_go_volume=%s\n' \
     "$PG_RUST" "$PG_GO" "$VOL_RUST" "$VOL_GO"
 } > "$EVIDENCE_DIR/host-fingerprint.txt"
+cat /etc/os-release >> "$EVIDENCE_DIR/host-fingerprint.txt"
+printf "\\nCPU inventory:\\n" >> "$EVIDENCE_DIR/host-fingerprint.txt"
+lscpu >> "$EVIDENCE_DIR/host-fingerprint.txt"
+printf "\\nMemory inventory:\\n" >> "$EVIDENCE_DIR/host-fingerprint.txt"
+free -b >> "$EVIDENCE_DIR/host-fingerprint.txt"
 (
   cd "$EVIDENCE_DIR"
   find . -type f ! -name SHA256SUMS ! -name pg-credentials.env -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
