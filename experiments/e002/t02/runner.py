@@ -375,7 +375,7 @@ def main() -> int:
     warmup_generator_cgroup = None
     if args.phase in ("full", "warmup"):
         warm_dir = output / "warmup" if args.phase == "full" else output
-        warm_dir.mkdir()
+        warm_dir.mkdir(exist_ok=True)
         warm_pg_metrics_before = pg_metrics(dsn)
         warm_schedule, warm_fixtures, item_ids, _ = write_inputs(warm_dir, args.seed + ":warmup", args.warmup, args.schema)
         warm_summary = run_generator(args.binary.resolve(), warm_schedule, warm_fixtures, args.base_url, warm_dir / "load", args.rate, args.concurrency)
