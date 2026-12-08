@@ -168,8 +168,8 @@ printf '%s\n' "$RUST_FS" > "$EVIDENCE_DIR/postgres-storage-profile.txt"
 probe_candidate() {
   local candidate="$1" dsn="$2" schema="$3" binary="$4" port="$5"
   local name="t02-host-probe-$candidate-$SUFFIX" ready=0
-  AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --detach --name "$name" --network host \
-    --cpus=1 --memory=1g --memory-swap=1g --tmpfs /var/lib/postgresql/data:rw,size=64m \
+  AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --detach --name "$name" --network host --user 65532:65532 --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 \
+    --cpus=1 --memory=1g --memory-swap=1g --tmpfs /tmp:rw,noexec,nosuid,size=64m --tmpfs /var/lib/postgresql/data:rw,size=64m \
     --env AGENT_NATIVE_E002_POSTGRES_DSN --env "AGENT_NATIVE_E002_POSTGRES_SCHEMA=$schema" \
     --env "AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=$KEY_HEX" --env "AGENT_NATIVE_BIND_ADDR=127.0.0.1:$port" \
     --entrypoint "$binary" "$IMAGE_REF" >/dev/null
@@ -201,8 +201,8 @@ lscpu >> "$EVIDENCE_DIR/host-fingerprint.txt"
 printf "\\nMemory inventory:\\n" >> "$EVIDENCE_DIR/host-fingerprint.txt"
 free -b >> "$EVIDENCE_DIR/host-fingerprint.txt"
 sha256sum "$EVIDENCE_DIR/host-fingerprint.txt" > "$EVIDENCE_DIR/host-fingerprint.sha256"
-T02_RUST_DSN="$RUST_DSN" T02_GO_DSN="$GO_DSN" T02_IMAGE_REF="$IMAGE_REF" docker run --rm --network host --cpus=2 --memory=2g --memory-swap=2g \
-  --env T02_RUST_DSN --env T02_GO_DSN --env T02_IMAGE_REF --tmpfs /var/lib/postgresql/data:rw,size=64m --volume "$EVIDENCE_DIR:/evidence" \
+T02_RUST_DSN="$RUST_DSN" T02_GO_DSN="$GO_DSN" T02_IMAGE_REF="$IMAGE_REF" docker run --rm --network host --user "$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 --cpus=2 --memory=2g --memory-swap=2g \
+  --tmpfs /tmp:rw,noexec,nosuid,size=128m --env PYTHONDONTWRITEBYTECODE=1 --env T02_RUST_DSN --env T02_GO_DSN --env T02_IMAGE_REF --tmpfs /var/lib/postgresql/data:rw,size=64m --volume "$EVIDENCE_DIR:/evidence" \
   "$IMAGE_REF" host-probe --output-dir /evidence/host-probe --expected-cpu-max "200000 100000" --expected-memory-max 2147483648
 
 (
