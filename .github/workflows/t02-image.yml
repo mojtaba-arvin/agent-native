@@ -34,26 +34,13 @@ jobs:
     name: Build and execute exact T02 image
     runs-on: ubuntu-24.04
     timeout-minutes: 35
-    services:
-      postgres:
-        image: postgres:16.4-bookworm
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: agent_native
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d agent_native"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
     env:
       SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       RUST_ACCEPTED_SHA: d84302138b1ac4fce2d971d2ea8a673d2432605e
       GO_ACCEPTED_SHA: 1a9a41af5e55ba960329ed9cd5635024bf1f23b7
       ACCEPTED_INTEGRATION_SHA: 1c6d3734eebed800ce95b023a512923ba6281e2e
-      AGENT_NATIVE_E002_POSTGRES_DSN: postgresql://postgres:postgres@127.0.0.1:5432/agent_native
+      T02_RUST_DSN: postgresql://postgres:postgres@127.0.0.1:5433/agent_native?sslmode=disable
+      T02_GO_DSN: postgresql://postgres:postgres@127.0.0.1:5434/agent_native?sslmode=disable
       AGENT_NATIVE_TOKEN_HMAC_KEY_HEX: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
     steps:
       - name: Checkout exact source
@@ -125,6 +112,45 @@ jobs:
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' agent-native-t02:ci)" = "linux/amd64"
           test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' agent-native-t02:ci)" = "$SOURCE_SHA"
 
+      - name: Start two equivalent PostgreSQL instances from the exact image
+        shell: bash
+        run: |
+          set -euo pipefail
+          start_pg() {
+            local name="$1" port="$2"
+            docker run --detach --name "$name" --network host --cpus=1 --memory=1g --memory-swap=1g \
+              --tmpfs /var/lib/postgresql/data:rw,size=2g \
+              --env POSTGRES_PASSWORD=postgres --env POSTGRES_USER=postgres --env POSTGRES_DB=agent_native \
+              --env POSTGRES_INITDB_ARGS=--data-checksums --env PGDATA=/var/lib/postgresql/data/pgdata \
+              --entrypoint /opt/t02/bin/t02-entrypoint agent-native-t02:ci postgres \
+              -c "port=$port" -c listen_addresses=127.0.0.1 -c fsync=on -c synchronous_commit=on \
+              -c wal_level=replica -c max_connections=100 -c shared_buffers=512MB -c work_mem=4MB \
+              -c max_wal_size=1GB -c checkpoint_timeout=5min -c full_page_writes=on -c track_io_timing=on \
+              -c effective_cache_size=2GB -c random_page_cost=4 -c effective_io_concurrency=1 >/dev/null
+          }
+          start_pg t02-ci-pg-rust 5433
+          start_pg t02-ci-pg-go 5434
+          for name_port in "t02-ci-pg-rust:5433" "t02-ci-pg-go:5434"; do
+            name="${name_port%%:*}"
+            port="${name_port##*:}"
+            ready=0
+            for _ in $(seq 1 90); do
+              if docker exec "$name" pg_isready -h 127.0.0.1 -p "$port" -U postgres -d agent_native >/dev/null 2>&1; then ready=1; break; fi
+              sleep 1
+            done
+            test "$ready" = 1
+          done
+
+      - name: Verify paired PostgreSQL equivalence and calibrate load generator
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/t02-host-probe"
+          T02_RUST_DSN="$T02_RUST_DSN" T02_GO_DSN="$T02_GO_DSN" \
+            docker run --rm --network host -e T02_RUST_DSN -e T02_GO_DSN \
+            -v "$RUNNER_TEMP/t02-host-probe:/evidence" agent-native-t02:ci \
+            host-probe --output-dir /evidence/probe
+
       - name: Set up Go for deterministic generator tests
         uses: actions/setup-go@v5
         with:
@@ -159,7 +185,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/t02-rust"
-          docker run -d --name t02-ci-rust --network host --cpus=1 --memory=1g --memory-swap=1g \
+          AGENT_NATIVE_E002_POSTGRES_DSN="$T02_RUST_DSN" docker run -d --name t02-ci-rust --network host --cpus=1 --memory=1g --memory-swap=1g \
             -e AGENT_NATIVE_E002_POSTGRES_DSN \
             -e AGENT_NATIVE_TOKEN_HMAC_KEY_HEX \
             -e AGENT_NATIVE_BIND_ADDR=127.0.0.1:8080 \
@@ -171,7 +197,7 @@ jobs:
             sleep 1
           done
           test "$ready" = 1
-          docker run --rm --network host -e AGENT_NATIVE_E002_POSTGRES_DSN -e GITHUB_ACTIONS -e GITHUB_WORKFLOW \
+          AGENT_NATIVE_E002_POSTGRES_DSN="$T02_RUST_DSN" docker run --rm --network host -e AGENT_NATIVE_E002_POSTGRES_DSN -e GITHUB_ACTIONS -e GITHUB_WORKFLOW \
             -v "$RUNNER_TEMP/t02-rust:/evidence" --entrypoint python3 agent-native-t02:ci \
             /opt/t02/experiments/e002/t02/runner.py --candidate rust \
             --binary /opt/t02/bin/t02-openloop --source-sha "$SOURCE_SHA" \
@@ -186,7 +212,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/t02-go"
-          docker run -d --name t02-ci-go --network host --cpus=1 --memory=1g --memory-swap=1g \
+          AGENT_NATIVE_E002_POSTGRES_DSN="$T02_GO_DSN" docker run -d --name t02-ci-go --network host --cpus=1 --memory=1g --memory-swap=1g \
             -e AGENT_NATIVE_E002_POSTGRES_DSN \
             -e AGENT_NATIVE_TOKEN_HMAC_KEY_HEX \
             -e AGENT_NATIVE_BIND_ADDR=127.0.0.1:8080 \
@@ -198,7 +224,7 @@ jobs:
             sleep 1
           done
           test "$ready" = 1
-          docker run --rm --network host -e AGENT_NATIVE_E002_POSTGRES_DSN -e GITHUB_ACTIONS -e GITHUB_WORKFLOW \
+          AGENT_NATIVE_E002_POSTGRES_DSN="$T02_GO_DSN" docker run --rm --network host -e AGENT_NATIVE_E002_POSTGRES_DSN -e GITHUB_ACTIONS -e GITHUB_WORKFLOW \
             -v "$RUNNER_TEMP/t02-go:/evidence" --entrypoint python3 agent-native-t02:ci \
             /opt/t02/experiments/e002/t02/runner.py --candidate go \
             --binary /opt/t02/bin/t02-openloop --source-sha "$SOURCE_SHA" \
@@ -208,6 +234,20 @@ jobs:
           docker stop t02-ci-go
           docker rm t02-ci-go
 
+      - name: Clean up CI containers
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in t02-ci-rust t02-ci-go t02-ci-pg-rust t02-ci-pg-go; do
+            if docker inspect "$name" >/dev/null 2>&1; then
+              if docker inspect --format '{{.State.Running}}' "$name" | grep -q true; then
+                docker stop "$name" >/dev/null
+              fi
+              docker rm "$name" >/dev/null
+            fi
+          done
+
       - name: Upload exact-image execution evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -215,7 +255,7 @@ jobs:
           name: t02-image-ci-${{ env.SOURCE_SHA }}
           path: |
             ${{ runner.temp }}/t02-base-images.json
-            ${{ runner.temp }}/t02-calibration
+            ${{ runner.temp }}/t02-host-probe
             ${{ runner.temp }}/t02-rust
             ${{ runner.temp }}/t02-go
           if-no-files-found: warn
