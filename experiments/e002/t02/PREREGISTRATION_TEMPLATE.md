@@ -17,8 +17,6 @@
 | Rust candidate source SHA | `<exact accepted SHA>` |
 | Go candidate source SHA | `<exact accepted SHA>` |
 | T02 runner image (Rust + Go binaries) immutable digest | `ghcr.io/mojtaba-arvin/agent-native-t02@sha256:<digest>` |
-| Rust accepted source SHA | `<exact accepted SHA>` |
-| Go accepted source SHA | `<exact accepted SHA>` |
 | Image lock / SBOM / provenance digests | `<immutable release assets>` |
 | Fixture corpus SHA-256 | `<digest>` |
 | Request schedule SHA-256 | `<digest>` |
