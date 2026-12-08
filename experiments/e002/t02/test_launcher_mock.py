@@ -36,7 +36,9 @@ class LauncherMockTest(unittest.TestCase):
                 "request_count": 5000,
                 "warmup_requests": 250,
                 "target_rps": 100,
-                "concurrency": 32,\n                "late_threshold_ms": 10,\n                "max_lateness_ms": 250,
+                "concurrency": 32,
+                "late_threshold_ms": 10,
+                "max_lateness_ms": 250,
             }), encoding="utf-8")
             docker = fakebin / "docker"
             docker.write_text("""#!/usr/bin/env bash
