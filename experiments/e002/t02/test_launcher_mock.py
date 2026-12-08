@@ -17,10 +17,11 @@ IMAGE_REF = "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:" + "b" * 64
 ACCEPTED_SHA = "1c6d3734eebed800ce95b023a512923ba6281e2e"
 RUST_SHA = "d84302138b1ac4fce2d971d2ea8a673d2432605e"
 GO_SHA = "1a9a41af5e55ba960329ed9cd5635024bf1f23b7"
+NL = chr(10)
 
 
 class LauncherMockTest(unittest.TestCase):
-    def test_digest_pinned_ten_pairs_and_candidate_cgroup_accounting(self) -> None:
+    def test_digest_pinned_ten_pairs_and_candidate_postgres_cgroups(self) -> None:
         with tempfile.TemporaryDirectory(prefix="t02-launcher-mock-") as temp:
             root = Path(temp)
             fakebin = root / "bin"
@@ -28,21 +29,27 @@ class LauncherMockTest(unittest.TestCase):
             docker_log = root / "docker.log"
             evidence = root / "evidence"
             host_probe_dir = root / "host-probe-evidence"
+            host_probe_dir.mkdir()
             host_probe = host_probe_dir / "host-probe"
-            host_probe.mkdir(parents=True)
+            host_probe.mkdir()
             fingerprint = host_probe_dir / "host-fingerprint.txt"
-            fingerprint.write_text("mock controlled host fingerprint\n", encoding="utf-8")
+            fingerprint.write_text(
+                "mock controlled host fingerprint" + NL
+                + "postgres_rust_container=t02-pg-rust" + NL
+                + "postgres_go_container=t02-pg-go" + NL,
+                encoding="utf-8",
+            )
             fingerprint_sha = hashlib.sha256(fingerprint.read_bytes()).hexdigest()
             (host_probe_dir / "host-fingerprint.sha256").write_text(
-                f"{fingerprint_sha}  host-fingerprint.txt\n", encoding="ascii"
+                fingerprint_sha + "  host-fingerprint.txt" + NL, encoding="ascii"
             )
-            (host_probe_dir / "image-source.json").write_text("{}", encoding="utf-8")
+            (host_probe_dir / "image-source.json").write_text("{}" + NL, encoding="utf-8")
             for name in (
                 "cgroup-candidate-rust.txt", "cgroup-candidate-go.txt",
                 "cgroup-postgres-rust.txt", "cgroup-postgres-go.txt",
             ):
-                (host_probe_dir / name).write_text("mock cgroup evidence\n", encoding="utf-8")
-            (host_probe_dir / "postgres-storage-profile.txt").write_text("mockfs rw\n", encoding="utf-8")
+                (host_probe_dir / name).write_text("mock cgroup evidence" + NL, encoding="utf-8")
+            (host_probe_dir / "postgres-storage-profile.txt").write_text("mockfs rw" + NL, encoding="utf-8")
 
             postgres = {
                 "rust": {"system_identifier": "1001", "version": "PostgreSQL 16.4", "settings": {"fsync": "on"}},
@@ -63,7 +70,7 @@ class LauncherMockTest(unittest.TestCase):
                 "load_generator_cgroup": loadgen_cgroup, "load_generator_capacity": capacity,
             }
             host_json = host_probe / "host-probe.json"
-            host_json.write_text(json.dumps(host_report, sort_keys=True) + "\n", encoding="utf-8")
+            host_json.write_text(json.dumps(host_report, sort_keys=True) + NL, encoding="utf-8")
             host_sha = hashlib.sha256(host_json.read_bytes()).hexdigest()
             pairs = []
             for index in range(1, 11):
@@ -86,29 +93,41 @@ class LauncherMockTest(unittest.TestCase):
             }), encoding="utf-8")
 
             proc_root = root / "proc"
-            proc_cgroup = proc_root / "12345"
-            proc_cgroup.mkdir(parents=True)
-            (proc_cgroup / "cgroup").write_text("0::/mock\n", encoding="utf-8")
             cgroup_root = root / "cgroup"
-            cgroup = cgroup_root / "mock"
-            cgroup.mkdir(parents=True)
-            (cgroup / "cgroup.controllers").write_text("cpu memory\n", encoding="utf-8")
-            (cgroup / "cpu.max").write_text("100000 100000\n", encoding="utf-8")
-            (cgroup / "memory.max").write_text("1073741824\n", encoding="utf-8")
-            (cgroup / "memory.swap.max").write_text("0\n", encoding="utf-8")
-            (cgroup / "memory.peak").write_text("2000000\n", encoding="utf-8")
-            (cgroup / "memory.events").write_text(
-                "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\n", encoding="utf-8"
-            )
-            (cgroup / "cpu.stat").write_text(
-                "usage_usec 1000000\nuser_usec 500000\nsystem_usec 500000\nnr_periods 1\nnr_throttled 0\nthrottled_usec 0\n",
-                encoding="utf-8",
-            )
+
+            def create_cgroup(pid: str, rel: str, cpu_max: str, memory_max: int, memory_peak: int) -> Path:
+                proc_cgroup = proc_root / pid
+                proc_cgroup.mkdir(parents=True)
+                (proc_cgroup / "cgroup").write_text("0::" + rel + NL, encoding="utf-8")
+                directory = cgroup_root / rel.lstrip("/")
+                directory.mkdir(parents=True)
+                (directory / "cgroup.controllers").write_text("cpu memory io" + NL, encoding="utf-8")
+                (directory / "cpu.max").write_text(cpu_max + NL, encoding="utf-8")
+                (directory / "memory.max").write_text(str(memory_max) + NL, encoding="utf-8")
+                (directory / "memory.swap.max").write_text("0" + NL, encoding="utf-8")
+                (directory / "memory.peak").write_text(str(memory_peak) + NL, encoding="utf-8")
+                (directory / "memory.events").write_text(
+                    "low 0" + NL + "high 0" + NL + "max 0" + NL + "oom 0" + NL + "oom_kill 0" + NL,
+                    encoding="utf-8",
+                )
+                (directory / "cpu.stat").write_text(
+                    "usage_usec 1000000" + NL + "user_usec 500000" + NL + "system_usec 500000" + NL
+                    + "nr_periods 1" + NL + "nr_throttled 0" + NL + "throttled_usec 0" + NL,
+                    encoding="utf-8",
+                )
+                (directory / "io.stat").write_text(
+                    "259:0 rbytes=1000 wbytes=2000 rios=10 wios=20" + NL, encoding="utf-8"
+                )
+                return directory
+
+            candidate_cgroup = create_cgroup("12345", "/candidate", "100000 100000", 1073741824, 2000000)
+            pg_rust_cgroup = create_cgroup("12346", "/pg-rust", "200000 100000", 4294967296, 10000000)
+            pg_go_cgroup = create_cgroup("12347", "/pg-go", "200000 100000", 4294967296, 10000000)
 
             docker = fakebin / "docker"
             docker.write_text("""#!/usr/bin/env bash
 set -euo pipefail
-printf '%s\\n' "$*" >> "$MOCK_DOCKER_LOG"
+echo "$*" >> "$MOCK_DOCKER_LOG"
 case "$1" in
   info|pull|login|logout|logs|stop|rm) exit 0 ;;
   image)
@@ -117,7 +136,10 @@ case "$1" in
     exit 0
     ;;
   inspect)
-    if [[ "$*" == *".State.Pid"* ]]; then echo "12345"; else echo "true"; fi
+    if [[ "$*" == *".Config.Image"* ]]; then echo "$MOCK_IMAGE_REF"
+    elif [[ "$*" == *".State.Pid"* ]]; then
+      case "${@: -1}" in t02-pg-rust) echo "12346" ;; t02-pg-go) echo "12347" ;; *) echo "12345" ;; esac
+    else echo "true"; fi
     exit 0
     ;;
   run)
@@ -140,11 +162,19 @@ case "$1" in
     if [[ "$phase" == "warmup" ]]; then
       printf '{"phase":"warmup","status":"pass","candidate":"%s","pair_id":"%s","source_sha":"%s","seed":"%s","database":{},"warmup_requests":250,"target_rps":100,"concurrency":32,"summary":{},"generator_cgroup":{}}\\n' \
         "$candidate" "$pair_id" "$source_sha" "$seed" > "$destination/phase_manifest.json"
-      printf 'usage_usec 2000000\\nuser_usec 1000000\\nsystem_usec 1000000\\nnr_periods 2\\nnr_throttled 0\\nthrottled_usec 0\\n' > "$MOCK_CGROUP_DIR/mock/cpu.stat"
+      printf 'usage_usec 2000000\\nuser_usec 1000000\\nsystem_usec 1000000\\nnr_periods 2\\nnr_throttled 0\\nthrottled_usec 0\\n' > "$MOCK_CANDIDATE_CGROUP_DIR/cpu.stat"
+      for pg in "$MOCK_PG_RUST_CGROUP_DIR" "$MOCK_PG_GO_CGROUP_DIR"; do
+        printf 'usage_usec 2000000\\nuser_usec 1000000\\nsystem_usec 1000000\\nnr_periods 2\\nnr_throttled 0\\nthrottled_usec 0\\n' > "$pg/cpu.stat"
+        printf '259:0 rbytes=1000 wbytes=2000 rios=10 wios=20\\n' > "$pg/io.stat"
+      done
     elif [[ "$phase" == "measured" ]]; then
       printf '{"status":"pass","candidate":"%s","pair_id":"%s","controlled_host":false,"capacity_evidence_authorized":false,"latency_ms":{"p99":50.0},"raw_trace_sha256":"%064d"}\\n' \
         "$candidate" "$pair_id" 1 > "$destination/run_manifest.json"
-      printf 'usage_usec 7000000\\nuser_usec 3500000\\nsystem_usec 3500000\\nnr_periods 7\\nnr_throttled 0\\nthrottled_usec 0\\n' > "$MOCK_CGROUP_DIR/mock/cpu.stat"
+      printf 'usage_usec 7000000\\nuser_usec 3500000\\nsystem_usec 3500000\\nnr_periods 7\\nnr_throttled 0\\nthrottled_usec 0\\n' > "$MOCK_CANDIDATE_CGROUP_DIR/cpu.stat"
+      for pg in "$MOCK_PG_RUST_CGROUP_DIR" "$MOCK_PG_GO_CGROUP_DIR"; do
+        printf 'usage_usec 7000000\\nuser_usec 3500000\\nsystem_usec 3500000\\nnr_periods 7\\nnr_throttled 0\\nthrottled_usec 0\\n' > "$pg/cpu.stat"
+        printf '259:0 rbytes=3000 wbytes=5000 rios=30 wios=50\\n' > "$pg/io.stat"
+      done
     fi
     exit 0
     ;;
@@ -152,15 +182,17 @@ case "$1" in
 esac
 """, encoding="utf-8")
             docker.chmod(0o755)
-            for name, body in (("curl", "#!/usr/bin/env bash\nexit 0\n"), ("ss", "#!/usr/bin/env bash\nexit 0\n")):
+            for name in ("curl", "ss"):
                 script = fakebin / name
-                script.write_text(body, encoding="utf-8")
+                script.write_text("#!/usr/bin/env bash" + NL + "exit 0" + NL, encoding="utf-8")
                 script.chmod(0o755)
 
             env = os.environ.copy()
             env.update({
                 "PATH": f"{fakebin}:{env['PATH']}", "MOCK_DOCKER_LOG": str(docker_log),
-                "MOCK_SOURCE_SHA": SOURCE_SHA, "MOCK_CGROUP_DIR": str(cgroup_root),
+                "MOCK_SOURCE_SHA": SOURCE_SHA, "MOCK_IMAGE_REF": IMAGE_REF,
+                "MOCK_CANDIDATE_CGROUP_DIR": str(candidate_cgroup),
+                "MOCK_PG_RUST_CGROUP_DIR": str(pg_rust_cgroup), "MOCK_PG_GO_CGROUP_DIR": str(pg_go_cgroup),
                 "T02_RUST_DSN": "postgresql://rust:test@127.0.0.1:5433/agent_native",
                 "T02_GO_DSN": "postgresql://go:test@127.0.0.1:5434/agent_native",
                 "T02_PREREGISTRATION": str(prereg), "T02_HOST_PROBE_DIR": str(host_probe_dir),
@@ -186,10 +218,14 @@ esac
             self.assertNotIn("postgresql://", calls)
             for index in range(1, 11):
                 for candidate in ("rust", "go"):
-                    cgroup_report = json.loads((evidence / f"pair-{index:02d}" / candidate / "candidate_cgroup.json").read_text())
+                    run_dir = evidence / f"pair-{index:02d}" / candidate
+                    cgroup_report = json.loads((run_dir / "candidate_cgroup.json").read_text())
                     self.assertEqual(cgroup_report["cpu_seconds_per_5000"], 5.0)
                     self.assertEqual(cgroup_report["memory_peak_bytes"], 2000000)
-                    manifest = json.loads((evidence / f"pair-{index:02d}" / candidate / "run_manifest.json").read_text())
+                    pg_report = json.loads((run_dir / "postgres_cgroup.json").read_text())
+                    self.assertEqual(pg_report["cpu_seconds"], 5.0)
+                    self.assertGreater(pg_report["io_stat_delta"]["259:0"]["rbytes"], 0)
+                    manifest = json.loads((run_dir / "run_manifest.json").read_text())
                     self.assertFalse(manifest["controlled_host"])
                     self.assertFalse(manifest["capacity_evidence_authorized"])
             cohort = json.loads((evidence / "cohort_manifest.json").read_text())
