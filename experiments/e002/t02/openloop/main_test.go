@@ -15,18 +15,22 @@ func TestIssueTokenUsesRegisteredCapabilityEnvelope(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0).UTC()
 	id := identity{"gate5-user", "tenant-a", []grant{{"items.read", "/items"}}}
 	token := issueToken(id, now)
-	parts := strings.Split(token, ".")
-	if len(parts) != 2 || !strings.HasPrefix(parts[0], "AN-CAP-V1|agent-native|agent-native-api|1800000000|1800000900|gate5-user|tenant-a|") {
+	separator := strings.LastIndex(token, ".")
+	if separator <= 0 || separator == len(token)-1 {
+		t.Fatalf("token signature separator is missing: %q", token)
+	}
+	payload, signature := token[:separator], token[separator+1:]
+	if !strings.HasPrefix(payload, "AN-CAP-V1|agent-native|agent-native-api|1800000000|1800000900|gate5-user|tenant-a|") {
 		t.Fatalf("unexpected token envelope: %q", token)
 	}
 	key, _ := hex.DecodeString(signingKeyHex)
 	mac := hmac.New(sha256.New, key)
-	_, _ = mac.Write([]byte(parts[0]))
-	if !hmac.Equal([]byte(parts[1]), []byte(hex.EncodeToString(mac.Sum(nil)))) {
+	_, _ = mac.Write([]byte(payload))
+	if !hmac.Equal([]byte(signature), []byte(hex.EncodeToString(mac.Sum(nil)))) {
 		t.Fatal("token signature mismatch")
 	}
-	if !strings.Contains(parts[0], "items.read~/items~-~0") {
-		t.Fatalf("grant encoding differs from v0.1 token contract: %q", parts[0])
+	if !strings.Contains(payload, "items.read~/items~-~0") {
+		t.Fatalf("grant encoding differs from v0.1 token contract: %q", payload)
 	}
 }
 
