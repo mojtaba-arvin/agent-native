@@ -141,8 +141,8 @@ run_candidate() {
   local warm_dir="$EVIDENCE_DIR/$candidate-warmup"
   local measured_dir="$EVIDENCE_DIR/$candidate"
   printf '\n=== T02 %s candidate: source %s ===\n' "$candidate" "$SOURCE_SHA"
-  AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --detach --name "$name" --network host \
-    --cpus=1 --memory=1g --memory-swap=1g --tmpfs /var/lib/postgresql/data:rw,size=64m \
+  AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --detach --name "$name" --network host --user 65532:65532 --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 \
+    --cpus=1 --memory=1g --memory-swap=1g --tmpfs /tmp:rw,noexec,nosuid,size=64m --tmpfs /var/lib/postgresql/data:rw,size=64m \
     --env AGENT_NATIVE_E002_POSTGRES_DSN --env "AGENT_NATIVE_E002_POSTGRES_SCHEMA=$schema" \
     --env "AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=$KEY_HEX" --env AGENT_NATIVE_BIND_ADDR=127.0.0.1:8080 \
     --entrypoint "$binary" "$IMAGE_REF" >/dev/null
@@ -153,8 +153,8 @@ run_candidate() {
     sleep 1
   done
   [[ "$ready" == "1" ]] || fail "$candidate candidate did not become healthy; inspect $EVIDENCE_DIR/$name.log"
-  AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --rm --network host --cpus=2 --memory=2g --memory-swap=2g \
-    --tmpfs /var/lib/postgresql/data:rw,size=64m --volume "$EVIDENCE_DIR:/evidence" \
+  AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --rm --network host --user "$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 --cpus=2 --memory=2g --memory-swap=2g \
+    --tmpfs /tmp:rw,noexec,nosuid,size=128m --tmpfs /var/lib/postgresql/data:rw,size=64m --env PYTHONDONTWRITEBYTECODE=1 --volume "$EVIDENCE_DIR:/evidence" \
     --volume "$T02_PREREGISTRATION:/preregistration.json:ro" --volume "$HOST_PROBE_JSON:/host-probe.json:ro" \
     --entrypoint python3 "$IMAGE_REF" /opt/t02/experiments/e002/t02/runner.py \
     --candidate "$candidate" --binary /opt/t02/bin/t02-openloop \
