@@ -290,19 +290,19 @@ jobs:
       - name: Checkout exact tested source
         uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
       - name: Log in to GHCR
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
-          username: \${{ github.actor }}
-          password: \${{ github.token }}
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
       - name: Build and publish exact Linux amd64 image
         id: image
         env:
-          SOURCE_SHA: \${{ github.sha }}
+          SOURCE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           image="ghcr.io/mojtaba-arvin/agent-native-t02"
@@ -311,9 +311,9 @@ jobs:
             --file experiments/e002/t02/Dockerfile --tag "$tag" \
             --build-arg "SOURCE_SHA=$SOURCE_SHA" \
             --build-arg "ACCEPTED_INTEGRATION_SHA=1c6d3734eebed800ce95b023a512923ba6281e2e" \
-            --build-arg "GO_BUILDER_IMAGE=\${{ needs.exact-image.outputs.go_builder_image }}" \
-            --build-arg "RUST_BUILDER_IMAGE=\${{ needs.exact-image.outputs.rust_builder_image }}" \
-            --build-arg "POSTGRES_RUNTIME_IMAGE=\${{ needs.exact-image.outputs.postgres_runtime_image }}" \
+            --build-arg "GO_BUILDER_IMAGE=${{ needs.exact-image.outputs.go_builder_image }}" \
+            --build-arg "RUST_BUILDER_IMAGE=${{ needs.exact-image.outputs.rust_builder_image }}" \
+            --build-arg "POSTGRES_RUNTIME_IMAGE=${{ needs.exact-image.outputs.postgres_runtime_image }}" \
             --provenance=mode=max --sbom=true \
             --metadata-file "$RUNNER_TEMP/t02-image-metadata.json" .
           digest="$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/t02-image-metadata.json")"
@@ -323,8 +323,8 @@ jobs:
           echo "image_ref=$image_ref" >> "$GITHUB_OUTPUT"
       - name: Create immutable image release
         env:
-          GH_TOKEN: \${{ github.token }}
-          SOURCE_SHA: \${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           gh release create "t02-image-$SOURCE_SHA" "$RUNNER_TEMP/t02-image-lock.json" "$RUNNER_TEMP/t02-image-metadata.json" \
@@ -332,6 +332,6 @@ jobs:
             --notes "Digest-pinned Linux amd64 T02 image. Exact source SHA passed T02 self-contained image acceptance before publication. This release does not authorize or contain capacity benchmark results."
       - name: Publish immutable image reference
         env:
-          IMAGE_REF: \${{ steps.image.outputs.image_ref }}
+          IMAGE_REF: ${{ steps.image.outputs.image_ref }}
         run: |
           printf '## T02 published image\n\n%s\n' "$IMAGE_REF" >> "$GITHUB_STEP_SUMMARY"
