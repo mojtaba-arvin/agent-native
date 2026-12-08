@@ -36,7 +36,7 @@ jobs:
     timeout-minutes: 35
     services:
       postgres:
-        image: postgres:16.4
+        image: postgres:16.4-bookworm
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -99,15 +99,15 @@ jobs:
           }
           go_digest="$(resolve_digest golang:1.23.12-bookworm)"
           rust_digest="$(resolve_digest rust:1.100.0-bookworm)"
-          python_digest="$(resolve_digest python:3.11.18-slim-bookworm)"
+          postgres_digest="$(resolve_digest postgres:16.4-bookworm)"
           echo "go=golang:1.23.12-bookworm@$go_digest" >> "$GITHUB_OUTPUT"
           echo "rust=rust:1.100.0-bookworm@$rust_digest" >> "$GITHUB_OUTPUT"
-          echo "python=python:3.11.18-slim-bookworm@$python_digest" >> "$GITHUB_OUTPUT"
+          echo "postgres=postgres:16.4-bookworm@$postgres_digest" >> "$GITHUB_OUTPUT"
           cat > "$RUNNER_TEMP/t02-base-images.json" <<EOF
           {
             "go": "golang:1.23.12-bookworm@$go_digest",
             "rust": "rust:1.100.0-bookworm@$rust_digest",
-            "python": "python:3.11.18-slim-bookworm@$python_digest"
+            "postgres": "postgres:16.4-bookworm@$postgres_digest"
           }
           EOF
 
@@ -121,7 +121,7 @@ jobs:
             --build-arg "ACCEPTED_INTEGRATION_SHA=$ACCEPTED_INTEGRATION_SHA" \
             --build-arg "GO_BUILDER_IMAGE=${{ steps.bases.outputs.go }}" \
             --build-arg "RUST_BUILDER_IMAGE=${{ steps.bases.outputs.rust }}" \
-            --build-arg "PYTHON_RUNTIME_IMAGE=${{ steps.bases.outputs.python }}" .
+            --build-arg "POSTGRES_RUNTIME_IMAGE=${{ steps.bases.outputs.postgres }}" .
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' agent-native-t02:ci)" = "linux/amd64"
           test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' agent-native-t02:ci)" = "$SOURCE_SHA"
 
