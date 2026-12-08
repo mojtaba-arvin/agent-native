@@ -160,6 +160,11 @@ def main() -> int:
         raise ValueError("T02_registered_envelope_is_immutable")
     if not args.binary.is_file():
         raise FileNotFoundError(args.binary)
+    source_marker = json.loads((ROOT / "source.json").read_text(encoding="utf-8"))
+    if source_marker.get("source_sha") != args.source_sha:
+        raise RuntimeError("image_source_sha_mismatch")
+    if source_marker.get("accepted_integration_sha") != args.accepted_integration_sha:
+        raise RuntimeError("accepted_integration_sha_mismatch")
     dsn = os.environ["AGENT_NATIVE_E002_POSTGRES_DSN"]
     output = args.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=False)
