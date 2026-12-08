@@ -189,10 +189,6 @@ probe_candidate() {
 probe_candidate rust "$RUST_DSN" e002_t02_rust /opt/t02/bin/agent-native-e002-rust 18080
 probe_candidate go "$GO_DSN" e002_t02_go /opt/t02/bin/agent-native-e002-go 18081
 
-T02_RUST_DSN="$RUST_DSN" T02_GO_DSN="$GO_DSN" T02_IMAGE_REF="$IMAGE_REF" docker run --rm --network host --cpus=2 --memory=2g --memory-swap=2g \
-  --env T02_RUST_DSN --env T02_GO_DSN --env T02_IMAGE_REF --tmpfs /var/lib/postgresql/data:rw,size=64m --volume "$EVIDENCE_DIR:/evidence" \
-  "$IMAGE_REF" host-probe --output-dir /evidence/host-probe --expected-cpu-max "200000 100000" --expected-memory-max 2147483648
-
 {
   printf 'image_ref=%s\nsource_sha=%s\nhost_kernel=%s\nhost_cpus=%s\nhost_mem_bytes=%s\nhost_mem_available_bytes=%s\ndocker_server=%s\n' \
     "$IMAGE_REF" "$SOURCE_SHA" "$(uname -r)" "$HOST_CPUS" "$HOST_MEM_BYTES" "$HOST_AVAILABLE_BYTES" "$(docker version --format '{{.Server.Version}}')"
@@ -204,11 +200,16 @@ printf "\\nCPU inventory:\\n" >> "$EVIDENCE_DIR/host-fingerprint.txt"
 lscpu >> "$EVIDENCE_DIR/host-fingerprint.txt"
 printf "\\nMemory inventory:\\n" >> "$EVIDENCE_DIR/host-fingerprint.txt"
 free -b >> "$EVIDENCE_DIR/host-fingerprint.txt"
+sha256sum "$EVIDENCE_DIR/host-fingerprint.txt" > "$EVIDENCE_DIR/host-fingerprint.sha256"
+T02_RUST_DSN="$RUST_DSN" T02_GO_DSN="$GO_DSN" T02_IMAGE_REF="$IMAGE_REF" docker run --rm --network host --cpus=2 --memory=2g --memory-swap=2g \
+  --env T02_RUST_DSN --env T02_GO_DSN --env T02_IMAGE_REF --tmpfs /var/lib/postgresql/data:rw,size=64m --volume "$EVIDENCE_DIR:/evidence" \
+  "$IMAGE_REF" host-probe --output-dir /evidence/host-probe --expected-cpu-max "200000 100000" --expected-memory-max 2147483648
+
 (
   cd "$EVIDENCE_DIR"
   find . -type f ! -name SHA256SUMS ! -name pg-credentials.env -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
 )
-printf '\n<badge color="success">PASS</badge> T02 host preflight completed; no candidate capacity workload was run.\n'
+printf '\nPASS: T02 host preflight completed; no candidate capacity workload was run.\n'
 printf 'Evidence: %s\n' "$EVIDENCE_DIR"
 printf 'PostgreSQL containers remain running: %s (5433), %s (5434).\n' "$PG_RUST" "$PG_GO"
 printf 'Load credentials only when needed: source "%s/pg-credentials.env"\n' "$EVIDENCE_DIR"
