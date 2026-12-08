@@ -61,7 +61,7 @@ if ss -ltn | grep -Eq ":(5433|5434|18080|18081)$"; then fail "one of required T0
 mkdir -p "$EVIDENCE_DIR"
 EVIDENCE_DIR="$(cd "$EVIDENCE_DIR" && pwd)"
 chmod 700 "$EVIDENCE_DIR"
-if ! docker pull "$IMAGE_REF"; then
+if ! docker image inspect "$IMAGE_REF" >/dev/null 2>&1 && ! docker pull "$IMAGE_REF"; then
   if [[ -z "${GHCR_USER:-}" ]]; then read -r -p "GHCR username: " GHCR_USER </dev/tty || fail "GHCR username input unavailable"; fi
   if [[ -z "${GHCR_TOKEN:-}" ]]; then
     printf 'GHCR package-read token (input hidden): ' >/dev/tty
