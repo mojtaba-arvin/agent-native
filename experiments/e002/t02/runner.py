@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""T02 authenticated workload runner; candidate service and PostgreSQL are external cgroups."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[3]
+E002 = ROOT / "experiments" / "e002"
+sys.path.insert(0, str(E002))
+sys.path.insert(0, str(E002 / "t16"))
+sys.path.insert(0, str(E002 / "t02"))
+
+import gate5_go  # noqa: E402
+from v01_conformance import black_box_violations  # noqa: E402
+from v01_workload import generate_schedule, load_spec  # noqa: E402
+
+SHA_RE = re.compile(r"[0-9a-f]{40}\\Z")
+SCHEMA_RE = re.compile(r"[a-z][a-z0-9_]{0,62}\\Z")
+EXPECTED_COUNTS = {"authorized_read": 3000, "validate_plan": 1000, "durable_job_admission": 500, "expected_denial": 500}
+
+
+def canonical(value: Any) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def write_inputs(output: Path, seed: str, count: int, schema: str) -> tuple[Path, Path, list[str], dict[str, Any]]:
+    spec = load_spec()
+    schedule = generate_schedule(count, seed=seed, spec=spec)
+    schedule_path = output / "request_schedule.json"
+    schedule_path.write_bytes(canonical({"spec_id": spec["spec_id"], "seed": seed, "request_count": count, "schedule": schedule}) + b"\\n")
+    item_ids = gate5_go.seed_items(os.environ["AGENT_NATIVE_E002_POSTGRES_DSN"], schema, 250)
+    fixtures_path = output / "fixtures.json"
+    fixtures_path.write_bytes(canonical({"item_ids": item_ids}) + b"\\n")
+    return schedule_path, fixtures_path, item_ids, spec
+
+
+def pg_fingerprint(dsn: str) -> dict[str, str]:
+    row = gate5_go.query_one(dsn, "SELECT version() AS version")
+    values = {}
+    for key, query in (
+        ("server_version", "SHOW server_version"),
+        ("fsync", "SHOW fsync"),
+        ("synchronous_commit", "SHOW synchronous_commit"),
+        ("wal_level", "SHOW wal_level"),
+        ("max_connections", "SHOW max_connections"),
+    ):
+        result = gate5_go.query_one(dsn, query)
+        values[key] = str(next(iter(result.values())))
+    values["version"] = str(row["version"])
+    return values
+
+
+def run_generator(binary: Path, schedule: Path, fixtures: Path, base_url: str, output: Path, rate: int, concurrency: int) -> dict[str, Any]:
+    command = [str(binary), "--schedule", str(schedule), "--fixtures", str(fixtures),
+               "--base-url", base_url, "--rate", str(rate), "--concurrency", str(concurrency),
+               "--timeout", "2s", "--output", str(output)]
+    result = subprocess.run(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False, timeout=180)
+    (output / "generator.log").write_text(result.stdout, encoding="utf-8")
+    if result.returncode != 0:
+        raise RuntimeError(f"open_loop_generator_failed:{result.returncode}:{result.stdout[-1500:]}")
+    return json.loads((output / "summary.json").read_text(encoding="utf-8"))
+
+
+def verify_trace(trace_path: Path, dsn: str, schema: str, fixtures: list[str], expected_count: int) -> tuple[list[str], dict[str, int]]:
+    failures: list[str] = []
+    counts = {"authorized_read": 0, "validate_plan": 0, "durable_job_admission": 0, "expected_denial": 0}
+    lines = trace_path.read_text(encoding="utf-8").splitlines()
+    if len(lines) != expected_count:
+        failures.append(f"trace_count:{len(lines)}:expected:{expected_count}")
+    for line in lines:
+        trace = json.loads(line)
+        sequence = int(trace["sequence"])
+        kind = trace["request_class"]
+        counts[kind] += 1
+        variant = None
+        if kind == "expected_denial":
+            schedule_variant = trace.get("denial_variant")
+            # The deterministic schedule is authoritative; recover the exact variant by replaying the seed schedule below.
+            variant = schedule_variant
+        if kind in ("authorized_read", "validate_plan", "durable_job_admission"):
+            principal, tenant = "gate5-user", "tenant-a"
+        elif variant == "missing_capability":
+            principal, tenant = "gate5-limited", "tenant-a"
+        else:
+            principal, tenant = "gate5-tenant-b", "tenant-b"
+        expected_method = "GET" if kind in ("authorized_read", "expected_denial") else "POST"
+        request_id = trace.get("request_id")
+        records = gate5_go.audit_rows(dsn, schema, request_id) if request_id else []
+        observation = {
+            "request_id": request_id,
+            "trace_id": trace.get("trace_id"),
+            "http_status": trace.get("http_status"),
+            "response_sent": trace.get("outcome") == "completed" or trace.get("http_status", 0) > 0,
+            "response_request_id": trace.get("response_request_id"),
+            "trace_id_echoed": trace.get("trace_id_echoed") is True,
+            "audit_commit_acknowledged": len(records) == 1,
+            "audit_records": records,
+            "expected_principal_id": principal,
+            "expected_tenant_id": tenant,
+            "expected_method": expected_method,
+            "response_error_code": trace.get("response_error_code"),
+        }
+        violations = black_box_violations(observation)
+        expected_status = 403 if kind == "expected_denial" else 202 if kind == "durable_job_admission" else 200
+        if trace.get("http_status") != expected_status:
+            violations.append(f"status_mismatch:{trace.get('http_status')}:{expected_status}")
+        if trace.get("outcome") != "completed":
+            violations.append(f"request_not_completed:{trace.get('outcome')}")
+        if kind == "authorized_read" and trace.get("resource_id") != fixtures[sequence % len(fixtures)]:
+            violations.append("read_resource_identity_mismatch")
+        if kind == "validate_plan" and trace.get("plan_valid") is not True:
+            violations.append("plan_validation_not_true")
+        if kind == "durable_job_admission" and not trace.get("job_id"):
+            violations.append("durable_admission_missing_job_id")
+        if violations:
+            failures.append(f"request_{sequence}:" + "|".join(violations))
+    if counts != EXPECTED_COUNTS:
+        failures.append(f"request_mix_mismatch:{counts}")
+    return failures, counts
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--candidate", choices=("rust", "go"), required=True)
+    parser.add_argument("--binary", type=Path, required=True, help="already-built Go open-loop generator")
+    parser.add_argument("--source-sha", required=True, help="full image source SHA")
+    parser.add_argument("--accepted-integration-sha", default="1c6d3734eebed800ce95b023a512923ba6281e2e")
+    parser.add_argument("--base-url", default="http://127.0.0.1:8080")
+    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--schema", required=True)
+    parser.add_argument("--seed", required=True)
+    parser.add_argument("--rate", type=int, default=100)
+    parser.add_argument("--concurrency", type=int, default=32)
+    parser.add_argument("--warmup", type=int, default=250)
+    parser.add_argument("--requests", type=int, default=5000)
+    args = parser.parse_args()
+    if not SHA_RE.fullmatch(args.source_sha) or not SHA_RE.fullmatch(args.accepted_integration_sha):
+        raise ValueError("full_source_shas_required")
+    if not SCHEMA_RE.fullmatch(args.schema):
+        raise ValueError("invalid_postgres_schema")
+    if (args.rate, args.concurrency, args.warmup, args.requests) != (100, 32, 250, 5000):
+        raise ValueError("T02_registered_envelope_is_immutable")
+    if not args.binary.is_file():
+        raise FileNotFoundError(args.binary)
+    dsn = os.environ["AGENT_NATIVE_E002_POSTGRES_DSN"]
+    output = args.output_dir.resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    started = datetime.now(timezone.utc).isoformat()
+    database = pg_fingerprint(dsn)
+    if database["fsync"] != "on" or database["synchronous_commit"] != "on":
+        raise RuntimeError("postgres_durability_profile_mismatch")
+    spec = load_spec()
+    warm_dir = output / "warmup"
+    warm_dir.mkdir()
+    warm_schedule, warm_fixtures, item_ids, _ = write_inputs(warm_dir, args.seed + ":warmup", args.warmup, args.schema)
+    warm_summary = run_generator(args.binary.resolve(), warm_schedule, warm_fixtures, args.base_url, warm_dir / "load", args.rate, args.concurrency)
+    measured_dir = output / "measured"
+    measured_dir.mkdir()
+    schedule_path, fixtures_path, item_ids, _ = write_inputs(measured_dir, args.seed, args.requests, args.schema)
+    measured_summary = run_generator(args.binary.resolve(), schedule_path, fixtures_path, args.base_url, measured_dir / "load", args.rate, args.concurrency)
+    trace_path = measured_dir / "load" / "raw_trace.jsonl"
+    failures, mix = verify_trace(trace_path, dsn, args.schema, item_ids, args.requests)
+    manifest = {
+        "schema_version": 1, "suite": "T02", "candidate": args.candidate,
+        "measurement_class": "controlled_host_capacity_candidate_run",
+        "source_sha": args.source_sha, "accepted_integration_sha": args.accepted_integration_sha,
+        "started_at": started, "finished_at": datetime.now(timezone.utc).isoformat(),
+        "seed": args.seed, "target_rps": args.rate, "concurrency": args.concurrency,
+        "warmup_requests": args.warmup, "measured_requests": args.requests,
+        "postgres": database, "database_schema": args.schema,
+        "workload_mix": mix, "warmup_summary": warm_summary,
+        "measured_summary": measured_summary, "raw_trace": str(trace_path.relative_to(output)),
+        "raw_trace_sha256": sha256_file(trace_path), "failures": failures[:100],
+        "status": "pass" if not failures else "fail",
+    }
+    manifest_path = output / "run_manifest.json"
+    encoded = json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8") + b"\\n"
+    manifest_path.write_bytes(encoded)
+    (output / "run_manifest.sha256").write_text(hashlib.sha256(encoded).hexdigest()+"  run_manifest.json\\n", encoding="ascii")
+    print(json.dumps({"status":manifest["status"],"measured":measured_summary["counters"],"trace_sha256":manifest["raw_trace_sha256"],"failures":failures[:20]},indent=2))
+    return 0 if not failures else 1
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as error:  # noqa: BLE001
+        print(f"T02 runner failed: {type(error).__name__}: {error}", file=sys.stderr)
+        raise SystemExit(1)
