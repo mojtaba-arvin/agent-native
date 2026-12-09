@@ -301,6 +301,16 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      - name: Checkout exact source for immutable release
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Verify release target is checked out
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Log in to GHCR
         uses: docker/login-action@v3
         with:
