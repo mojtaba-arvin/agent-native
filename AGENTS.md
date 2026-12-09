@@ -75,3 +75,9 @@ Read `COMMIT_IDENTITY.md` before creating, amending, or reviewing commits. Maint
 ## GitHub Issue title convention
 
 New and intentionally renamed Issue titles must use `<type>(<scope>): <short, clear description>`. Use one lowercase Conventional Commit type: `feat`, `fix`, `docs`, `refactor`, `test`, `build`, `ci`, `chore`, `perf`, or `revert`. Scope must be concise lowercase kebab-case and identify the affected domain/component. Keep priority, milestone, feature/command IDs, phase, agent identity, dates, and run metadata in labels, milestones, or the Issue body—not the title. Do not use bracketed prefixes, standalone priority codes, `Recover:`, or agent/supervisor identity prefixes. Use `chore(roadmap): ...` for milestone bookkeeping and `chore(supervisor): ...` for run ledgers. Preserve all Issue metadata and relationships when renaming; change only the title. See the repository-owned [Issue title convention](docs/issue-title-convention.md).
+
+<!-- github-repository-bootstrap:skill-catalog:start -->
+## Bootstrap Agent Skills
+
+The public Bootstrap Agent Skills catalog is at `.agents/skills/README.md`. Load only Skills whose explicit triggers match the current task. This catalog is additive guidance: repository-local instructions, security requirements, privacy rules, and stronger governance always take precedence. Shared Bootstrap updates arrive through reviewed pull requests; never overwrite local customizations.
+<!-- github-repository-bootstrap:skill-catalog:end -->
