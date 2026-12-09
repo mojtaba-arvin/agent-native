@@ -81,3 +81,7 @@ New and intentionally renamed Issue titles must use `<type>(<scope>): <short, cl
 
 The public Bootstrap Agent Skills catalog is at `.agents/skills/README.md`. Load only Skills whose explicit triggers match the current task. This catalog is additive guidance: repository-local instructions, security requirements, privacy rules, and stronger governance always take precedence. Shared Bootstrap updates arrive through reviewed pull requests; never overwrite local customizations.
 <!-- github-repository-bootstrap:skill-catalog:end -->
+
+## GitHub Agent Gateway
+
+Before consequential GitHub operations, read `.github/agent-capabilities.md`, `.github/agent-gateway.json`, and `.github/agent-gateway-skill.json`. Load the canonical `github-agent-gateway` Skill from the exact immutable source in the lock and follow its required operation routing.
