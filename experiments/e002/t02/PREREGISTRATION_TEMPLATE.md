@@ -16,15 +16,18 @@
 | #514 completion PR / merge SHA | `<must be complete and merged>` |
 | Rust candidate source SHA | `<exact accepted SHA>` |
 | Go candidate source SHA | `<exact accepted SHA>` |
-| Rust immutable image digest | `sha256:<digest>` |
-| Go immutable image digest | `sha256:<digest>` |
+| T02 runner image (Rust + Go binaries) immutable digest | `ghcr.io/mojtaba-arvin/agent-native-t02@sha256:<digest>` |
+| Image lock / SBOM / provenance digests | `<immutable release assets>` |
+| Host preflight JSON SHA-256 | `<host-probe.json sha256>` |
+| Host fingerprint SHA-256 | `<host-fingerprint.txt sha256>` |
+| Benchmark token HMAC key SHA-256 | `<deterministic fixture key hash; key is benchmark-only>` |
 | Fixture corpus SHA-256 | `<digest>` |
 | Request schedule SHA-256 | `<digest>` |
 | Storage configuration SHA-256 | `<digest>` |
 | Bootstrap seed | `<fixed integer/string>` |
 | Preregistration artifact SHA-256 | `<computed after finalization>` |
 
-No measured run may begin while any required field is unknown or mutable.
+The same immutable T02 image digest contains both accepted candidate binaries and the runner; candidate source SHAs remain separately recorded and verified. No measured run may begin while any required field is unknown or mutable.
 
 ## 2. Controlled service host
 
@@ -39,6 +42,7 @@ Record observed values, not intended configuration.
 | cgroup mode | `v2` (attach evidence) |
 | CPU quota | `1 vCPU; cpu.max=<exact value>` |
 | Memory limit | `1073741824 bytes; memory.max=<exact value>` |
+| Swap limit | `memory.swap.max=0` (attach evidence) |
 | Swap limit | `<exact memory.swap.max>` |
 | CPU governor / frequency policy | `<observed value>` |
 | Filesystem / mount options | `<observed values>` |
@@ -60,6 +64,7 @@ Record both candidate database instances independently and prove equivalence.
 | Storage class / filesystem | `<value>` | `<value>` |
 | Durability settings (fsync, synchronous_commit, WAL) | `<value>` | `<value>` |
 | Connection/pool limits | `<value>` | `<value>` |
+| PostgreSQL cgroup | `2 vCPU / 4 GiB; exact cpu.max and memory.max` | `2 vCPU / 4 GiB; exact cpu.max and memory.max` |
 | Schema/migration SHA | `<digest>` | `<digest>` |
 | Configuration SHA-256 | `<digest>` | `<digest>` |
 | Resource and I/O evidence | `<artifact>` | `<artifact>` |
@@ -75,11 +80,19 @@ Any difference that can affect latency, durability, CPU, memory, or I/O invalida
 | Open-loop mode | `rate-controlled` (no closed-loop substitution) |
 | Target arrival rate | `100 requests/second` |
 | Concurrency | `32` |
-| Calibration duration and repetitions | `<predeclared>` |
+| Late threshold | `one inter-arrival interval (10 ms at 100 RPS)` |
+| Scheduler drop threshold | `250 ms` |
+| Calibration envelope | `250 warm-up + 5,000 measured at 200 requests/second (2x target)` |
+| Calibration duration and repetitions | `one complete 5,000-request run; repeat only if preregistered` |
+| Calibration evidence | `loadgen cgroup cpu.stat, memory.peak, memory.events and latency percentiles` |
 | Achieved offered/admitted/completed rates | `<raw measurements>` |
 | Dropped, late, queued, and timed-out arrivals | `<raw counts>` |
+| Late definition | `arrival lateness > one inter-arrival interval (10 ms at 100 RPS)` |
+| Drop definition | `scheduler lateness > 250 ms or no available concurrency slot` |
 | Coordinated-omission controls | `<evidence>` |
-| Generator CPU/memory saturation | `<evidence>` |
+| Generator cgroup | `2 vCPU / 2 GiB; separate from candidate and PostgreSQL` |
+| Generator saturation | `CPU utilization < 80%; throttled periods < 10%; memory peak < 80% of limit; zero OOM` |
+| Generator CPU/memory saturation | `<cgroup cpu.stat, throttling, memory.peak and memory.events>` |
 | Calibration artifact SHA-256 | `<digest>` |
 
 Calibration must demonstrate that the generator can sustain the registered schedule without becoming the bottleneck. A nominal command or target rate is not calibration evidence.
@@ -113,9 +126,9 @@ The request mix is fixed: 60% authorized reads, 20% validate/plan, 10% durable j
 
 Before execution, commit the exact seeded request sequence and candidate order for every pair. Do not regenerate or selectively omit failed runs.
 
-| Pair | Seed | First candidate | Rust run ID | Go run ID | Status |
+| Pair | Seed | First candidate | Schedule SHA-256 | Fixture SHA-256 | Rust run ID | Go run ID | Status |
 |---:|---|---|---|---|---|
-| 1 | `<seed>` | `<Rust or Go>` | `<pending>` | `<pending>` | not run |
+| 1 | `<seed>` | `<Rust or Go>` | `<64-hex digest>` | `<64-hex digest>` | `<pending>` | `<pending>` | not run |
 | 2 | `<seed>` | `<Rust or Go>` | `<pending>` | `<pending>` | not run |
 | 3 | `<seed>` | `<Rust or Go>` | `<pending>` | `<pending>` | not run |
 | 4 | `<seed>` | `<Rust or Go>` | `<pending>` | `<pending>` | not run |
@@ -146,7 +159,7 @@ Dispatch is forbidden until every item is checked with exact evidence.
 - [ ] #483 accepted and merged; Rust Attempt 1 and Go Attempt 2 each 7/7 plus paired semantic/trace parity.
 - [ ] #514 complete and merged; all ten children accepted, including #556, #565, and #566.
 - [ ] #571 host, PostgreSQL, and load-generator acceptance evidence complete.
-- [ ] Both candidate source SHAs and immutable image digests are final.
+- [ ] Both candidate source SHAs and the unified immutable T02 image digest are final.
 - [ ] All fixture, schedule, database-config, host, toolchain, and artifact digests are frozen.
 - [ ] Candidate order and paired seeds are committed before first measured request.
 - [ ] D-0015 and D-0016 are unchanged.
