@@ -531,6 +531,30 @@ class TaskGateTests(unittest.TestCase):
         self.assertEqual(gate.classify("README.md"), "docs")
 
 
+    def test_bootstrap_adoption_control_artifacts_are_process_ci(self):
+        paths = [
+            "bootstrap-manifest.json",
+            "policies/engineering-baseline/v1/engineering-policy.json",
+            "policies/engineering-baseline/v1/engineering-policy.schema.json",
+            "schemas/adoption-execution-v1.schema.json",
+        ]
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertEqual(gate.classify(path), "ci")
+        self.assert_passes(make_process_context(paths + [
+            ".github/workflows/agent-task.yml",
+            "scripts/task_gate.py",
+            "docs/architecture/bootstrap-adoption-architecture.md",
+        ]))
+
+    def test_bootstrap_adoption_classification_does_not_expand_to_unrelated_artifacts(self):
+        self.assertEqual(gate.classify("schemas/unrelated.schema.json"), "product")
+        self.assertEqual(gate.classify("unrelated-manifest.json"), "other")
+        self.assert_fails(make_process_context([
+            "schemas/unrelated.schema.json",
+            "scripts/test_task_gate.py",
+        ]), "Process PR may not change")
+
     def test_valid_process_issue_pr(self):
         self.assert_passes(make_process_context([
             ".github/workflows/task-gate.yml",
