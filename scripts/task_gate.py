@@ -32,6 +32,13 @@ GOVERNANCE_PIN_PATHS = frozenset({
     "project-control/PREREGISTRATIONS.json",
     "project-control/DECISION_EVENTS.jsonl",
 })
+BOOTSTRAP_ADOPTION_CONTROL_ARTIFACTS = frozenset({
+    "bootstrap-manifest.json",
+    "policies/engineering-baseline/v1/engineering-policy.json",
+    "policies/engineering-baseline/v1/engineering-policy.schema.json",
+    "schemas/adoption-execution-v1.schema.json",
+})
+
 GOVERNANCE_POLICY_PATHS = frozenset({
     "project-control/OWNER_ACTIONS.md",
     "project-control/POLICY.json",
@@ -59,6 +66,8 @@ def classify(path: str) -> str:
         return "state"
     if path.startswith("project-control/"):
         return "state"
+    if path in BOOTSTRAP_ADOPTION_CONTROL_ARTIFACTS:
+        return "ci"
     name = path.rsplit("/", 1)[-1]
     if (
         path.startswith("tests/")
