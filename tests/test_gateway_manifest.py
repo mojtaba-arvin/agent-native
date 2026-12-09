@@ -23,7 +23,7 @@ class GatewayManifestContractTests(unittest.TestCase):
             "923d97778c367fa514d8127c8cf072e924ae3b8c",
         )
         blob = TASK_WORKFLOW.read_bytes()
-        git_blob_sha = hashlib.sha1(f"blob {len(blob)}\\0".encode("ascii") + blob).hexdigest()
+        git_blob_sha = hashlib.sha1(f"blob {len(blob)}\0".encode("ascii") + blob).hexdigest()
         self.assertEqual(git_blob_sha, "c102b6f835ce15d8747ec642ebe453bcc27436b8")
 
     def test_installed_gateway_child_files_match_manifest_digests(self):
