@@ -33,13 +33,25 @@ class GatewayManifestContractTests(unittest.TestCase):
 
     def test_installed_gateway_child_files_match_manifest_digests(self):
         child = self.manifest["gateway"]["child_bundle"]
-        self.assertEqual(child["status"], "INSTALLED_UNVERIFIED")
+        self.assertEqual(child["status"], "INSTALLED_QUALIFIED")
+        self.assertRegex(child["qualification_attestation_sha256"], r"^[0-9a-f]{64}$")
         self.assertEqual(child["source_commit"], self.manifest["gateway"]["commit"])
         self.assertEqual(child["skill_version"], self.manifest["gateway"]["skill_version"])
         for path, expected in child["files"].items():
             actual = hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
             with self.subTest(path=path):
                 self.assertEqual(actual, expected)
+
+    def test_gateway_task_v1_is_verified_through_the_central_issue_inbox(self):
+        evidence = self.manifest["verification"]["evidence"]
+        task = evidence["gateway_task_v1"]
+        self.assertEqual(task["status"], "VERIFIED")
+        self.assertEqual(task["end_to_end_gateway_status"], "VERIFIED")
+        self.assertEqual([item["execution"] for item in task["tasks"]], ["VERIFIED", "VERIFIED", "VERIFIED"])
+        qualification = evidence["gateway_instance_qualification"]
+        self.assertEqual(qualification["status"], "GATEWAY_INSTANCE_QUALIFIED")
+        self.assertEqual(qualification["permissions"]["actions"], "write")
+        self.assertEqual(qualification["permissions"]["contents"], "read")
 
     def test_operational_verification_remains_unverified_with_explicit_actor_trust(self):
         self.assertEqual(self.manifest["verification"]["state"], "NOT_VERIFIED")
