@@ -1,3 +1,4 @@
+# Temporary, minimal startup diagnostic; remove after one verified run.
 name: Agent task startup probe
 
 on:
