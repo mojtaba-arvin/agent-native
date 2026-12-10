@@ -10,7 +10,7 @@
   "bootstrap": {},
   "gateway": {
     "repository": "mojtaba-arvin/github-agent-gateway",
-    "commit": "bf0f9a8904b66ce827e7790f3b22be2c32b8b141",
+    "commit": "713c8678d3b09d0767f63604b06bebabe2a0ad75",
     "enabled_task_types": [
       "inspect",
       "test",
@@ -34,16 +34,16 @@
     "repository_id": 1485549376,
     "app_id": 6081322,
     "visibility": "public",
-    "skill_version": "0.1.0-dev.9",
+    "skill_version": "0.1.0-dev.18",
     "child_bundle": {
       "status": "INSTALLED_UNVERIFIED",
-      "source_commit": "bf0f9a8904b66ce827e7790f3b22be2c32b8b141",
-      "skill_version": "0.1.0-dev.9",
-      "qualification_attestation_sha256": "05a10aaaae8c2d20dfd9505a7c0722e2c679e3bd64c51ee7a45fb041b7b4bd8c",
+      "source_commit": "713c8678d3b09d0767f63604b06bebabe2a0ad75",
+      "skill_version": "0.1.0-dev.18",
+      "qualification_attestation_sha256": null,
       "files": {
         ".github/agent-capabilities.md": "fb2a3c7a1d4df5c9f1e94af6e1fc252a99ab4f0087cdae529ed2ac1ae291821e",
-        ".github/agent-gateway.json": "7b1b5091d9f5e328c05d7b89e3cd6e29b2f394121b5896fa5630d7c37efc8ca0",
-        ".github/agent-gateway-skill.json": "509cf7226feb41fbc934f980edbf2a18ca9a719e43c693efa5a165c8842d8815"
+        ".github/agent-gateway.json": "ff32a7fd21644da793a31f1c36d2926861d1e8bbe853ea869b5bc6b47e2f2f69",
+        ".github/agent-gateway-skill.json": "b6de42972a9a89284457e3fcfd2c0488d8400d31edb62e110f270071cff1b038"
       }
     }
   },
@@ -57,9 +57,9 @@
     "state": "NOT_VERIFIED",
     "evidence": {
       "gateway_instance_qualification": {
-        "status": "GATEWAY_INSTANCE_QUALIFIED",
-        "gateway_ref": "bf0f9a8904b66ce827e7790f3b22be2c32b8b141",
-        "gateway_skill_version": "0.1.0-dev.9",
+        "status": "REQUALIFICATION_PENDING",
+        "gateway_ref": "713c8678d3b09d0767f63604b06bebabe2a0ad75",
+        "gateway_skill_version": "0.1.0-dev.18",
         "target_repository_id": 1459775151,
         "installation_id": 189590100,
         "app_id": 6081322,
@@ -67,7 +67,8 @@
           "contents": "read",
           "metadata": "read"
         },
-        "attestation_sha256": "05a10aaaae8c2d20dfd9505a7c0722e2c679e3bd64c51ee7a45fb041b7b4bd8c"
+        "previous_gateway_ref": "bf0f9a8904b66ce827e7790f3b22be2c32b8b141",
+        "previous_gateway_skill_version": "0.1.0-dev.9"
       },
       "bootstrap_adoption": {
         "status": "PARTIALLY_VERIFIED",
@@ -118,10 +119,10 @@
         }
       },
       "gateway_task_v1": {
-        "status": "STARTUP_FAILURE_UNVERIFIED",
+        "status": "DISPATCH_PATH_IMPLEMENTED_UNVERIFIED",
         "gateway_repository": "mojtaba-arvin/github-agent-gateway",
-        "gateway_source_commit": "bf0f9a8904b66ce827e7790f3b22be2c32b8b141",
-        "gateway_skill_version": "0.1.0-dev.9",
+        "gateway_source_commit": "713c8678d3b09d0767f63604b06bebabe2a0ad75",
+        "gateway_skill_version": "0.1.0-dev.18",
         "target_workflow": ".github/workflows/agent-task.yml",
         "target_workflow_state": "active",
         "authenticated_actor_id": 6056661,
@@ -219,7 +220,7 @@
           }
         ],
         "end_to_end_gateway_status": "NOT_VERIFIED",
-        "evidence_note": "The original six task-v1 attempts (runs 48509095288, 48509167386, 48509097829, 48509171216, 48509102113, 48509174083) and the latest sequential retries (inspect issue #761/run 48533651507; test issue #762/run 48533695458; build issue #763/run 48533703393) all concluded startup_failure with zero jobs. A separate minimal issues.opened probe workflow (active workflow ID 448290963, path .github/workflows/agent-task-startup-probe.yml) also failed before job creation on four fresh issue events: #760/run 48533570557, #761/run 48533649462, #762/run 48533697744, #763/run 48533705554. The original task workflow (active workflow ID 446993025, path .github/workflows/agent-task.yml) failed on the same events: runs 48533572616, 48533651507, 48533695458, 48533703393. All eight new runs had zero jobs; no runner or job logs exist. This isolates the failure from the Gateway task script and from the original workflow's job logic; both active workflows are affected on the issues event. No evidence supports a repository workflow change. GitHub Support escalation is required; no support ticket has been submitted. PR #758 merged at 0eaa1a9d8c22473ef305b546b7c81a0e1e108d23; refreshed probe PR #759 merged at a25766b3d99788e4377d2146a5a353442332858b. Post-merge verification on current default-branch SHA 9a6c7f2c5ad1d4c80faee3aae41411dd11681e29: fresh issues #766 (inspect, run 48565050915), #767 (test, run 48565101281), and #768 (build, run 48565110023) each triggered workflow ID 446993025 at .github/workflows/agent-task.yml and concluded startup_failure with zero jobs. No job IDs or job logs exist. GitHub Status reported all systems operational on 2026-12-10, with no incident reported that day; contemporaneous GitHub Community discussions report similar zero-job startup_failure behavior in unrelated repositories. Run-level annotations were not retrieved through the available GitHub connector, so they remain an outstanding diagnostic item. No GitHub Support ticket has been submitted."
+        "evidence_note": "The previous issue-triggered target-local attempts remain historical startup_failure evidence. The canonical Gateway task-v1 workflow now supports authenticated GH-001 workflow.dispatch from a Gateway Issue Inbox request, with source-Issue/request/actor/task-payload binding. Fresh end-to-end Gateway requests are required before verification can be upgraded."
       }
     }
   },
@@ -251,13 +252,13 @@
       },
       "github-agent-gateway": {
         "repository": "mojtaba-arvin/github-agent-gateway",
-        "version": "0.1.0-dev.9",
+        "version": "0.1.0-dev.18",
         "channel": "development",
-        "commit": "bf0f9a8904b66ce827e7790f3b22be2c32b8b141",
+        "commit": "713c8678d3b09d0767f63604b06bebabe2a0ad75",
         "contracts": {
           "request_protocol": "gateway-request:v1",
           "task_contract": "task-v1",
-          "task_workflow_normalized_sha1": "923d97778c367fa514d8127c8cf072e924ae3b8c"
+          "task_workflow_normalized_sha1": "899d5a5a17aa4b70300b0a7445fb040a62bfbc83"
         }
       }
     },
@@ -411,10 +412,12 @@
         "owner": "externally-managed"
       },
       ".github/agent-gateway-skill.json": {
-        "owner": "externally-managed"
+        "owner": "externally-managed",
+        "sha256": "b6de42972a9a89284457e3fcfd2c0488d8400d31edb62e110f270071cff1b038"
       },
       ".github/agent-gateway.json": {
-        "owner": "externally-managed"
+        "owner": "externally-managed",
+        "sha256": "ff32a7fd21644da793a31f1c36d2926861d1e8bbe853ea869b5bc6b47e2f2f69"
       },
       ".github/agent-policy.json": {
         "owner": "bootstrap-managed",
@@ -447,7 +450,7 @@
       },
       ".github/workflows/agent-task.yml": {
         "owner": "bootstrap-managed",
-        "sha256": "9e5e0d9371cf7ea91662839766f96d41daccf0db13ce2b81b6e0b1250129d091",
+        "sha256": "abbb632ab7396d44bd6ee033bfca3c0e9b27477f3a4a1e3ca3f8570f35ae9f21",
         "source_path": ".github/workflows/agent-task.yml"
       },
       ".github/workflows/initialize-template.yml": {
