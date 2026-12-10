@@ -346,7 +346,8 @@
           {
             "repository": "mojtaba-arvin/github-agent-gateway",
             "number": 1558,
-            "purpose": "authenticated task-v1 workflow_dispatch entry point"
+            "purpose": "authenticated task-v1 workflow_dispatch entry point",
+            "merge_commit": "3abcd91eb89559ab05e51829ff1cdbc071065e81"
           },
           {
             "repository": "mojtaba-arvin/github-agent-gateway",
