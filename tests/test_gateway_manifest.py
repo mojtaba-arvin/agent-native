@@ -36,10 +36,11 @@ class GatewayManifestContractTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(actual, expected)
 
-    def test_operational_verification_and_actor_trust_remain_unverified(self):
+    def test_operational_verification_remains_unverified_with_explicit_actor_trust(self):
         self.assertEqual(self.manifest["verification"]["state"], "NOT_VERIFIED")
         policy = json.loads(POLICY.read_text(encoding="utf-8"))
-        self.assertEqual(policy["trusted_actor_ids"], [])
+        self.assertEqual(policy["trusted_actor_ids"], [6056661])
+        self.assertEqual(policy["enabled_task_types"], ["inspect", "test", "build"])
 
 
 if __name__ == "__main__":
