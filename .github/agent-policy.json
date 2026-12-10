@@ -1,6 +1,8 @@
 {
   "schema_version": 1,
-  "trusted_actor_ids": [],
+  "trusted_actor_ids": [
+    "6056661"
+  ],
   "enabled_task_types": [
     "inspect",
     "test",
