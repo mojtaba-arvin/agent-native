@@ -79,6 +79,8 @@ def classify(path: str) -> str:
         or ("/beam/" in path and name.endswith((".ex", ".exs")))
     ):
         return "test"
+    if path == "Makefile":
+        return "ci"
     if path.startswith((".github/", "scripts/")):
         return "ci"
     if path.startswith(PRODUCT_PREFIXES):
