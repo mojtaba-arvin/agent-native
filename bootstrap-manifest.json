@@ -157,7 +157,13 @@
             "retry_run_id": 48533651507,
             "retry_conclusion": "startup_failure",
             "jobs_created": 0,
-            "execution": "NOT_STARTED"
+            "execution": "NOT_STARTED",
+            "post_merge_issue": 766,
+            "post_merge_request_id": "bootstrap-adoption-inspect-20261210-postmerge1",
+            "post_merge_run_id": 48565050915,
+            "post_merge_conclusion": "startup_failure",
+            "post_merge_jobs_created": 0,
+            "post_merge_execution": "NOT_STARTED"
           },
           {
             "task_type": "test",
@@ -169,7 +175,13 @@
             "retry_run_id": 48533695458,
             "retry_conclusion": "startup_failure",
             "jobs_created": 0,
-            "execution": "NOT_STARTED"
+            "execution": "NOT_STARTED",
+            "post_merge_issue": 767,
+            "post_merge_request_id": "bootstrap-adoption-test-20261210-postmerge1",
+            "post_merge_run_id": 48565101281,
+            "post_merge_conclusion": "startup_failure",
+            "post_merge_jobs_created": 0,
+            "post_merge_execution": "NOT_STARTED"
           },
           {
             "task_type": "build",
@@ -181,7 +193,13 @@
             "retry_run_id": 48533703393,
             "retry_conclusion": "startup_failure",
             "jobs_created": 0,
-            "execution": "NOT_STARTED"
+            "execution": "NOT_STARTED",
+            "post_merge_issue": 768,
+            "post_merge_request_id": "bootstrap-adoption-build-20261210-postmerge1",
+            "post_merge_run_id": 48565110023,
+            "post_merge_conclusion": "startup_failure",
+            "post_merge_jobs_created": 0,
+            "post_merge_execution": "NOT_STARTED"
           }
         ],
         "ci_on_verified_merge_head": [
@@ -201,7 +219,7 @@
           }
         ],
         "end_to_end_gateway_status": "NOT_VERIFIED",
-        "evidence_note": "The original six task-v1 attempts (runs 48509095288, 48509167386, 48509097829, 48509171216, 48509102113, 48509174083) and the latest sequential retries (inspect issue #761/run 48533651507; test issue #762/run 48533695458; build issue #763/run 48533703393) all concluded startup_failure with zero jobs. A separate minimal issues.opened probe workflow (active workflow ID 448290963, path .github/workflows/agent-task-startup-probe.yml) also failed before job creation on four fresh issue events: #760/run 48533570557, #761/run 48533649462, #762/run 48533697744, #763/run 48533705554. The original task workflow (active workflow ID 446993025, path .github/workflows/agent-task.yml) failed on the same events: runs 48533572616, 48533651507, 48533695458, 48533703393. All eight new runs had zero jobs; no runner or job logs exist. This isolates the failure from the Gateway task script and from the original workflow's job logic; both active workflows are affected on the issues event. No evidence supports a repository workflow change. GitHub Support escalation is required; no support ticket has been submitted. PR #758 merged at 0eaa1a9d8c22473ef305b546b7c81a0e1e108d23; refreshed probe PR #759 merged at a25766b3d99788e4377d2146a5a353442332858b."
+        "evidence_note": "The original six task-v1 attempts (runs 48509095288, 48509167386, 48509097829, 48509171216, 48509102113, 48509174083) and the latest sequential retries (inspect issue #761/run 48533651507; test issue #762/run 48533695458; build issue #763/run 48533703393) all concluded startup_failure with zero jobs. A separate minimal issues.opened probe workflow (active workflow ID 448290963, path .github/workflows/agent-task-startup-probe.yml) also failed before job creation on four fresh issue events: #760/run 48533570557, #761/run 48533649462, #762/run 48533697744, #763/run 48533705554. The original task workflow (active workflow ID 446993025, path .github/workflows/agent-task.yml) failed on the same events: runs 48533572616, 48533651507, 48533695458, 48533703393. All eight new runs had zero jobs; no runner or job logs exist. This isolates the failure from the Gateway task script and from the original workflow's job logic; both active workflows are affected on the issues event. No evidence supports a repository workflow change. GitHub Support escalation is required; no support ticket has been submitted. PR #758 merged at 0eaa1a9d8c22473ef305b546b7c81a0e1e108d23; refreshed probe PR #759 merged at a25766b3d99788e4377d2146a5a353442332858b. Post-merge verification on current default-branch SHA 9a6c7f2c5ad1d4c80faee3aae41411dd11681e29: fresh issues #766 (inspect, run 48565050915), #767 (test, run 48565101281), and #768 (build, run 48565110023) each triggered workflow ID 446993025 at .github/workflows/agent-task.yml and concluded startup_failure with zero jobs. No job IDs or job logs exist. GitHub Status reported all systems operational on 2026-12-10, with no incident reported that day; contemporaneous GitHub Community discussions report similar zero-job startup_failure behavior in unrelated repositories. Run-level annotations were not retrieved through the available GitHub connector, so they remain an outstanding diagnostic item. No GitHub Support ticket has been submitted."
       }
     }
   },
