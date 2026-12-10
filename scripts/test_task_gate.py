@@ -529,6 +529,7 @@ class TaskGateTests(unittest.TestCase):
         self.assertEqual(gate.classify("experiments/e1/x.py"), "research")
         self.assertEqual(gate.classify("DECISIONS.json"), "state")
         self.assertEqual(gate.classify("README.md"), "docs")
+        self.assertEqual(gate.classify("Makefile"), "ci")
 
 
     def test_bootstrap_adoption_control_artifacts_are_process_ci(self):
@@ -560,6 +561,7 @@ class TaskGateTests(unittest.TestCase):
             ".github/workflows/task-gate.yml",
             "scripts/task_gate.py",
             "scripts/test_task_gate.py",
+            "Makefile",
         ]))
 
     def test_process_issue_rejects_closed_blocked_or_wrong_kind(self):
