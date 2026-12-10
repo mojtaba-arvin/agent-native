@@ -36,10 +36,10 @@
     "visibility": "public",
     "skill_version": "0.1.0-dev.19",
     "child_bundle": {
-      "status": "INSTALLED_UNVERIFIED",
+      "status": "INSTALLED_QUALIFIED",
       "source_commit": "4e860a14efc0376661e05930d1394481d61162fd",
       "skill_version": "0.1.0-dev.19",
-      "qualification_attestation_sha256": null,
+      "qualification_attestation_sha256": "bea3113a0730627fc33fbd6a0ff762bf964f1c8c01de67c878b7362fedf4bb31",
       "files": {
         ".github/agent-capabilities.md": "fb2a3c7a1d4df5c9f1e94af6e1fc252a99ab4f0087cdae529ed2ac1ae291821e",
         ".github/agent-gateway.json": "5f897c08dce3fbd919000a48a89a211d079744a1a43b16b1b8c09a9809857042",
@@ -57,18 +57,24 @@
     "state": "NOT_VERIFIED",
     "evidence": {
       "gateway_instance_qualification": {
-        "status": "REQUALIFICATION_PENDING",
+        "status": "GATEWAY_INSTANCE_QUALIFIED",
         "gateway_ref": "4e860a14efc0376661e05930d1394481d61162fd",
         "gateway_skill_version": "0.1.0-dev.19",
         "target_repository_id": 1459775151,
         "installation_id": 189590100,
         "app_id": 6081322,
         "permissions": {
+          "actions": "write",
           "contents": "read",
           "metadata": "read"
         },
         "previous_gateway_ref": "713c8678d3b09d0767f63604b06bebabe2a0ad75",
-        "previous_gateway_skill_version": "0.1.0-dev.18"
+        "previous_gateway_skill_version": "0.1.0-dev.18",
+        "attestation_sha256": "bea3113a0730627fc33fbd6a0ff762bf964f1c8c01de67c878b7362fedf4bb31",
+        "qualification_issue_number": 1606,
+        "qualification_request_id": "agent-native-gateway-instance-qualify-20261210-01",
+        "qualification_apply_run_id": 48579377163,
+        "qualified_at": "2026-12-10T15:22:01Z"
       },
       "bootstrap_adoption": {
         "status": "PARTIALLY_VERIFIED",
@@ -119,7 +125,7 @@
         }
       },
       "gateway_task_v1": {
-        "status": "DISPATCH_PATH_IMPLEMENTED_UNVERIFIED",
+        "status": "VERIFIED",
         "gateway_repository": "mojtaba-arvin/github-agent-gateway",
         "gateway_source_commit": "4e860a14efc0376661e05930d1394481d61162fd",
         "gateway_skill_version": "0.1.0-dev.19",
@@ -158,13 +164,43 @@
             "retry_run_id": 48533651507,
             "retry_conclusion": "startup_failure",
             "jobs_created": 0,
-            "execution": "NOT_STARTED",
+            "execution": "VERIFIED",
             "post_merge_issue": 766,
             "post_merge_request_id": "bootstrap-adoption-inspect-20261210-postmerge1",
             "post_merge_run_id": 48565050915,
             "post_merge_conclusion": "startup_failure",
             "post_merge_jobs_created": 0,
-            "post_merge_execution": "NOT_STARTED"
+            "post_merge_execution": "NOT_STARTED",
+            "gateway_dispatch_attempts": [
+              {
+                "gateway_issue": 1578,
+                "request_id": "agent-native-gateway-inspect-20261210-01",
+                "apply_run_id": 48574670756,
+                "status": "rejected_before_target_dispatch",
+                "failure_code": "RUN_NAME_REQUEST_INPUT_MISSING",
+                "target_run_id": null
+              },
+              {
+                "gateway_issue": 1588,
+                "request_id": "agent-native-gateway-inspect-20261210-02",
+                "apply_run_id": 48576360293,
+                "target_run_id": 48576453446,
+                "target_commit_sha": "8265c12da383d6be5ea23203d0664aa2aea2b252",
+                "jobs": [
+                  {
+                    "name": "Authenticate and validate task",
+                    "job_id": 149258171838,
+                    "conclusion": "success"
+                  },
+                  {
+                    "name": "Run repository-owned task script",
+                    "job_id": 149258286108,
+                    "conclusion": "success"
+                  }
+                ],
+                "conclusion": "success"
+              }
+            ]
           },
           {
             "task_type": "test",
@@ -176,13 +212,67 @@
             "retry_run_id": 48533695458,
             "retry_conclusion": "startup_failure",
             "jobs_created": 0,
-            "execution": "NOT_STARTED",
+            "execution": "VERIFIED",
             "post_merge_issue": 767,
             "post_merge_request_id": "bootstrap-adoption-test-20261210-postmerge1",
             "post_merge_run_id": 48565101281,
             "post_merge_conclusion": "startup_failure",
             "post_merge_jobs_created": 0,
-            "post_merge_execution": "NOT_STARTED"
+            "post_merge_execution": "NOT_STARTED",
+            "gateway_dispatch_attempts": [
+              {
+                "gateway_issue": 1590,
+                "request_id": "agent-native-gateway-test-20261210-01",
+                "apply_run_id": 48576674410,
+                "target_run_id": 48576765323,
+                "target_commit_sha": "8265c12da383d6be5ea23203d0664aa2aea2b252",
+                "jobs": [
+                  {
+                    "name": "Authenticate and validate task",
+                    "job_id": 149259300066,
+                    "conclusion": "success"
+                  },
+                  {
+                    "name": "Run repository-owned task script",
+                    "job_id": 149259662669,
+                    "conclusion": "failure"
+                  }
+                ],
+                "conclusion": "failure",
+                "failure_summary": "The generic test.sh fell back to unittest discover because the repository had no Makefile test target and pytest was not installed; 12 import errors occurred in the project package layout."
+              },
+              {
+                "gateway_issue": 1599,
+                "request_id": "agent-native-gateway-test-20261210-02",
+                "apply_run_id": 48578806138,
+                "target_run_id": 48578899812,
+                "target_commit_sha": "74f86b7adbf17a908bdcebe856a6a156468d1819",
+                "jobs": [
+                  {
+                    "name": "Authenticate and validate task",
+                    "job_id": 149266875147,
+                    "conclusion": "success"
+                  },
+                  {
+                    "name": "Run repository-owned task script",
+                    "job_id": 149267003981,
+                    "conclusion": "success"
+                  }
+                ],
+                "conclusion": "success",
+                "fast_ci_suites_passed": 18,
+                "fast_ci_suites_total": 18,
+                "duration_seconds": 16.97
+              }
+            ],
+            "test_entrypoint": {
+              "path": "Makefile",
+              "target": "test",
+              "command": "bash scripts/fast.sh",
+              "task_gate_classifier_pr": 773,
+              "merge_pr": 774,
+              "merge_commit": "74f86b7adbf17a908bdcebe856a6a156468d1819"
+            }
           },
           {
             "task_type": "build",
@@ -194,13 +284,39 @@
             "retry_run_id": 48533703393,
             "retry_conclusion": "startup_failure",
             "jobs_created": 0,
-            "execution": "NOT_STARTED",
+            "execution": "VERIFIED",
             "post_merge_issue": 768,
             "post_merge_request_id": "bootstrap-adoption-build-20261210-postmerge1",
             "post_merge_run_id": 48565110023,
             "post_merge_conclusion": "startup_failure",
             "post_merge_jobs_created": 0,
-            "post_merge_execution": "NOT_STARTED"
+            "post_merge_execution": "NOT_STARTED",
+            "gateway_dispatch_attempts": [
+              {
+                "gateway_issue": 1595,
+                "request_id": "agent-native-gateway-build-20261210-01",
+                "apply_run_id": 48577377724,
+                "target_run_id": 48577470065,
+                "target_commit_sha": "8265c12da383d6be5ea23203d0664aa2aea2b252",
+                "jobs": [
+                  {
+                    "name": "Authenticate and validate task",
+                    "job_id": 149261777630,
+                    "conclusion": "success"
+                  },
+                  {
+                    "name": "Run repository-owned task script",
+                    "job_id": 149261893152,
+                    "conclusion": "success"
+                  }
+                ],
+                "conclusion": "success",
+                "artifacts": [
+                  "agent_native-0.1.0.dev0.tar.gz",
+                  "agent_native-0.1.0.dev0-py3-none-any.whl"
+                ]
+              }
+            ]
           }
         ],
         "ci_on_verified_merge_head": [
@@ -219,8 +335,89 @@
             "url": "https://github.com/mojtaba-arvin/agent-native/actions/runs/48509076757"
           }
         ],
-        "end_to_end_gateway_status": "NOT_VERIFIED",
-        "evidence_note": "The first real Gateway Issue Inbox dispatch reached GH-001 but was rejected by the exact run-name correlation preflight: the template used a compound expression instead of the exact inputs.gateway_request_id expression. Gateway template dev19 corrects the run-name contract. The terminal request remains historical and is not retried; a fresh request is required for end-to-end verification."
+        "end_to_end_gateway_status": "VERIFIED",
+        "evidence_note": "The central Gateway Issue Inbox path is now end-to-end verified. GH-001 dispatched inspect, test, and build to the active target workflow; each created validation and execution jobs. Inspect and build succeeded on 8265c12; test initially exposed the generic unittest fallback, then succeeded after the repository added a Makefile test target delegating to scripts/fast.sh (18/18 suites). Gateway instance qualification GH-022 verified actions:write, contents:read, and metadata:read at Gateway dev19. Historical target-local startup failures and the two failed Gateway diagnostic requests are retained as evidence; temporary target-local test Issues were redacted and closed.",
+        "gateway_dispatch_permissions": {
+          "actions": "write",
+          "contents": "read",
+          "metadata": "read"
+        },
+        "source_prs": [
+          {
+            "repository": "mojtaba-arvin/github-agent-gateway",
+            "number": 1558,
+            "purpose": "authenticated task-v1 workflow_dispatch entry point"
+          },
+          {
+            "repository": "mojtaba-arvin/github-agent-gateway",
+            "number": 1569,
+            "merge_commit": "713c8678d3b09d0767f63604b06bebabe2a0ad75",
+            "purpose": "allow terminal closed Gateway source Issues"
+          },
+          {
+            "repository": "mojtaba-arvin/github-agent-gateway",
+            "number": 1582,
+            "merge_commit": "4e860a14efc0376661e05930d1394481d61162fd",
+            "purpose": "exact GH-001 request run-name correlation"
+          }
+        ],
+        "target_prs": [
+          {
+            "number": 770,
+            "merge_commit": "200025d586efd1454f282e049d9e2a8280382c60",
+            "purpose": "install authenticated Gateway dispatch workflow"
+          },
+          {
+            "number": 771,
+            "merge_commit": "8265c12da383d6be5ea23203d0664aa2aea2b252",
+            "purpose": "pin Gateway dev19 exact run-name contract"
+          },
+          {
+            "number": 773,
+            "merge_commit": "8c1e962279c19d3b86b7ccc8d1947f0f213285a1",
+            "purpose": "classify root Makefile as CI in task-gate"
+          },
+          {
+            "number": 774,
+            "merge_commit": "74f86b7adbf17a908bdcebe856a6a156468d1819",
+            "purpose": "add canonical make test entry point"
+          }
+        ],
+        "cleanup": {
+          "temporary_target_local_issues": {
+            "numbers": [
+              749,
+              750,
+              751,
+              760,
+              761,
+              762,
+              763,
+              766,
+              767,
+              768
+            ],
+            "state": "closed",
+            "bodies_redacted": true,
+            "comments_redacted": [
+              749,
+              750,
+              751
+            ],
+            "labels_cleared": true,
+            "reason": "Superseded by central Gateway Issue Inbox dispatch; no product work requested."
+          },
+          "successful_gateway_request_issues_preserved": [
+            1588,
+            1595,
+            1599,
+            1606
+          ],
+          "failed_gateway_diagnostic_issues_preserved": [
+            1578,
+            1590
+          ]
+        }
       }
     }
   },
