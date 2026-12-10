@@ -538,6 +538,7 @@ class TaskGateTests(unittest.TestCase):
             "policies/engineering-baseline/v1/engineering-policy.json",
             "policies/engineering-baseline/v1/engineering-policy.schema.json",
             "schemas/adoption-execution-v1.schema.json",
+            ".agents/skills/issue-naming/scripts/check_issue_title.py",
         ]
         for path in paths:
             with self.subTest(path=path):
@@ -551,6 +552,7 @@ class TaskGateTests(unittest.TestCase):
     def test_bootstrap_adoption_classification_does_not_expand_to_unrelated_artifacts(self):
         self.assertEqual(gate.classify("schemas/unrelated.schema.json"), "product")
         self.assertEqual(gate.classify("unrelated-manifest.json"), "other")
+        self.assertEqual(gate.classify(".agents/skills/other/scripts/check.py"), "other")
         self.assert_fails(make_process_context([
             "schemas/unrelated.schema.json",
             "scripts/test_task_gate.py",
