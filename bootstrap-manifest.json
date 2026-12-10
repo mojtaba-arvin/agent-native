@@ -10,7 +10,7 @@
   "bootstrap": {},
   "gateway": {
     "repository": "mojtaba-arvin/github-agent-gateway",
-    "commit": "713c8678d3b09d0767f63604b06bebabe2a0ad75",
+    "commit": "4e860a14efc0376661e05930d1394481d61162fd",
     "enabled_task_types": [
       "inspect",
       "test",
@@ -34,16 +34,16 @@
     "repository_id": 1485549376,
     "app_id": 6081322,
     "visibility": "public",
-    "skill_version": "0.1.0-dev.18",
+    "skill_version": "0.1.0-dev.19",
     "child_bundle": {
       "status": "INSTALLED_UNVERIFIED",
-      "source_commit": "713c8678d3b09d0767f63604b06bebabe2a0ad75",
-      "skill_version": "0.1.0-dev.18",
+      "source_commit": "4e860a14efc0376661e05930d1394481d61162fd",
+      "skill_version": "0.1.0-dev.19",
       "qualification_attestation_sha256": null,
       "files": {
         ".github/agent-capabilities.md": "fb2a3c7a1d4df5c9f1e94af6e1fc252a99ab4f0087cdae529ed2ac1ae291821e",
-        ".github/agent-gateway.json": "ff32a7fd21644da793a31f1c36d2926861d1e8bbe853ea869b5bc6b47e2f2f69",
-        ".github/agent-gateway-skill.json": "b6de42972a9a89284457e3fcfd2c0488d8400d31edb62e110f270071cff1b038"
+        ".github/agent-gateway.json": "5f897c08dce3fbd919000a48a89a211d079744a1a43b16b1b8c09a9809857042",
+        ".github/agent-gateway-skill.json": "811edee90e2c70b5dc358febfe9f2f6ee2b635f61b4d8562271572a41e257f59"
       }
     }
   },
@@ -58,8 +58,8 @@
     "evidence": {
       "gateway_instance_qualification": {
         "status": "REQUALIFICATION_PENDING",
-        "gateway_ref": "713c8678d3b09d0767f63604b06bebabe2a0ad75",
-        "gateway_skill_version": "0.1.0-dev.18",
+        "gateway_ref": "4e860a14efc0376661e05930d1394481d61162fd",
+        "gateway_skill_version": "0.1.0-dev.19",
         "target_repository_id": 1459775151,
         "installation_id": 189590100,
         "app_id": 6081322,
@@ -67,8 +67,8 @@
           "contents": "read",
           "metadata": "read"
         },
-        "previous_gateway_ref": "bf0f9a8904b66ce827e7790f3b22be2c32b8b141",
-        "previous_gateway_skill_version": "0.1.0-dev.9"
+        "previous_gateway_ref": "713c8678d3b09d0767f63604b06bebabe2a0ad75",
+        "previous_gateway_skill_version": "0.1.0-dev.18"
       },
       "bootstrap_adoption": {
         "status": "PARTIALLY_VERIFIED",
@@ -121,8 +121,8 @@
       "gateway_task_v1": {
         "status": "DISPATCH_PATH_IMPLEMENTED_UNVERIFIED",
         "gateway_repository": "mojtaba-arvin/github-agent-gateway",
-        "gateway_source_commit": "713c8678d3b09d0767f63604b06bebabe2a0ad75",
-        "gateway_skill_version": "0.1.0-dev.18",
+        "gateway_source_commit": "4e860a14efc0376661e05930d1394481d61162fd",
+        "gateway_skill_version": "0.1.0-dev.19",
         "target_workflow": ".github/workflows/agent-task.yml",
         "target_workflow_state": "active",
         "authenticated_actor_id": 6056661,
@@ -220,7 +220,7 @@
           }
         ],
         "end_to_end_gateway_status": "NOT_VERIFIED",
-        "evidence_note": "The previous issue-triggered target-local attempts remain historical startup_failure evidence. The canonical Gateway task-v1 workflow now supports authenticated GH-001 workflow.dispatch from a Gateway Issue Inbox request, with source-Issue/request/actor/task-payload binding. Fresh end-to-end Gateway requests are required before verification can be upgraded."
+        "evidence_note": "The first real Gateway Issue Inbox dispatch reached GH-001 but was rejected by the exact run-name correlation preflight: the template used a compound expression instead of the exact inputs.gateway_request_id expression. Gateway template dev19 corrects the run-name contract. The terminal request remains historical and is not retried; a fresh request is required for end-to-end verification."
       }
     }
   },
@@ -252,13 +252,13 @@
       },
       "github-agent-gateway": {
         "repository": "mojtaba-arvin/github-agent-gateway",
-        "version": "0.1.0-dev.18",
+        "version": "0.1.0-dev.19",
         "channel": "development",
-        "commit": "713c8678d3b09d0767f63604b06bebabe2a0ad75",
+        "commit": "4e860a14efc0376661e05930d1394481d61162fd",
         "contracts": {
           "request_protocol": "gateway-request:v1",
           "task_contract": "task-v1",
-          "task_workflow_normalized_sha1": "899d5a5a17aa4b70300b0a7445fb040a62bfbc83"
+          "task_workflow_normalized_sha1": "dbcdbb09776789ebf70894002f3bff32a5c4e8f2"
         }
       }
     },
@@ -413,11 +413,11 @@
       },
       ".github/agent-gateway-skill.json": {
         "owner": "externally-managed",
-        "sha256": "b6de42972a9a89284457e3fcfd2c0488d8400d31edb62e110f270071cff1b038"
+        "sha256": "811edee90e2c70b5dc358febfe9f2f6ee2b635f61b4d8562271572a41e257f59"
       },
       ".github/agent-gateway.json": {
         "owner": "externally-managed",
-        "sha256": "ff32a7fd21644da793a31f1c36d2926861d1e8bbe853ea869b5bc6b47e2f2f69"
+        "sha256": "5f897c08dce3fbd919000a48a89a211d079744a1a43b16b1b8c09a9809857042"
       },
       ".github/agent-policy.json": {
         "owner": "bootstrap-managed",
@@ -450,7 +450,7 @@
       },
       ".github/workflows/agent-task.yml": {
         "owner": "bootstrap-managed",
-        "sha256": "abbb632ab7396d44bd6ee033bfca3c0e9b27477f3a4a1e3ca3f8570f35ae9f21",
+        "sha256": "e0f00c78e4774dc2c9a45680fa21516604bb191e3b013c4c1f848de94f94fbed",
         "source_path": ".github/workflows/agent-task.yml"
       },
       ".github/workflows/initialize-template.yml": {
