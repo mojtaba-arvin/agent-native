@@ -42,6 +42,13 @@ class GatewayManifestContractTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(actual, expected)
 
+    def test_gateway_managed_file_hashes_match_the_manifest(self):
+        managed = self.manifest["desired_state"]["managed_paths"]
+        for path in (".github/agent-gateway.json", ".github/agent-gateway-skill.json", ".github/workflows/agent-task.yml"):
+            actual = hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
+            with self.subTest(path=path):
+                self.assertEqual(actual, managed[path]["sha256"])
+
     def test_gateway_task_v1_is_verified_through_the_central_issue_inbox(self):
         evidence = self.manifest["verification"]["evidence"]
         task = evidence["gateway_task_v1"]
