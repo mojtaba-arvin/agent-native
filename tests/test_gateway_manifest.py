@@ -16,15 +16,19 @@ class GatewayManifestContractTests(unittest.TestCase):
 
     def test_gateway_component_pin_matches_current_bootstrap_contract(self):
         component = self.manifest["desired_state"]["components"]["github-agent-gateway"]
-        self.assertEqual(component["version"], "0.1.0-dev.9")
-        self.assertEqual(component["commit"], "bf0f9a8904b66ce827e7790f3b22be2c32b8b141")
+        self.assertEqual(component["version"], "0.1.0-dev.18")
+        self.assertEqual(component["commit"], "713c8678d3b09d0767f63604b06bebabe2a0ad75")
+        normalized = TASK_WORKFLOW.read_bytes().replace(b"\r\n", b"\n")
         self.assertEqual(
             component["contracts"]["task_workflow_normalized_sha1"],
-            "923d97778c367fa514d8127c8cf072e924ae3b8c",
+            hashlib.sha1(normalized).hexdigest(),
         )
         blob = TASK_WORKFLOW.read_bytes()
         git_blob_sha = hashlib.sha1(f"blob {len(blob)}\0".encode("ascii") + blob).hexdigest()
-        self.assertEqual(git_blob_sha, "c102b6f835ce15d8747ec642ebe453bcc27436b8")
+        self.assertEqual(git_blob_sha, "b44c65b460632d4742dee4bed1c391b32074052a")
+        workflow_text = blob.decode("utf-8")
+        self.assertIn("workflow_dispatch:", workflow_text)
+        self.assertIn("Verify central Gateway dispatch provenance", workflow_text)
 
     def test_installed_gateway_child_files_match_manifest_digests(self):
         child = self.manifest["gateway"]["child_bundle"]
