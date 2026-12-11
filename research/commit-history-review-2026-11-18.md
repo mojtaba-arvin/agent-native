@@ -190,3 +190,17 @@ These rules should govern subsequent work on `research/reboot-core`:
 1. Update the E-007 pinned runner to a source revision that contains PR #34's stderr-preservation fix; verify all preflight predicates and CI.
 2. Trigger one intentional Second Light using unchanged model, task, and budgets. The purpose is first to recover and classify the prior subprocess startup error; only a run that actually enters the agent lifecycle can test the operation/repair improvements.
 3. Inspect the new E-010 artifact separately. Its four-call termination validates bounded stopping, but not lifecycle success. Do not dispatch a Third Light merely because a workflow completed.
+
+## 8. Execution mistakes and safeguards (historical retrospective)
+
+This section records mistakes in assistant-led execution up to 2026-11-18. It is a historical process retrospective, not a statement of current workflow or roadmap status.
+
+| Mistake | Observable consequence | Corrective safeguard |
+|---|---|---|
+| I pinned a runner to the PR #31 feature-head SHA after squash merge instead of the resulting integration SHA. | The workflow checkout was not guaranteed to contain the pinned commit; PR #32 was required to realign pins. | Verify commit reachability from the exact post-merge checkout. After squash, pin the new integration SHA; preserve a feature SHA only with an explicit merge commit. |
+| I updated dispatch manifests in closely spaced integration changes. | Push-triggered E-007/E-010 runs were cancelled or superseded before producing valid repeat evidence, including runs 44260499142, 44260499159, and 44260660103. | Treat every manifest edit as an experiment launch. Wait for the current run to finish, make one manifest change, and verify exactly one resulting run. Do not bundle manifest changes with normal implementation or documentation commits. |
+| I relied on a stale conversational PR-status summary for PR #23. | I described it as open although GitHub showed it had already merged into the E-007 research branch. | Re-read live PR state, merge SHA, base/head, and changed files before every status report or merge decision. Memory and history summaries are navigation aids, not authoritative state. |
+| I accepted `runner_result_missing` as a sufficiently useful evaluator diagnosis without checking whether child-process stderr was retained. | Second Light 44260660138 failed before a model request, but its actual subprocess startup error was lost. | PR #34 added bounded stdout/stderr, argv, cwd, interpreter, exit code, timing, and hashes to a private artifact. A missing run record with nonzero exit is a distinct `runner_process_failed` class. |
+| I updated progress/evidence notes before always rechecking whether the workflow had completed. | Some “in progress” statements became stale within the same work window. | Before publishing status, query the current workflow run and artifact state; record exact timestamps and run IDs. |
+
+These are process defects with observable consequences. The safeguards reduce recurrence; they do not prove that a real-model lifecycle succeeds.
