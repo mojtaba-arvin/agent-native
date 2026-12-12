@@ -119,7 +119,7 @@ CI image publication does not change the controlled-host gate: the final T02 coh
 | #483 Rust/Go workload and paired equivalence | Accepted |
 | #514 lifecycle readiness | Complete |
 | Draft preregistration template | Merged; draft only |
-| Dedicated controlled Linux host | Not provisioned / not verified |
+| Dedicated controlled Linux host | Preliminary inventory available; full controlled-host probe, disk/available-memory gates, and runner execution still pending |
 | Equivalent separately measured PostgreSQL instances | Not provisioned / not verified |
 | T02 Go open-loop generator and calibration | Generator tests and 2x-rate CI calibration passed; external controlled-host calibration not run |
 | Dedicated T02 image, final-image CI execution and launcher | Digest-pinned release and exact-image CI accepted; mocked-Docker launcher tests passed; external-host launch not run |
@@ -131,9 +131,30 @@ CI image publication does not change the controlled-host gate: the final T02 coh
 
 Do not dispatch the ten-run cohort until #483 and #514 remain accepted on the exact candidate source identities; the #719/#739 image and launcher release remains digest-pinned and verified; the dedicated host and both equivalent PostgreSQL instances are independently verified; generator calibration passes on that host; and the immutable preregistration is committed and hashed. Do not change thresholds, weights, candidate set, or decision rule to obtain a pass.
 
+
+
+## 11. GitHub Actions orchestration on the dedicated host
+
+The controlled-host path is orchestrated by `.github/workflows/t02-controlled-host.yml` using a repository-scoped **self-hosted** GitHub Actions runner with labels `self-hosted, linux, x64, t02-controlled-host`. This is still GitHub Actions, but the compute is the already available dedicated Linux host; a GitHub-hosted `ubuntu-24.04` runner is never treated as the controlled host or as capacity evidence.
+
+The workflow requires both the exact immutable `image_ref` digest and its 40-character `source_sha` from the published `t02-image-<source_sha>` release. It verifies the release's `t02-image-lock.json` before pulling or executing the image, then confirms the pulled image's embedded source manifest matches that lock. The digest is not hardcoded into the workflow, so a newly published accepted image can be used without editing workflow code.
+
+The workflow has two separately dispatched modes:
+
+1. `preflight`: runs `probe-t02-host.sh`, creates two separate PostgreSQL containers/volumes, verifies candidate cgroup limits, calibrates the Go generator, and creates a frozen preregistration draft. It does **not** dispatch the measured cohort. The workflow artifact excludes `pg-credentials.env`; the DSNs remain only in the runner's private state directory. Review the artifact and commit the exact `preregistration.json` under `research/evidence/t02/` in a PR before cohort execution.
+2. `cohort`: requires the committed preregistration path and its exact SHA-256, rechecks #483 and #514 remain accepted, verifies the prior host-probe state and separate PostgreSQL containers, then invokes `run-t02-external.sh`. It uploads the full evidence bundle to the versioned T02 GitHub Release and retains a workflow artifact. After the evidence upload, it stops/removes the two PostgreSQL containers and volumes and deletes the private DSN file while retaining the safe preflight/evidence directory. It is never chained automatically from `preflight`.
+
+Both modes require the Gateway-injected `gateway_request_id` and reject dispatches whose `GITHUB_ACTOR` is not `mojtaba-repository-automation[bot]`; the Actions run name is correlated to that ID. The cohort job uses the short-lived workflow `GITHUB_TOKEN` for GHCR read and release-asset upload; no PAT, App private key, repository secret, or committed credential is required. The runner label must be assigned only to one dedicated host and must not be used by pull-request workflows. Keep the runner repository-scoped and run its service as a dedicated non-root user with Docker access.
+
+Only one successful preflight state may be retained on the host at a time. The workflow refuses a second `preflight` while `current-preflight-dir` exists; complete the cohort (which cleans PostgreSQL state after evidence upload) before preparing another one.
+
+One-time operator setup is still required: in **Settings → Actions → Runners → New self-hosted runner**, register the existing dedicated Linux host to this repository and add the custom label `t02-controlled-host`. Do not paste the one-time registration token into the repository, workflow, issue, or chat. Until that runner is registered, the workflow is prepared but cannot execute on the host.
+
+**Preliminary host inventory (2026-12-08; not acceptance evidence):** the operator-reported host has Linux amd64, cgroup v2, 8 logical CPUs, 15.50 GiB RAM and Docker 24.0.5. The full probe must still independently verify at least 8 GiB available memory, at least 10 GiB free Docker storage (and 1 GiB evidence space), required utilities, cgroup-v2 limits, PostgreSQL equivalence and generator calibration. No new paid host or managed database is provisioned by this workflow.
+
 ## 10. Next execution sequence
 
-1. Select and authorize a dedicated Linux host and two separately measured PostgreSQL instances; provision only after the provider, region, duration, and spend ceiling are explicitly approved.
+1. Register the existing dedicated Linux host as the repository-scoped `t02-controlled-host` self-hosted runner; run `preflight` and let it provision the two isolated PostgreSQL containers on that host. Do not provision a new paid host or managed database unless the existing host fails and provider, region, duration, and spend ceiling are explicitly approved.
 2. Run and retain the registered Go open-loop generator calibration on that host, with separate resource accounting.
 3. Bind the exact accepted candidate source identities and the published image digest, fixture/schedule/storage hashes, host fingerprint, PostgreSQL equivalence evidence, and calibration into an immutable preregistration.
 4. Independently review every dispatch gate and the D-0015/D-0016 decision rule before any T02 measured cohort is started.
