@@ -26,3 +26,18 @@ All four cells ran, but accepted runs = 0. Candidate-contract scoring was mixed:
 The provider responses were HTTP 200, complete, and not truncated. The artifact does **not** support the earlier malformed/truncated-JSON hypothesis. The observed failure was valid tool-call repetition and failure to follow explicit Gateway `next_actions`, plus the direct operation call in cell A.
 
 No `service.apply` call or deployment occurred. Preserve the artifact as negative diagnostic evidence; do not replay this manifest. Any follow-up requires a newly preregistered cohort revision and a separately versioned protocol/prompt change. This cohort does not establish model superiority or acceptance.
+
+## Per-cell raw tool-call sequence
+
+The downloaded ZIP was inspected directly. The following sequences are from each run's immutable `tool-trace.jsonl`; tool-call arguments and Gateway diagnostics were cross-checked against the corresponding provider response capture.
+
+- **A — snapshot / per-operation:** `inspect(service)` → `inspect(cancel_job)` → repeated `inspect(service)` → premature `propose` (blocked: five operations remained uninspected) → three further operation inspections → another premature `propose` (blocked: two remained) → the final two inspections → `inspect(get_item_by_normalized_name)` twice (both rejected as `OPERATION_NOT_IN_CATALOG`). The model did not use the inspected operation contracts to construct a valid complete snapshot.
+- **B — delta / per-operation:** `inspect(service)` followed by two repeated `inspect(service)` calls. No operation-level inspection or proposal occurred.
+- **C — snapshot / upfront-full:** `inspect(service)` → `propose` (accepted; change-set hash `0f3c1ffab2fd1aa73e311513879ff305858cc8b1bce3942462450f0d5f4a4def`) → the same `propose` twice (both rejected with `PROPOSAL_REQUIRES_VALIDATION`). No validation or plan occurred.
+- **D — delta / upfront-full:** `inspect(service)` → repeated `inspect(service)` → `propose_delta` (accepted; same change-set hash) → the same `propose_delta` again (rejected with `PROPOSAL_REQUIRES_VALIDATION`) → repeated `inspect(service)`. No validation or plan occurred.
+
+### Interpretation and protocol boundary
+
+The Gateway's state transitions were fail-closed: incomplete inspection blocked snapshot proposals; unknown operation inspection was rejected; an accepted proposal was immutable and subsequent proposal attempts were blocked until validation. The model nevertheless failed to advance from the returned state. In C and D, candidate-contract scoring of 1.0 records the exact accepted candidate only; it does not imply proposal-lifecycle acceptance.
+
+The existing local-agent compaction ledger retained the Gateway tool sequence and recent outcomes, but the model repeated calls despite those outcomes. A future protocol revision may improve control-flow guidance, but must not synthesize validation/plan calls on the model's behalf: doing so would change the measured agent behavior. Any new prompt/protocol must be versioned, deterministically tested, and preregistered as a new cohort before model dispatch. The frozen A–D manifest and raw evidence remain unchanged.
