@@ -137,6 +137,8 @@ Do not dispatch the ten-run cohort until #483 and #514 remain accepted on the ex
 
 The controlled-host path is orchestrated by `.github/workflows/t02-controlled-host.yml` using a repository-scoped **self-hosted** GitHub Actions runner with labels `self-hosted, linux, x64, t02-controlled-host`. This is still GitHub Actions, but the compute is the already available dedicated Linux host; a GitHub-hosted `ubuntu-24.04` runner is never treated as the controlled host or as capacity evidence.
 
+The workflow requires both the exact immutable `image_ref` digest and its 40-character `source_sha` from the published `t02-image-<source_sha>` release. It verifies the release's `t02-image-lock.json` before pulling or executing the image, then confirms the pulled image's embedded source manifest matches that lock. The digest is not hardcoded into the workflow, so a newly published accepted image can be used without editing workflow code.
+
 The workflow has two separately dispatched modes:
 
 1. `preflight`: runs `probe-t02-host.sh`, creates two separate PostgreSQL containers/volumes, verifies candidate cgroup limits, calibrates the Go generator, and creates a frozen preregistration draft. It does **not** dispatch the measured cohort. The workflow artifact excludes `pg-credentials.env`; the DSNs remain only in the runner's private state directory. Review the artifact and commit the exact `preregistration.json` under `research/evidence/t02/` in a PR before cohort execution.
