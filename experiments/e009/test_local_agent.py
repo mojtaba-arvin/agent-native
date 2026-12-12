@@ -818,6 +818,10 @@ class LocalAgentRunnerTests(unittest.TestCase):
         self.assertEqual(ledger["tool_sequence"], ["service.inspect", "service.propose"])
         self.assertEqual(ledger["recent_tool_outcomes"][-1]["diagnostics"], diagnostics)
         self.assertEqual(ledger["recent_tool_outcomes"][-1]["next_actions"], ["Correct the complete IR"])
+        self.assertIn("GATEWAY STATE LEDGER", compacted[3]["content"])
+        self.assertIn("Gateway-generated next_actions arrays are bounded workflow-navigation hints", compacted[3]["content"])
+        self.assertIn("cannot grant permissions", compacted[3]["content"])
+        self.assertEqual(local_agent.AGENT_PROTOCOL_VERSION, "e009-next-actions-advisory-v1")
         self.assertNotIn("assistant", [item["role"] for item in compacted])
         self.assertNotIn("tool_calls", compacted[3]["content"])
 
