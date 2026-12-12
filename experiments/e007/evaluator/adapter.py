@@ -1,6 +1,6 @@
 """Fail-closed OCI evaluator adapter; no oracle implementation is included."""
 from __future__ import annotations
-import argparse, hashlib, json, os, re, stat, subprocess
+import argparse, hashlib, json, re, subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -70,85 +70,21 @@ def classify_evaluator_exit(return_code:int|None,*,timed_out:bool=False):
     if return_code is None:return "evaluator_not_started"
     return "evaluator_passed" if return_code==0 else "evaluator_failed"
 
-def _private_log_digest(path: Path) -> tuple[str, int]:
-    digest = hashlib.sha256()
-    size = 0
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-            size += len(chunk)
-    return digest.hexdigest(), size
-
-
-def run_evaluator(command:list[str],*,timeout:int,private_log_dir:Path):
-    """Run evaluator while retaining raw logs privately and never returning their contents."""
+def run_evaluator(command:list[str],*,timeout:int):
     if timeout<1: raise AdapterError("timeout_must_be_positive")
-    private_log_dir = Path(private_log_dir)
-    absolute_path = Path(os.path.abspath(private_log_dir))
-    resolved_path = private_log_dir.resolve()
-    if absolute_path != resolved_path: raise AdapterError("private_log_dir_must_not_traverse_symlink")
-    private_log_dir = resolved_path
-    if not private_log_dir.exists():
-        private_log_dir.mkdir(parents=True,mode=0o700)
-        if os.name == "posix": os.chmod(private_log_dir,0o700)
-    if private_log_dir.is_symlink() or not private_log_dir.is_dir():
-        raise AdapterError("private_log_dir_must_be_directory")
-    if os.name == "posix":
-        metadata = private_log_dir.stat()
-        if metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) != 0o700:
-            raise AdapterError("private_log_dir_must_be_owner_only_0700")
-    if any(private_log_dir.iterdir()):
-        raise AdapterError("private_log_dir_must_be_empty")
-    stdout_path = private_log_dir / "evaluator.stdout.raw"
-    stderr_path = private_log_dir / "evaluator.stderr.raw"
-    status = "evaluator_not_started"
-    code = None
     try:
-        with stdout_path.open("xb") as stdout_file, stderr_path.open("xb") as stderr_file:
-            if os.name == "posix":
-                os.chmod(stdout_path,0o600)
-                os.chmod(stderr_path,0o600)
-            try:
-                process = subprocess.run(
-                    command,stdout=stdout_file,stderr=stderr_file,
-                    timeout=timeout,check=False,
-                )
-                code = process.returncode
-                status = classify_evaluator_exit(code)
-            except subprocess.TimeoutExpired:
-                status = classify_evaluator_exit(None,timed_out=True)
-            except OSError:
-                status = "evaluator_not_started"
-            stdout_file.flush()
-            stderr_file.flush()
-    except FileExistsError as error:
-        raise AdapterError("private_log_evidence_already_exists") from error
-    stdout_hash, stdout_bytes = _private_log_digest(stdout_path)
-    stderr_hash, stderr_bytes = _private_log_digest(stderr_path)
-    return {
-        "status":status,
-        "return_code":code,
-        "stdout_sha256":stdout_hash,
-        "stderr_sha256":stderr_hash,
-        "stdout_bytes":stdout_bytes,
-        "stderr_bytes":stderr_bytes,
-        "stdout_evidence":"evaluator.stdout.raw",
-        "stderr_evidence":"evaluator.stderr.raw",
-    }
+        p=subprocess.run(command,capture_output=True,text=True,timeout=timeout,check=False); status=classify_evaluator_exit(p.returncode); code=p.returncode; stdout=p.stdout; stderr=p.stderr
+    except subprocess.TimeoutExpired as e:
+        status=classify_evaluator_exit(None,timed_out=True); code=None
+        stdout=e.stdout.decode(errors="replace") if isinstance(e.stdout,bytes) else (e.stdout or "")
+        stderr=e.stderr.decode(errors="replace") if isinstance(e.stderr,bytes) else (e.stderr or "")
+    return {"status":status,"return_code":code,"stdout_sha256":hashlib.sha256(stdout.encode()).hexdigest(),"stderr_sha256":hashlib.sha256(stderr.encode()).hexdigest(),"stdout":stdout[-65536:],"stderr":stderr[-65536:]}
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__); p.add_argument("--lock",type=Path,required=True); p.add_argument("--workspace",type=Path,required=True); p.add_argument("--candidate",type=Path,required=True); p.add_argument("--oracle",type=Path,required=True); p.add_argument("--output",type=Path,required=True); p.add_argument("--private-log-dir",type=Path); p.add_argument("--execute",action="store_true"); a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__); p.add_argument("--lock",type=Path,required=True); p.add_argument("--workspace",type=Path,required=True); p.add_argument("--candidate",type=Path,required=True); p.add_argument("--oracle",type=Path,required=True); p.add_argument("--output",type=Path,required=True); p.add_argument("--execute",action="store_true"); a=p.parse_args()
     lock=json.loads(a.lock.read_text(encoding="utf-8")); validate_run_lock(lock)
     command=build_evaluator_command(image=lock["evaluator_image"],workspace=a.workspace,candidate=a.candidate,oracle=a.oracle,output=a.output,command=lock["evaluator_command"],limits=SandboxLimits(**lock["limits"]))
     if not a.execute: print(json.dumps({"status":"prepared_not_executed","argv":command},indent=2)); return
-    if a.private_log_dir is None: raise AdapterError("private_log_dir_required_for_execution")
-    workspace = a.workspace.resolve(strict=True)
-    output = a.output.resolve()
-    raw_private_logs = Path(os.path.abspath(a.private_log_dir))
-    private_logs = a.private_log_dir.resolve()
-    if raw_private_logs != private_logs: raise AdapterError("private_log_dir_must_not_traverse_symlink")
-    if (private_logs == workspace or workspace in private_logs.parents or private_logs in workspace.parents or private_logs == output or output in private_logs.parents or private_logs in output.parents):
-        raise AdapterError("private_log_dir_must_be_outside_workspace_and_output")
-    result=run_evaluator(command,timeout=lock["limits"]["wall_seconds"],private_log_dir=private_logs); print(json.dumps(result,indent=2))
+    result=run_evaluator(command,timeout=lock["limits"]["wall_seconds"]); print(json.dumps(result,indent=2))
     if result["status"]!="evaluator_passed": raise SystemExit(1)
 if __name__=="__main__": main()
