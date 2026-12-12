@@ -1,0 +1,61 @@
+{
+  "schema_version": 2,
+  "dispatch_id": "e007-matched-factorial-pilot-qwen3-20261212-v2-next-actions-advisory",
+  "status": "ready_for_manual_dispatch",
+  "model_id": "qwen3:8b",
+  "repetitions": 1,
+  "arm": "upfront",
+  "model_settings": {
+    "arm": "upfront",
+    "temperature": 0,
+    "top_p": 1,
+    "seed": 42,
+    "num_ctx": 16384,
+    "num_predict": 2048,
+    "max_input_tokens": 120000,
+    "max_output_tokens": 6000,
+    "max_tool_calls": 20,
+    "max_wall_seconds": 3000
+  },
+  "cases": [
+    {
+      "case_path": "experiments/e007/evals/e007-factorial-a-snapshot-per-operation-v1.eval.json",
+      "eval_id": "e007-factorial-a-snapshot-per-operation-v1",
+      "proposal_mode": "snapshot",
+      "base_disclosure": "per_operation",
+      "case_git_blob_sha": "425206a38000bbcc95d595ac04e3ddfe1dc9b45c"
+    },
+    {
+      "case_path": "experiments/e007/evals/e007-factorial-b-delta-per-operation-v1.eval.json",
+      "eval_id": "e007-factorial-b-delta-per-operation-v1",
+      "proposal_mode": "delta",
+      "base_disclosure": "per_operation",
+      "case_git_blob_sha": "c7c1bdb1aa032f60a2b9acb06c13b7baf4898152"
+    },
+    {
+      "case_path": "experiments/e007/evals/e007-factorial-c-snapshot-upfront-full-v1.eval.json",
+      "eval_id": "e007-factorial-c-snapshot-upfront-full-v1",
+      "proposal_mode": "snapshot",
+      "base_disclosure": "upfront_full",
+      "case_git_blob_sha": "339c33df545fabf4c68fa98231b37a54713d67fa"
+    },
+    {
+      "case_path": "experiments/e007/evals/e007-factorial-d-delta-upfront-full-v1.eval.json",
+      "eval_id": "e007-factorial-d-delta-upfront-full-v1",
+      "proposal_mode": "delta",
+      "base_disclosure": "upfront_full",
+      "case_git_blob_sha": "267fb3bb454d67a4a65965ea91f1bcd1824bbf3e"
+    }
+  ],
+  "no_apply": true,
+  "purpose": "New preregistered no-apply A-D matched factorial cohort after the failed 12 December v1 diagnostic. The sole protocol change is agent_protocol_version=e009-next-actions-advisory-v1, which resolves the contradictory instruction boundary for Gateway-generated next_actions without auto-executing tools or changing Gateway authorization. The model qwen3:8b, upfront tool-schema arm, task/case identities, proposal modes, base-disclosure treatments, temperature=0, top_p=1, seed=42, context=16384, num_predict=2048, and per-run ceilings of 120000 input tokens, 6000 output tokens, 20 tool calls, and 3000 seconds are unchanged. Minimal-disclosure E remains excluded. Execution order A, D, B, C is the reproducible Python Random(seed) permutation of [A,B,C,D] using randomization_seed=20261212. The order is fixed before any model response and will not be adapted based on interim outcomes. Manual dispatch only; no apply.",
+  "execution_order": [
+    "A",
+    "D",
+    "B",
+    "C"
+  ],
+  "randomization_seed": 20261212,
+  "randomization_method": "python_random.Random(seed).shuffle([A,B,C,D])",
+  "agent_protocol_version": "e009-next-actions-advisory-v1"
+}
