@@ -8,7 +8,7 @@
 ## Authorized Gateway dispatch
 
 The supported dispatch path is the central GitHub Agent Gateway, not a marker commit, push proxy, or improvised API call. The target workflow exposes the reserved `gateway_request_id` input and uses it as the workflow run name so GH-001 can correlate the exact run.
-The `run-name` expression must contain the exact standalone interpolation `${{ inputs.gateway_request_id }}`. The accepted form is `run-name: ${{ inputs.gateway_request_id }}${{ inputs.gateway_request_id && ' ' || '' }}${{ github.workflow }}`: it preserves normal names for push/PR events while allowing the Gateway validator to match the injected request ID exactly. Do not put `|| github.workflow` inside the same interpolation; that fails exact correlation before the target dispatch API is called.
+The E-007 preflight also rejects any `workflow_dispatch` whose `GITHUB_ACTOR` is not `mojtaba-repository-automation[bot]` or whose injected `gateway_request_id` is empty. This prevents a manual UI dispatch from bypassing the Gateway Inbox. The `run-name` expression must contain the exact standalone interpolation `${{ inputs.gateway_request_id }}`. The accepted form is `run-name: ${{ inputs.gateway_request_id }}${{ inputs.gateway_request_id && ' ' || '' }}${{ github.workflow }}`: it preserves normal names for push/PR events while allowing the Gateway validator to match the injected request ID exactly. Do not put `|| github.workflow` inside the same interpolation; that fails exact correlation before the target dispatch API is called.
 
 
 Create one request in the configured public Gateway Issue Inbox with this envelope (use a new unique request ID for each authorized attempt):
