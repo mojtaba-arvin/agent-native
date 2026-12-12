@@ -37,6 +37,9 @@ class ManualPilotRunbookTests(unittest.TestCase):
         workflow = (ROOT.parents[1] / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertIn('GITHUB_ACTOR" == "mojtaba-repository-automation[bot]', workflow)
         self.assertIn("GATEWAY_REQUEST_ID", workflow)
+        self.assertIn("gateway-dispatch-auth:", workflow)
+        self.assertIn("needs.gateway-dispatch-auth.result == 'success'", workflow)
+        self.assertIn("inputs.model_suite != 'none'", workflow)
         self.assertIn("manual UI dispatch", RUNBOOK)
 
     def test_gateway_dispatch_instructions_match_the_correlated_workflow_contract(self):
