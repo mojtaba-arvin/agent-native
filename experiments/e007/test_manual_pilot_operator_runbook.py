@@ -32,6 +32,17 @@ class ManualPilotRunbookTests(unittest.TestCase):
         self.assertIn("gateway_request_id:", workflow)
         self.assertIn("Reserved correlation input; populated by the authorized Gateway.", workflow)
 
+    def test_gateway_dispatch_instructions_match_the_correlated_workflow_contract(self):
+        for marker in (
+            "GH-001",
+            '"workflow": "ci.yml"',
+            '"ref": "research/reboot-core"',
+            '"model_suite": "e007"',
+            '"request_id_input": "gateway_request_id"',
+            "GH-002",
+        ):
+            self.assertIn(marker, RUNBOOK)
+
     def test_frozen_a_to_d_manifest_and_no_apply_are_unchanged(self):
         self.assertEqual(DISPATCH["status"], "ready_for_manual_dispatch")
         self.assertEqual(DISPATCH["model_id"], "qwen3:8b")
