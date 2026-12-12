@@ -1,4 +1,4 @@
-run-name: ${{ inputs.gateway_request_id || format('M3-007 {0} / run-{1}', inputs.phase, github.run_number) }}
+run-name: M3-007 / ${{ inputs.gateway_request_id || github.workflow }}
 name: M3-007 Alternative CPU Model Cohort
 
 on:
