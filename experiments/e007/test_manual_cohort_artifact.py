@@ -101,7 +101,7 @@ def write_artifact(path: Path, *, apply: bool = False, no_apply: bool = True, mi
         archive.writestr("run/dispatch.json", json.dumps(dispatch))
         archive.writestr("run/cell-results.tsv", table)
         archive.writestr("run/cohort-abort.txt", "abort_reason=shared_infrastructure_failure:provider_http_error\n")
-        archive.writestr("run/pilot-provenance.txt", f"pinned_revision={REVISION}\n")
+        archive.writestr("run/pilot-provenance.txt", provenance)
         for letter, result, run, trace in [
             ("C", c_result, c_run, c_trace),
             ("A", a_result, a_run, a_trace),
