@@ -59,6 +59,35 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             with self.subTest(expected=expected):
                 self.assertIn(expected, self.text)
 
+    def test_preregistration_manifest_root_matches_the_container_layout(self):
+        preregistration = ROOT / "experiments/e002/t02/prepare-preregistration.py"
+        dockerfile = ROOT / "experiments/e002/t02/Dockerfile"
+        image_workflow = ROOT / ".github/workflows/t02-image.yml"
+        self.assertIn("ROOT = HERE.parents[2]", preregistration.read_text(encoding="utf-8"))
+        self.assertIn("> /opt/t02/source.json", dockerfile.read_text(encoding="utf-8"))
+        self.assertIn('root == Path("/opt/t02")', image_workflow.read_text(encoding="utf-8"))
+
+    def test_controlled_host_workflow_uses_only_the_dedicated_self_hosted_runner(self):
+        workflow = (ROOT / ".github/workflows/t02-controlled-host.yml").read_text(encoding="utf-8")
+        for expected in (
+            "workflow_dispatch:",
+            "gateway_request_id:",
+            "runs-on: [self-hosted, linux, x64, t02-controlled-host]",
+            "if: inputs.mode == 'preflight'",
+            "if: inputs.mode == 'cohort'",
+            "probe-t02-host.sh",
+            "prepare-preregistration",
+            "run-t02-external.sh",
+            "preregistration_sha256",
+            "GH_TOKEN: ${{ github.token }}",
+            "cancel-in-progress: false",
+            "! ${{ steps.preflight.outputs.evidence_dir }}/pg-credentials.env",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, workflow)
+        self.assertNotIn("ubuntu-latest", workflow)
+        self.assertNotIn("ubuntu-24.04", workflow)
+
     def test_plan_keeps_unknown_external_facts_unclaimed(self):
         for expected in (
             "not yet independently provisioned or verified",
