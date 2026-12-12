@@ -99,6 +99,8 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
         self.assertIn("cleanup_failed_preflight", workflow)
         self.assertIn("Clean up dedicated host PostgreSQL state after a cohort attempt", workflow)
         self.assertIn("steps.cohort.outcome != 'skipped'", workflow)
+        self.assertIn("docker rm -f", workflow)
+        self.assertIn("docker volume inspect", workflow)
         self.assertIn("postgres-containers.env", workflow)
         self.assertIn("umask 077", workflow)
         probe_script = (ROOT / "experiments/e002/t02/probe-t02-host.sh").read_text(encoding="utf-8")
