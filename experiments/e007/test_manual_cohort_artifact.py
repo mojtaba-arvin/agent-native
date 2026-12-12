@@ -92,9 +92,9 @@ def write_artifact(path: Path, *, apply: bool = False, no_apply: bool = True, mi
     if protocol_version is not None:
         c_run["agent_protocol_version"] = protocol_version
         a_run["agent_protocol_version"] = "mismatched" if mismatch_protocol else protocol_version
-    provenance = f"pinned_revision={REVISION}\\n"
+    provenance = f"pinned_revision={REVISION}\n"
     if protocol_version is not None:
-        provenance += f"agent_protocol_version={protocol_version}\\n"
+        provenance += f"agent_protocol_version={protocol_version}\n"
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("run/dispatch.json", json.dumps(dispatch))
         archive.writestr("run/cell-results.tsv", table)
