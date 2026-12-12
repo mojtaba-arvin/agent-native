@@ -5,6 +5,32 @@
 **Required dispatch ref:** `research/reboot-core`.  
 **Evidence class:** exploratory CPU-only model diagnostic; it does **not** satisfy M3 decision-grade acceptance.
 
+## Authorized Gateway dispatch
+
+The supported dispatch path is the central GitHub Agent Gateway, not a marker commit, push proxy, or improvised API call. The target workflow exposes the reserved `gateway_request_id` input and uses it as the workflow run name so GH-001 can correlate the exact run.
+
+Create one request in the configured public Gateway Issue Inbox with this envelope (use a new unique request ID for each authorized attempt):
+
+```json
+{
+  "schema_version": 1,
+  "request_id": "agent-native-e007-factorial-<unique-id>",
+  "operation": "workflow.dispatch",
+  "target": {"repository": "mojtaba-arvin/agent-native"},
+  "params": {
+    "workflow": "ci.yml",
+    "ref": "research/reboot-core",
+    "inputs": {"model_suite": "e007"},
+    "request_id_input": "gateway_request_id"
+  }
+}
+```
+
+Wait for GH-001 to return the correlated workflow run ID, then use GH-002 `workflow.run.get` until the run is terminal. A queued or running dispatch is not completion. Audit the full artifact against all four frozen cells, the exact source SHA, Qwen3 model digest/Modelfile, fixed settings and budgets, hash continuity, independent trusted-base preservation, and the explicit `will_mutate=false` / `will_deploy=false` outcomes. Retain partial, failed, and infrastructure-invalid results. This is an exploratory CPU-only pilot, not M3 acceptance or a capacity/runtime-selection result. Never enable apply or change the frozen manifest to rescue a failed cell.
+
+The runbook itself does not dispatch a workflow; dispatch remains a separate authorized operator action. No PAT, App private key, installation token, or secret value is needed in the request.
+
+
 
 ## Latest manual execution and current gate (30 November 2026)
 
