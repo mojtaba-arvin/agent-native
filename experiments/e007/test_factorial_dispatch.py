@@ -107,7 +107,7 @@ class FactorialDispatchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root, manifest_path = self._copy_fixture(temporary)
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            manifest["randomization_seed"] += 1
+            manifest["randomization_seed"] = 20261118
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
             with self.assertRaisesRegex(DispatchValidationError, "execution_order_invalid"):
                 validate_dispatch(root, manifest_path)
