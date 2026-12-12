@@ -42,7 +42,7 @@ SUITES = (
     Suite("ci-runner", (sys.executable, "-m", "unittest", "discover", "-s", "scripts", "-p", "test*.py"), ("scripts/**",)),
     Suite("commit-message", (sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_commit_message*.py"), ("tests/test_commit_message*.py",)),
     Suite("security-mutation", (sys.executable, "scripts/mutation_security.py"), ("src/agent_native/security.py", "tests/test_authentication.py", "scripts/mutation_security.py")),
-    Suite("agent-native-package", (sys.executable, "scripts/package_install_smoke.py"), ("src/agent_native/**", "tests/**", "pyproject.toml", "scripts/package_install_smoke.py", "services/**", "schemas/service-manifest-v1.schema.json", "schemas/service-manifest-v2.schema.json", "src/agent_native/handlers.py")),
+    Suite("agent-native-package", (sys.executable, "scripts/package_install_smoke.py"), ("src/agent_native/**", "tests/**", "pyproject.toml", "Makefile", "scripts/package_install_smoke.py", "services/**", "schemas/service-manifest-v1.schema.json", "schemas/service-manifest-v2.schema.json", "src/agent_native/handlers.py")),
 )
 DEPENDENCIES = {
     "experiments/e002/decision-matrix.md": {"project-control"},
