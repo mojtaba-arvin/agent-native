@@ -8,6 +8,7 @@ import csv
 import hashlib
 import io
 import json
+import random
 import zipfile
 from pathlib import PurePosixPath
 
@@ -72,8 +73,17 @@ def analyze_artifact(path: str) -> dict:
         provenance_name = _one(names, lambda p: p.name == "pilot-provenance.txt", "pilot-provenance.txt")
         dispatch = _json(archive, dispatch_name)
         execution_order = dispatch.get("execution_order", ORDER)
-        if not isinstance(execution_order, list) or len(execution_order) != 4 or set(execution_order) != {"A", "B", "C", "D"}:
+        if (not isinstance(execution_order, list) or len(execution_order) != 4
+                or any(not isinstance(letter, str) for letter in execution_order)
+                or set(execution_order) != {"A", "B", "C", "D"}):
             raise ArtifactAuditError("invalid_dispatch_execution_order")
+        randomization_seed = dispatch.get("randomization_seed")
+        if type(randomization_seed) is not int or dispatch.get("randomization_method") != "python_random.Random(seed).shuffle([A,B,C,D])":
+            raise ArtifactAuditError("invalid_dispatch_randomization_contract")
+        reproducible_order = ["A", "B", "C", "D"]
+        random.Random(randomization_seed).shuffle(reproducible_order)
+        if reproducible_order != execution_order:
+            raise ArtifactAuditError("dispatch_order_not_reproducible_from_seed")
         protocol_version = dispatch.get("agent_protocol_version")
         if protocol_version is not None and protocol_version != "e009-next-actions-advisory-v1":
             raise ArtifactAuditError("unsupported_agent_protocol_version")
