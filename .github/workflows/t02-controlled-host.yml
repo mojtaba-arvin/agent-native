@@ -80,7 +80,9 @@ jobs:
           STATE_ROOT="$HOME/.cache/agent-native/t02"
           mkdir -p "$STATE_ROOT"
           EVIDENCE_DIR="$STATE_ROOT/preflight-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          umask 077
           mkdir -p "$EVIDENCE_DIR"
+          chmod 700 "$EVIDENCE_DIR"
           printf 'evidence_dir=%s\n' "$EVIDENCE_DIR" >> "$GITHUB_OUTPUT"
           export T02_EVIDENCE_DIR="$EVIDENCE_DIR"
 
@@ -112,6 +114,26 @@ jobs:
 
           bash experiments/e002/t02/probe-t02-host.sh "$IMAGE_REF"
 
+          cleanup_failed_preflight() {
+            local status=$?
+            trap - EXIT
+            if [[ "$status" -ne 0 && -f "$EVIDENCE_DIR/postgres-containers.env" ]]; then
+              source "$EVIDENCE_DIR/postgres-containers.env" || true
+              for name in "${PG_RUST:-}" "${PG_GO:-}"; do
+                if [[ -n "$name" ]] && docker inspect "$name" >/dev/null 2>&1; then
+                  docker stop --time 10 "$name" >/dev/null 2>&1 || true
+                  docker rm "$name" >/dev/null 2>&1 || true
+                fi
+              done
+              docker volume rm "${VOL_RUST:-}" "${VOL_GO:-}" >/dev/null 2>&1 || true
+              rm -f "$EVIDENCE_DIR/pg-credentials.env"
+              if [[ -f "$STATE_ROOT/current-preflight-dir" ]] && [[ "$(cat "$STATE_ROOT/current-preflight-dir")" == "$EVIDENCE_DIR" ]]; then
+                rm -f "$STATE_ROOT/current-preflight-dir"
+              fi
+            fi
+            exit "$status"
+          }
+          trap cleanup_failed_preflight EXIT
           source "$EVIDENCE_DIR/pg-credentials.env"
           SOURCE_SHA="$(python3 - "$EVIDENCE_DIR/image-source.json" <<'PY'
           import json
