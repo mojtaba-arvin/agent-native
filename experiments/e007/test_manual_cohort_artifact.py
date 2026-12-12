@@ -26,11 +26,13 @@ def entry(tool: str, *, ok: bool = True, change_set: str | None = None, result: 
     return {"request": {"tool": tool, "arguments": {}}, "response": response}
 
 
-def write_artifact(path: Path, *, apply: bool = False, no_apply: bool = True, mismatch_hash: bool = False, protocol_version: str | None = None, execution_order: list[str] | None = None, mismatch_protocol: bool = False) -> None:
+def write_artifact(path: Path, *, apply: bool = False, no_apply: bool = True, mismatch_hash: bool = False, protocol_version: str | None = None, execution_order: list[str] | None = None, mismatch_protocol: bool = False, mismatch_order_seed: bool = False) -> None:
     order = execution_order or ["C", "A", "D", "B"]
     dispatch = {
         "dispatch_id": "e007-test",
         "execution_order": order,
+        "randomization_seed": (20261118 if order == ["A", "D", "B", "C"] else 20261212) if mismatch_order_seed else (20261212 if order == ["A", "D", "B", "C"] else 20261118),
+        "randomization_method": "python_random.Random(seed).shuffle([A,B,C,D])",
         "model_id": "qwen3:8b",
         "repetitions": 1,
         "no_apply": no_apply,
@@ -146,6 +148,12 @@ class ManualCohortArtifactTests(unittest.TestCase):
         self.assertEqual(report["agent_protocol_version"], "e009-next-actions-advisory-v1")
         self.assertEqual(report["execution_order"], ["A", "D", "B", "C"])
 
+    def test_rejects_order_not_reproducible_from_seed(self):
+        with self.assertRaisesRegex(ArtifactAuditError, "dispatch_order_not_reproducible_from_seed"):
+            analyze_artifact(str(self.make_artifact(
+                protocol_version="e009-next-actions-advisory-v1",
+                execution_order=["A", "D", "B", "C"],
+            )))
     def test_rejects_run_protocol_version_mismatch(self):
         with self.assertRaisesRegex(ArtifactAuditError, "A_agent_protocol_version_mismatch"):
             analyze_artifact(str(self.make_artifact(
