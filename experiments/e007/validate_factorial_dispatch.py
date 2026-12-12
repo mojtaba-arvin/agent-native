@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 
+AGENT_PROTOCOL_VERSION = "e009-next-actions-advisory-v1"
 EXPECTED_SETTINGS = {
     "arm": "upfront",
     "temperature": 0,
@@ -31,7 +32,7 @@ EXPECTED_CELLS = {
 }
 MANIFEST_FIELDS = {
     "schema_version", "dispatch_id", "status", "model_id", "repetitions",
-    "arm", "model_settings", "cases", "randomization_seed", "randomization_method", "execution_order", "no_apply", "purpose",
+    "arm", "model_settings", "cases", "randomization_seed", "randomization_method", "execution_order", "no_apply", "purpose", "agent_protocol_version",
 }
 CASE_ENTRY_FIELDS = {"case_path", "case_git_blob_sha", "eval_id", "proposal_mode", "base_disclosure"}
 
@@ -77,6 +78,8 @@ def validate_dispatch(root: Path, manifest_path: Path) -> tuple[dict, list[dict]
         raise DispatchValidationError("dispatch_manifest_not_ready")
     if manifest.get("no_apply") is not True:
         raise DispatchValidationError("dispatch_no_apply_policy_required")
+    if manifest.get("agent_protocol_version") != AGENT_PROTOCOL_VERSION:
+        raise DispatchValidationError("dispatch_agent_protocol_version_mismatch")
     if (
         manifest.get("model_id") != "qwen3:8b"
         or manifest.get("repetitions") != 1
@@ -197,6 +200,7 @@ def main() -> None:
     else:
         print(json.dumps({
             "dispatch_id": manifest["dispatch_id"],
+            "agent_protocol_version": manifest["agent_protocol_version"],
             "status": manifest["status"],
             "validated_cells": rows,
             "model_id": manifest["model_id"],
