@@ -83,8 +83,9 @@ class M3007WorkflowContractTests(unittest.TestCase):
         self.assertIn("`request_id_input=gateway_request_id`", runbook)
         self.assertIn("read back that exact correlated run", runbook)
         self.assertIn("Manual fallback", runbook)
-        self.assertIn("exact run identity", runbook)
-        self.assertIn("falls back to the workflow name", runbook)
+        normalized_runbook = " ".join(runbook.split())
+        self.assertIn("exact run identity", normalized_runbook)
+        self.assertIn("falls back to the workflow name", normalized_runbook)
 
     def test_cohort_waits_for_static_validation_and_dispatch_guard(self):
         block = job_block(self.source, "cohort")
