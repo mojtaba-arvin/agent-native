@@ -1,0 +1,340 @@
+name: T02 controlled-host execution
+run-name: ${{ inputs.gateway_request_id }}${{ inputs.gateway_request_id && ' ' || '' }}${{ github.workflow }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Run host preparation only, or the separately authorized preregistered cohort.
+        required: true
+        type: choice
+        options:
+          - preflight
+          - cohort
+        default: preflight
+      gateway_request_id:
+        description: Required correlation ID injected by the authorized Gateway.
+        required: true
+        type: string
+      image_ref:
+        description: Immutable image digest copied from the published T02 release lock.
+        required: true
+        type: string
+      source_sha:
+        description: Exact 40-character source SHA from the same T02 release lock.
+        required: true
+        type: string
+      randomization_seed:
+        description: Optional 32-character lowercase hex seed for the frozen preregistration; generated securely when empty.
+        required: false
+        type: string
+        default: ""
+      preregistration_path:
+        description: Merged preregistration JSON path under research/evidence/t02 (cohort mode only).
+        required: false
+        type: string
+        default: ""
+      preregistration_sha256:
+        description: Exact SHA-256 of the committed preregistration JSON (cohort mode only).
+        required: false
+        type: string
+        default: ""
+
+concurrency:
+  group: t02-controlled-host-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: inputs.mode == 'preflight'
+    runs-on: [self-hosted, linux, x64, t02-controlled-host]
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout the trusted default source
+        uses: actions/checkout@v4
+        with:
+          ref: research/reboot-core
+          persist-credentials: false
+
+      - name: Probe the dedicated host and freeze a preregistration draft
+        id: preflight
+        shell: bash
+        env:
+          GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
+          IMAGE_REF: ${{ inputs.image_ref }}
+          SOURCE_SHA_INPUT: ${{ inputs.source_sha }}
+          RANDOMIZATION_SEED: ${{ inputs.randomization_seed }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$GITHUB_REF" == "refs/heads/research/reboot-core" ]] || { echo "Dispatch must target research/reboot-core" >&2; exit 2; }
+          [[ "$GITHUB_ACTOR" == "mojtaba-repository-automation[bot]" ]] || { echo "Only the authorized Gateway App may dispatch this workflow" >&2; exit 2; }
+          [[ "$GATEWAY_REQUEST_ID" =~ ^[A-Za-z0-9._-]{8,128}$ ]] || { echo "Gateway correlation ID missing or invalid" >&2; exit 2; }
+          [[ "$IMAGE_REF" =~ ^ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$ ]] || { echo "Immutable T02 GHCR digest required" >&2; exit 2; }
+          [[ "$SOURCE_SHA_INPUT" =~ ^[0-9a-f]{40}$ ]] || { echo "Exact 40-character T02 source SHA required" >&2; exit 2; }
+
+          STATE_ROOT="$HOME/.cache/agent-native/t02"
+          mkdir -p "$STATE_ROOT"
+          if [[ -f "$STATE_ROOT/current-preflight-dir" ]]; then
+            echo "An active T02 preflight already exists; complete cohort or clean retained host state before another preflight." >&2
+            exit 2
+          fi
+          EVIDENCE_DIR="$STATE_ROOT/preflight-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          umask 077
+          mkdir -p "$EVIDENCE_DIR"
+          chmod 700 "$EVIDENCE_DIR"
+          printf 'evidence_dir=%s\n' "$EVIDENCE_DIR" >> "$GITHUB_OUTPUT"
+          export T02_EVIDENCE_DIR="$EVIDENCE_DIR"
+
+          curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/mojtaba-arvin/agent-native/releases/tags/t02-image-$SOURCE_SHA_INPUT" -o "$EVIDENCE_DIR/release.json"
+          LOCK_URL="$(python3 - "$EVIDENCE_DIR/release.json" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              release = json.load(stream)
+          assets = [asset for asset in release.get("assets", []) if asset.get("name") == "t02-image-lock.json"]
+          if len(assets) != 1:
+              raise SystemExit("expected exactly one t02-image-lock.json release asset")
+          print(assets[0]["browser_download_url"])
+          PY
+          )"
+          curl -fsSL "$LOCK_URL" -o "$EVIDENCE_DIR/t02-image-lock.json"
+          python3 - "$EVIDENCE_DIR/t02-image-lock.json" "$IMAGE_REF" "$SOURCE_SHA_INPUT" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              lock = json.load(stream)
+          if lock.get("image_ref") != sys.argv[2]:
+              raise SystemExit("T02 release lock image_ref mismatch")
+          if lock.get("source_sha") != sys.argv[3]:
+              raise SystemExit("T02 release lock source_sha mismatch")
+          if lock.get("platform") != "linux/amd64":
+              raise SystemExit("T02 release lock platform mismatch")
+          PY
+
+          bash experiments/e002/t02/probe-t02-host.sh "$IMAGE_REF"
+
+          cleanup_failed_preflight() {
+            local status=$?
+            trap - EXIT
+            if [[ "$status" -ne 0 && -f "$EVIDENCE_DIR/postgres-containers.env" ]]; then
+              source "$EVIDENCE_DIR/postgres-containers.env" || true
+              for name in "${PG_RUST:-}" "${PG_GO:-}"; do
+                if [[ -n "$name" ]] && docker inspect "$name" >/dev/null 2>&1; then
+                  docker stop --time 10 "$name" >/dev/null 2>&1 || true
+                  docker rm "$name" >/dev/null 2>&1 || true
+                fi
+              done
+              docker volume rm "${VOL_RUST:-}" "${VOL_GO:-}" >/dev/null 2>&1 || true
+              rm -f "$EVIDENCE_DIR/pg-credentials.env"
+              if [[ -f "$STATE_ROOT/current-preflight-dir" ]] && [[ "$(cat "$STATE_ROOT/current-preflight-dir")" == "$EVIDENCE_DIR" ]]; then
+                rm -f "$STATE_ROOT/current-preflight-dir"
+              fi
+            fi
+            exit "$status"
+          }
+          trap cleanup_failed_preflight EXIT
+          source "$EVIDENCE_DIR/pg-credentials.env"
+          SOURCE_SHA="$(python3 - "$EVIDENCE_DIR/image-source.json" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              print(json.load(stream)["source_sha"])
+          PY
+          )"
+          [[ "$SOURCE_SHA" == "$SOURCE_SHA_INPUT" ]] || { echo "Pulled image source manifest does not match the published release lock" >&2; exit 2; }
+          PREP_ARGS=(prepare-preregistration --image-ref "$IMAGE_REF" --source-sha "$SOURCE_SHA" --host-probe-dir /evidence --output /evidence/preregistration.json)
+          if [[ -n "$RANDOMIZATION_SEED" ]]; then
+            PREP_ARGS+=(--randomization-seed "$RANDOMIZATION_SEED")
+          fi
+          docker run --rm --network host --user "$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 --cpus=2 --memory=2g --memory-swap=2g --tmpfs /tmp:rw,noexec,nosuid,size=128m --tmpfs /var/lib/postgresql/data:rw,size=64m --env T02_RUST_DSN --env T02_GO_DSN --volume "$EVIDENCE_DIR:/evidence" "$IMAGE_REF" "${PREP_ARGS[@]}"
+
+          printf '%s\n' "$EVIDENCE_DIR" > "$STATE_ROOT/current-preflight-dir"
+          PREREG_SHA="$(sha256sum "$EVIDENCE_DIR/preregistration.json" | awk '{print $1}')"
+          echo "source_sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+          echo "preregistration_sha256=$PREREG_SHA" >> "$GITHUB_OUTPUT"
+          {
+            echo "### T02 controlled-host preflight"
+            echo "- Host probe: passed; no measured candidate cohort was dispatched."
+            echo "- Image: $IMAGE_REF"
+            echo "- Source SHA: $SOURCE_SHA"
+            echo "- Preregistration SHA-256: $PREREG_SHA"
+            echo "- Credentials remain in the runner's private state directory and are excluded from artifacts."
+            echo "- Commit the exact preregistration JSON in a PR before using cohort mode."
+          } >> "$GITHUB_STEP_SUMMARY"
+          unset T02_RUST_DSN T02_GO_DSN GHCR_TOKEN GH_TOKEN
+
+      - name: Upload safe host evidence and preregistration (exclude DSNs and startup logs)
+        if: always() && steps.preflight.outputs.evidence_dir != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: t02-host-preflight-${{ github.run_id }}
+          path: |
+            ${{ steps.preflight.outputs.evidence_dir }}/host-fingerprint.txt
+            ${{ steps.preflight.outputs.evidence_dir }}/host-fingerprint.sha256
+            ${{ steps.preflight.outputs.evidence_dir }}/image-source.json
+            ${{ steps.preflight.outputs.evidence_dir }}/release.json
+            ${{ steps.preflight.outputs.evidence_dir }}/t02-image-lock.json
+            ${{ steps.preflight.outputs.evidence_dir }}/cgroup-*.txt
+            ${{ steps.preflight.outputs.evidence_dir }}/postgres-storage-profile.txt
+            ${{ steps.preflight.outputs.evidence_dir }}/preregistration.json
+            ${{ steps.preflight.outputs.evidence_dir }}/host-probe/**
+          if-no-files-found: warn
+          retention-days: 90
+
+  cohort:
+    if: inputs.mode == 'cohort'
+    runs-on: [self-hosted, linux, x64, t02-controlled-host]
+    timeout-minutes: 360
+    permissions:
+      contents: write
+      issues: read
+      packages: read
+    steps:
+      - name: Checkout the trusted default source
+        uses: actions/checkout@v4
+        with:
+          ref: research/reboot-core
+          persist-credentials: false
+
+      - name: Verify upstream acceptance issues remain closed
+        uses: actions/github-script@v7
+        with:
+          script: |
+            for (const issue_number of [483, 514]) {
+              const { data } = await github.rest.issues.get({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number
+              });
+              if (data.state !== "closed") {
+                core.setFailed(`Required issue #${issue_number} is not closed`);
+                return;
+              }
+            }
+
+      - name: Verify committed preregistration and retained host preflight
+        id: validate
+        shell: bash
+        env:
+          GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
+          IMAGE_REF: ${{ inputs.image_ref }}
+          SOURCE_SHA_INPUT: ${{ inputs.source_sha }}
+          PREREGISTRATION_PATH: ${{ inputs.preregistration_path }}
+          PREREGISTRATION_SHA256: ${{ inputs.preregistration_sha256 }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$GITHUB_REF" == "refs/heads/research/reboot-core" ]] || { echo "Dispatch must target research/reboot-core" >&2; exit 2; }
+          [[ "$GITHUB_ACTOR" == "mojtaba-repository-automation[bot]" ]] || { echo "Only the authorized Gateway App may dispatch this workflow" >&2; exit 2; }
+          [[ "$GATEWAY_REQUEST_ID" =~ ^[A-Za-z0-9._-]{8,128}$ ]] || { echo "Gateway correlation ID missing or invalid" >&2; exit 2; }
+          [[ "$IMAGE_REF" =~ ^ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$ ]] || { echo "Immutable T02 GHCR digest required" >&2; exit 2; }
+          [[ "$SOURCE_SHA_INPUT" =~ ^[0-9a-f]{40}$ ]] || { echo "Exact 40-character T02 source SHA required" >&2; exit 2; }
+          [[ "$PREREGISTRATION_PATH" == research/evidence/t02/*.json && "$PREREGISTRATION_PATH" != *".."* ]] || { echo "A committed preregistration path under research/evidence/t02 is required" >&2; exit 2; }
+          [[ "$PREREGISTRATION_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "Exact preregistration SHA-256 is required" >&2; exit 2; }
+          PREREGISTRATION="$GITHUB_WORKSPACE/$PREREGISTRATION_PATH"
+          [[ -f "$PREREGISTRATION" ]] || { echo "Committed preregistration file not found" >&2; exit 2; }
+          ACTUAL_SHA="$(sha256sum "$PREREGISTRATION" | awk '{print $1}')"
+          [[ "$ACTUAL_SHA" == "$PREREGISTRATION_SHA256" ]] || { echo "Committed preregistration SHA-256 mismatch" >&2; exit 2; }
+
+          STATE_ROOT="$HOME/.cache/agent-native/t02"
+          PRE_DIR="$(cat "$STATE_ROOT/current-preflight-dir")"
+          case "$PRE_DIR" in "$STATE_ROOT"/preflight-*) ;; *) echo "Unsafe or missing retained preflight directory" >&2; exit 2 ;; esac
+          [[ -f "$PRE_DIR/pg-credentials.env" ]] || { echo "Private PostgreSQL credentials are missing on the dedicated host" >&2; exit 2; }
+          [[ -f "$PRE_DIR/host-probe/host-probe.json" && -f "$PRE_DIR/host-fingerprint.txt" ]] || { echo "Successful host preflight evidence is missing" >&2; exit 2; }
+          echo "preflight_dir=$PRE_DIR" >> "$GITHUB_OUTPUT"
+
+          python3 - "$PREREGISTRATION" "$IMAGE_REF" "$PRE_DIR" "$SOURCE_SHA_INPUT" <<'PY'
+          import hashlib
+          import json
+          import sys
+          from pathlib import Path
+
+          prereg_path, image_ref, preflight_dir, source_sha = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]), sys.argv[4]
+          prereg = json.loads(prereg_path.read_text(encoding="utf-8"))
+          host_probe_path = preflight_dir / "host-probe" / "host-probe.json"
+          fingerprint_path = preflight_dir / "host-fingerprint.txt"
+          source = json.loads((preflight_dir / "image-source.json").read_text(encoding="utf-8"))
+          lock = json.loads((preflight_dir / "t02-image-lock.json").read_text(encoding="utf-8"))
+          digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+          if prereg.get("status") != "frozen":
+              raise SystemExit("preregistration_not_frozen")
+          if prereg.get("image_ref") != image_ref:
+              raise SystemExit("preregistration_image_ref_mismatch")
+          if prereg.get("source_sha") != source_sha or source.get("source_sha") != source_sha:
+              raise SystemExit("preregistration_source_sha_mismatch")
+          if lock.get("image_ref") != image_ref or lock.get("source_sha") != source_sha:
+              raise SystemExit("preflight_release_lock_mismatch")
+          if lock.get("platform") != "linux/amd64":
+              raise SystemExit("preflight_release_platform_mismatch")
+          if prereg.get("host_probe_sha256") != digest(host_probe_path):
+              raise SystemExit("preregistration_host_probe_hash_mismatch")
+          if prereg.get("host_fingerprint_sha256") != digest(fingerprint_path):
+              raise SystemExit("preregistration_host_fingerprint_hash_mismatch")
+          if prereg.get("candidate_source_shas") != {
+              "rust": "d84302138b1ac4fce2d971d2ea8a673d2432605e",
+              "go": "1a9a41af5e55ba960329ed9cd5635024bf1f23b7",
+          }:
+              raise SystemExit("preregistration_candidate_source_pin_mismatch")
+          if prereg.get("capacity_evidence_authorized") is not False or prereg.get("selection_authorized") is not False:
+              raise SystemExit("preregistration_authority_flags_must_remain_false")
+          PY
+
+      - name: Run the preregistered T02 cohort on the dedicated host
+        id: cohort
+        shell: bash
+        env:
+          IMAGE_REF: ${{ inputs.image_ref }}
+          PREREGISTRATION_PATH: ${{ inputs.preregistration_path }}
+          PREFLIGHT_DIR: ${{ steps.validate.outputs.preflight_dir }}
+          GH_TOKEN: ${{ github.token }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          source "$PREFLIGHT_DIR/pg-credentials.env"
+          export T02_HOST_PROBE_DIR="$PREFLIGHT_DIR"
+          export T02_PREREGISTRATION="$GITHUB_WORKSPACE/$PREREGISTRATION_PATH"
+          export T02_EVIDENCE_DIR="$RUNNER_TEMP/t02-cohort-$GITHUB_RUN_ID"
+          bash experiments/e002/t02/run-t02-external.sh "$IMAGE_REF"
+          unset T02_RUST_DSN T02_GO_DSN GH_TOKEN GHCR_TOKEN
+
+      - name: Upload cohort evidence artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: t02-cohort-${{ github.run_id }}
+          path: ${{ runner.temp }}/t02-cohort-${{ github.run_id }}/
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Clean up dedicated host PostgreSQL state after a cohort attempt
+        if: always() && steps.cohort.outcome != 'skipped'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          STATE_ROOT="$HOME/.cache/agent-native/t02"
+          POINTER="$STATE_ROOT/current-preflight-dir"
+          [[ -f "$POINTER" ]] || exit 0
+          PRE_DIR="$(cat "$POINTER")"
+          case "$PRE_DIR" in "$STATE_ROOT"/preflight-*) ;; *) echo "Refusing unsafe cleanup path" >&2; exit 2 ;; esac
+          if [[ -f "$PRE_DIR/postgres-containers.env" ]]; then
+            source "$PRE_DIR/postgres-containers.env"
+            for name in "$PG_RUST" "$PG_GO"; do
+              if docker inspect "$name" >/dev/null 2>&1; then
+                docker stop --time 10 "$name" >/dev/null 2>&1 || true
+                docker rm -f "$name" >/dev/null
+              fi
+            done
+            for volume in "$VOL_RUST" "$VOL_GO"; do
+              if docker volume inspect "$volume" >/dev/null 2>&1; then
+                docker volume rm "$volume" >/dev/null
+              fi
+            done
+          fi
+          rm -f "$PRE_DIR/pg-credentials.env"
+          rm -f "$POINTER"
