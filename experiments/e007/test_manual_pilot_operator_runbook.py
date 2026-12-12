@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 RUNBOOK = (ROOT / "manual-pilot-operator-runbook.md").read_text(encoding="utf-8")
-DISPATCH = json.loads((ROOT / "dispatch.json").read_text(encoding="utf-8"))
+DISPATCH = json.loads((ROOT / "dispatch-v2.json").read_text(encoding="utf-8"))
 
 
 class ManualPilotRunbookTests(unittest.TestCase):
