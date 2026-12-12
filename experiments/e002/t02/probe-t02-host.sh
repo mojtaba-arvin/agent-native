@@ -73,6 +73,9 @@ if ss -ltn | grep -Eq ":(5433|5434|18080|18081)$"; then fail "one of required T0
 mkdir -p "$EVIDENCE_DIR"
 EVIDENCE_DIR="$(cd "$EVIDENCE_DIR" && pwd)"
 chmod 700 "$EVIDENCE_DIR"
+chmod 700 "$EVIDENCE_DIR"
+printf 'PG_RUST=%q\nPG_GO=%q\nVOL_RUST=%q\nVOL_GO=%q\n' "$PG_RUST" "$PG_GO" "$VOL_RUST" "$VOL_GO" > "$EVIDENCE_DIR/postgres-containers.env"
+chmod 600 "$EVIDENCE_DIR/postgres-containers.env"
 FREE_EVIDENCE_DISK_KB="$(df -Pk "$EVIDENCE_DIR" | awk 'NR==2 {print $4}')"
 (( FREE_EVIDENCE_DISK_KB >= 1048576 )) || fail "at least 1 GiB free in evidence filesystem required"
 if ! docker image inspect "$IMAGE_REF" >/dev/null 2>&1 && ! docker pull "$IMAGE_REF"; then
