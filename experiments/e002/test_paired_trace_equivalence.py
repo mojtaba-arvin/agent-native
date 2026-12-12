@@ -229,6 +229,9 @@ class PairedTraceEquivalenceTests(unittest.TestCase):
         repo_root = Path(__file__).resolve().parents[2]
         workflow = (repo_root / ".github/workflows/e002-paired-equivalence.yml").read_text()
         self.assertIn("on:\n  push:", workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("run-name: E-002 paired equivalence / ${{ inputs.gateway_request_id || github.workflow }}", workflow)
+        self.assertIn("if: github.ref == 'refs/heads/research/reboot-core'", workflow)
         self.assertIn("id: verify", workflow)
         self.assertIn('echo "ready=false" >> "$GITHUB_OUTPUT"', workflow)
         self.assertIn("if: steps.verify.outputs.ready == 'true'", workflow)
@@ -305,6 +308,9 @@ class AcceptedSourcePinTests(unittest.TestCase):
         repo_root = Path(__file__).resolve().parents[2]
         workflow = (repo_root / ".github/workflows/e002-paired-equivalence.yml").read_text()
         self.assertIn("on:\n  push:", workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("run-name: E-002 paired equivalence / ${{ inputs.gateway_request_id || github.workflow }}", workflow)
+        self.assertIn("if: github.ref == 'refs/heads/research/reboot-core'", workflow)
         self.assertIn("id: verify", workflow)
         self.assertIn('echo "ready=false" >> "$GITHUB_OUTPUT"', workflow)
         self.assertIn("if: steps.verify.outputs.ready == 'true'", workflow)
