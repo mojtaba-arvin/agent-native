@@ -61,7 +61,7 @@ class SuiteSelectionTests(unittest.TestCase):
 
     def test_makefile_test_entrypoint_uses_isolated_package_suite(self):
         makefile = Path("Makefile").read_text(encoding="utf-8")
-        self.assertIn("python3 scripts/package_install_smoke.py", makefile)
+        self.assertIn("$(PYTHON) scripts/package_install_smoke.py", makefile)
         self.assertNotIn("scripts/fast.sh", makefile)
         self.assertEqual(self.names(["Makefile"]), {"agent-native-package"})
         generic_task = Path(".github/agent-tasks/test.sh").read_text(encoding="utf-8")
