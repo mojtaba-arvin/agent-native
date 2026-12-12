@@ -1,4 +1,4 @@
 .PHONY: test
 
 test:
-	bash scripts/fast.sh
+	python3 scripts/package_install_smoke.py
