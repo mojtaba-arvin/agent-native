@@ -1,4 +1,5 @@
 name: Agent Native CI
+run-name: ${{ inputs.gateway_request_id || github.workflow }}
 
 on:
   push:
@@ -15,6 +16,11 @@ on:
     - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
+      gateway_request_id:
+        description: Reserved correlation input; populated by the authorized Gateway.
+        required: false
+        type: string
+        default: ""
       run_benchmark_matrix:
         description: Run the extended E-002 performance matrix
         required: false
