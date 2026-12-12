@@ -60,6 +60,16 @@ class M3007WorkflowContractTests(unittest.TestCase):
         self.assertIn("options: [bootstrap, verify, trial]", trigger)
         self.assertIn("default: bootstrap", trigger)
 
+    def test_gateway_dispatch_has_declared_request_id_and_exact_run_correlation(self):
+        trigger = trigger_block(self.source)
+        self.assertRegex(
+            self.source,
+            r"(?m)^run-name: .*\\$\\{\\{[^}]*inputs\\.gateway_request_id",
+        )
+        self.assertIn("gateway_request_id:", trigger)
+        self.assertIn("leave blank for manual dispatch", trigger)
+        self.assertIn("required: false", trigger)
+
     def test_cohort_waits_for_static_validation_and_dispatch_guard(self):
         block = job_block(self.source, "cohort")
         needs = re.search(r"(?m)^    needs:\s*(.+)$", block)
