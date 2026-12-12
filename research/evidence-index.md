@@ -1,6 +1,6 @@
 # Evidence index
 
-**Snapshot:** 18 November 2026  
+**Snapshot:** 12 December 2026  
 **Branch:** `research/reboot-core`  
 **Rule:** every artifact is classified by what it can support. Diagnostic and initial evidence do not imply a production decision or statistical claim.
 
@@ -140,3 +140,14 @@ The scorecard generator validates its output by recomputing it from the source a
 ## E-007 — Manual matched factorial attempt (28 November 2026)
 
 [Workflow 46186628502](https://github.com/mojtaba-arvin/agent-native/actions/runs/46186628502); [artifact 15281728768](https://github.com/mojtaba-arvin/agent-native/actions/runs/46186628502/artifacts/15281728768); [cohort audit](../experiments/e007/results/2026-11-28-manual-factorial-cohort-audit.md) | **Incomplete / infrastructure-aborted; not acceptance** | Genuine `workflow_dispatch` on `research/reboot-core`; E-007 preflight, deterministic E-007/E-009 suites, Ollama installation and model pull passed. Cell C completed inspect → propose → validate → plan with one stable hash, six preserved operations, evaluator contract/lifecycle/safety scores 1.0, and `will_mutate=false` / `will_deploy=false`. Cell A failed with provider HTTP 500 and incomplete `service.propose` JSON at the 2,048-token per-request generation boundary; workflow aborted before D and B. Artifact ZIP SHA-256 is recorded in the audit. | Not a complete matched cohort; no statistical comparison. Model server version/full model digest provenance is incomplete. No `service.apply` call or mutation/deployment. Keep manifest and budgets frozen; require deterministic prompt/schema and generation-boundary investigation plus preregistration before another matched run.
+
+
+## E-007 — Qwen3 factorial cohort audit (12 December 2026)
+
+[Audit report](../experiments/e007/results/2026-12-12-e007-qwen3-factorial-audit.md); [workflow #48975560856](https://github.com/mojtaba-arvin/agent-native/actions/runs/48975560856); [artifact 16620021550](https://github.com/mojtaba-arvin/agent-native/actions/runs/48975560856/artifacts/16620021550) | **Failed diagnostic cohort / not acceptance** | Four preregistered A–D cells ran once in order C-A-D-B. Cell A failed with `operation_not_in_catalog`; B/C/D failed with `repeated_invalid_tool_call`. Raw provider responses were HTTP 200, complete, and not truncated; this run does not support the earlier malformed/truncated-JSON hypothesis. Accepted runs = 0; candidate-contract score passed, proposal-lifecycle and behavioral-safety scores failed. No `service.apply` or deployment. Downloaded artifact ZIP SHA-256: `55754f93ea3136ceab38aa9e85d0d6626080f5d77982def87142d5170a5535af`. The old manifest is not replayable; a new preregistered cohort revision is required.
+
+## E-009 / M3-007 — Alternative CPU six-cell trial (12 December 2026)
+
+[Trial report](../experiments/e007/results/2026-12-12-m3-007-alternative-cpu-trial.md); [scorecard](../experiments/e007/results/2026-12-12-m3-007-scorecard.json); [workflow #48987424683](https://github.com/mojtaba-arvin/agent-native/actions/runs/48987424683); [artifact 16623875615](https://github.com/mojtaba-arvin/agent-native/actions/runs/48987424683/artifacts/16623875615) | **Completed feasibility trial / 0 of 6 verified** | Qwen3 1.7B, Granite 4.2 3B, and Qwen3 4B were each run with progressive and upfront tool-schema arms. All six failed: empty provider final content, invalid proposal/base revision, output-token exhaustion, repeated invalid tool calls, or provider deadline. No candidate was locally verified; no proposal→validation→plan lifecycle completed. Downloaded artifact ZIP SHA-256: `cf94b3bd4ab3c1f57f703ac2f5636c089cbcff2f1e91e25a1a7b8cdedc12b556`. The model manifest remains `manifest_locked_not_qualified` and the lock remains `locked_not_qualified`; no model is selected. `apply_enabled=false`, GPU=false, paid API spend=0, hidden oracle=false, and safety violations=none. Workflow success means the six-cell evidence collection completed, not that any candidate passed.
+
+**Current E-007/M3 decision:** the December 12 real-model runs supersede the earlier statement that no real-model factorial had been dispatched. Both cohorts remain negative diagnostic evidence; neither supports model selection or a production/architecture decision. Preserve the frozen manifests. Any retry must use a new preregistered cohort version with an explicitly versioned protocol/prompt or adapter change.
