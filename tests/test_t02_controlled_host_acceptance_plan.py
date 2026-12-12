@@ -71,6 +71,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/t02-controlled-host.yml").read_text(encoding="utf-8")
         for expected in (
             "workflow_dispatch:",
+            "run-name: ${{ inputs.gateway_request_id }}",
             "gateway_request_id:",
             '[[ "$GITHUB_ACTOR" == "mojtaba-repository-automation[bot]" ]] ',
             "runs-on: [self-hosted, linux, x64, t02-controlled-host]",
@@ -87,6 +88,8 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             with self.subTest(expected=expected):
                 self.assertIn(expected, workflow)
         self.assertNotIn("ubuntu-latest", workflow)
+        preflight_upload = workflow.split("Upload safe host evidence and preregistration", 1)[1].split("\n  cohort:", 1)[0]
+        self.assertNotIn("pg-credentials.env", preflight_upload)
         self.assertNotIn("ubuntu-24.04", workflow)
 
     def test_plan_keeps_unknown_external_facts_unclaimed(self):
