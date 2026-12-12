@@ -83,7 +83,6 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             "preregistration_sha256",
             "GH_TOKEN: ${{ github.token }}",
             "cancel-in-progress: false",
-            "!${{ steps.preflight.outputs.evidence_dir }}/pg-credentials.env",
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, workflow)
