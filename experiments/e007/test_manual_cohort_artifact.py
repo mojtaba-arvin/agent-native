@@ -153,7 +153,9 @@ class ManualCohortArtifactTests(unittest.TestCase):
             analyze_artifact(str(self.make_artifact(
                 protocol_version="e009-next-actions-advisory-v1",
                 execution_order=["A", "D", "B", "C"],
+                mismatch_order_seed=True,
             )))
+
     def test_rejects_run_protocol_version_mismatch(self):
         with self.assertRaisesRegex(ArtifactAuditError, "A_agent_protocol_version_mismatch"):
             analyze_artifact(str(self.make_artifact(
