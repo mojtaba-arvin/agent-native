@@ -67,6 +67,15 @@ class M3007WorkflowContractTests(unittest.TestCase):
         self.assertIn("leave blank for manual dispatch", trigger)
         self.assertIn("required: false", trigger)
 
+    def test_runbook_documents_gateway_bootstrap_correlation_and_manual_fallback(self):
+        runbook = (ROOT / "research" / "M3_007_ALTERNATIVE_COHORT.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("GH-001 `workflow.dispatch`", runbook)
+        self.assertIn("`request_id_input=gateway_request_id`", runbook)
+        self.assertIn("read back that exact correlated run", runbook)
+        self.assertIn("Manual fallback", runbook)
+
     def test_cohort_waits_for_static_validation_and_dispatch_guard(self):
         block = job_block(self.source, "cohort")
         needs = re.search(r"(?m)^    needs:\s*(.+)$", block)
