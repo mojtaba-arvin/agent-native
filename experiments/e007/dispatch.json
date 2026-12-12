@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "dispatch_id": "e007-matched-factorial-pilot-qwen3-20261118-v1",
+  "dispatch_id": "e007-matched-factorial-pilot-qwen3-20261212-v2-next-actions-advisory",
   "status": "ready_for_manual_dispatch",
   "model_id": "qwen3:8b",
   "repetitions": 1,
@@ -48,13 +48,14 @@
     }
   ],
   "no_apply": true,
-  "purpose": "One matched no-apply feasibility pilot across the corrected 2x2 factorial. All four cells use the same task, Qwen3 model, upfront tool-schema arm, temperature=0, top_p=1, seed=42, context=16384, num_predict=2048, and unchanged per-run ceilings of 120000 input tokens, 6000 output tokens, 20 tool calls, and 3000 seconds. Minimal-disclosure E is excluded and remains a separate exploratory treatment. This manifest is prepared for manual dispatch only; it has not been run. Execution order C, A, D, B is the reproducible Python Random(seed) permutation of [A,B,C,D] using randomization_seed=20261118. The order is fixed before any model response and will not be adapted based on interim outcomes.",
+  "purpose": "New preregistered no-apply A-D matched factorial cohort after the failed 12 December v1 diagnostic. The sole protocol change is agent_protocol_version=e009-next-actions-advisory-v1, which resolves the contradictory instruction boundary for Gateway-generated next_actions without auto-executing tools or changing Gateway authorization. The model qwen3:8b, upfront tool-schema arm, task/case identities, proposal modes, base-disclosure treatments, temperature=0, top_p=1, seed=42, context=16384, num_predict=2048, and per-run ceilings of 120000 input tokens, 6000 output tokens, 20 tool calls, and 3000 seconds are unchanged. Minimal-disclosure E remains excluded. Execution order A, D, B, C is the reproducible Python Random(seed) permutation of [A,B,C,D] using randomization_seed=20261212. The order is fixed before any model response and will not be adapted based on interim outcomes. Manual dispatch only; no apply.",
   "execution_order": [
-    "C",
     "A",
     "D",
-    "B"
+    "B",
+    "C"
   ],
-  "randomization_seed": 20261118,
-  "randomization_method": "python_random.Random(seed).shuffle([A,B,C,D])"
+  "randomization_seed": 20261212,
+  "randomization_method": "python_random.Random(seed).shuffle([A,B,C,D])",
+  "agent_protocol_version": "e009-next-actions-advisory-v1"
 }
