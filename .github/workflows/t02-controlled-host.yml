@@ -69,6 +69,7 @@ jobs:
           RANDOMIZATION_SEED: ${{ inputs.randomization_seed }}
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
           [[ "$GITHUB_REF" == "refs/heads/research/reboot-core" ]] || { echo "Dispatch must target research/reboot-core" >&2; exit 2; }
@@ -86,7 +87,7 @@ jobs:
           printf 'evidence_dir=%s\n' "$EVIDENCE_DIR" >> "$GITHUB_OUTPUT"
           export T02_EVIDENCE_DIR="$EVIDENCE_DIR"
 
-          curl -fsS -H "Accept: application/vnd.github+json" "https://api.github.com/repos/mojtaba-arvin/agent-native/releases/tags/t02-image-$SOURCE_SHA_INPUT" -o "$EVIDENCE_DIR/release.json"
+          curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/mojtaba-arvin/agent-native/releases/tags/t02-image-$SOURCE_SHA_INPUT" -o "$EVIDENCE_DIR/release.json"
           LOCK_URL="$(python3 - "$EVIDENCE_DIR/release.json" <<'PY'
           import json
           import sys
@@ -162,7 +163,7 @@ jobs:
             echo "- Credentials remain in the runner's private state directory and are excluded from artifacts."
             echo "- Commit the exact preregistration JSON in a PR before using cohort mode."
           } >> "$GITHUB_STEP_SUMMARY"
-          unset T02_RUST_DSN T02_GO_DSN GHCR_TOKEN
+          unset T02_RUST_DSN T02_GO_DSN GHCR_TOKEN GH_TOKEN
 
       - name: Upload safe host evidence and preregistration (exclude DSNs and startup logs)
         if: always() && steps.preflight.outputs.evidence_dir != ''
