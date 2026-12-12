@@ -81,6 +81,10 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             "prepare-preregistration",
             "run-t02-external.sh",
             "preregistration_sha256",
+            "source_sha:",
+            "t02-image-lock.json",
+            "release.json",
+            "SOURCE_SHA_INPUT",
             "GH_TOKEN: ${{ github.token }}",
             "cancel-in-progress: false",
         ):
