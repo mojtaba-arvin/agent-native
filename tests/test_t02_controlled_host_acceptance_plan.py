@@ -105,6 +105,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
         self.assertIn("postgres-containers.env", probe_script)
         preflight_block = workflow.split("Probe the dedicated host and freeze a preregistration draft", 1)[1].split("Upload safe host evidence", 1)[0]
         self.assertLess(preflight_block.index("t02-image-lock.json"), preflight_block.index("probe-t02-host.sh"))
+        self.assertIn("Authorization: Bearer $GH_TOKEN", preflight_block)
 
     def test_plan_keeps_unknown_external_facts_unclaimed(self):
         for expected in (
