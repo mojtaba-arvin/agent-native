@@ -1,5 +1,7 @@
 name: E-002 Rust Go paired semantic trace equivalence
 
+run-name: E-002 paired equivalence / ${{ inputs.gateway_request_id || github.workflow }}
+
 on:
   push:
     branches:
@@ -15,6 +17,13 @@ on:
       - "experiments/e002/rust/**"
       - "experiments/e002/go/**"
 
+  workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Optional Gateway request correlation ID
+        required: false
+        type: string
+
 permissions:
   contents: read
 
@@ -24,6 +33,7 @@ concurrency:
 
 jobs:
   paired-equivalence:
+    if: github.ref == 'refs/heads/research/reboot-core'
     name: Gate 7 pin preflight and Rust/Go paired semantic comparison
     runs-on: ubuntu-latest
     timeout-minutes: 45
