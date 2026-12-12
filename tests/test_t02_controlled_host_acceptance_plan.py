@@ -72,6 +72,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
         for expected in (
             "workflow_dispatch:",
             "gateway_request_id:",
+            '[[ "$GITHUB_ACTOR" == "mojtaba-repository-automation[bot]" ]] ',
             "runs-on: [self-hosted, linux, x64, t02-controlled-host]",
             "if: inputs.mode == 'preflight'",
             "if: inputs.mode == 'cohort'",
@@ -81,7 +82,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             "preregistration_sha256",
             "GH_TOKEN: ${{ github.token }}",
             "cancel-in-progress: false",
-            "! ${{ steps.preflight.outputs.evidence_dir }}/pg-credentials.env",
+            "!${{ steps.preflight.outputs.evidence_dir }}/pg-credentials.env",
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, workflow)
