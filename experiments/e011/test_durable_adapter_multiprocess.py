@@ -120,12 +120,19 @@ class DurableAdapterMultiProcessTests(unittest.TestCase):
         ])
 
         self.assertEqual([status for status, _ in results], ["created", "created"])
-        self.assertIsNotNone(self.adapter.lookup_idempotency(
+        self.assertNotEqual(results[0][1]["job_id"], results[1][1]["job_id"])
+        tenant_a_record = self.adapter.lookup_idempotency(
             "tenant-a", OPERATION, "tenant-local-key"
-        ))
-        self.assertIsNotNone(self.adapter.lookup_idempotency(
+        )
+        tenant_b_record = self.adapter.lookup_idempotency(
             "tenant-b", OPERATION, "tenant-local-key"
-        ))
+        )
+        self.assertEqual(tenant_a_record["outcome"], results[0][1])
+        self.assertEqual(tenant_b_record["outcome"], results[1][1])
+        self.assertNotEqual(
+            tenant_a_record["outcome"]["job_id"],
+            tenant_b_record["outcome"]["job_id"],
+        )
         self.assert_counts({
             "jobs": 2,
             "outbox": 2,
