@@ -180,7 +180,7 @@ def main() -> None:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument(
         "--manifest", type=Path,
-        default=Path(__file__).resolve().parent / "dispatch.json",
+        default=Path(__file__).resolve().parent / "dispatch-v2.json",
     )
     parser.add_argument("--format", choices=("json", "tsv"), default="json")
     args = parser.parse_args()
