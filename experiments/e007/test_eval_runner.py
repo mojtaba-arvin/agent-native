@@ -16,7 +16,7 @@ from unittest.mock import patch
 from eval_runner import (
     score_run, _wilson, _eligible, _failure_categories, _budget_can_start_next,
     _budget_snapshot, _estimate_cost_usd, run_eval, _e007_events, load_service_ir,
-    E009_ROOT, _canonical_hash, materialize_add_operation,
+    E009_ROOT, _canonical_hash, materialize_add_operation, _run_agent_process,
 )
 from metrics import summarize
 
@@ -844,8 +844,8 @@ class EvalRunnerTests(unittest.TestCase):
         )
         serialized = json.dumps(diagnostic)
         self.assertNotIn("private-token", serialized)
-        self.assertNotIn("stdout", diagnostic.keys() - {"stdout_chars", "stdout_sha256", "stdout_truncated"})
-        self.assertNotIn("stderr", diagnostic.keys() - {"stderr_chars", "stderr_sha256", "stderr_truncated"})
+        self.assertNotIn("stdout", diagnostic)
+        self.assertNotIn("stderr", diagnostic)
         self.assertEqual(diagnostic["stdout_sha256"], hashlib.sha256(b"private-token-stdout").hexdigest())
         self.assertEqual(diagnostic["stderr_sha256"], hashlib.sha256(b"private-token-stderr").hexdigest())
 
