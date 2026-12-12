@@ -22,8 +22,18 @@ The model digests are deliberately absent until a bootstrap run observes them.
 
 ## Required sequence
 
-1. **Bootstrap:** manually dispatch the workflow on `research/reboot-core`:
-   `gh workflow run m3-007-alternative-models.yml --repo mojtaba-arvin/agent-native --ref research/reboot-core -f phase=bootstrap`.
+1. **Bootstrap:** dispatch only the bootstrap phase on `research/reboot-core`.
+
+   - Preferred Gateway route: GH-001 `workflow.dispatch` with
+     `workflow=m3-007-alternative-models.yml`,
+     `ref=research/reboot-core`, `inputs={"phase":"bootstrap"}`, and
+     `request_id_input=gateway_request_id`. The workflow includes the injected
+     request ID in its Actions run name; read back that exact correlated run and
+     verify its terminal conclusion before consuming the artifact.
+   - Manual fallback:
+     `gh workflow run m3-007-alternative-models.yml --repo mojtaba-arvin/agent-native --ref research/reboot-core -f phase=bootstrap`.
+     The optional correlation input may be omitted for manual dispatch.
+
    This downloads only the three public Ollama tags and uploads
    `bootstrap-observation.json`. It performs no inference.
 2. **Seal:** download the `m3-007-bootstrap-<run-id>` artifact and inspect the complete
