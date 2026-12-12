@@ -51,6 +51,12 @@ class SuiteSelectionTests(unittest.TestCase):
     def test_ci_selector_tests_select_themselves(self):
         self.assertEqual(self.names(["scripts/test_ci.py"]), {"ci-runner"})
 
+    def test_physical_acceptance_launcher_selects_its_mocked_docker_suite(self):
+        self.assertEqual(
+            self.names(["scripts/physical-acceptance/run-ghcr-acceptance.sh"]),
+            {"ci-runner", "physical-acceptance-launcher"},
+        )
+
     def test_ci_runner_and_workflow_changes_run_all_suites(self):
         all_names = {suite.name for suite in ci.SUITES}
         self.assertEqual(self.names(["scripts/ci.py"]), all_names)
