@@ -1,5 +1,5 @@
 name: Agent Native CI
-run-name: ${{ inputs.gateway_request_id || github.workflow }}
+run-name: ${{ inputs.gateway_request_id }}${{ inputs.gateway_request_id && ' ' || '' }}${{ github.workflow }}
 
 on:
   push:
