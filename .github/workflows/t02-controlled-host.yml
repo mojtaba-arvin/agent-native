@@ -68,6 +68,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           [[ "$GITHUB_REF" == "refs/heads/research/reboot-core" ]] || { echo "Dispatch must target research/reboot-core" >&2; exit 2; }
+          [[ "$GITHUB_ACTOR" == "mojtaba-repository-automation[bot]" ]] || { echo "Only the authorized Gateway App may dispatch this workflow" >&2; exit 2; }
           [[ "$GATEWAY_REQUEST_ID" =~ ^[A-Za-z0-9._-]{8,128}$ ]] || { echo "Gateway correlation ID missing or invalid" >&2; exit 2; }
           EXPECTED_IMAGE_REF='ghcr.io/mojtaba-arvin/agent-native-t02@sha256:c8d64f4e5af54aa4be36df0007b17430d1f3b38d0cb3a69a5566a861993b8a7b'
           [[ "$IMAGE_REF" == "$EXPECTED_IMAGE_REF" ]] || { echo "Only the published immutable T02 image is accepted" >&2; exit 2; }
@@ -166,6 +167,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           [[ "$GITHUB_REF" == "refs/heads/research/reboot-core" ]] || { echo "Dispatch must target research/reboot-core" >&2; exit 2; }
+          [[ "$GITHUB_ACTOR" == "mojtaba-repository-automation[bot]" ]] || { echo "Only the authorized Gateway App may dispatch this workflow" >&2; exit 2; }
           [[ "$GATEWAY_REQUEST_ID" =~ ^[A-Za-z0-9._-]{8,128}$ ]] || { echo "Gateway correlation ID missing or invalid" >&2; exit 2; }
           EXPECTED_IMAGE_REF='ghcr.io/mojtaba-arvin/agent-native-t02@sha256:c8d64f4e5af54aa4be36df0007b17430d1f3b38d0cb3a69a5566a861993b8a7b'
           [[ "$IMAGE_REF" == "$EXPECTED_IMAGE_REF" ]] || { echo "Only the published immutable T02 image is accepted" >&2; exit 2; }
