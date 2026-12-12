@@ -71,6 +71,12 @@ def analyze_artifact(path: str) -> dict:
         abort_name = _one(names, lambda p: p.name == "cohort-abort.txt", "cohort-abort.txt")
         provenance_name = _one(names, lambda p: p.name == "pilot-provenance.txt", "pilot-provenance.txt")
         dispatch = _json(archive, dispatch_name)
+        execution_order = dispatch.get("execution_order", ORDER)
+        if not isinstance(execution_order, list) or len(execution_order) != 4 or set(execution_order) != {"A", "B", "C", "D"}:
+            raise ArtifactAuditError("invalid_dispatch_execution_order")
+        protocol_version = dispatch.get("agent_protocol_version")
+        if protocol_version is not None and protocol_version != "e009-next-actions-advisory-v1":
+            raise ArtifactAuditError("unsupported_agent_protocol_version")
         if dispatch.get("no_apply") is not True:
             raise ArtifactAuditError("dispatch_no_apply_must_be_true")
         if dispatch.get("model_id") != "qwen3:8b" or dispatch.get("repetitions") != 1:
@@ -83,9 +89,14 @@ def analyze_artifact(path: str) -> dict:
                        if line.startswith("pinned_revision=")), None)
         if not pinned or len(pinned) != 40:
             raise ArtifactAuditError("missing_pinned_revision")
+        if protocol_version is not None:
+            provenance_protocol = next((line.split("=", 1)[1].strip() for line in provenance.splitlines()
+                                         if line.startswith("agent_protocol_version=")), None)
+            if provenance_protocol != protocol_version:
+                raise ArtifactAuditError("provenance_agent_protocol_version_mismatch")
         rows = list(csv.DictReader(io.StringIO(archive.read(table_name).decode("utf-8")), delimiter="\t"))
         if [row.get("eval_id") for row in rows] != [
-            next(eval_id for eval_id, spec in CELLS.items() if spec[0] == letter) for letter in ORDER
+            next(eval_id for eval_id, spec in CELLS.items() if spec[0] == letter) for letter in execution_order
         ]:
             raise ArtifactAuditError("cell_order_or_identity_mismatch")
         abort_reason = archive.read(abort_name).decode("utf-8", errors="replace").strip()
@@ -113,6 +124,8 @@ def analyze_artifact(path: str) -> dict:
             result = _json(archive, result_name)
             run = _json(archive, run_name)
             trace = _jsonl(archive, trace_name)
+            if protocol_version is not None and run.get("agent_protocol_version") != protocol_version:
+                raise ArtifactAuditError(f"{CELLS[eval_id][0]}_agent_protocol_version_mismatch")
             revision = result.get("source", {}).get("revision")
             if revision != pinned:
                 raise ArtifactAuditError(f"{letter}_source_revision_mismatch")
@@ -171,10 +184,11 @@ def analyze_artifact(path: str) -> dict:
         return {
             "artifact_sha256": artifact_sha256,
             "dispatch_id": dispatch.get("dispatch_id"),
+            "agent_protocol_version": protocol_version,
             "pinned_revision": pinned,
             "model_id": dispatch.get("model_id"),
             "model_settings": settings,
-            "execution_order": ORDER,
+            "execution_order": execution_order,
             "cohort_abort": abort_reason,
             "apply_calls": all_apply_calls,
             "cells": results,
