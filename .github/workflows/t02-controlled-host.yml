@@ -17,10 +17,13 @@ on:
         required: true
         type: string
       image_ref:
-        description: Immutable published T02 image digest.
+        description: Immutable image digest copied from the published T02 release lock.
         required: true
         type: string
-        default: ghcr.io/mojtaba-arvin/agent-native-t02@sha256:c8d64f4e5af54aa4be36df0007b17430d1f3b38d0cb3a69a5566a861993b8a7b
+      source_sha:
+        description: Exact 40-character source SHA from the same T02 release lock.
+        required: true
+        type: string
       randomization_seed:
         description: Optional 32-character lowercase hex seed for the frozen preregistration; generated securely when empty.
         required: false
@@ -62,6 +65,7 @@ jobs:
         env:
           GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
           IMAGE_REF: ${{ inputs.image_ref }}
+          SOURCE_SHA_INPUT: ${{ inputs.source_sha }}
           RANDOMIZATION_SEED: ${{ inputs.randomization_seed }}
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ github.token }}
@@ -70,14 +74,42 @@ jobs:
           [[ "$GITHUB_REF" == "refs/heads/research/reboot-core" ]] || { echo "Dispatch must target research/reboot-core" >&2; exit 2; }
           [[ "$GITHUB_ACTOR" == "mojtaba-repository-automation[bot]" ]] || { echo "Only the authorized Gateway App may dispatch this workflow" >&2; exit 2; }
           [[ "$GATEWAY_REQUEST_ID" =~ ^[A-Za-z0-9._-]{8,128}$ ]] || { echo "Gateway correlation ID missing or invalid" >&2; exit 2; }
-          EXPECTED_IMAGE_REF='ghcr.io/mojtaba-arvin/agent-native-t02@sha256:c8d64f4e5af54aa4be36df0007b17430d1f3b38d0cb3a69a5566a861993b8a7b'
-          [[ "$IMAGE_REF" == "$EXPECTED_IMAGE_REF" ]] || { echo "Only the published immutable T02 image is accepted" >&2; exit 2; }
+          [[ "$IMAGE_REF" =~ ^ghcr\\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$ ]] || { echo "Immutable T02 GHCR digest required" >&2; exit 2; }
+          [[ "$SOURCE_SHA_INPUT" =~ ^[0-9a-f]{40}$ ]] || { echo "Exact 40-character T02 source SHA required" >&2; exit 2; }
 
           STATE_ROOT="$HOME/.cache/agent-native/t02"
           mkdir -p "$STATE_ROOT"
-          EVIDENCE_DIR="$STATE_ROOT/preflight-$GITHUB_RUN_ID"
-          printf 'evidence_dir=%s\n' "$EVIDENCE_DIR" >> "$GITHUB_OUTPUT"
+          EVIDENCE_DIR="$STATE_ROOT/preflight-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -p "$EVIDENCE_DIR"
+          printf 'evidence_dir=%s\\n' "$EVIDENCE_DIR" >> "$GITHUB_OUTPUT"
           export T02_EVIDENCE_DIR="$EVIDENCE_DIR"
+
+          curl -fsS -H "Accept: application/vnd.github+json" "https://api.github.com/repos/mojtaba-arvin/agent-native/releases/tags/t02-image-$SOURCE_SHA_INPUT" -o "$EVIDENCE_DIR/release.json"
+          LOCK_URL="$(python3 - "$EVIDENCE_DIR/release.json" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              release = json.load(stream)
+          assets = [asset for asset in release.get("assets", []) if asset.get("name") == "t02-image-lock.json"]
+          if len(assets) != 1:
+              raise SystemExit("expected exactly one t02-image-lock.json release asset")
+          print(assets[0]["browser_download_url"])
+          PY
+          )"
+          curl -fsSL "$LOCK_URL" -o "$EVIDENCE_DIR/t02-image-lock.json"
+          python3 - "$EVIDENCE_DIR/t02-image-lock.json" "$IMAGE_REF" "$SOURCE_SHA_INPUT" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              lock = json.load(stream)
+          if lock.get("image_ref") != sys.argv[2]:
+              raise SystemExit("T02 release lock image_ref mismatch")
+          if lock.get("source_sha") != sys.argv[3]:
+              raise SystemExit("T02 release lock source_sha mismatch")
+          if lock.get("platform") != "linux/amd64":
+              raise SystemExit("T02 release lock platform mismatch")
+          PY
+
           bash experiments/e002/t02/probe-t02-host.sh "$IMAGE_REF"
 
           source "$EVIDENCE_DIR/pg-credentials.env"
@@ -88,6 +120,7 @@ jobs:
               print(json.load(stream)["source_sha"])
           PY
           )"
+          [[ "$SOURCE_SHA" == "$SOURCE_SHA_INPUT" ]] || { echo "Pulled image source manifest does not match the published release lock" >&2; exit 2; }
           PREP_ARGS=(prepare-preregistration --image-ref "$IMAGE_REF" --source-sha "$SOURCE_SHA" --host-probe-dir /evidence --output /evidence/preregistration.json)
           if [[ -n "$RANDOMIZATION_SEED" ]]; then
             PREP_ARGS+=(--randomization-seed "$RANDOMIZATION_SEED")
@@ -118,6 +151,8 @@ jobs:
             ${{ steps.preflight.outputs.evidence_dir }}/host-fingerprint.txt
             ${{ steps.preflight.outputs.evidence_dir }}/host-fingerprint.sha256
             ${{ steps.preflight.outputs.evidence_dir }}/image-source.json
+            ${{ steps.preflight.outputs.evidence_dir }}/release.json
+            ${{ steps.preflight.outputs.evidence_dir }}/t02-image-lock.json
             ${{ steps.preflight.outputs.evidence_dir }}/cgroup-*.txt
             ${{ steps.preflight.outputs.evidence_dir }}/postgres-storage-profile.txt
             ${{ steps.preflight.outputs.evidence_dir }}/preregistration.json
@@ -162,15 +197,17 @@ jobs:
         env:
           GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
           IMAGE_REF: ${{ inputs.image_ref }}
+          SOURCE_SHA_INPUT: ${{ inputs.source_sha }}
           PREREGISTRATION_PATH: ${{ inputs.preregistration_path }}
           PREREGISTRATION_SHA256: ${{ inputs.preregistration_sha256 }}
+          SOURCE_SHA_INPUT: ${{ inputs.source_sha }}
         run: |
           set -Eeuo pipefail
           [[ "$GITHUB_REF" == "refs/heads/research/reboot-core" ]] || { echo "Dispatch must target research/reboot-core" >&2; exit 2; }
           [[ "$GITHUB_ACTOR" == "mojtaba-repository-automation[bot]" ]] || { echo "Only the authorized Gateway App may dispatch this workflow" >&2; exit 2; }
           [[ "$GATEWAY_REQUEST_ID" =~ ^[A-Za-z0-9._-]{8,128}$ ]] || { echo "Gateway correlation ID missing or invalid" >&2; exit 2; }
-          EXPECTED_IMAGE_REF='ghcr.io/mojtaba-arvin/agent-native-t02@sha256:c8d64f4e5af54aa4be36df0007b17430d1f3b38d0cb3a69a5566a861993b8a7b'
-          [[ "$IMAGE_REF" == "$EXPECTED_IMAGE_REF" ]] || { echo "Only the published immutable T02 image is accepted" >&2; exit 2; }
+          [[ "$IMAGE_REF" =~ ^ghcr\\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$ ]] || { echo "Immutable T02 GHCR digest required" >&2; exit 2; }
+          [[ "$SOURCE_SHA_INPUT" =~ ^[0-9a-f]{40}$ ]] || { echo "Exact 40-character T02 source SHA required" >&2; exit 2; }
           [[ "$PREREGISTRATION_PATH" == research/evidence/t02/*.json && "$PREREGISTRATION_PATH" != *".."* ]] || { echo "A committed preregistration path under research/evidence/t02 is required" >&2; exit 2; }
           [[ "$PREREGISTRATION_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "Exact preregistration SHA-256 is required" >&2; exit 2; }
           PREREGISTRATION="$GITHUB_WORKSPACE/$PREREGISTRATION_PATH"
@@ -185,24 +222,29 @@ jobs:
           [[ -f "$PRE_DIR/host-probe/host-probe.json" && -f "$PRE_DIR/host-fingerprint.txt" ]] || { echo "Successful host preflight evidence is missing" >&2; exit 2; }
           echo "preflight_dir=$PRE_DIR" >> "$GITHUB_OUTPUT"
 
-          python3 - "$PREREGISTRATION" "$IMAGE_REF" "$PRE_DIR" <<'PY'
+          python3 - "$PREREGISTRATION" "$IMAGE_REF" "$PRE_DIR" "$SOURCE_SHA_INPUT" <<'PY'
           import hashlib
           import json
           import sys
           from pathlib import Path
 
-          prereg_path, image_ref, preflight_dir = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
+          prereg_path, image_ref, preflight_dir, source_sha = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]), sys.argv[4]
           prereg = json.loads(prereg_path.read_text(encoding="utf-8"))
           host_probe_path = preflight_dir / "host-probe" / "host-probe.json"
           fingerprint_path = preflight_dir / "host-fingerprint.txt"
           source = json.loads((preflight_dir / "image-source.json").read_text(encoding="utf-8"))
+          lock = json.loads((preflight_dir / "t02-image-lock.json").read_text(encoding="utf-8"))
           digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
           if prereg.get("status") != "frozen":
               raise SystemExit("preregistration_not_frozen")
           if prereg.get("image_ref") != image_ref:
               raise SystemExit("preregistration_image_ref_mismatch")
-          if prereg.get("source_sha") != source.get("source_sha"):
+          if prereg.get("source_sha") != source_sha or source.get("source_sha") != source_sha:
               raise SystemExit("preregistration_source_sha_mismatch")
+          if lock.get("image_ref") != image_ref or lock.get("source_sha") != source_sha:
+              raise SystemExit("preflight_release_lock_mismatch")
+          if lock.get("platform") != "linux/amd64":
+              raise SystemExit("preflight_release_platform_mismatch")
           if prereg.get("host_probe_sha256") != digest(host_probe_path):
               raise SystemExit("preregistration_host_probe_hash_mismatch")
           if prereg.get("host_fingerprint_sha256") != digest(fingerprint_path):
