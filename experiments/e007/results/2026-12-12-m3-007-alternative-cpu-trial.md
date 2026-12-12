@@ -8,7 +8,7 @@
 - Source: `research/reboot-core` @ `e57ecae14789acace980f70e592e4102cdf5535a`.
 - Separate offline verification run: [#48986840084](https://github.com/mojtaba-arvin/agent-native/actions/runs/48986840084).
 - Model-lock SHA-256: `c3beeb15661ac8288cca1623c3d3f2d2dbb5348ee57157a24faa846a8ae645ee`.
-- Raw artifact: [ID 16623875615](https://github.com/mojtaba-arvin/agent-native/actions/runs/48987424683/artifacts/16623875615), downloaded ZIP SHA-256 `cf94b3bd4ab3c1f57f703ac2f5636c089cbcff2f1e91e25a1a7b8cdedc12b556` (GitHub artifact size 59,573 bytes; 255,291 uncompressed bytes).
+- Raw artifact: [ID 16623875615](https://github.com/mojtaba-arvin/agent-native/actions/runs/48987424683/artifacts/16623875615), expires 2027-03-12T14:47:01Z, downloaded ZIP SHA-256 `cf94b3bd4ab3c1f57f703ac2f5636c089cbcff2f1e91e25a1a7b8cdedc12b556` (GitHub artifact size 59,573 bytes; 255,291 uncompressed bytes).
 - Task: `experiments/e009/AGENT_TASK_DELTA.md`; three models × two tool-schema arms; seed 42, temperature 0, top_p 1, 16,384 context, 2,048 output-token ceiling, 20 tool calls, 600-second per-run wall ceiling.
 
 ## Six-cell scorecard
