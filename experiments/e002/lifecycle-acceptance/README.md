@@ -33,3 +33,8 @@ The launcher is generic and reusable. It accepts any immutable `ghcr.io/...@sha2
 The image runner verifies the baked source SHA, finds the successful image workflow for that exact SHA, verifies the GitHub artifact attestation, runs both PostgreSQL lifecycle tests, checks semantic trace parity, and uploads a checksummed evidence archive as a GitHub Release asset. The token is not written into the archive or printed in logs. Docker necessarily exposes container environment variables to users with sufficient host-level Docker privileges; run this only on a trusted host.
 
 A successful CI run is not physical-host acceptance. Physical acceptance is complete only after the target host runs the published digest and the evidence release asset is uploaded and verified.
+
+
+## Launcher regression coverage
+
+The path-aware Agent Native CI suite `physical-acceptance-launcher` runs the mocked-Docker contract test whenever `scripts/physical-acceptance/**` changes. It verifies immutable image references, stdin-only registry authentication, redaction of the token from Docker arguments/output, and registry logout on both successful and failing container runs. This CI test does not execute a physical-host acceptance run or establish host capacity evidence.
