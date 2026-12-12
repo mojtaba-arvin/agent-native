@@ -35,7 +35,8 @@ python "$WORKTREE/experiments/e007/validate_factorial_dispatch.py" \
 mapfile -t CASE_ROWS < "$ROWS_FILE"
 rm -f "$ROWS_FILE"
 
-if ! grep -q 'proposal_mode' "$WORKTREE/experiments/e009/local_agent.py" ||
+if ! grep -q 'AGENT_PROTOCOL_VERSION = "e009-next-actions-advisory-v1"' "$WORKTREE/experiments/e009/local_agent.py" ||
+   ! grep -q 'proposal_mode' "$WORKTREE/experiments/e009/local_agent.py" ||
    ! grep -q 'base_disclosure' "$WORKTREE/experiments/e009/agent_gateway.py" ||
    ! grep -q 'materialize_add_operation' "$WORKTREE/experiments/e007/eval_runner.py" ||
    ! grep -q 'trusted_revision' "$WORKTREE/experiments/e007/eval_runner.py"; then
@@ -59,7 +60,8 @@ if [[ -d "$OUTPUT_ROOT" ]] && [[ -n "$(find "$OUTPUT_ROOT" -mindepth 1 -maxdepth
 fi
 mkdir -p "$OUTPUT_ROOT"
 cp "$WORKTREE/experiments/e007/dispatch.json" "$OUTPUT_ROOT/dispatch.json"
-printf 'pinned_revision=%s\n' "$ACTUAL_REV" > "$OUTPUT_ROOT/pilot-provenance.txt"
+PROTOCOL_VERSION="$(python -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["agent_protocol_version"])' "$WORKTREE/experiments/e007/dispatch.json")"
+printf 'pinned_revision=%s\nagent_protocol_version=%s\n' "$ACTUAL_REV" "$PROTOCOL_VERSION" > "$OUTPUT_ROOT/pilot-provenance.txt"
 printf 'case_path\teval_id\tproposal_mode\tbase_disclosure\texit_code\n' > "$OUTPUT_ROOT/cell-results.tsv"
 
 failures=0
