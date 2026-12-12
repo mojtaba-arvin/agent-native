@@ -1,66 +1,169 @@
 {
-  "schema_version": 2,
+  "bootstrap_provenance": {
+    "observation_sha256": "ab0d3c741e554dc05a192281d7d622f832f70b00398cfb8565cb9a788284b350",
+    "observed_at": "2026-12-12T14:35:41Z",
+    "run_id": "48986149257",
+    "source_sha": "0c16db5d7b483bf354113d37eac02c99746140d2"
+  },
   "cohort": "m3-007-alternative-cpu-v1",
-  "status": "bootstrap_pending",
   "created_at": "2026-11-26",
+  "models": [
+    {
+      "config_digest": "sha256:517ccaff02fe9f99718ab2f478e611aa2813c36263eeed86c2427bc122d14ad8",
+      "family": "qwen3",
+      "format": "gguf",
+      "layers": [
+        {
+          "digest": "sha256:3d0b790534fe4b79525fc3692950408dca41171676ed7e21db57af5c65ef6ab6",
+          "media_type": "application/vnd.ollama.image.model",
+          "size": 1359279776
+        },
+        {
+          "digest": "sha256:ae370d884f108d16e7cc8fd5259ebc5773a0afa6e078b11f4ed7e39a27e0dfc4",
+          "media_type": "application/vnd.ollama.image.template",
+          "size": 1723
+        },
+        {
+          "digest": "sha256:d18a5cc71b84bc4af394a31116bd3932b42241de70c77d2b76d69a314ec8aa12",
+          "media_type": "application/vnd.ollama.image.license",
+          "size": 11338
+        },
+        {
+          "digest": "sha256:cff3f395ef3756ab63e58b0ad1b32bb6f802905cae1472e6a12034e4246fbbdb",
+          "media_type": "application/vnd.ollama.image.params",
+          "size": 120
+        },
+        {
+          "digest": "sha256:8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7",
+          "media_type": "application/vnd.docker.distribution.manifest.v2+json",
+          "size": 859
+        }
+      ],
+      "manifest_sha256": "0f45bae8cd2fec097cf09b400b078cf42388a1f5702f4058d2d6d641a09db46d",
+      "model_size_bytes": 1359279776,
+      "parameter_size": "2.0B",
+      "quantization_expected": "Q4_K_M",
+      "quantization_level": "Q4_K_M",
+      "tag": "qwen3:1.7b",
+      "tier": "weak"
+    },
+    {
+      "config_digest": "sha256:0946fa72593248201cedb81b487d08408461bb8b5a1a7d4c32ddb23e7a0f66cd",
+      "family": "granite",
+      "format": "gguf",
+      "layers": [
+        {
+          "digest": "sha256:20e436143017578687f7f848225cc6c6038126c84149192229c7dff6e4e0f427",
+          "media_type": "application/vnd.ollama.image.model",
+          "size": 2244012160
+        },
+        {
+          "digest": "sha256:58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+          "media_type": "application/vnd.ollama.image.license",
+          "size": 11357
+        },
+        {
+          "digest": "sha256:02897ca0d6a33881b1581b775af2884e9eed3ea9b7db8141e0dc0ef2e707fd18",
+          "media_type": "application/vnd.ollama.image.params",
+          "size": 31
+        },
+        {
+          "digest": "sha256:40577dc168a3a9ad34e9a1234e0c2570be86097fa75a236d4574ae985705d3c4",
+          "media_type": "application/vnd.docker.distribution.manifest.v2+json",
+          "size": 825
+        }
+      ],
+      "manifest_sha256": "6e6919c478938d82774e4b82a341629ca1e80ac7d2a91b5e39ee229a2ea56e47",
+      "model_size_bytes": 2244012160,
+      "parameter_size": "3.7B",
+      "quantization_expected": "Q4_K_M",
+      "quantization_level": "Q4_K_M",
+      "tag": "granite4.2:3b",
+      "tier": "medium"
+    },
+    {
+      "config_digest": "sha256:e18a783aae5525fd2852fc94c985541a77e791e034abc2d3056474d59de336fc",
+      "family": "qwen3",
+      "format": "gguf",
+      "layers": [
+        {
+          "digest": "sha256:3e4cb14174460404e7a233e531675303b2fbf7749c02f91864fe311ab6344e4f",
+          "media_type": "application/vnd.ollama.image.model",
+          "size": 2497280480
+        },
+        {
+          "digest": "sha256:2d54db2b9bb29ce7db54fea63a891f5859603813c555b1f88b5e0994652897f9",
+          "media_type": "application/vnd.ollama.image.template",
+          "size": 1506
+        },
+        {
+          "digest": "sha256:d18a5cc71b84bc4af394a31116bd3932b42241de70c77d2b76d69a314ec8aa12",
+          "media_type": "application/vnd.ollama.image.license",
+          "size": 11338
+        },
+        {
+          "digest": "sha256:cff3f395ef3756ab63e58b0ad1b32bb6f802905cae1472e6a12034e4246fbbdb",
+          "media_type": "application/vnd.ollama.image.params",
+          "size": 120
+        },
+        {
+          "digest": "sha256:359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+          "media_type": "application/vnd.docker.distribution.manifest.v2+json",
+          "size": 859
+        }
+      ],
+      "manifest_sha256": "31d9857b5705086d352d4d6db04e86c5d0f6a2b5d59a4dc7ce5cdb271ccf9141",
+      "model_size_bytes": 2497280480,
+      "parameter_size": "4.0B",
+      "quantization_expected": "Q4_K_M",
+      "quantization_level": "Q4_K_M",
+      "tag": "qwen3:4b",
+      "tier": "strong"
+    }
+  ],
+  "policy": {
+    "apply_enabled": false,
+    "gemma4_e2b": "reserve_only",
+    "gpu_allowed": false,
+    "hidden_oracle_enabled": false,
+    "inference_network": "none",
+    "model_download_network": "public Ollama registry only",
+    "paid_api_usd_ceiling": 0,
+    "synthetic_oracle_enabled": false
+  },
   "purpose": "Separate zero-paid-spend CPU feasibility cohort; not M3 qualification.",
   "runner": {
-    "label": "ubuntu-latest",
     "architecture": "linux/amd64",
+    "label": "ubuntu-latest",
     "public_repository_usage": "free"
   },
   "runtime": {
-    "name": "Ollama",
-    "version": "0.40.15",
     "image": "ollama/ollama@sha256:a717bfc1c56acfc2e85d3109bd40a7646258ec9062c40cea83b9ed0927eb4223",
+    "name": "Ollama",
+    "platform": "linux/amd64",
     "python_image": "python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b",
-    "platform": "linux/amd64"
+    "version": "0.40.15"
   },
-  "models": [
-    {
-      "tier": "weak",
-      "tag": "qwen3:1.7b",
-      "quantization_expected": "Q4_K_M"
-    },
-    {
-      "tier": "medium",
-      "tag": "granite4.2:3b",
-      "quantization_expected": "Q4_K_M"
-    },
-    {
-      "tier": "strong",
-      "tag": "qwen3:4b",
-      "quantization_expected": "Q4_K_M"
-    }
-  ],
+  "schema_version": 2,
   "smoke": {
-    "task_path": "experiments/e009/AGENT_TASK_DELTA.md",
-    "proposal_mode": "delta",
+    "allow_sandbox_apply": false,
     "base_disclosure": "minimal",
-    "tool_schema_arms": [
-      "progressive",
-      "upfront"
-    ],
-    "num_ctx": 16384,
-    "num_predict": 2048,
     "max_input_tokens": 12000,
     "max_output_tokens": 2048,
     "max_tool_calls": 20,
     "max_wall_seconds": 600,
-    "temperature": 0,
-    "top_p": 1,
+    "num_ctx": 16384,
+    "num_predict": 2048,
+    "proposal_mode": "delta",
+    "retries": 0,
     "seed": 42,
-    "allow_sandbox_apply": false,
-    "retries": 0
+    "task_path": "experiments/e009/AGENT_TASK_DELTA.md",
+    "temperature": 0,
+    "tool_schema_arms": [
+      "progressive",
+      "upfront"
+    ],
+    "top_p": 1
   },
-  "policy": {
-    "paid_api_usd_ceiling": 0,
-    "gpu_allowed": false,
-    "hidden_oracle_enabled": false,
-    "synthetic_oracle_enabled": false,
-    "apply_enabled": false,
-    "model_download_network": "public Ollama registry only",
-    "inference_network": "none",
-    "gemma4_e2b": "reserve_only"
-  }
+  "status": "manifest_locked_not_qualified"
 }
