@@ -183,6 +183,7 @@ jobs:
             /opt/t02/experiments/e002/t02/prepare-preregistration.py
           docker run --rm --entrypoint bash agent-native-t02:ci -n /opt/t02/bin/t02-entrypoint
           docker run --rm agent-native-t02:ci prepare-preregistration --help
+          docker run --rm --entrypoint python3 agent-native-t02:ci -c 'from pathlib import Path; import runpy; script=Path("/opt/t02/experiments/e002/t02/prepare-preregistration.py"); module=runpy.run_path(str(script)); root=module["ROOT"]; assert root == Path("/opt/t02"), root; assert (root / "source.json").is_file()'
           bash -n experiments/e002/t02/run-t02-external.sh
           bash -n experiments/e002/t02/probe-t02-host.sh
           python3 experiments/e002/t02/test_launcher_mock.py
