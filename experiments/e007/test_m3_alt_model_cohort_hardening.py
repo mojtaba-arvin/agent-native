@@ -124,6 +124,43 @@ class AlternativeModelLockHardeningTests(unittest.TestCase):
                             source_sha="verify-sha", run_id="101",
                             ollama_version="ollama version 0.40.15"))
 
+    def test_committed_bootstrap_lock_matches_sealed_candidate_manifest(self):
+        repo_root = Path(__file__).resolve().parents[2]
+        candidates_path = repo_root / "experiments" / "e007" / "model_candidates_v2.json"
+        lock_path = repo_root / "experiments" / "e007" / "model-lock-v2.json"
+        candidates = json.loads(candidates_path.read_text(encoding="utf-8"))
+        lock = json.loads(lock_path.read_text(encoding="utf-8"))
+
+        self.assertEqual(candidates["status"], "manifest_locked_not_qualified")
+        self.assertEqual(lock["status"], "locked_not_qualified")
+        self.assertEqual(
+            hashlib.sha256(candidates_path.read_bytes()).hexdigest(),
+            lock["candidate_manifest_sha256"],
+        )
+        self.assertEqual(lock["provenance"], candidates["bootstrap_provenance"])
+        self.assertEqual(lock["cohort"], candidates["cohort"])
+        self.assertEqual(lock["runtime"], candidates["runtime"])
+        self.assertEqual(lock["policy"], candidates["policy"])
+        self.assertEqual(
+            [item["tag"] for item in candidates["models"]],
+            [item["tag"] for item in lock["models"]],
+        )
+        self.assertEqual(len(lock["provenance"]["source_sha"]), 40)
+        self.assertTrue(lock["provenance"]["run_id"].isdigit())
+        self.assertEqual(lock["policy"]["paid_api_usd_ceiling"], 0)
+        self.assertFalse(lock["policy"]["gpu_allowed"])
+        self.assertFalse(lock["policy"]["apply_enabled"])
+        self.assertEqual(lock["policy"]["inference_network"], "none")
+
+        lock_by_tag = {item["tag"]: item for item in lock["models"]}
+        for candidate in candidates["models"]:
+            observed = lock_by_tag[candidate["tag"]]
+            for field in (
+                "tier", "manifest_sha256", "config_digest", "quantization_level",
+                "parameter_size", "format", "family", "model_size_bytes", "layers",
+            ):
+                self.assertEqual(candidate[field], observed[field], (candidate["tag"], field))
+
     def test_successful_offline_verification_does_not_mutate_manifest_or_lock(self):
         candidates, lock = self.sealed()
         before = {
