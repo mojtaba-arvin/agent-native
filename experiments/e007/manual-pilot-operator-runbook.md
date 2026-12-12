@@ -1,6 +1,6 @@
 # E-007 — Manual factorial pilot operator runbook
 
-**Status (12 December 2026):** the historical one-shot push-proxy route is retired. Cohort v1 (`e007-matched-factorial-pilot-qwen3-20261118-v1`) ran as workflow [#48975560856](https://github.com/mojtaba-arvin/agent-native/actions/runs/48975560856) and failed acceptance (0/4). Its raw artifact remains immutable. The trace audit found a prompt-authority contradiction: the system prompt said to follow Gateway `next_actions` while also forbidding instructions embedded in tool outputs. PR #817 corrected this as `e009-next-actions-advisory-v1` and merged at `81bf3b64d0e2a09f3010e989fcff975b98e4439a`. Active `dispatch.json` is now the separately preregistered v2 cohort; the model, task, factorial treatments, settings, budgets, and no-apply boundary are unchanged. No v2 model dispatch has occurred yet.  
+**Status (12 December 2026):** the historical one-shot push-proxy route is retired. Cohort v1 (`e007-matched-factorial-pilot-qwen3-20261118-v1`) ran as workflow [#48975560856](https://github.com/mojtaba-arvin/agent-native/actions/runs/48975560856) and failed acceptance (0/4). Its raw artifact remains immutable. The trace audit found a prompt-authority contradiction: the system prompt said to follow Gateway `next_actions` while also forbidding instructions embedded in tool outputs. PR #817 corrected this as `e009-next-actions-advisory-v1` and merged at `81bf3b64d0e2a09f3010e989fcff975b98e4439a`. `dispatch.json` remains the immutable failed v1 manifest. `dispatch-v2.json` stages the new protocol cohort with the same model, task, factorial treatments, settings, budgets, and no-apply boundary. Its central preregistration event is a separate Task T29 governance PR; do not dispatch until that PR merges. No v2 model dispatch has occurred.  
 **Canonical workflow:** [Agent Native CI](../../.github/workflows/ci.yml) — the E-007 lane is entered only by `workflow_dispatch` with `model_suite=e007`.  
 **Required dispatch ref:** `research/reboot-core`.  
 **Evidence class:** exploratory CPU-only model diagnostic; it does **not** satisfy M3 decision-grade acceptance.
@@ -74,7 +74,7 @@ Do not convert the model cohort into ordinary CI. Do not increase repetitions, m
 
 ## Frozen dispatch contract
 
-The source of truth is `experiments/e007/dispatch.json`, validated by `experiments/e007/validate_factorial_dispatch.py`. Treat the manifest and its referenced case files as preregistered inputs, not editable operator settings.
+The active source of truth is `experiments/e007/dispatch-v2.json`, validated by `experiments/e007/validate_factorial_dispatch.py`. `dispatch.json` is the immutable v1 manifest. Treat the manifest and its referenced case files as preregistered inputs, not editable operator settings.
 
 The current manifest specifies:
 
@@ -92,7 +92,7 @@ The validator must accept the complete manifest and all four case files before t
 
 The former one-shot push-proxy mechanism is obsolete. Its historical marker was consumed and must not be replayed or recreated. Do not create `dispatch-request.json`, do not make a marker commit, and do not attempt to trigger the cohort through a push, commit subject, or any other proxy.
 
-The canonical route is the repository's current `.github/workflows/ci.yml` manual `workflow_dispatch` input. The presence of `experiments/e007/dispatch.json` is the frozen experiment manifest; it is not a workflow trigger or a replacement marker.
+The canonical route is the repository's current `.github/workflows/ci.yml` manual `workflow_dispatch` input. The presence of `experiments/e007/dispatch-v2.json` is the versioned experiment manifest; it is not a workflow trigger or a replacement marker.
 
 ## Pre-dispatch checks
 
@@ -100,7 +100,7 @@ Before initiating a manual run, verify all of the following against the exact ba
 
 1. The workflow ref selected for the dispatch is exactly `research/reboot-core`. Select the branch explicitly; do not use a feature branch or a pull-request ref.
 2. The workflow is `.github/workflows/ci.yml`, the event is `workflow_dispatch`, and the `model_suite` input is `e007`.
-3. `experiments/e007/dispatch.json` is unchanged from the preregistered manifest and reports `ready_for_manual_dispatch` with `no_apply=true`.
+3. `experiments/e007/dispatch-v2.json` reports `ready_for_manual_dispatch` with `no_apply=true`, but is not eligible for dispatch until its Task T29 preregistration event is merged.
 4. `python experiments/e007/validate_factorial_dispatch.py` validates exactly the four matched cells, their case paths/IDs, common task identity, settings, budgets, and fixed execution order.
 5. `bash -n experiments/e007/run_factorial_pilot.sh` succeeds.
 6. The pinned revision contains the required proposal/disclosure runner and trusted evaluator/oracle support. The runner's preflight checks must pass.
