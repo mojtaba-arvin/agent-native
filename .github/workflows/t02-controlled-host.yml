@@ -280,6 +280,7 @@ jobs:
           PY
 
       - name: Run the preregistered T02 cohort on the dedicated host
+        id: cohort
         shell: bash
         env:
           IMAGE_REF: ${{ inputs.image_ref }}
@@ -305,3 +306,26 @@ jobs:
           path: ${{ runner.temp }}/t02-cohort-${{ github.run_id }}/
           if-no-files-found: warn
           retention-days: 90
+
+      - name: Clean up dedicated host PostgreSQL state after a cohort attempt
+        if: always() && steps.cohort.outcome != 'skipped'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          STATE_ROOT="$HOME/.cache/agent-native/t02"
+          POINTER="$STATE_ROOT/current-preflight-dir"
+          [[ -f "$POINTER" ]] || exit 0
+          PRE_DIR="$(cat "$POINTER")"
+          case "$PRE_DIR" in "$STATE_ROOT"/preflight-*) ;; *) echo "Refusing unsafe cleanup path" >&2; exit 2 ;; esac
+          if [[ -f "$PRE_DIR/postgres-containers.env" ]]; then
+            source "$PRE_DIR/postgres-containers.env"
+            for name in "$PG_RUST" "$PG_GO"; do
+              if docker inspect "$name" >/dev/null 2>&1; then
+                docker stop --time 10 "$name" >/dev/null
+                docker rm "$name" >/dev/null
+              fi
+            done
+            docker volume rm "$VOL_RUST" "$VOL_GO" >/dev/null
+          fi
+          rm -f "$PRE_DIR/pg-credentials.env"
+          rm -f "$POINTER"
