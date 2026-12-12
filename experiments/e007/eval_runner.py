@@ -61,7 +61,8 @@ def _run_agent_process(command: list[str], *, cwd: Path, timeout: float) -> subp
         command,
         cwd=cwd,
         text=True,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         start_new_session=(os.name == "posix"),
     )
     try:
