@@ -56,7 +56,9 @@ class ManualPilotRunbookTests(unittest.TestCase):
     def test_frozen_a_to_d_manifest_and_no_apply_are_unchanged(self):
         self.assertEqual(DISPATCH["status"], "ready_for_manual_dispatch")
         self.assertEqual(DISPATCH["model_id"], "qwen3:8b")
-        self.assertEqual(DISPATCH["execution_order"], ["C", "A", "D", "B"])
+        self.assertEqual(DISPATCH["execution_order"], ["A", "D", "B", "C"])
+        self.assertEqual(DISPATCH["randomization_seed"], 20261212)
+        self.assertEqual(DISPATCH["agent_protocol_version"], "e009-next-actions-advisory-v1")
         self.assertEqual(DISPATCH["no_apply"], True)
         self.assertEqual(DISPATCH["model_settings"], {
             "arm": "upfront",
