@@ -60,8 +60,18 @@ class GatewayManifestContractTests(unittest.TestCase):
         self.assertEqual(qualification["permissions"]["actions"], "write")
         self.assertEqual(qualification["permissions"]["contents"], "read")
 
-    def test_operational_verification_remains_unverified_with_explicit_actor_trust(self):
-        self.assertEqual(self.manifest["verification"]["state"], "NOT_VERIFIED")
+    def test_operational_verification_is_verified_with_explicit_actor_trust(self):
+        verification = self.manifest["verification"]
+        self.assertEqual(verification["state"], "VERIFIED")
+        evidence = verification["evidence"]
+        self.assertEqual(
+            evidence["gateway_instance_qualification"]["status"],
+            "GATEWAY_INSTANCE_QUALIFIED",
+        )
+        self.assertEqual(
+            evidence["gateway_task_v1"]["end_to_end_gateway_status"],
+            "VERIFIED",
+        )
         policy = json.loads(POLICY.read_text(encoding="utf-8"))
         self.assertEqual(policy["trusted_actor_ids"], [6056661])
         self.assertEqual(policy["enabled_task_types"], ["inspect", "test", "build"])
