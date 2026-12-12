@@ -31,6 +31,7 @@ class FactorialDispatchTests(unittest.TestCase):
     def test_checked_in_manifest_validates_as_four_matched_cells(self):
         manifest, rows = validate_dispatch(ROOT, MANIFEST)
         self.assertEqual(manifest["status"], "ready_for_manual_dispatch")
+        self.assertEqual(manifest["agent_protocol_version"], "e009-next-actions-advisory-v1")
         self.assertTrue(manifest["no_apply"])
         self.assertEqual(len(rows), 4)
         self.assertEqual(
@@ -45,13 +46,21 @@ class FactorialDispatchTests(unittest.TestCase):
         self.assertEqual(
             [(row["proposal_mode"], row["base_disclosure"]) for row in rows],
             [
-                ("snapshot", "upfront_full"),
                 ("snapshot", "per_operation"),
                 ("delta", "upfront_full"),
                 ("delta", "per_operation"),
+                ("snapshot", "upfront_full"),
             ],
         )
 
+    def test_protocol_version_must_match_the_manifest_contract(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root, manifest_path = self._copy_fixture(temporary)
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["agent_protocol_version"] = "stale-protocol"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(DispatchValidationError, "agent_protocol_version_mismatch"):
+                validate_dispatch(root, manifest_path)
     def test_case_eval_id_must_match_manifest_identity(self):
         with tempfile.TemporaryDirectory() as temporary:
             root, manifest_path = self._copy_fixture(temporary)
@@ -98,7 +107,7 @@ class FactorialDispatchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root, manifest_path = self._copy_fixture(temporary)
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            manifest["randomization_seed"] += 1
+            manifest["randomization_seed"] = 20261118
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
             with self.assertRaisesRegex(DispatchValidationError, "execution_order_invalid"):
                 validate_dispatch(root, manifest_path)
