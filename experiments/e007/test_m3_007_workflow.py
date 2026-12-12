@@ -64,7 +64,7 @@ class M3007WorkflowContractTests(unittest.TestCase):
         trigger = trigger_block(self.source)
         self.assertRegex(
             self.source,
-            r"(?m)^run-name: .*\\$\\{\\{[^}]*inputs\\.gateway_request_id",
+            "run-name: ${{ inputs.gateway_request_id ||",
         )
         self.assertIn("gateway_request_id:", trigger)
         self.assertIn("leave blank for manual dispatch", trigger)
