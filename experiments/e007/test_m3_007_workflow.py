@@ -68,7 +68,7 @@ class M3007WorkflowContractTests(unittest.TestCase):
         self.assertIn("run-name: M3-007 /", self.source)
         self.assertRegex(
             run_name,
-            r"\\$\\{\\{[^}]*\\binputs\\.gateway_request_id\\b[^}]*\\}\\}",
+            r"\$\{\{[^}]*\binputs\.gateway_request_id\b[^}]*\}\}",
         )
         self.assertIn("github.workflow", run_name)
         self.assertIn("gateway_request_id:", trigger)
