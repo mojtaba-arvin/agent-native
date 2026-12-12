@@ -74,14 +74,14 @@ jobs:
           [[ "$GITHUB_REF" == "refs/heads/research/reboot-core" ]] || { echo "Dispatch must target research/reboot-core" >&2; exit 2; }
           [[ "$GITHUB_ACTOR" == "mojtaba-repository-automation[bot]" ]] || { echo "Only the authorized Gateway App may dispatch this workflow" >&2; exit 2; }
           [[ "$GATEWAY_REQUEST_ID" =~ ^[A-Za-z0-9._-]{8,128}$ ]] || { echo "Gateway correlation ID missing or invalid" >&2; exit 2; }
-          [[ "$IMAGE_REF" =~ ^ghcr\\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$ ]] || { echo "Immutable T02 GHCR digest required" >&2; exit 2; }
+          [[ "$IMAGE_REF" =~ ^ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$ ]] || { echo "Immutable T02 GHCR digest required" >&2; exit 2; }
           [[ "$SOURCE_SHA_INPUT" =~ ^[0-9a-f]{40}$ ]] || { echo "Exact 40-character T02 source SHA required" >&2; exit 2; }
 
           STATE_ROOT="$HOME/.cache/agent-native/t02"
           mkdir -p "$STATE_ROOT"
           EVIDENCE_DIR="$STATE_ROOT/preflight-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           mkdir -p "$EVIDENCE_DIR"
-          printf 'evidence_dir=%s\\n' "$EVIDENCE_DIR" >> "$GITHUB_OUTPUT"
+          printf 'evidence_dir=%s\n' "$EVIDENCE_DIR" >> "$GITHUB_OUTPUT"
           export T02_EVIDENCE_DIR="$EVIDENCE_DIR"
 
           curl -fsS -H "Accept: application/vnd.github+json" "https://api.github.com/repos/mojtaba-arvin/agent-native/releases/tags/t02-image-$SOURCE_SHA_INPUT" -o "$EVIDENCE_DIR/release.json"
@@ -200,13 +200,12 @@ jobs:
           SOURCE_SHA_INPUT: ${{ inputs.source_sha }}
           PREREGISTRATION_PATH: ${{ inputs.preregistration_path }}
           PREREGISTRATION_SHA256: ${{ inputs.preregistration_sha256 }}
-          SOURCE_SHA_INPUT: ${{ inputs.source_sha }}
         run: |
           set -Eeuo pipefail
           [[ "$GITHUB_REF" == "refs/heads/research/reboot-core" ]] || { echo "Dispatch must target research/reboot-core" >&2; exit 2; }
           [[ "$GITHUB_ACTOR" == "mojtaba-repository-automation[bot]" ]] || { echo "Only the authorized Gateway App may dispatch this workflow" >&2; exit 2; }
           [[ "$GATEWAY_REQUEST_ID" =~ ^[A-Za-z0-9._-]{8,128}$ ]] || { echo "Gateway correlation ID missing or invalid" >&2; exit 2; }
-          [[ "$IMAGE_REF" =~ ^ghcr\\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$ ]] || { echo "Immutable T02 GHCR digest required" >&2; exit 2; }
+          [[ "$IMAGE_REF" =~ ^ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$ ]] || { echo "Immutable T02 GHCR digest required" >&2; exit 2; }
           [[ "$SOURCE_SHA_INPUT" =~ ^[0-9a-f]{40}$ ]] || { echo "Exact 40-character T02 source SHA required" >&2; exit 2; }
           [[ "$PREREGISTRATION_PATH" == research/evidence/t02/*.json && "$PREREGISTRATION_PATH" != *".."* ]] || { echo "A committed preregistration path under research/evidence/t02 is required" >&2; exit 2; }
           [[ "$PREREGISTRATION_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "Exact preregistration SHA-256 is required" >&2; exit 2; }
