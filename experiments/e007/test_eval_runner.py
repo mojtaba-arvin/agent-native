@@ -625,7 +625,7 @@ class EvalRunnerTests(unittest.TestCase):
             self.assertNotIn("agent_or_runner_failure", result["runs"][1]["failure_categories"])
 
 
-    def test_runner_process_failure_persists_stdout_stderr_and_command_context(self):
+    def test_runner_process_failure_keeps_metadata_only_command_context(self):
         source_case = Path(__file__).parent / "evals" / "e009-readonly-proposal.eval.json"
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -673,13 +673,16 @@ class EvalRunnerTests(unittest.TestCase):
             diagnostic = run["runner_process"]
             self.assertEqual(diagnostic["return_code"], 2)
             self.assertIn("local_agent.py", diagnostic["command"][1])
-            self.assertEqual(Path(diagnostic["stderr_path"]).read_text(encoding="utf-8"), stderr)
-            self.assertEqual(Path(diagnostic["stdout_path"]).read_text(encoding="utf-8"), "")
-            self.assertEqual(Path(diagnostic["diagnostic_path"]).stat().st_mode & 0o777, 0o600)
-            self.assertEqual(Path(diagnostic["stderr_path"]).stat().st_mode & 0o777, 0o600)
-            persisted = json.loads(Path(diagnostic["diagnostic_path"]).read_text(encoding="utf-8"))
-            self.assertEqual(persisted["stderr_excerpt"], stderr)
-            self.assertEqual(persisted["cwd"], str(Path(__file__).resolve().parents[2]))
+            self.assertEqual(diagnostic["stderr_chars"], len(stderr))
+            self.assertEqual(diagnostic["stdout_chars"], 0)
+            self.assertEqual(
+                diagnostic["stderr_sha256"],
+                hashlib.sha256(stderr.encode("utf-8")).hexdigest(),
+            )
+            self.assertNotIn("stderr_path", diagnostic)
+            self.assertNotIn("stderr_excerpt", diagnostic)
+            self.assertNotIn(stderr, json.dumps(diagnostic))
+            self.assertEqual(diagnostic["cwd"], str(Path(__file__).resolve().parents[2]))
 
     def test_aggregate_wall_budget_counts_outer_process_and_cleanup_time(self):
         snapshot = _budget_snapshot(
@@ -815,26 +818,6 @@ class EvalRunnerTests(unittest.TestCase):
             self.assertIn("validation_rejection", categories)
             self.assertIn("repeated_tool_or_repair", categories)
 
-
-    def test_aggregate_wall_budget_counts_outer_process_and_cleanup_time(self):
-        snapshot = _budget_snapshot(
-            [{
-                "status": "failed",
-                "usage_available": True,
-                "duration_ms": 1000.0,
-                "process_duration_ms": 3200.0,
-            }],
-            {
-                "max_total_input_tokens": 10000,
-                "max_total_output_tokens": 10000,
-                "max_total_wall_seconds": 10.0,
-                "cost_pricing_mode": "unpriced_local",
-                "input_price_per_million_usd": None,
-                "output_price_per_million_usd": None,
-                "max_estimated_cost_usd": None,
-            },
-        )
-        self.assertEqual(snapshot["wall_seconds"], 3.2)
 
     def test_runner_diagnostics_keep_hashes_but_never_raw_output(self):
         from eval_runner import _process_diagnostics
