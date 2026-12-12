@@ -59,6 +59,12 @@ class SuiteSelectionTests(unittest.TestCase):
     def test_unrelated_research_document_does_not_select_a_test_suite(self):
         self.assertEqual(self.names(["research/notes.md"]), set())
 
+    def test_makefile_test_entrypoint_uses_isolated_package_suite(self):
+        makefile = Path("Makefile").read_text(encoding="utf-8")
+        self.assertIn("python3 scripts/package_install_smoke.py", makefile)
+        self.assertNotIn("scripts/fast.sh", makefile)
+        self.assertEqual(self.names(["Makefile"]), {"agent-native-package"})
+
     def test_no_base_runs_all_suites(self):
         self.assertEqual({suite.name for suite in ci.selected_suites(None)},
                          {suite.name for suite in ci.SUITES})
