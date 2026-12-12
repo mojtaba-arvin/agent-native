@@ -33,6 +33,12 @@ class ManualPilotRunbookTests(unittest.TestCase):
         self.assertIn("gateway_request_id:", workflow)
         self.assertIn("Reserved correlation input; populated by the authorized Gateway.", workflow)
 
+    def test_e007_dispatch_requires_the_authorized_gateway_actor(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertIn('GITHUB_ACTOR" == "mojtaba-repository-automation[bot]', workflow)
+        self.assertIn("GATEWAY_REQUEST_ID", workflow)
+        self.assertIn("manual UI dispatch", RUNBOOK)
+
     def test_gateway_dispatch_instructions_match_the_correlated_workflow_contract(self):
         for marker in (
             "GH-001",
