@@ -78,3 +78,17 @@ production-SLO claim, or runtime choice is authorized. Keep
 `capacity_score=null`, `performance_claim=false`, and
 `runtime_selection=No Selection` until #484 completes its independent
 controlled-host and preregistration requirements.
+
+## Report checksum integrity and reproducible reruns — #716
+
+The paired comparator CLI serializes `paired-equivalence.json` as UTF-8, indented JSON with a final newline, hashes those exact bytes, and writes the digest to `paired-equivalence.json.sha256`. The CLI regression test `test_paired_report_sidecar_hash_matches_exact_report_bytes` verifies the sidecar against the complete file bytes, including that final newline.
+
+The paired workflow now supports a manual `workflow_dispatch` rerun with an optional `gateway_request_id` input and a correlated run name. The job is restricted to `research/reboot-core`. A push changing this workflow also triggers the existing push path filter. Before running either candidate, the workflow rechecks that both candidate code trees still match their accepted Gate 7 source pins; a mismatch defers the workload rather than silently updating the pins.
+
+For every uploaded paired artifact, independently verify all four digest relationships:
+- Report: SHA-256 of the exact `paired-equivalence.json` bytes equals the first token in `paired-equivalence.json.sha256`.
+- Each candidate manifest: SHA-256 of the exact `run_manifest.json` bytes (including its final newline) equals the first token in `run_manifest.sha256`.
+- Schedule: SHA-256 of `request_schedule.json` after removing its terminal newline equals `schedule_sha256` in that candidate's manifest (the comparator's canonical schedule convention).
+- Trace: SHA-256 of the exact `raw_trace.jsonl` bytes equals `raw_trace_sha256` in that candidate's manifest.
+
+This integrity check is independent of the semantic comparison result. A workflow or artifact-upload success is not a semantic-equivalence, capacity, or runtime-selection claim. Preserve mismatches and invalid metadata; do not update accepted candidate pins without the separate candidate-local Gate 5/6/7 evidence.
