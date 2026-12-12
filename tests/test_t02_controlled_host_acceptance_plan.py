@@ -97,6 +97,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
         self.assertNotIn("ubuntu-24.04", workflow)
         self.assertNotIn("c8d64f4e5af54aa4be36df0007b17430d1f3b38d0cb3a69a5566a861993b8a7b", workflow)
         self.assertIn("cleanup_failed_preflight", workflow)
+        self.assertIn("An active T02 preflight already exists", workflow)
         self.assertIn("Clean up dedicated host PostgreSQL state after a cohort attempt", workflow)
         self.assertIn("steps.cohort.outcome != 'skipped'", workflow)
         self.assertIn("docker rm -f", workflow)
