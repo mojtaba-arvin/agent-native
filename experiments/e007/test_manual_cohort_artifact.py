@@ -26,20 +26,27 @@ def entry(tool: str, *, ok: bool = True, change_set: str | None = None, result: 
     return {"request": {"tool": tool, "arguments": {}}, "response": response}
 
 
-def write_artifact(path: Path, *, apply: bool = False, no_apply: bool = True, mismatch_hash: bool = False) -> None:
+def write_artifact(path: Path, *, apply: bool = False, no_apply: bool = True, mismatch_hash: bool = False, protocol_version: str | None = None, execution_order: list[str] | None = None, mismatch_protocol: bool = False, mismatch_order_seed: bool = False) -> None:
+    order = execution_order or ["C", "A", "D", "B"]
     dispatch = {
         "dispatch_id": "e007-test",
+        "execution_order": order,
+        "randomization_seed": (20261118 if order == ["A", "D", "B", "C"] else 20261212) if mismatch_order_seed else (20261212 if order == ["A", "D", "B", "C"] else 20261118),
+        "randomization_method": "python_random.Random(seed).shuffle([A,B,C,D])",
         "model_id": "qwen3:8b",
         "repetitions": 1,
         "no_apply": no_apply,
         "model_settings": {"num_predict": 2048},
     }
-    rows = [
-        ("C", IDS["C"], "snapshot", "upfront_full", "0"),
-        ("A", IDS["A"], "snapshot", "per_operation", "1"),
-        ("D", IDS["D"], "delta", "upfront_full", "not_started_infrastructure_abort"),
-        ("B", IDS["B"], "delta", "per_operation", "not_started_infrastructure_abort"),
-    ]
+    rows_by_letter = {
+        "C": ("C", IDS["C"], "snapshot", "upfront_full", "0"),
+        "A": ("A", IDS["A"], "snapshot", "per_operation", "1"),
+        "D": ("D", IDS["D"], "delta", "upfront_full", "not_started_infrastructure_abort"),
+        "B": ("B", IDS["B"], "delta", "per_operation", "not_started_infrastructure_abort"),
+    }
+    rows = [rows_by_letter[letter] for letter in order]
+    if protocol_version is not None:
+        dispatch["agent_protocol_version"] = protocol_version
     table = "case_path\teval_id\tproposal_mode\tbase_disclosure\texit_code\n"
     table += "".join(
         f"experiments/e007/evals/{eval_id}.eval.json\t{eval_id}\t{mode}\t{disclosure}\t{exit_code}\n"
@@ -84,11 +91,17 @@ def write_artifact(path: Path, *, apply: bool = False, no_apply: bool = True, mi
         "tool_calls": 8, "duration_ms": 2399795.945,
         "failure": "AgentRunError:provider_http_500:unexpected end of JSON input",
     }
+    if protocol_version is not None:
+        c_run["agent_protocol_version"] = protocol_version
+        a_run["agent_protocol_version"] = "mismatched" if mismatch_protocol else protocol_version
+    provenance = f"pinned_revision={REVISION}\n"
+    if protocol_version is not None:
+        provenance += f"agent_protocol_version={protocol_version}\n"
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("run/dispatch.json", json.dumps(dispatch))
         archive.writestr("run/cell-results.tsv", table)
         archive.writestr("run/cohort-abort.txt", "abort_reason=shared_infrastructure_failure:provider_http_error\n")
-        archive.writestr("run/pilot-provenance.txt", f"pinned_revision={REVISION}\n")
+        archive.writestr("run/pilot-provenance.txt", provenance)
         for letter, result, run, trace in [
             ("C", c_result, c_run, c_trace),
             ("A", a_result, a_run, a_trace),
@@ -127,6 +140,28 @@ class ManualCohortArtifactTests(unittest.TestCase):
         self.assertEqual(cells["B"]["status"], "not_started")
         self.assertEqual(report["apply_calls"], 0)
 
+    def test_audits_versioned_protocol_and_randomized_order(self):
+        report = analyze_artifact(str(self.make_artifact(
+            protocol_version="e009-next-actions-advisory-v1",
+            execution_order=["A", "D", "B", "C"],
+        )))
+        self.assertEqual(report["agent_protocol_version"], "e009-next-actions-advisory-v1")
+        self.assertEqual(report["execution_order"], ["A", "D", "B", "C"])
+
+    def test_rejects_order_not_reproducible_from_seed(self):
+        with self.assertRaisesRegex(ArtifactAuditError, "dispatch_order_not_reproducible_from_seed"):
+            analyze_artifact(str(self.make_artifact(
+                protocol_version="e009-next-actions-advisory-v1",
+                execution_order=["A", "D", "B", "C"],
+                mismatch_order_seed=True,
+            )))
+
+    def test_rejects_run_protocol_version_mismatch(self):
+        with self.assertRaisesRegex(ArtifactAuditError, "A_agent_protocol_version_mismatch"):
+            analyze_artifact(str(self.make_artifact(
+                protocol_version="e009-next-actions-advisory-v1",
+                mismatch_protocol=True,
+            )))
     def test_rejects_any_apply_invocation(self):
         with self.assertRaisesRegex(ArtifactAuditError, "service_apply_invocation_found"):
             analyze_artifact(str(self.make_artifact(apply=True)))
