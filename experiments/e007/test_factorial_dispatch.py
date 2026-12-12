@@ -11,7 +11,7 @@ from validate_factorial_dispatch import DispatchValidationError, validate_dispat
 
 
 ROOT = Path(__file__).resolve().parents[2]
-MANIFEST = Path(__file__).parent / "dispatch.json"
+MANIFEST = Path(__file__).parent / "dispatch-v2.json"
 
 
 class FactorialDispatchTests(unittest.TestCase):
@@ -24,7 +24,7 @@ class FactorialDispatchTests(unittest.TestCase):
         for item in manifest["cases"]:
             source = ROOT / item["case_path"]
             shutil.copy2(source, eval_dir / source.name)
-        target_manifest = root / "experiments" / "e007" / "dispatch.json"
+        target_manifest = root / "experiments" / "e007" / "dispatch-v2.json"
         target_manifest.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         return root, target_manifest
 
