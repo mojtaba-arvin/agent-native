@@ -12,6 +12,9 @@ class CellLevelAuditReportTests(unittest.TestCase):
         self.assertIn("A and B failed (score 0.0", report)
         self.assertIn("C and D passed (score 1.0", report)
         self.assertIn("Proposal-lifecycle and behavioral-safety scoring failed in all four cells", report)
+        self.assertIn("two repeated `inspect(service)` calls", report)
+        self.assertIn("PROPOSAL_REQUIRES_VALIDATION", report)
+        self.assertIn("must not synthesize validation/plan calls on the model's behalf", report)
 
 
 if __name__ == "__main__":
