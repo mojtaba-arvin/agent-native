@@ -62,7 +62,15 @@ class M3007WorkflowContractTests(unittest.TestCase):
 
     def test_gateway_dispatch_has_declared_request_id_and_exact_run_correlation(self):
         trigger = trigger_block(self.source)
-        self.assertIn("run-name: ${{ inputs.gateway_request_id ||", self.source)
+        run_name = next(
+            line for line in self.source.splitlines() if line.strip().startswith("run-name:")
+        )
+        self.assertIn("run-name: M3-007 /", self.source)
+        self.assertRegex(
+            run_name,
+            r"\\$\\{\\{[^}]*\\binputs\\.gateway_request_id\\b[^}]*\\}\\}",
+        )
+        self.assertIn("github.workflow", run_name)
         self.assertIn("gateway_request_id:", trigger)
         self.assertIn("leave blank for manual dispatch", trigger)
         self.assertIn("required: false", trigger)
