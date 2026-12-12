@@ -322,11 +322,15 @@ jobs:
             source "$PRE_DIR/postgres-containers.env"
             for name in "$PG_RUST" "$PG_GO"; do
               if docker inspect "$name" >/dev/null 2>&1; then
-                docker stop --time 10 "$name" >/dev/null
-                docker rm "$name" >/dev/null
+                docker stop --time 10 "$name" >/dev/null 2>&1 || true
+                docker rm -f "$name" >/dev/null
               fi
             done
-            docker volume rm "$VOL_RUST" "$VOL_GO" >/dev/null
+            for volume in "$VOL_RUST" "$VOL_GO"; do
+              if docker volume inspect "$volume" >/dev/null 2>&1; then
+                docker volume rm "$volume" >/dev/null
+              fi
+            done
           fi
           rm -f "$PRE_DIR/pg-credentials.env"
           rm -f "$POINTER"
