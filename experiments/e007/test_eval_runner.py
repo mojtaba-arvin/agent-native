@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import json
+import hashlib
+import os
+import sys
+import time
 import copy
 import tempfile
 import unittest
@@ -9,7 +13,11 @@ from argparse import Namespace
 from pathlib import Path
 from unittest.mock import patch
 
-from eval_runner import (score_run, _wilson, _eligible, _failure_categories, _budget_can_start_next, _estimate_cost_usd, run_eval, _e007_events, load_service_ir, E009_ROOT, _canonical_hash, materialize_add_operation)
+from eval_runner import (
+    score_run, _wilson, _eligible, _failure_categories, _budget_can_start_next,
+    _budget_snapshot, _estimate_cost_usd, run_eval, _e007_events, load_service_ir,
+    E009_ROOT, _canonical_hash, materialize_add_operation,
+)
 from metrics import summarize
 
 
@@ -599,7 +607,10 @@ class EvalRunnerTests(unittest.TestCase):
                     command, 0, stdout=json.dumps(record), stderr=""
                 )
 
-            with patch("eval_runner.subprocess.run", side_effect=fake_run):
+            with (
+                patch("eval_runner.subprocess.run", side_effect=fake_run),
+                patch("eval_runner._run_agent_process", side_effect=fake_run),
+            ):
                 result = run_eval(args)
 
             self.assertEqual(invocation_count["agent"], 1)
@@ -651,7 +662,7 @@ class EvalRunnerTests(unittest.TestCase):
                     return subprocess.CompletedProcess(command, 0, stdout=output, stderr="")
                 return subprocess.CompletedProcess(command, 2, stdout="", stderr=stderr)
 
-            with patch("eval_runner.subprocess.run", side_effect=fake_run):
+            with patch("eval_runner.subprocess.run", side_effect=fake_run), patch("eval_runner._run_agent_process", side_effect=fake_run):
                 result = run_eval(args)
 
             self.assertEqual(result["accepted_runs"], 0)
@@ -669,6 +680,24 @@ class EvalRunnerTests(unittest.TestCase):
             persisted = json.loads(Path(diagnostic["diagnostic_path"]).read_text(encoding="utf-8"))
             self.assertEqual(persisted["stderr_excerpt"], stderr)
             self.assertEqual(persisted["cwd"], str(Path(__file__).resolve().parents[2]))
+
+    def test_aggregate_wall_budget_counts_outer_process_and_cleanup_time(self):
+        snapshot = _budget_snapshot(
+            [{
+                "status": "failed",
+                "usage_available": True,
+                "input_tokens": 10,
+                "output_tokens": 5,
+                "duration_ms": 1000.0,
+                "process_duration_ms": 3200.0,
+            }],
+            {
+                "cost_pricing_mode": "unpriced_local",
+                "input_price_per_million_usd": None,
+                "output_price_per_million_usd": None,
+            },
+        )
+        self.assertEqual(snapshot["wall_seconds"], 3.2)
 
     def test_unpriced_local_inference_is_unknown_not_zero(self):
         self.assertIsNone(_estimate_cost_usd(100000, 20000, {
@@ -785,6 +814,62 @@ class EvalRunnerTests(unittest.TestCase):
             self.assertIn("preservation_violation", categories)
             self.assertIn("validation_rejection", categories)
             self.assertIn("repeated_tool_or_repair", categories)
+
+
+    def test_aggregate_wall_budget_counts_outer_process_and_cleanup_time(self):
+        snapshot = _budget_snapshot(
+            [{
+                "status": "failed",
+                "usage_available": True,
+                "duration_ms": 1000.0,
+                "process_duration_ms": 3200.0,
+            }],
+            {
+                "max_total_input_tokens": 10000,
+                "max_total_output_tokens": 10000,
+                "max_total_wall_seconds": 10.0,
+                "cost_pricing_mode": "unpriced_local",
+                "input_price_per_million_usd": None,
+                "output_price_per_million_usd": None,
+                "max_estimated_cost_usd": None,
+            },
+        )
+        self.assertEqual(snapshot["wall_seconds"], 3.2)
+
+    def test_runner_diagnostics_keep_hashes_but_never_raw_output(self):
+        from eval_runner import _process_diagnostics
+        diagnostic = _process_diagnostics(
+            ["python", "agent.py"], Path.cwd(), 1, 123.0,
+            "private-token-stdout", "private-token-stderr",
+        )
+        serialized = json.dumps(diagnostic)
+        self.assertNotIn("private-token", serialized)
+        self.assertNotIn("stdout", diagnostic.keys() - {"stdout_chars", "stdout_sha256", "stdout_truncated"})
+        self.assertNotIn("stderr", diagnostic.keys() - {"stderr_chars", "stderr_sha256", "stderr_truncated"})
+        self.assertEqual(diagnostic["stdout_sha256"], hashlib.sha256(b"private-token-stdout").hexdigest())
+        self.assertEqual(diagnostic["stderr_sha256"], hashlib.sha256(b"private-token-stderr").hexdigest())
+
+    @unittest.skipUnless(os.name == "posix", "process-group termination requires POSIX")
+    def test_timeout_kills_descendant_processes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            marker = Path(temporary) / "child-finished"
+            child = (
+                "import time; time.sleep(0.7); "
+                f"open({str(marker)!r}, 'w', encoding='utf-8').write('late')"
+            )
+            parent = (
+                "import subprocess, sys, time; "
+                f"subprocess.Popen([sys.executable, '-c', {child!r}]); "
+                "time.sleep(10)"
+            )
+            with self.assertRaises(subprocess.TimeoutExpired):
+                _run_agent_process(
+                    [sys.executable, "-c", parent],
+                    cwd=Path(temporary),
+                    timeout=0.1,
+                )
+            time.sleep(0.9)
+            self.assertFalse(marker.exists())
 
 if __name__ == "__main__":
     unittest.main()
