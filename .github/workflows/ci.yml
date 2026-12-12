@@ -459,9 +459,26 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  gateway-dispatch-auth:
+    name: Validate Gateway dispatch authorization
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Require the authorized Gateway App and correlation ID
+        env:
+          GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$GITHUB_ACTOR" == "mojtaba-repository-automation[bot]" ]] || { echo "Manual workflow dispatch must come through the authorized Gateway App" >&2; exit 2; }
+          [[ "$GATEWAY_REQUEST_ID" =~ ^[A-Za-z0-9._-]{8,128}$ ]] || { echo "Gateway request ID is required for every manual dispatch" >&2; exit 2; }
+
   e007-preflight:
     name: E-007 deterministic preflight before model provisioning
-    if: github.event_name == 'workflow_dispatch' && inputs.model_suite == 'e007'
+    if: github.event_name == 'workflow_dispatch' && inputs.model_suite == 'e007' && needs.gateway-dispatch-auth.result == 'success'
+    needs: [gateway-dispatch-auth]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -511,12 +528,13 @@ jobs:
     concurrency:
       group: agent-native-models-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: false
-    needs: [e007-preflight]
+    needs: [gateway-dispatch-auth, e007-preflight]
     name: Layer 2 · manual CPU diagnostics (not M3 acceptance)
     if: >-
       always() &&
       github.event_name == 'workflow_dispatch' &&
       inputs.model_suite != 'none' &&
+      needs.gateway-dispatch-auth.result == 'success' &&
       (inputs.model_suite != 'e007' || needs.e007-preflight.result == 'success')
     runs-on: ubuntu-latest
     permissions:
