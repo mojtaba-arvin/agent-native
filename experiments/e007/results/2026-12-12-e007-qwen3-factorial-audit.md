@@ -6,7 +6,7 @@
 
 - Workflow: [#48975560856](https://github.com/mojtaba-arvin/agent-native/actions/runs/48975560856), conclusion `failure`.
 - Source: `research/reboot-core` @ `38e23525b39c438a6eab0d38ade7c3be42a604a7`.
-- Artifact: `layer-2-model-evidence-48975560856-1`, [artifact ID 16620021550](https://github.com/mojtaba-arvin/agent-native/actions/runs/48975560856/artifacts/16620021550).
+- Artifact: `layer-2-model-evidence-48975560856-1`, [artifact ID 16620021550](https://github.com/mojtaba-arvin/agent-native/actions/runs/48975560856/artifacts/16620021550), expires 2027-01-11T13:49:47Z.
 - Downloaded artifact ZIP SHA-256: `55754f93ea3136ceab38aa9e85d0d6626080f5d77982def87142d5170a5535af`.
 - Four preregistered A–D cells, one repetition per cell, fixed order C, A, D, B.
 
