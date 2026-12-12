@@ -64,6 +64,8 @@ class SuiteSelectionTests(unittest.TestCase):
         self.assertIn("python3 scripts/package_install_smoke.py", makefile)
         self.assertNotIn("scripts/fast.sh", makefile)
         self.assertEqual(self.names(["Makefile"]), {"agent-native-package"})
+        generic_task = Path(".github/agent-tasks/test.sh").read_text(encoding="utf-8")
+        self.assertIn("if has_make_target test; then\n  exec make test\nfi", generic_task)
 
     def test_no_base_runs_all_suites(self):
         self.assertEqual({suite.name for suite in ci.selected_suites(None)},
