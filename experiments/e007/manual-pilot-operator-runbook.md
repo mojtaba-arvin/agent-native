@@ -1,6 +1,6 @@
 # E-007 — Manual factorial pilot operator runbook
 
-**Status:** the historical one-shot push-proxy route is retired. The frozen factorial manifest remains unchanged. One manual cohort attempt ran on 28 November 2026 and aborted after cells C and A; the four-cell factorial is incomplete.  
+**Status (12 December 2026):** the historical one-shot push-proxy route is retired. Cohort v1 (`e007-matched-factorial-pilot-qwen3-20261118-v1`) ran as workflow [#48975560856](https://github.com/mojtaba-arvin/agent-native/actions/runs/48975560856) and failed acceptance (0/4). Its raw artifact remains immutable. The trace audit found a prompt-authority contradiction: the system prompt said to follow Gateway `next_actions` while also forbidding instructions embedded in tool outputs. PR #817 corrected this as `e009-next-actions-advisory-v1` and merged at `81bf3b64d0e2a09f3010e989fcff975b98e4439a`. Active `dispatch.json` is now the separately preregistered v2 cohort; the model, task, factorial treatments, settings, budgets, and no-apply boundary are unchanged. No v2 model dispatch has occurred yet.  
 **Canonical workflow:** [Agent Native CI](../../.github/workflows/ci.yml) — the E-007 lane is entered only by `workflow_dispatch` with `model_suite=e007`.  
 **Required dispatch ref:** `research/reboot-core`.  
 **Evidence class:** exploratory CPU-only model diagnostic; it does **not** satisfy M3 decision-grade acceptance.
@@ -58,7 +58,7 @@ The separate deterministic investigation and provider-diagnostic capture prerequ
 
 ### Next eligible action
 
-The next cohort may be initiated only through the canonical manual `workflow_dispatch` on `research/reboot-core` with `model_suite=e007`, after all pre-dispatch checks below pass. Keep the Qwen3 model, A–D cases, C-A-D-B order, settings, and budgets unchanged. Do not selectively retry cells, increase limits, enable apply, or use the retired push-proxy route. This runbook update does not itself dispatch a workflow; no new model run or apply has occurred as part of this documentation change.
+The next cohort may be initiated only through the canonical manual `workflow_dispatch` on `research/reboot-core` with `model_suite=e007`, after all pre-dispatch checks below pass. Keep the Qwen3 model, A–D cases, A-D-B-C order, settings, and budgets unchanged; require `agent_protocol_version=e009-next-actions-advisory-v1`. Do not selectively retry cells, increase limits, enable apply, or use the retired push-proxy route. This runbook update does not itself dispatch a workflow; no new model run or apply has occurred as part of this documentation change.
 
 Apply remains disabled.
 
@@ -83,7 +83,8 @@ The current manifest specifies:
 - Fixed settings: temperature 0, top_p 1, seed 42, context 16384, and num_predict 2048.
 - Per-run ceilings: 120000 input tokens, 6000 output tokens, 20 tool calls, and 3000 seconds.
 - `no_apply=true`; no apply or deploy operation is permitted.
-- Fixed execution order C, A, D, B, derived from the preregistered randomization seed 20261118. Do not reorder cells or adapt later cells to interim results.
+- Agent protocol: `e009-next-actions-advisory-v1`, bound in the manifest, checked by the runner preflight, and recorded in every run record and artifact provenance.
+- Fixed execution order A, D, B, C, derived from the preregistered randomization seed 20261212. Do not reorder cells or adapt later cells to interim results.
 
 The validator must accept the complete manifest and all four case files before the first model request. The runner also pins the workflow commit in a detached worktree and refuses to run unless the selected ref is exactly `research/reboot-core`.
 
