@@ -28,7 +28,7 @@ class ManualPilotRunbookTests(unittest.TestCase):
 
     def test_gateway_dispatch_has_a_correlatable_reserved_input(self):
         workflow = (ROOT.parents[1] / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        self.assertIn("run-name: ${{ inputs.gateway_request_id || github.workflow }}", workflow)
+        self.assertIn("run-name: ${{ inputs.gateway_request_id }}${{ inputs.gateway_request_id && ' ' || '' }}${{ github.workflow }}", workflow)
         self.assertIn("gateway_request_id:", workflow)
         self.assertIn("Reserved correlation input; populated by the authorized Gateway.", workflow)
 
