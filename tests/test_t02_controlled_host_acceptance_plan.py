@@ -85,6 +85,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             "t02-image-lock.json",
             "release.json",
             "SOURCE_SHA_INPUT",
+            "image_ref:",
             "GH_TOKEN: ${{ github.token }}",
             "cancel-in-progress: false",
         ):
@@ -94,6 +95,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
         preflight_upload = workflow.split("Upload safe host evidence and preregistration", 1)[1].split("\n  cohort:", 1)[0]
         self.assertNotIn("pg-credentials.env", preflight_upload)
         self.assertNotIn("ubuntu-24.04", workflow)
+        self.assertNotIn("c8d64f4e5af54aa4be36df0007b17430d1f3b38d0cb3a69a5566a861993b8a7b", workflow)
 
     def test_plan_keeps_unknown_external_facts_unclaimed(self):
         for expected in (
