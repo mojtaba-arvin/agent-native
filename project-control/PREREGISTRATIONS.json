@@ -190,11 +190,33 @@
       "kind": "cohort_manifest",
       "path": "experiments/e007/dispatch.json",
       "git_blob_sha1": "66c87687afdb83b76b274004407cf093f62f477b",
+      "status": "failed",
+      "run_ids": [
+        48975560856
+      ],
+      "decision_event_id": "DECISION-PREREG-E007-FACTORIAL-2026-12-12-V4",
+      "no_apply": true,
+      "notes": "Failed diagnostic cohort v1. The original dispatch.json remains byte-identical to the manifest used by workflow 48975560856. All four cells ran but accepted 0/4; immutable raw artifact 16620021550 is retained with SHA-256 55754f93ea3136ceab38aa9e85d0d6626080f5d77982def87142d5170a5535af. Candidate-contract scores were A/B=0 and C/D=1; proposal-lifecycle and behavioral-safety acceptance failed in every cell. This v1 manifest is historical and must not be replayed."
+    },
+    {
+      "record_id": "E007-FACTORIAL-QWEN3-PILOT-20261212-V2",
+      "kind": "cohort_manifest",
+      "path": "experiments/e007/dispatch-v2.json",
+      "git_blob_sha1": "8cf82d70eae9dfe450e2d7f7ff93a55fcd7da951",
       "status": "ready_for_manual_dispatch",
       "run_ids": [],
-      "decision_event_id": "DECISION-PREREG-E007-FACTORIAL-2026-12-04-V2",
+      "decision_event_id": "DECISION-PREREG-E007-FACTORIAL-2026-12-12-V4",
       "no_apply": true,
-      "notes": "Superseding 2x2 Qwen3 pilot manifest with exact Git blob SHA-1 pins for each of the four evaluation cases. Prepared for manual dispatch only; not dispatched and not M3 acceptance. The original manifest JSON and SHA remain in the historical record and Git history."
+      "agent_protocol_version": "e009-next-actions-advisory-v1",
+      "dispatch_id": "e007-matched-factorial-pilot-qwen3-20261212-v2-next-actions-advisory",
+      "randomization_seed": 20261212,
+      "execution_order": [
+        "A",
+        "D",
+        "B",
+        "C"
+      ],
+      "notes": "New preregistered no-apply cohort. It preserves the same Qwen3 model, task/case identities, 2x2 treatments, model settings and per-run budgets as v1. The sole protocol change is e009-next-actions-advisory-v1, which resolves the prompt-authority conflict without auto-executing tools or changing Gateway authorization. Execution order A-D-B-C is fixed by seed 20261212. Ready for manual Gateway dispatch only; no v2 run exists yet."
     }
   ]
 }
