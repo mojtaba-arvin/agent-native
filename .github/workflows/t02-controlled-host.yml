@@ -1,5 +1,5 @@
 name: T02 controlled-host execution
-run-name: ${{ inputs.gateway_request_id || github.workflow }}
+run-name: ${{ inputs.gateway_request_id }}${{ inputs.gateway_request_id && ' ' || '' }}${{ github.workflow }}
 
 on:
   workflow_dispatch:
