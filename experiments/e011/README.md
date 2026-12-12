@@ -16,7 +16,7 @@ The legacy HTTP tests cover independent client processes, same-key conflict, ten
 The durable-adapter tests use the canonical experiments/e002/sqlite_reference_adapter.py implementation. They cover:
 - 32 concurrent submissions across up to 8 independently spawned processes racing on one key and payload: one created result, 31 replays, and one job/outbox/idempotency record with 32 audit attempts.
 - 32 concurrent submissions across up to 8 independently spawned processes racing on one key with different payload hashes: one winner, 31 conflicts, and the same four-table counts.
-- Tenant-scoped idempotency using the same operation and key across two tenants.
+- Tenant-scoped idempotency using the same operation and key across two tenants, with distinct returned job IDs and separate durable records.
 - Retry, replay, and payload conflict audit behavior.
 - Real process termination after each uncommitted record write, followed by restart and zero-record recovery.
 - Real process termination after commit but before the caller receives a result, followed by restart, replay, and exact four-table recovery counts.
