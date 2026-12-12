@@ -80,6 +80,10 @@ jobs:
 
           STATE_ROOT="$HOME/.cache/agent-native/t02"
           mkdir -p "$STATE_ROOT"
+          if [[ -f "$STATE_ROOT/current-preflight-dir" ]]; then
+            echo "An active T02 preflight already exists; complete cohort or clean retained host state before another preflight." >&2
+            exit 2
+          fi
           EVIDENCE_DIR="$STATE_ROOT/preflight-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           umask 077
           mkdir -p "$EVIDENCE_DIR"
