@@ -67,48 +67,39 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
         self.assertIn("> /opt/t02/source.json", dockerfile.read_text(encoding="utf-8"))
         self.assertIn('root == Path("/opt/t02")', image_workflow.read_text(encoding="utf-8"))
 
-    def test_controlled_host_workflow_uses_only_the_dedicated_self_hosted_runner(self):
-        workflow = (ROOT / ".github/workflows/t02-controlled-host.yml").read_text(encoding="utf-8")
+    def test_local_preflight_launcher_is_digest_pinned_and_runner_free(self):
+        launcher_path = ROOT / "experiments/e002/t02/run-t02-local-preflight.sh"
+        launcher = launcher_path.read_text(encoding="utf-8")
+        syntax = subprocess.run(
+            ["bash", "-n", str(launcher_path)],
+            capture_output=True, text=True, check=False, timeout=10,
+        )
+        self.assertEqual(syntax.returncode, 0, syntax.stderr)
+        invalid = subprocess.run(
+            ["bash", str(launcher_path), "ghcr.io/mojtaba-arvin/agent-native-t02:latest"],
+            capture_output=True, text=True, check=False, timeout=10,
+        )
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertIn("immutable GHCR image digest required", invalid.stdout + invalid.stderr)
         for expected in (
-            "workflow_dispatch:",
-            "run-name: ${{ inputs.gateway_request_id }}",
-            "gateway_request_id:",
-            '[[ "$GITHUB_ACTOR" == "mojtaba-repository-automation[bot]" ]] ',
-            "runs-on: [self-hosted, linux, x64, t02-controlled-host]",
-            "if: inputs.mode == 'preflight'",
-            "if: inputs.mode == 'cohort'",
-            "probe-t02-host.sh",
-            "prepare-preregistration",
-            "run-t02-external.sh",
-            "preregistration_sha256",
-            "source_sha:",
+            "export DOCKER_CONFIG",
+            "chmod 700",
             "t02-image-lock.json",
-            "release.json",
-            "SOURCE_SHA_INPUT",
-            "image_ref:",
-            "GH_TOKEN: ${{ github.token }}",
-            "cancel-in-progress: false",
+            "t02-sbom.spdx.json",
+            "sha256sum -c -",
+            "probe-t02-host.sh",
+            'bash "$TMP_DIR/probe-t02-host.sh" "$IMAGE_REF"',
+            "prepare-preregistration",
+            "preregistration.sha256",
+            "No measured cohort was dispatched",
+            "pg-credentials.env",
         ):
             with self.subTest(expected=expected):
-                self.assertIn(expected, workflow)
-        self.assertNotIn("ubuntu-latest", workflow)
-        preflight_upload = workflow.split("Upload safe host evidence and preregistration", 1)[1].split("\n  cohort:", 1)[0]
-        self.assertNotIn("pg-credentials.env", preflight_upload)
-        self.assertNotIn("ubuntu-24.04", workflow)
-        self.assertNotIn("c8d64f4e5af54aa4be36df0007b17430d1f3b38d0cb3a69a5566a861993b8a7b", workflow)
-        self.assertIn("cleanup_failed_preflight", workflow)
-        self.assertIn("An active T02 preflight already exists", workflow)
-        self.assertIn("Clean up dedicated host PostgreSQL state after a cohort attempt", workflow)
-        self.assertIn("steps.cohort.outcome != 'skipped'", workflow)
-        self.assertIn("docker rm -f", workflow)
-        self.assertIn("docker volume inspect", workflow)
-        self.assertIn("postgres-containers.env", workflow)
-        self.assertIn("umask 077", workflow)
-        probe_script = (ROOT / "experiments/e002/t02/probe-t02-host.sh").read_text(encoding="utf-8")
-        self.assertIn("postgres-containers.env", probe_script)
-        preflight_block = workflow.split("Probe the dedicated host and freeze a preregistration draft", 1)[1].split("Upload safe host evidence", 1)[0]
-        self.assertLess(preflight_block.index("t02-image-lock.json"), preflight_block.index("probe-t02-host.sh"))
-        self.assertIn("Authorization: Bearer $GH_TOKEN", preflight_block)
+                self.assertIn(expected, launcher)
+        self.assertIn("run-t02-local-preflight.sh", self.text)
+        self.assertIn('bash "$launcher" "$IMAGE_REF"', self.text)
+        self.assertNotIn("Settings → Actions → Runners", self.text)
+        self.assertFalse((ROOT / ".github/workflows/t02-controlled-host.yml").exists())
 
     def test_plan_keeps_unknown_external_facts_unclaimed(self):
         for expected in (
