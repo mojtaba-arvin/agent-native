@@ -1,8 +1,9 @@
 name: nightly-acceptance
+run-name: ${{ github.workflow }} · ${{ github.event.schedule || github.event_name }}
 
 on:
   schedule:
-    - cron: "17 3 * * *"
+    - cron: "37 3 * * *"
   workflow_dispatch:
 
 permissions:
