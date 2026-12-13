@@ -108,3 +108,8 @@ Evidence and current decisions are indexed in [research/evidence-index.md](resea
 ## Branch naming for contributors and agents
 
 Create or reuse a real repository Issue before creating a task branch. New human-authored branches must use `<type>/issue-<number>-<lowercase-kebab-slug>` with one of `feat`, `fix`, `test`, `docs`, `refactor`, `perf`, `ci`, `build`, `chore`, `audit`, or `quality`. Example: `feat/issue-123-add-audio-ingestion`. Validate locally with `python3 scripts/validate_branch_name.py "$(git branch --show-current)"`. See [the canonical policy](docs/governance/branch-naming.md) and [legacy inventory](docs/governance/branch-naming-legacy-audit.md). The CI check runs at PR time; it does not prevent branch creation.
+
+## Runtime and branch-lifecycle references
+
+- [v0.1 runtime-selection completion gates](docs/V01_RUNTIME_COMPLETION.md) — shared lifecycle contract, remaining T02 prerequisites, and decision boundaries.
+- [Branch hygiene and safe cleanup](docs/BRANCH_HYGIENE.md) — three-way integrate/complete/discard policy and exact-SHA Gateway safeguards.
