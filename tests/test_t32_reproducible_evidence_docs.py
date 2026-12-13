@@ -16,3 +16,4 @@ def test_t32_evidence_index_does_not_claim_capacity_acceptance():
     assert "45321944902" in index
     assert "45321945103" in index
     assert "not a completed capacity result" in index
+    assert "does not unblock Research issue #209" in index
