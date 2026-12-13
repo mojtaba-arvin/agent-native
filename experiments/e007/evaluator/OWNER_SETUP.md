@@ -34,6 +34,7 @@ create secrets, configure GitHub settings, approve spending, or enable dispatch.
 - [x] Initial topology smoke run #44493638711 passed separate ephemeral GitHub-hosted agent/evaluator jobs; do not reuse a persistent self-hosted runner shared with the agent job.
 - [x] Rerun after runtime probes were added and verify non-root, read-only root, noexec tmpfs, no-new-privileges, zero capabilities, blocked network, and cgroup limits — [run #46981151958](https://github.com/mojtaba-arvin/agent-native/actions/runs/46981151958).
 - [x] Pin the topology-smoke Python container image by immutable multi-platform digest.
+- [ ] Verify the synthetic smoke has no m3-evaluator environment binding or Environment-secret reference; reserve that Environment for the future real evaluator job.
 - [ ] Configure and verify the Environment branch restriction (no required reviewers and no admin bypass) and evaluator-only oracle custody.
 - [ ] Pin the OS, Python/runtime versions, evaluator dependencies, and scoring
       code revision.
