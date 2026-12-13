@@ -6,8 +6,9 @@ create secrets, configure GitHub settings, approve spending, or enable dispatch.
 ## 1. Protected GitHub Environment
 
 - [ ] Create an environment named `m3-evaluator`.
-- [ ] Require explicit owner approval before the evaluator job starts.
-- [ ] Restrict deployment branches to the reviewed M3 evaluation branch.
+- [ ] Do not configure required reviewers; reviewer approval is not part of this acceptance.
+- [ ] Restrict deployment branches to `research/reboot-core` with the GH-019 custom branch policy.
+- [ ] Set `can_admins_bypass=false`.
 - [ ] Keep the environment unavailable to the agent-generation job.
 - [ ] Record the environment protection configuration as reviewable evidence.
 
@@ -15,6 +16,9 @@ create secrets, configure GitHub settings, approve spending, or enable dispatch.
 
 - [ ] Store the oracle decryption key only as an environment-scoped secret in
       `m3-evaluator`; never as a repository-wide secret or agent-job secret.
+- [ ] Add the secret through GitHub Environment settings only after the workflow
+      defines its exact secret name. Gateway does not read or write Environment
+      secrets; never send the secret value to Gateway or chat.
 - [ ] Keep oracle fixtures in a private owner-controlled source, not in the
       repository, workflow artifacts, caches, or agent workspace.
 - [ ] Provision the oracle into a fresh evaluator-only directory with directory
@@ -30,7 +34,7 @@ create secrets, configure GitHub settings, approve spending, or enable dispatch.
 - [x] Initial topology smoke run #44493638711 passed separate ephemeral GitHub-hosted agent/evaluator jobs; do not reuse a persistent self-hosted runner shared with the agent job.
 - [x] Rerun after runtime probes were added and verify non-root, read-only root, noexec tmpfs, no-new-privileges, zero capabilities, blocked network, and cgroup limits — [run #46981151958](https://github.com/mojtaba-arvin/agent-native/actions/runs/46981151958).
 - [x] Pin the topology-smoke Python container image by immutable multi-platform digest.
-- [ ] Configure and verify actual protected Environment approval rules and evaluator-only oracle custody.
+- [ ] Configure and verify the Environment branch restriction (no required reviewers and no admin bypass) and evaluator-only oracle custody.
 - [ ] Pin the OS, Python/runtime versions, evaluator dependencies, and scoring
       code revision.
 - [ ] Disable unnecessary network egress from the evaluator job.
@@ -61,7 +65,7 @@ create secrets, configure GitHub settings, approve spending, or enable dispatch.
       `project-control/PREREGISTRATIONS.json` only after every required field
       is fixed.
 
-## 6. Preflight and independent verification
+## 6. Automated preflight and owner verification
 
 - [ ] Run the boundary tests and verify the candidate hash is identical across
       proposal, semantic validation, and plan.
@@ -70,12 +74,12 @@ create secrets, configure GitHub settings, approve spending, or enable dispatch.
 - [x] Initial smoke run #44493638711 completed successfully; agent artifact contained only candidate/trace and evaluator artifact contained only score.json.
 - [x] Run the updated sandbox-attestation version after merge and preserve its score artifact — score artifact `15659493637`; agent artifact `15659356881`.
 - [ ] Verify protected environment configuration, oracle custody, and separate runner trust zones.
-- [ ] Have an independent reviewer inspect the workflow, environment boundary, artifact handling, and zero-cost controls.
+- [ ] Run automated checks for the workflow, environment boundary, artifact handling, and zero-cost controls; preserve their evidence. A separate reviewer approval is not required.
 - [ ] Keep the real model cohort disabled until every required checkbox has evidence; paid execution is not authorized.
 
 ## Current status
 
-The integrated synthetic topology smoke completed successfully on the research branch in [run #46981151958](https://github.com/mojtaba-arvin/agent-native/actions/runs/46981151958). Its agent and evaluator jobs ran on separate ephemeral GitHub-hosted runners and both runtime probes reported non-root UID 1001, read-only root, noexec `/tmp`, no-new-privileges, zero effective capabilities, blocked outbound networking, 2 GiB memory, one CPU, and 64 PIDs. The agent artifact contained only `candidate.json` and `trace.jsonl`; the evaluator artifact contained only `score.json`. The score artifact reports `passed=true`, `no_apply=true`, and no oracle path/content disclosure. This is synthetic topology evidence only: actual protected Environment approval rules, real hidden-oracle provisioning, independent reviewer verification, model selection, frozen preregistration, and real cohort execution remain unimplemented. The owner-approved spend ceiling is zero paid spend. Keep `execution_allowed=false` until the remaining owner gates above are verified.
+The integrated synthetic topology smoke completed successfully on the research branch in [run #46981151958](https://github.com/mojtaba-arvin/agent-native/actions/runs/46981151958). Its agent and evaluator jobs ran on separate ephemeral GitHub-hosted runners and both runtime probes reported non-root UID 1001, read-only root, noexec `/tmp`, no-new-privileges, zero effective capabilities, blocked outbound networking, 2 GiB memory, one CPU, and 64 PIDs. The agent artifact contained only `candidate.json` and `trace.jsonl`; the evaluator artifact contained only `score.json`. The score artifact reports `passed=true`, `no_apply=true`, and no oracle path/content disclosure. This is synthetic topology evidence only: the Environment branch restriction, real hidden-oracle provisioning, model selection, frozen preregistration, and real cohort execution remain unimplemented. Required reviewers are intentionally not part of the Environment policy. The owner-approved spend ceiling is zero paid spend. Keep `execution_allowed=false` until the remaining owner gates above are verified.
 
 
 ## Runtime-attestation regression coverage
