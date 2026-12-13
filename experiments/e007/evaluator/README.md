@@ -58,14 +58,14 @@ its protection rules and real oracle secret are not configured by this change.
 
 See [OWNER_SETUP.md](OWNER_SETUP.md) for the complete security, runner, model-budget, preregistration, and preflight checklist.
 
-- Configure a protected GitHub Environment named `m3-evaluator`.
+- Configure a branch-restricted GitHub Environment named `m3-evaluator` for the future real evaluator job; no required reviewers are needed, and the synthetic smoke must not bind to it.
 - Provision the oracle decryption key only to that environment (never to the
   agent job).
 - Keep the smoke image pinned by digest and separately pin any future real-agent runtime.
 - Select free/open-weight model identities, versions, repetitions, and sampling parameters; paid API/GPU use is not authorized.
 - Freeze the preregistration only after a qualifying zero-cost model path and protected oracle custody are verified.
 
-Until those controls are configured and independently verified,
+Until those owner-side controls are configured and automated checks pass,
 `evaluator_isolation.implemented` remains false and the M3 cohort remains a
 non-executable draft.
 
