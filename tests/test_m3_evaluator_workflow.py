@@ -203,11 +203,11 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertIn("dst=/evaluator,readonly", agent_job)
         self.assertIn("python /evaluator/agent_stub.py", agent_job)
 
-    def test_evaluator_is_separate_and_is_the_only_environment_job(self):
+    def test_synthetic_evaluator_is_separate_but_has_no_oracle_environment_access(self):
         evaluator_job = self._job_block("evaluator")
         self.assertIn("needs: agent", evaluator_job)
-        self.assertIn("environment:", evaluator_job)
-        self.assertIn("name: m3-evaluator", evaluator_job)
+        self.assertNotIn("environment:", evaluator_job)
+        self.assertNotIn("secrets.", evaluator_job)
         self.assertIn("score.json", evaluator_job)
         self.assertNotIn("oracle.json", evaluator_job)
 
@@ -230,13 +230,13 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertIn("[x] Rerun after runtime probes were added", owner_setup)
         self.assertIn("run #46981151958", owner_setup)
         self.assertIn("score artifact `15659493637`", owner_setup)
-        self.assertIn("actual protected Environment approval rules", owner_setup)
+        self.assertIn("no required reviewers", owner_setup)
         self.assertIn("Keep `execution_allowed=false`", owner_setup)
 
     def test_topology_smoke_has_no_provider_or_oracle_secrets(self):
         for secret_name in ("M3_ORACLE_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "secrets."):
             self.assertNotIn(secret_name, self.workflow)
-        self.assertEqual(self.workflow.count("environment:"), 1)
+        self.assertEqual(self.workflow.count("environment:"), 0)
 
 
 if __name__ == "__main__":
