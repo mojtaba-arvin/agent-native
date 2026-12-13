@@ -148,7 +148,8 @@ Copy/paste command for the owner-controlled Linux amd64 host:
   launcher="$(mktemp)"
   trap 'rm -f "$launcher"' EXIT
   curl -fsSL 'https://raw.githubusercontent.com/mojtaba-arvin/agent-native/9cb929bfa2a90c80652efd96c77068fc6ab1b26c/experiments/e002/t02/run-t02-local-preflight.sh' -o "$launcher"
-  bash "$launcher" 'ghcr.io/mojtaba-arvin/agent-native-t02@sha256:c8d64f4e5af54aa4be36df0007b17430d1f3b38d0cb3a69a5566a861993b8a7b'
+  IMAGE_REF='ghcr.io/mojtaba-arvin/agent-native-t02@sha256:c8d64f4e5af54aa4be36df0007b17430d1f3b38d0cb3a69a5566a861993b8a7b'
+  bash "$launcher" "$IMAGE_REF"
 )
 ```
 
