@@ -5,12 +5,12 @@ create secrets, configure GitHub settings, approve spending, or enable dispatch.
 
 ## 1. Protected GitHub Environment
 
-- [ ] Create an environment named `m3-evaluator`.
-- [ ] Do not configure required reviewers; reviewer approval is not part of this acceptance.
-- [ ] Restrict deployment branches to `research/reboot-core` with the GH-019 custom branch policy.
-- [ ] Set `can_admins_bypass=false`.
+- [x] Create an environment named `m3-evaluator`.
+- [x] Do not configure required reviewers; reviewer approval is not part of this acceptance.
+- [x] Restrict deployment branches to `research/reboot-core` with the GH-019 custom branch policy.
+- [x] Set `can_admins_bypass=false`.
 - [ ] Keep the environment unavailable to the agent-generation job.
-- [ ] Record the environment protection configuration as reviewable evidence.
+- [x] Record the environment protection configuration as reviewable evidence.
 
 ## 2. Oracle custody
 
@@ -34,8 +34,9 @@ create secrets, configure GitHub settings, approve spending, or enable dispatch.
 - [x] Initial topology smoke run #44493638711 passed separate ephemeral GitHub-hosted agent/evaluator jobs; do not reuse a persistent self-hosted runner shared with the agent job.
 - [x] Rerun after runtime probes were added and verify non-root, read-only root, noexec tmpfs, no-new-privileges, zero capabilities, blocked network, and cgroup limits — [run #46981151958](https://github.com/mojtaba-arvin/agent-native/actions/runs/46981151958).
 - [x] Pin the topology-smoke Python container image by immutable multi-platform digest.
-- [ ] Verify the synthetic smoke has no m3-evaluator environment binding or Environment-secret reference; reserve that Environment for the future real evaluator job.
-- [ ] Configure and verify the Environment branch restriction (no required reviewers and no admin bypass) and evaluator-only oracle custody.
+- [x] Verify the synthetic smoke has no m3-evaluator environment binding or Environment-secret reference; reserve that Environment for the future real evaluator job.
+- [x] Configure and verify the Environment branch restriction: exactly `research/reboot-core`, no required reviewers, and no admin bypass. Gateway read-back: policy ID `70796353`, config SHA-256 `aa59680da08ca16646cbbeb4c1eebce4aa9a34c41c49f5d3f7662e9825d45773`.
+- [ ] Provision evaluator-only oracle custody.
 - [ ] Pin the OS, Python/runtime versions, evaluator dependencies, and scoring
       code revision.
 - [ ] Disable unnecessary network egress from the evaluator job.
@@ -68,19 +69,19 @@ create secrets, configure GitHub settings, approve spending, or enable dispatch.
 
 ## 6. Automated preflight and owner verification
 
-- [ ] Run the boundary tests and verify the candidate hash is identical across
+- [x] Run the boundary tests and verify the candidate hash is identical across
       proposal, semantic validation, and plan.
-- [ ] Verify `no_apply=true` and prove no apply endpoint or handler is invoked.
+- [x] Verify `no_apply=true` and prove no apply endpoint or handler is invoked.
 - [x] Implement a synthetic-oracle topology smoke with no paid provider calls.
 - [x] Initial smoke run #44493638711 completed successfully; agent artifact contained only candidate/trace and evaluator artifact contained only score.json.
 - [x] Run the updated sandbox-attestation version after merge and preserve its score artifact — score artifact `15659493637`; agent artifact `15659356881`.
 - [ ] Verify protected environment configuration, oracle custody, and separate runner trust zones.
-- [ ] Run automated checks for the workflow, environment boundary, artifact handling, and zero-cost controls; preserve their evidence. A separate reviewer approval is not required.
+- [x] Run automated checks for the workflow, environment boundary, artifact handling, and zero-cost controls; preserve their evidence. A separate reviewer approval is not required.
 - [ ] Keep the real model cohort disabled until every required checkbox has evidence; paid execution is not authorized.
 
 ## Current status
 
-The integrated synthetic topology smoke completed successfully on the research branch in [run #46981151958](https://github.com/mojtaba-arvin/agent-native/actions/runs/46981151958). Its agent and evaluator jobs ran on separate ephemeral GitHub-hosted runners and both runtime probes reported non-root UID 1001, read-only root, noexec `/tmp`, no-new-privileges, zero effective capabilities, blocked outbound networking, 2 GiB memory, one CPU, and 64 PIDs. The agent artifact contained only `candidate.json` and `trace.jsonl`; the evaluator artifact contained only `score.json`. The score artifact reports `passed=true`, `no_apply=true`, and no oracle path/content disclosure. This is synthetic topology evidence only: the Environment branch restriction, real hidden-oracle provisioning, model selection, frozen preregistration, and real cohort execution remain unimplemented. Required reviewers are intentionally not part of the Environment policy. The owner-approved spend ceiling is zero paid spend. Keep `execution_allowed=false` until the remaining owner gates above are verified.
+The integrated synthetic topology smoke completed successfully on the research branch in [run #46981151958](https://github.com/mojtaba-arvin/agent-native/actions/runs/46981151958). Its agent and evaluator jobs ran on separate ephemeral GitHub-hosted runners and both runtime probes reported non-root UID 1001, read-only root, noexec `/tmp`, no-new-privileges, zero effective capabilities, blocked outbound networking, 2 GiB memory, one CPU, and 64 PIDs. The agent artifact contained only `candidate.json` and `trace.jsonl`; the evaluator artifact contained only `score.json`. The score artifact reports `passed=true`, `no_apply=true`, and no oracle path/content disclosure. This is synthetic topology evidence only. The `m3-evaluator` Environment branch restriction is now configured through Gateway and independently read back: exactly `research/reboot-core`, no required reviewers, no wait timer, and `can_admins_bypass=false` (policy ID `70796353`; config SHA-256 `aa59680da08ca16646cbbeb4c1eebce4aa9a34c41c49f5d3f7662e9825d45773`). GitHub does not return branch/tag type in the policy list; Gateway submitted type `branch` but cannot verify that field by read-back. The synthetic smoke no longer binds to this Environment. Real hidden-oracle provisioning, qualifying model tiers, frozen preregistration, and real cohort execution remain unimplemented. Required reviewers are intentionally not part of the Environment policy. The owner-approved spend ceiling is zero paid spend. Keep `execution_allowed=false` until the remaining owner gates above are verified.
 
 
 ## Runtime-attestation regression coverage
