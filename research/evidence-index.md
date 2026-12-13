@@ -16,6 +16,8 @@
 
 **E-002 conclusion:** no complete weighted score and no runtime selected. Both historical CPU cohorts failed the old 0.5 s/5k trivial-workload screen; that threshold is retired prospectively for product-representative comparisons. The 25 s/5k product capacity bound remains a hypothesis and has not been measured. PR #55 improves CPU sampling but does not yet provide cgroup-grade accounting. Artifact size has been measured once; ecosystem/operability, comparable fault injection, controlled-host testing, and the actual control-plane workload remain open. PR #57 now specifies that workload and its fault/measurement protocol, but it is design-only.
 
+| T16 controlled-host attempt #44888091215 (source `eb3457f1205746cdcaf927360b2f57afcc6360f9`) | [Workflow #44888091215](https://github.com/mojtaba-arvin/agent-native/actions/runs/44888091215) | **Invalid / failed diagnostic; not measured** | The legacy result record reports 10 attempts per candidate but 0 valid measured runs and 0/10 SLO passes. Per-repetition JSON outputs/raw traces were missing; some load-generator attempts also failed. The preflight log says no benchmark ran while the execution log records attempts, so the record is internally inconsistent and must remain invalid. | No throughput, p99, CPU, memory, or candidate-level comparison can be inferred; no runtime selection or acceptance claim. |
+
 ## E-007 — Real-agent evaluation
 
 | Evidence | Location | Classification | What it supports | What remains open |
