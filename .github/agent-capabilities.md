@@ -69,7 +69,7 @@ Do not add prose, Markdown fences, shell commands, URLs, actor IDs, or extra fie
 ## Current central capability examples
 
 - GH-001 workflow dispatch: exact allowlisted workflow path, typed inputs, Actions:write on the exact target installation, and exact run read-back.
-- GH-005 guarded branch deletion: exact ref and expected SHA; rejects default/protected branches, active ruleset matches, and open PR references; verifies ref absence.
+- GH-005 guarded branch deletion: `rest.refs.delete` requires Contents:write, Administration:read, Pull requests:read, Issues:read, and Actions:read. Provide every required field: `ref` under `heads/`, full `expected_sha` (the expected SHA), full `expected_default_branch_sha`, `lifecycle_disposition` (`DELETE` or explicit `DISCARD`), `lifecycle_evidence` identifying the reviewed ref/SHA and reason, and `confirm_no_linked_issue_work: true`. The Gateway revalidates both SHAs, checks default/protected status, active rulesets, open PR references, linked Issue work, and active workflows, then verifies ref absence. For unique tree content, `DELETE` requires the paired optional `archive_tag` and `expected_archive_tag_sha` proof; explicit `lifecycle_disposition=DISCARD` instead requires `confirm_unique_content_discard: true` and returns discarded paths. Never combine archive proof with `DISCARD`. GitHub's delete-ref endpoint has no atomic compare-and-delete; SHA checks are preconditions, not an atomic server-side guard.
 - GH-006 repository label definitions: list/create/update/delete through the Gateway with Issues:read/write; distinct from applying/removing an existing Issue/PR label.
 - GH-012 repository metadata: `rest.repository.metadata.get/update` for Description, complete Topics list, and boolean `is_template`; template flag is live E2E verified.
 - GH-014 governance: repository rulesets only; Administration:write; no arbitrary repository settings or Organization/Enterprise governance.
@@ -80,8 +80,10 @@ The Gateway mints a short-lived, least-privilege App installation token for the 
 
 ### GH-019 — Repository Environment lifecycle
 
-- Supported operations are only `rest.environments.list`, `rest.environments.get`, and `rest.environments.delete`; there is no Environment create/update operation.
+- Supported operations are typed `rest.environments.list`, `rest.environments.get`, `rest.environments.create`, `rest.environments.update`, and guarded `rest.environments.delete`.
 - List/get require Actions: read and return metadata plus visible protection configuration only. Secret and variable values are never read or returned.
+- Create/update require Actions: read and target-scoped Administration: write. Inputs are bounded reviewer, wait-timer, self-review, bypass, deployment-policy, and branch/tag-pattern fields; update additionally requires exact `updated_at`, visible-configuration SHA-256, and expected policy-name preconditions.
+- Branch/tag types are submitted explicitly. GitHub's policy-list response may expose only IDs and names; when type is omitted on read-back, report it as unverified and do not claim full verification.
 - Delete requires Actions: read, Administration: write, Deployments: read, and Contents: read on the exact target repository installation.
 - Before deletion, inspect the Environment and supply its exact `updated_at` and `config_sha256`, plus both explicit confirmations: `confirm_delete_protection_rules: true` and `confirm_delete_environment_secrets: true`.
 - Deletion removes the Environment, protection rules, deployment-branch restrictions, and all Environment secrets/variables. Never use it to remove an active approval gate; migrate and verify the replacement boundary first.
