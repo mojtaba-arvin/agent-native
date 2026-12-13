@@ -52,7 +52,7 @@ The controller must not trust a Python object, callback, boolean `approved` fiel
 
 ## 4. Request contract and verification order
 
-The request is data only. It must use a versioned, strict schema with unknown fields rejected. Its semantic fields are:
+The request is data only. The draft executable schema is `experiments/e010/controller-request-v1.schema.json`; it uses JSON Schema 2020-12, rejects unknown fields, fixes the target environment to `development`, and binds immutable revisions, artifact/proposal/change-set digests, signed validation/plan attestation references, effects, and policy version. `experiments/e010/test_m4_controller_contract.py` protects the schema and documented invariants. These are contract tests, not evidence that a controller or signature verifier is implemented. Its semantic fields are:
 
 - protocol/schema version and unique idempotency request ID;
 - fixed development target ID and service ID;
