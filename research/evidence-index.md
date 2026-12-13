@@ -23,6 +23,7 @@
 - **Historical implementation verification:** PR #256 was closed unmerged; its exact head `18d58f97067310bc0504480ec9d2b509b80237e6` passed Task Acceptance [run #45321944902](https://github.com/mojtaba-arvin/agent-native/actions/runs/45321944902) and Agent Native CI [run #45321945103](https://github.com/mojtaba-arvin/agent-native/actions/runs/45321945103). The CI run completed successfully. This records validation on that PR head, not a merge of PR #256.
 - **Artifact contract:** the T32 work specifies a summary JSON, one request JSONL record per measured request, and a run manifest binding source revision, clean-worktree state, runner/Catalog/schedule hashes, cohort parameters, preregistration, and trace digest/count. The current E-002 workload specification now carries this contract.
 - **Evidence boundary:** this verifies the Python reference-workload artifact-output contract only. It is not a completed capacity result, runtime comparison, or runtime selection. Candidate Go/Rust/WASI/BEAM parity, full fault matrix, ten controlled-host repetitions, and storage-adapter conformance remain separate gates.
+- **Dependency boundary:** this documentation record does not unblock Research issue #209; its E-009/E-002 dependencies and acceptance gates remain open.
 
 ## E-007 — Real-agent evaluation
 
