@@ -820,7 +820,7 @@ def main():
                 )
                 args.manifest_output.parent.mkdir(parents=True, exist_ok=True)
                 args.manifest_output.write_text(
-                    json.dumps(manifest, indent=2, sort_keys=True) + "\\n",
+                    json.dumps(manifest, indent=2, sort_keys=True) + "\n",
                     encoding="utf-8",
                 )
                 summary["evidence_artifacts"] = {
