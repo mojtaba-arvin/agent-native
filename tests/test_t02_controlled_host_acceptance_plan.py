@@ -131,6 +131,36 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             f"https://raw.githubusercontent.com/mojtaba-arvin/agent-native/{launcher_commit}/experiments/e002/t02/run-t02-local-preflight.sh",
             self.text,
         )
+    def test_t02_image_workflow_only_rebuilds_for_image_inputs(self):
+        workflow = (ROOT / ".github/workflows/t02-image.yml").read_text(encoding="utf-8")
+        for required in (
+            '      - "experiments/e002/t02/Dockerfile"',
+            '      - "experiments/e002/t02/Dockerfile.dockerignore"',
+            '      - "experiments/e002/t02/runner.py"',
+            '      - "experiments/e002/t02/gate5_go.py"',
+            '      - "experiments/e002/t02/calibrate-loadgen.py"',
+            '      - "experiments/e002/t02/host-probe.py"',
+            '      - "experiments/e002/t02/prepare-preregistration.py"',
+            '      - "experiments/e002/t02/openloop/**"',
+            '      - "experiments/e002/t02/t02-entrypoint.sh"',
+            '      - "experiments/e002/t16/tokens.py"',
+            '      - "experiments/e002/v01_conformance.py"',
+            '      - "experiments/e002/v01_workload.py"',
+            '      - "experiments/e002/v01-rust-go-control-plane.json"',
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, workflow)
+        self.assertEqual(workflow.count('      - ".github/workflows/t02-image.yml"'), 1)
+        self.assertNotIn('"experiments/e002/t02/**"', workflow)
+        for non_image_input in (
+            '"experiments/e002/t02/CONTROLLED_HOST_ACCEPTANCE_PLAN.md"',
+            '"experiments/e002/t02/run-t02-local-preflight.sh"',
+            '"experiments/e002/t02/probe-t02-host.sh"',
+            '"experiments/e002/t02/PREREGISTRATION_TEMPLATE.md"',
+        ):
+            with self.subTest(non_image_input=non_image_input):
+                self.assertNotIn(non_image_input, workflow)
+
     def test_plan_keeps_unknown_external_facts_unclaimed(self):
         for expected in (
             "not yet independently provisioned or verified",
