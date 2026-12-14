@@ -35,7 +35,7 @@ class ModelLockV2PrereqTests(unittest.TestCase):
         self.registry_path = self.root / "project-control/PREREGISTRATIONS.json"
         self.events_path = self.root / "project-control/DECISION_EVENTS.jsonl"
         self.candidates_path.parent.mkdir(parents=True)
-        self.sidecar_path.parent.mkdir(parents=True)
+        self.sidecar_path.parent.mkdir(parents=True, exist_ok=True)
         self.registry_path.parent.mkdir(parents=True)
 
         policy = {
