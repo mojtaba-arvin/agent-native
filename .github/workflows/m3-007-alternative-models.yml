@@ -44,7 +44,8 @@ jobs:
           python3 -m json.tool experiments/e007/model_candidates_v2.json >/dev/null
           python3 -m unittest discover -s experiments/e007 -p 'test_m3_alt_model_cohort.py' -v
           python3 -m unittest discover -s experiments/e007 -p 'test_m3_007_workflow.py' -v
-          python3 - <<'PY'
+          python3 -m unittest discover -s experiments/e007 -p 'test_model_lock_v2.py' -v
+          python3 <<'PY'
           import json
           from pathlib import Path
           candidates=json.loads(Path("experiments/e007/model_candidates_v2.json").read_text())
@@ -102,7 +103,19 @@ jobs:
               raise SystemExit("candidate_manifest_not_locked")
           if lock.get("status") != "locked_not_qualified":
               raise SystemExit("model_lock_not_sealed")
+          if c.get("no_apply") is not True or lock.get("no_apply") is not True:
+              raise SystemExit("m3_007_manifest_must_be_no_apply")
           PY
+
+      - name: Require exact M3-007 preregistration before trial
+        if: inputs.phase == 'trial'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 experiments/e007/verify_model_lock_v2.py \\
+            --root "$GITHUB_WORKSPACE" \\
+            --candidate-record-id "M3-007-ALTERNATE-CPU-CANDIDATES-20261214-V1" \\
+            --lock-record-id "M3-007-ALTERNATE-CPU-LOCK-20261214-V1"
 
       - name: Require a prior separate verification run for trial
         if: inputs.phase == 'trial'
