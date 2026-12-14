@@ -112,9 +112,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 experiments/e007/verify_model_lock_v2.py \\
-            --root "$GITHUB_WORKSPACE" \\
-            --candidate-record-id "M3-007-ALTERNATE-CPU-CANDIDATES-20261214-V1" \\
+          python3 experiments/e007/verify_model_lock_v2.py \
+            --root "$GITHUB_WORKSPACE" \
+            --candidate-record-id "M3-007-ALTERNATE-CPU-CANDIDATES-20261214-V1" \
             --lock-record-id "M3-007-ALTERNATE-CPU-LOCK-20261214-V1"
 
       - name: Require a prior separate verification run for trial
