@@ -273,5 +273,18 @@ class NightlyWorkflowContractTests(unittest.TestCase):
                 )
 
 
+    def test_nightly_process_health_creates_missing_pause_variable(self):
+        workflow = Path(".github/workflows/nightly-acceptance.yml").read_text(encoding="utf-8")
+        for required in (
+            "  actions: write",
+            'variable_path="/repos/$GITHUB_REPOSITORY/actions/variables/NEW_WORK_PAUSED"',
+            'variable_collection="/repos/$GITHUB_REPOSITORY/actions/variables"',
+            'set_pause_variable() {',
+            'gh api --method POST "$variable_collection"',
+            'gh api --method PATCH "$variable_path"',
+            'if set_pause_variable; then',
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, workflow)
 if __name__ == "__main__":
     unittest.main()
