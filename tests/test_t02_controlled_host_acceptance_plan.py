@@ -107,7 +107,6 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
         launcher = (ROOT / "experiments/e002/t02/run-t02-local-preflight.sh").read_text(encoding="utf-8")
         for expected in (
             'SOURCE_SHA="c29572fc6e9588feed6fb6085d39a548a88e5938"',
-            'PROBE_COMMIT="c29572fc6e9588feed6fb6085d39a548a88e5938"',
             'LOCK_SHA256="8209df2a5a5e997e53f50253d87d23fc35d6a31b798570718b847c11dde6c3aa"',
             'SBOM_SHA256="646ca41fcca791dc3bc789c81634d95ba40bb5cdc735c3fe287fe133ec6e994d"',
             "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:f7ebf3a20221f53cc931a38dd243b7a8d4be52482d740b8e6bc12fdb451b0a45",
@@ -115,6 +114,8 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             with self.subTest(expected=expected):
                 self.assertIn(expected, launcher)
                 self.assertIn(expected, self.text)
+        self.assertIn('PROBE_COMMIT="c29572fc6e9588feed6fb6085d39a548a88e5938"', launcher)
+        self.assertIn("Host probe commit: `c29572fc6e9588feed6fb6085d39a548a88e5938`", self.text)
         launcher_commit = "1b9fc9a6169712f5ddedce61a0ab4f44e5717959"
         self.assertIn(f"pinned to reviewed commit `{launcher_commit}`", self.text)
         self.assertIn(
