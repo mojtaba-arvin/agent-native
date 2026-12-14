@@ -273,18 +273,16 @@ class NightlyWorkflowContractTests(unittest.TestCase):
                 )
 
 
-    def test_nightly_process_health_creates_missing_pause_variable(self):
+    def test_nightly_process_health_uses_gateway_managed_pause_state(self):
         workflow = Path(".github/workflows/nightly-acceptance.yml").read_text(encoding="utf-8")
-        for required in (
-            "  actions: write",
-            'variable_path="/repos/$GITHUB_REPOSITORY/actions/variables/NEW_WORK_PAUSED"',
-            'variable_collection="/repos/$GITHUB_REPOSITORY/actions/variables"',
-            'set_pause_variable() {',
-            'gh api --method POST "$variable_collection"',
-            'gh api --method PATCH "$variable_path"',
-            'if set_pause_variable; then',
-        ):
-            with self.subTest(required=required):
-                self.assertIn(required, workflow)
+        self.assertIn("  contents: read", workflow)
+        self.assertIn("  issues: write", workflow)
+        self.assertNotIn("  actions: write", workflow)
+        self.assertIn("CURRENT_PAUSE_STATE: ${{ vars.NEW_WORK_PAUSED }}", workflow)
+        self.assertIn('if [[ "$CURRENT_PAUSE_STATE" == "true" ]]; then', workflow)
+        self.assertIn("owner/Gateway must clear it", workflow)
+        self.assertNotIn("gh api --method PATCH", workflow)
+        self.assertNotIn('gh api --method POST "$variable_collection"', workflow)
+
 if __name__ == "__main__":
     unittest.main()
