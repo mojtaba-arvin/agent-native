@@ -1062,6 +1062,8 @@ class LocalAgentRunnerTests(unittest.TestCase):
             [item["diagnostics"][0]["code"] for item in preserved],
             ["ARGUMENTS_REQUIRED", "ARGUMENTS_REQUIRED"],
         )
+        self.assertNotIn("repeat_count", preserved[0])
+        self.assertNotIn("repeat_count", preserved[1])
 
     def test_progressive_schema_discovery_survives_compaction(self):
         schema = {
