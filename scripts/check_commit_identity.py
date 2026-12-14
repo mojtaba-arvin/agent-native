@@ -176,7 +176,8 @@ def get_json(url, token):
 def self_test():
     def item(name, email, login, account_type, message="feat: test",
              committer_login=None, committer_type=None,
-             committer_name=None, committer_email=None, sha=None, parents=None):
+             committer_name=None, committer_email=None, sha=None, parents=None,
+             author_id=None):
         return {
             "sha": sha or "a" * 40,
             "parents": parents or [],
@@ -188,7 +189,11 @@ def self_test():
                 },
                 "message": message,
             },
-            "author": {"login": login, "type": account_type},
+            "author": {
+                "login": login,
+                "type": account_type,
+                **({"id": author_id} if author_id is not None else {}),
+            },
             "committer": {
                 "login": committer_login if committer_login is not None else login,
                 "type": committer_type if committer_type is not None else account_type,
@@ -307,6 +312,7 @@ def self_test():
         committer_name="GitHub", committer_email="noreply@github.com",
         sha=gateway_head,
         parents=[{"sha": gateway_parent}, {"sha": gateway_base}],
+        author_id=GATEWAY_ACCOUNT_ID,
     )
     gateway_pr = {
         "body": MARKER,
@@ -323,6 +329,10 @@ def self_test():
         {"body": "", "labels": [{"name": AUTO_LABEL}], "base": gateway_pr["base"], "head": gateway_pr["head"]},
         [gateway_human, gateway_merge],
     )
+    missing_gateway_id = dict(gateway_merge)
+    missing_gateway_id["author"] = dict(gateway_merge["author"])
+    missing_gateway_id["author"].pop("id")
+    assert validate(gateway_pr, [gateway_human, missing_gateway_id])
     wrong_parent = dict(gateway_merge)
     wrong_parent["parents"] = [{"sha": gateway_parent}, {"sha": "b" * 40}]
     assert validate(gateway_pr, [gateway_human, wrong_parent])
