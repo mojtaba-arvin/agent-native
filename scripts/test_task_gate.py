@@ -410,6 +410,18 @@ class TaskGateTests(unittest.TestCase):
     def test_process_kind_cannot_touch_product(self):
         self.assert_fails(make_context([".github/workflows/x.yml", "src/a.py"], kind="process"), "may not change")
 
+    def test_bootstrap_pending_actions_schema_is_ci_control_artifact(self):
+        self.assertEqual(gate.classify("schemas/pending-actions-v2.schema.json"), "ci")
+        self.assertEqual(gate.classify("schemas/unrelated.json"), "product")
+
+    def test_process_pr_may_update_bootstrap_pending_actions_schema(self):
+        self.assert_passes(
+            make_process_context([
+                "schemas/pending-actions-v2.schema.json",
+                ".github/workflows/pending-actions.yml",
+            ])
+        )
+
     def test_blocked_closed_deps_budget(self):
         self.assert_fails(make_context(["src/a.py"], state="closed"), "not open")
         self.assert_fails(make_context(["src/a.py"], labels=["v1", "kind:code", "blocked"]), "blocked")
