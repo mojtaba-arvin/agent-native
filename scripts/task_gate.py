@@ -234,14 +234,27 @@ def evaluate_process_issue(ctx: dict[str, Any], issue_number: int) -> list[str]:
     if issue.get("has_goal") is not True or issue.get("has_acceptance") is not True:
         violations.append(f"Process issue #{issue_number} must contain Goal and Acceptance sections.")
     classes = {path: classify(path) for path in files}
+    # The repository owner may authorize only the exact immutable preregistration
+    # pins for a process issue, with the PR-head-bound authorization marker.
+    # This exception does not cover any other state file or additional path.
+    owner_authorized_governance_pin = (
+        ctx.get("owner_authorized_governance") is True
+        and set(files) == GOVERNANCE_PIN_PATHS
+    )
     for path, file_class in classes.items():
-        if file_class == "state":
+        if file_class == "state" and not (
+            owner_authorized_governance_pin and path in GOVERNANCE_PIN_PATHS
+        ):
             violations.append(f"{path} is frozen legacy state; do not edit status or progress files.")
     allowed, required = KIND_RULES["process"]
-    bad = sorted(path for path, file_class in classes.items() if file_class not in allowed and file_class != "state")
+    bad = sorted(
+        path for path, file_class in classes.items()
+        if file_class not in allowed
+        and file_class != "state"
+    )
     if bad:
         violations.append("Process PR may not change: " + ", ".join(bad))
-    if not (set(classes.values()) & required):
+    if not (set(classes.values()) & required) and not owner_authorized_governance_pin:
         violations.append("Process PR must include at least one CI or test file.")
     return violations
 
