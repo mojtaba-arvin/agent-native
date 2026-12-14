@@ -7,6 +7,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
+from urllib.parse import quote
 
 NAME = "Mojtaba Arvin"
 EMAIL = "m.arvin@live.com"
@@ -66,8 +67,13 @@ def approved_gateway_branch_update(item, allow_auto, pr, commits):
     parents = item.get("parents") or []
     base = pr.get("base") or {}
     head = pr.get("head") or {}
+    base_repo = base.get("repo") or {}
+    head_repo = head.get("repo") or {}
     if (
-        author_account.get("login") != GATEWAY_LOGIN
+        not base_repo.get("full_name")
+        or base_repo.get("id") != head_repo.get("id")
+        or base_repo.get("full_name", "").casefold() != head_repo.get("full_name", "").casefold()
+        or author_account.get("login") != GATEWAY_LOGIN
         or author_account.get("id") != GATEWAY_ACCOUNT_ID
         or author_account.get("type") != "Bot"
         or author.get("name") != GATEWAY_LOGIN
@@ -86,8 +92,9 @@ def approved_gateway_branch_update(item, allow_auto, pr, commits):
         != f"Merge branch '{base['ref']}' into '{head['ref']}'"
     ):
         return False
-    prior_shas = {entry.get("sha") for entry in commits[:-1]}
-    return parents[0].get("sha") in prior_shas and bool(prior_shas)
+    if len(commits) < 2 or commits[-1].get("sha") != item.get("sha"):
+        return False
+    return parents[0].get("sha") == commits[-2].get("sha")
 
 
 def validate(pr, commits):
@@ -317,8 +324,16 @@ def self_test():
     gateway_pr = {
         "body": MARKER,
         "labels": [{"name": AUTO_LABEL}],
-        "base": {"sha": gateway_base, "ref": "research/reboot-core"},
-        "head": {"sha": gateway_head, "ref": "chore/issue-851-template-update-537eb3b35929"},
+        "base": {
+            "sha": gateway_base,
+            "ref": "research/reboot-core",
+            "repo": {"id": 1, "full_name": "mojtaba-arvin/agent-native"},
+        },
+        "head": {
+            "sha": gateway_head,
+            "ref": "chore/issue-851-template-update-537eb3b35929",
+            "repo": {"id": 1, "full_name": "mojtaba-arvin/agent-native"},
+        },
     }
     assert not validate(gateway_pr, [gateway_human, gateway_merge])
     assert validate(
@@ -339,6 +354,18 @@ def self_test():
     wrong_committer = dict(gateway_merge)
     wrong_committer["committer"] = {"login": GATEWAY_LOGIN, "type": "Bot"}
     assert validate(gateway_pr, [gateway_human, wrong_committer])
+    wrong_refs = dict(gateway_merge)
+    wrong_refs["commit"] = dict(gateway_merge["commit"])
+    wrong_refs["commit"]["message"] = "Merge branch 'main' into 'chore/issue-851-template-update-537eb3b35929'"
+    assert validate(gateway_pr, [gateway_human, wrong_refs])
+    fork_pr = dict(gateway_pr)
+    fork_pr["head"] = dict(gateway_pr["head"])
+    fork_pr["head"]["repo"] = {"id": 2, "full_name": "someone/agent-native"}
+    assert validate(fork_pr, [gateway_human, gateway_merge])
+    intermediate = item(NAME, EMAIL, "mojtaba-arvin", "User", sha="e" * 40)
+    stale_first_parent = dict(gateway_merge)
+    stale_first_parent["parents"] = [{"sha": gateway_parent}, {"sha": gateway_base}]
+    assert validate(gateway_pr, [gateway_human, intermediate, stale_first_parent])
 
     print("PASS: commit identity policy self-tests")
 
@@ -359,6 +386,21 @@ def main():
 
     base = "https://api.github.com/repos/" + args.repository
     pr = get_json(base + "/pulls/" + str(args.pr_number), args.token)
+    base_info = pr.get("base") or {}
+    base_ref = base_info.get("ref")
+    base_repo = base_info.get("repo") or {}
+    if not isinstance(base_ref, str) or not base_ref or base_repo.get("full_name", "").casefold() != args.repository.casefold():
+        print("ERROR: PR base repository/ref does not match the requested repository")
+        return 2
+    live_base = get_json(
+        base + "/git/ref/heads/" + quote(base_ref, safe="/"),
+        args.token,
+    )
+    live_base_sha = ((live_base.get("object") or {}).get("sha"))
+    if not isinstance(live_base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", live_base_sha):
+        print("ERROR: GitHub did not return a valid live base branch SHA")
+        return 2
+    pr["base"]["sha"] = live_base_sha
     commits, page = [], 1
     while True:
         batch = get_json(
