@@ -1,7 +1,7 @@
 # M3-007 — Alternative CPU model cohort runbook
 
 **Cohort:** `m3-007-alternative-cpu-v1`  
-**Status:** preregistered candidate set; no model is qualified.
+**Status:** candidate manifest and lock frozen; separate governance pin #879 is pending; no model is qualified.
 
 This cohort is separate from the historical Granite 4.0 experiments. It must not modify
 `model_candidates.json`, `model-lock.json`, E-007 Qwen3 A–D manifests, or their raw
@@ -39,7 +39,10 @@ The model digests are deliberately absent until a bootstrap run observes them.
    workflow name.
 
    This downloads only the three public Ollama tags and uploads
-   `bootstrap-observation.json`. It performs no inference.
+   `bootstrap-observation.json`. It performs no inference. The current locked
+   candidate file may be re-frozen: the collector accepts both
+   `bootstrap_pending` and `manifest_locked_not_qualified`. This phase remains
+   a download/manifest-observation step only.
 2. **Seal:** download the `m3-007-bootstrap-<run-id>` artifact and inspect the complete
    observation. Generate the candidate manifest and lock only from that observation:
    ```bash
@@ -49,10 +52,12 @@ The model digests are deliberately absent until a bootstrap run observes them.
      --observation bootstrap-observation.json \
      --source-sha "$SOURCE_SHA" \
      --candidates-output /tmp/model_candidates_v2.json \
-     --lock-output /tmp/model-lock-v2.json
+     --lock-output /tmp/model-lock-v2.json \
+     --lock-sha256-output /tmp/model-lock-v2.sha256
    ```
    Replace the candidate manifest with the generated file and add
-   `experiments/e007/model-lock-v2.json` in the same commit. Never type or infer digest
+   `experiments/e007/model-lock-v2.json` plus
+   `experiments/e007/model-lock-v2.sha256` in the same commit. Never type or infer digest
    values by hand. The lock remains `locked_not_qualified`.
 3. **Offline verification:** dispatch on the exact commit containing the sealed
    manifest and lock. This is a fresh hosted runner and a fresh model download; the
@@ -61,10 +66,17 @@ The model digests are deliberately absent until a bootstrap run observes them.
    ```bash
    gh workflow run m3-007-alternative-models.yml --repo mojtaba-arvin/agent-native --ref research/reboot-core -f phase=verify
    ```
-4. **Trial:** dispatch on the same sealed commit and provide the successful verification
-   run ID. The workflow checks exact source SHA, lock SHA-256, and model set in the prior
-   offline report, downloads the models again, verifies the lock offline again, and only
-   then starts the no-network Ollama server and real E-009 agent.
+4. **Trial:** first merge the separate governance pin [Issue #879](https://github.com/mojtaba-arvin/agent-native/issues/879).
+   It must register candidate record
+   `M3-007-ALTERNATE-CPU-CANDIDATES-20261214-V1` and lock record
+   `M3-007-ALTERNATE-CPU-LOCK-20261214-V1` against their exact Git blob hashes.
+   Dispatch on the same sealed commit and provide the successful verification run ID.
+   Before any model download, the workflow runs
+   `verify_model_lock_v2.py` and refuses the trial unless both records are
+   `ready_for_manual_dispatch`, no-apply, pinned by one decision event, and match the
+   candidate/lock file hashes and `model-lock-v2.sha256` sidecar. It then downloads the
+   models again, verifies the lock offline again, and only then starts the no-network
+   Ollama server and real E-009 agent.
    ```bash
    gh workflow run m3-007-alternative-models.yml --repo mojtaba-arvin/agent-native --ref research/reboot-core -f phase=trial -f verification_run_id=<successful-verify-run-id>
    ```

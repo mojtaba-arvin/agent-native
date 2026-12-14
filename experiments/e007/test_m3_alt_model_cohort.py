@@ -66,10 +66,10 @@ class AlternativeModelCohortTests(unittest.TestCase):
             )
             candidates = root / "candidates.json"
             candidates.write_text(json.dumps({
-                "schema_version": 2, "cohort": "m3-007-test", "status": "bootstrap_pending",
+                "schema_version": 2, "no_apply": True, "cohort": "m3-007-test", "status": "bootstrap_pending",
                 "runtime": {"version": "0.40.15", "image": "ollama@sha256:test"},
                 "models": [{"tier": "weak", "tag": tag, "quantization_expected": "Q4_K_M"}],
-                "policy": {"paid_api_usd_ceiling": 0, "gpu_allowed": False},
+                "policy": {"paid_api_usd_ceiling": 0, "gpu_allowed": False, "apply_enabled": False},
             }), encoding="utf-8")
             observation_path = root / "observation.json"
             collect(Namespace(candidates=candidates, model_dir=model_dir, details_dir=details_dir,

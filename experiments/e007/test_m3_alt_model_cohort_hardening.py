@@ -35,10 +35,10 @@ class AlternativeModelLockHardeningTests(unittest.TestCase):
         }}), encoding="utf-8")
         self.candidates = self.root / "candidates.json"
         self.candidates.write_text(json.dumps({
-            "schema_version": 2, "cohort": "m3-007-test", "status": "bootstrap_pending",
+            "schema_version": 2, "no_apply": True, "cohort": "m3-007-test", "status": "bootstrap_pending",
             "runtime": {"version": "0.40.15", "image": "ollama@sha256:" + "a" * 64},
             "models": [self.model],
-            "policy": {"paid_api_usd_ceiling": 0, "gpu_allowed": False},
+            "policy": {"paid_api_usd_ceiling": 0, "gpu_allowed": False, "apply_enabled": False},
         }), encoding="utf-8")
 
     def tearDown(self):
@@ -69,7 +69,7 @@ class AlternativeModelLockHardeningTests(unittest.TestCase):
             "runtime": {"version": "0.40.15", "image": "ollama@sha256:" + "a" * 64},
             "runtime_observed": "ollama version 0.40.15", "runner": {"logical_cpu_count": 2},
             "models": [self.observed()],
-            "policy": {"paid_api_usd_ceiling": 0, "gpu_allowed": False},
+            "policy": {"paid_api_usd_ceiling": 0, "gpu_allowed": False, "apply_enabled": False},
         }), encoding="utf-8")
         sealed_candidates, lock = self.root / "sealed.json", self.root / "lock.json"
         seal(Namespace(candidates=self.candidates, observation=observation, source_sha="source-sha",
