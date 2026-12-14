@@ -92,8 +92,21 @@ jobs:
 
           if awk -v ratio="$ratio" 'BEGIN { exit !(ratio > 0.10) }'; then
             echo "Ratio exceeds 10%; attempting NEW_WORK_PAUSED=true."
-            if gh api --method PATCH "/repos/$GITHUB_REPOSITORY/actions/variables/NEW_WORK_PAUSED" \
-              --field name=NEW_WORK_PAUSED --field value=true >/dev/null; then
+            variable_path="/repos/$GITHUB_REPOSITORY/actions/variables/NEW_WORK_PAUSED"
+            variable_collection="/repos/$GITHUB_REPOSITORY/actions/variables"
+            set_pause_variable() {
+              local current
+              current="$(gh api "$variable_path" --jq '.value' 2>/dev/null || true)"
+              if [[ -n "$current" ]]; then
+                gh api --method PATCH "$variable_path" --field name=NEW_WORK_PAUSED --field value=true >/dev/null
+              elif gh api --method POST "$variable_collection" --field name=NEW_WORK_PAUSED --field value=true >/dev/null; then
+                return 0
+              else
+                # A concurrent creator may have won the POST; reconcile once by exact-name update.
+                gh api --method PATCH "$variable_path" --field name=NEW_WORK_PAUSED --field value=true >/dev/null
+              fi
+            }
+            if set_pause_variable; then
               echo "- NEW_WORK_PAUSED set to true." >> "$GITHUB_STEP_SUMMARY"
             else
               echo "- WARNING: could not set NEW_WORK_PAUSED=true; opening a process-alert issue." >> "$GITHUB_STEP_SUMMARY"
