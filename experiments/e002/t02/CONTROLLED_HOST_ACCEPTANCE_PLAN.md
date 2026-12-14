@@ -89,6 +89,7 @@ Required deliverable:
 **Published CI artifact — not capacity evidence:**
 
 - Source commit: `c29572fc6e9588feed6fb6085d39a548a88e5938`
+- Host probe commit: `c29572fc6e9588feed6fb6085d39a548a88e5938`
 - Release tag: `t02-image-c29572fc6e9588feed6fb6085d39a548a88e5938`
 - Platform: `linux/amd64`
 - Immutable image: `ghcr.io/mojtaba-arvin/agent-native-t02@sha256:f7ebf3a20221f53cc931a38dd243b7a8d4be52482d740b8e6bc12fdb451b0a45`
