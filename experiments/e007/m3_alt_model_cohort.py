@@ -70,8 +70,13 @@ def observed_model(model_dir: Path, model: dict[str, Any], details: dict[str, An
 
 def collect(args: argparse.Namespace) -> int:
     candidates = read_json(args.candidates)
-    if candidates.get("schema_version") != 2 or candidates.get("status") != "bootstrap_pending":
+    if candidates.get("schema_version") != 2 or candidates.get("status") not in {"bootstrap_pending", "manifest_locked_not_qualified"}:
         raise ValueError("alternative_candidate_manifest_invalid")
+    if candidates.get("no_apply") is not True:
+        raise ValueError("candidate_manifest_must_be_no_apply")
+    policy = candidates.get("policy", {})
+    if policy.get("apply_enabled") is not False or policy.get("paid_api_usd_ceiling") != 0 or policy.get("gpu_allowed") is not False:
+        raise ValueError("alternative_candidate_policy_invalid")
     if getattr(args, "runner_info", None):
         # The workflow measures the host runner before entering the constrained
         # evidence container; /proc/meminfo inside that container is not host capacity.
@@ -121,6 +126,11 @@ def verify(args: argparse.Namespace) -> int:
         raise ValueError("candidate_manifest_not_locked")
     if lock.get("schema_version") != 1 or lock.get("status") != "locked_not_qualified":
         raise ValueError("model_lock_status_invalid")
+    if candidates.get("no_apply") is not True or lock.get("no_apply") is not True:
+        raise ValueError("model_lock_must_be_no_apply")
+    policy = candidates.get("policy", {})
+    if policy.get("apply_enabled") is not False or policy.get("paid_api_usd_ceiling") != 0 or policy.get("gpu_allowed") is not False:
+        raise ValueError("alternative_candidate_policy_invalid")
     lock_sha = hashlib.sha256(args.lock.read_bytes()).hexdigest()
     candidate_sha = hashlib.sha256(args.candidates.read_bytes()).hexdigest()
     if lock.get("candidate_manifest_sha256") != candidate_sha:
@@ -202,6 +212,7 @@ def seal(args: argparse.Namespace) -> int:
     candidate_bytes = (json.dumps(updated, indent=2, sort_keys=True) + "\n").encode("utf-8")
     lock = {
         "schema_version": 1,
+        "no_apply": True,
         "candidate_manifest_sha256": hashlib.sha256(candidate_bytes).hexdigest(),
         "status": "locked_not_qualified",
         "cohort": candidates["cohort"],
@@ -214,6 +225,11 @@ def seal(args: argparse.Namespace) -> int:
     }
     write_json(args.candidates_output, updated)
     write_json(args.lock_output, lock)
+    sidecar_path = getattr(args, "lock_sha256_output", None)
+    if sidecar_path is not None:
+        lock_sha = hashlib.sha256(args.lock_output.read_bytes()).hexdigest()
+        sidecar_path.parent.mkdir(parents=True, exist_ok=True)
+        sidecar_path.write_text(f"{lock_sha}  model-lock-v2.json\\n", encoding="utf-8")
     return 0
 
 
@@ -240,6 +256,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--source-sha", required=True)
     p.add_argument("--candidates-output", type=Path, required=True)
     p.add_argument("--lock-output", type=Path, required=True)
+    p.add_argument("--lock-sha256-output", type=Path)
     return root
 
 
