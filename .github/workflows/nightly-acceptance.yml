@@ -1,10 +1,16 @@
 name: nightly-acceptance
-run-name: ${{ github.workflow }} · ${{ github.event.schedule || github.event_name }}
+run-name: ${{ inputs.gateway_request_id }}${{ inputs.gateway_request_id && ' ' || '' }}${{ github.workflow }} · ${{ github.event.schedule || github.event_name }}
 
 on:
   schedule:
-    - cron: "37 3 * * *"
+    - cron: "17 3 * * *"
   workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Reserved correlation input; populated by the authorized Gateway.
+        required: false
+        type: string
+        default: ""
 
 permissions:
   actions: write
