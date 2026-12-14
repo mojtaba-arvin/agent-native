@@ -919,7 +919,7 @@ def _deduplicate_tool_outcomes(tool_outcomes: list[dict]) -> list[dict]:
             if position is None and not successful:
                 # A failed request has no successful result to compact against.
                 # Preserve every occurrence so repeated model errors remain visible.
-                key = ("failed", index)
+                key = f"failed:{index}"
         elif successful:
             key = ("outcome", digest(outcome))
             position = successful_positions.get(key)
