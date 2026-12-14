@@ -266,7 +266,7 @@ class NightlyWorkflowContractTests(unittest.TestCase):
         for path in (".github/workflows/ci.yml", ".github/workflows/nightly-acceptance.yml"):
             with self.subTest(path=path):
                 workflow = Path(path).read_text(encoding="utf-8")
-                self.assertIn("run-name: \${{ inputs.gateway_request_id }}", workflow)
+                self.assertIn("run-name: $" + "{{ inputs.gateway_request_id }}", workflow)
                 self.assertRegex(
                     workflow,
                     r"(?ms)^  workflow_dispatch:\n    inputs:\n      gateway_request_id:\n",
