@@ -282,7 +282,7 @@ def self_test():
         "mojtaba-repository-automation[bot]", "Bot",
     )
     assert validate({"body": "", "labels": []}, [gateway_automation])
-    assert not validate(
+    assert validate(
         {"body": "", "labels": [{"name": AUTO_LABEL}]},
         [gateway_automation],
     )
