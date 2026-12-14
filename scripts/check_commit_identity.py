@@ -12,7 +12,7 @@ NAME = "Mojtaba Arvin"
 EMAIL = "m.arvin@live.com"
 MARKER = "<!-- maintainer-directed-ai-work -->"
 AUTO_LABEL = "allow-automation-commits"
-AUTO_LOGINS = {"github-actions[bot]", "dependabot[bot]"}
+AUTO_LOGINS = {"github-actions[bot]", "dependabot[bot]", "mojtaba-repository-automation[bot]"}
 BOT_MARKERS = (
     "[bot]", "ai agent", "ai-agent", "agent bot", "copilot", "claude",
     "cursor", "windsurf", "codex", "chatgpt", "gemini", "openai", "gpt",
@@ -232,6 +232,29 @@ def self_test():
         committer_email="bot@users.noreply.github.com",
     )
     assert validate({"body": "", "labels": []}, [bot_committer])
+
+    gateway_automation = item(
+        "mojtaba-repository-automation[bot]",
+        "365439602+mojtaba-repository-automation[bot]@users.noreply.github.com",
+        "mojtaba-repository-automation[bot]", "Bot",
+    )
+    assert validate({"body": "", "labels": []}, [gateway_automation])
+    assert not validate(
+        {"body": "", "labels": [{"name": AUTO_LABEL}]},
+        [gateway_automation],
+    )
+    mismatched_gateway = item(
+        "mojtaba-repository-automation[bot]",
+        "365439602+mojtaba-repository-automation[bot]@users.noreply.github.com",
+        "mojtaba-repository-automation[bot]", "Bot",
+        committer_login="other-automation[bot]", committer_type="Bot",
+        committer_name="other-automation[bot]",
+        committer_email="other-automation@users.noreply.github.com",
+    )
+    assert validate(
+        {"body": "", "labels": [{"name": AUTO_LABEL}]},
+        [mismatched_gateway],
+    )
     print("PASS: commit identity policy self-tests")
 
 
