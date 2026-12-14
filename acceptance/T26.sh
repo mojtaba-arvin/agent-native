@@ -20,7 +20,7 @@ deduplicate = next(
 if deduplicate is None:
     raise SystemExit("T26 acceptance: _deduplicate_tool_outcomes is missing")
 deduplicate_source = ast.get_source_segment(agent_source, deduplicate) or ""
-for marker in ("successful_positions", "successful", "failed:"):
+for marker in ("successful_positions", "successful", 'key = ("failed", index)'):
     if marker not in deduplicate_source:
         raise SystemExit(f"T26 acceptance: failed-outcome preservation marker is missing: {marker}")
 
