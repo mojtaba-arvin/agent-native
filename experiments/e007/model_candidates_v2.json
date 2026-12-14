@@ -121,6 +121,7 @@
       "tier": "strong"
     }
   ],
+  "no_apply": true,
   "policy": {
     "apply_enabled": false,
     "gemma4_e2b": "reserve_only",
