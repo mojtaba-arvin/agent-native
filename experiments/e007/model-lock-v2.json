@@ -1,5 +1,5 @@
 {
-  "candidate_manifest_sha256": "be73505af01337de310ebbbcfa8a1390f1c561f3b1ad1b1fc770cd49ef681a92",
+  "candidate_manifest_sha256": "f92172855ae546c6204b7f975caa983e7bd8b1cd9aeaa100a2548767cfa8f824",
   "cohort": "m3-007-alternative-cpu-v1",
   "models": [
     {
