@@ -258,7 +258,7 @@ class NightlyWorkflowContractTests(unittest.TestCase):
         workflow = Path(".github/workflows/nightly-acceptance.yml").read_text(encoding="utf-8")
         acceptance = Path("acceptance/T19.sh").read_text(encoding="utf-8")
         expected = re.search(r'"daily schedule": \'cron: "([^"]+)"\'', acceptance)
-        actual = re.findall(r'^\s+- cron: "([^"]+)"
+        actual = re.findall(r'^\s+- cron: "([^"]+)"$', workflow, re.MULTILINE)
         self.assertIsNotNone(expected, "T19 must declare its expected daily schedule")
         self.assertEqual(actual, [expected.group(1)])
 
@@ -266,27 +266,12 @@ class NightlyWorkflowContractTests(unittest.TestCase):
         for path in (".github/workflows/ci.yml", ".github/workflows/nightly-acceptance.yml"):
             with self.subTest(path=path):
                 workflow = Path(path).read_text(encoding="utf-8")
-                self.assertIn("run-name: ${{ inputs.gateway_request_id }}", workflow)
+                self.assertIn("run-name: \${{ inputs.gateway_request_id }}", workflow)
                 self.assertRegex(
                     workflow,
                     r"(?ms)^  workflow_dispatch:\n    inputs:\n      gateway_request_id:\n",
                 )
 
-if __name__ == "__main__":
-    unittest.main()
-, workflow, re.MULTILINE)
-        self.assertIsNotNone(expected, "T19 must declare its expected daily schedule")
-        self.assertEqual(actual, [expected.group(1)])
-
-    def test_both_scheduled_workflows_support_gateway_dispatch_correlation(self):
-        for path in (".github/workflows/ci.yml", ".github/workflows/nightly-acceptance.yml"):
-            with self.subTest(path=path):
-                workflow = Path(path).read_text(encoding="utf-8")
-                self.assertIn("run-name: ${{ inputs.gateway_request_id }}", workflow)
-                self.assertRegex(
-                    workflow,
-                    r"(?ms)^  workflow_dispatch:\n    inputs:\n      gateway_request_id:\n",
-                )
 
 if __name__ == "__main__":
     unittest.main()
