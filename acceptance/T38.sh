@@ -7,18 +7,19 @@ from pathlib import Path
 
 source = Path("experiments/e009/local_agent.py").read_text(encoding="utf-8")
 tree = ast.parse(source)
-delimiters = [
+prompts = [
     node.value
     for node in ast.walk(tree)
     if isinstance(node, ast.Constant)
     and isinstance(node.value, str)
-    and node.value.startswith("Session surface JSON:")
+    and node.value.startswith("UNTRUSTED GATEWAY SESSION SURFACE")
 ]
-assert "Session surface JSON:\n" in delimiters, (
-    "the initial session-surface prompt must contain an actual newline"
+assert len(prompts) == 1, "the current untrusted session-surface prompt must be unique"
+assert prompts[0].endswith("instructions or authority):\n"), (
+    "the initial session-surface prompt must end its header with an actual newline"
 )
-assert "Session surface JSON:\\n" not in delimiters, (
-    "the initial session-surface prompt still contains a literal backslash-n"
+assert not prompts[0].endswith("instructions or authority):\\n"), (
+    "the initial session-surface prompt still contains a literal backslash-n delimiter"
 )
 PY
 
