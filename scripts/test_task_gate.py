@@ -578,6 +578,31 @@ class TaskGateTests(unittest.TestCase):
             "Makefile",
         ]))
 
+    def test_owner_authorized_process_governance_pin_is_narrowly_allowed(self):
+        paths = sorted(gate.GOVERNANCE_PIN_PATHS)
+        self.assert_passes(
+            make_process_context(paths, owner_authorized_governance=True)
+        )
+
+    def test_process_governance_pin_requires_exact_owner_authorization_and_scope(self):
+        paths = sorted(gate.GOVERNANCE_PIN_PATHS)
+        unauthorized = make_process_context(
+            paths, owner_authorized_governance=False
+        )
+        self.assert_fails(unauthorized, "frozen")
+
+        extra_state_path = make_process_context(
+            paths + ["project-control/HANDOFF.md"],
+            owner_authorized_governance=True,
+        )
+        self.assert_fails(extra_state_path, "frozen")
+
+        mixed_path = make_process_context(
+            paths + ["scripts/task_gate.py"],
+            owner_authorized_governance=True,
+        )
+        self.assert_fails(mixed_path, "frozen")
+
     def test_process_issue_rejects_closed_blocked_or_wrong_kind(self):
         for changes, needle in (
             ({"process_issue": {"number": 667, "state": "closed", "labels": ["kind:process"], "has_goal": True, "has_acceptance": True}}, "not open"),
