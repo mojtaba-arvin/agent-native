@@ -33,6 +33,9 @@ def evidence() -> dict:
         for repetition in range(10):
             runs.append({
                 "run_id": f"{index}-{repetition}",
+                "source_sha": f"{index + 1:040x}",
+                "image_digest": "sha256:" + (str(index + 1) * 64),
+                "toolchain_version": "pinned-toolchain",
                 "pair_id": f"pair-{repetition}",
                 "seed": 1000 + repetition,
                 "completed_rps": 110 - index * 5,
@@ -75,6 +78,31 @@ class T02AnalyzerTests(unittest.TestCase):
         valid, errors, _ = validate_input(evidence())
         self.assertTrue(valid)
         self.assertEqual(errors, [])
+
+    def test_each_run_must_match_candidate_source_image_and_toolchain_pins(self):
+        for field, value in (
+            ("source_sha", "f" * 40),
+            ("image_digest", "sha256:" + ("f" * 64)),
+            ("toolchain_version", "different-toolchain"),
+        ):
+            with self.subTest(field=field):
+                data = evidence()
+                data["candidates"][CANDIDATES[0]]["runs"][0][field] = value
+                report = analyze(data)
+                self.assertFalse(report["evidence_complete"])
+                self.assertEqual(report["selection"], "no_selection")
+                self.assertIsNone(report["scores"])
+                self.assertIn(field, report["evidence_errors"][0])
+
+    def test_report_preserves_per_run_source_image_and_toolchain_provenance(self):
+        report = analyze(evidence())
+        self.assertTrue(report["evidence_complete"])
+        for candidate in CANDIDATES:
+            record = evidence()["candidates"][candidate]
+            run = report["run_level_metrics"][candidate][0]
+            self.assertEqual(run["source_sha"], record["source_sha"])
+            self.assertEqual(run["image_digest"], record["image_digest"])
+            self.assertEqual(run["toolchain_version"], record["toolchain_version"])
 
     def test_boolean_cannot_masquerade_as_throughput(self):
         data = evidence()
