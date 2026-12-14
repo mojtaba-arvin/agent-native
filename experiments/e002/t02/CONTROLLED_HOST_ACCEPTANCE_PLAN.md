@@ -88,17 +88,17 @@ Required deliverable:
 
 **Published CI artifact — not capacity evidence:**
 
-- Source commit: `4b862276c9103a46bfcfcdaeb47c5d60c5748d52`
-- Release tag: `t02-image-4b862276c9103a46bfcfcdaeb47c5d60c5748d52`
+- Source commit: `c29572fc6e9588feed6fb6085d39a548a88e5938`
+- Release tag: `t02-image-c29572fc6e9588feed6fb6085d39a548a88e5938`
 - Platform: `linux/amd64`
-- Immutable image: `ghcr.io/mojtaba-arvin/agent-native-t02@sha256:c8d64f4e5af54aa4be36df0007b17430d1f3b38d0cb3a69a5566a861993b8a7b`
-- Release lock asset SHA-256: `f888904a4d3794c8670d7c3ba47a2563109995a67b930f4103e883ee9d8c8c5f`
-- SBOM asset SHA-256: `6dd92655ea344a1ff5b783d28a68c09cbe934e1a1dfe7536e70e7e651aa4a19a`
-- Exact-image acceptance and publish run: [#48328845129](https://github.com/mojtaba-arvin/agent-native/actions/runs/48328845129)
-- Provenance attestation: [repository attestation #78711824](https://github.com/mojtaba-arvin/agent-native/attestations/78711824)
+- Immutable image: `ghcr.io/mojtaba-arvin/agent-native-t02@sha256:f7ebf3a20221f53cc931a38dd243b7a8d4be52482d740b8e6bc12fdb451b0a45`
+- Release lock asset SHA-256: `8209df2a5a5e997e53f50253d87d23fc35d6a31b798570718b847c11dde6c3aa`
+- SBOM asset SHA-256: `646ca41fcca791dc3bc789c81634d95ba40bb5cdc735c3fe287fe133ec6e994d`
+- Exact-image acceptance and publish run: [#49283208337](https://github.com/mojtaba-arvin/agent-native/actions/runs/49283208337)
+- Provenance attestation: [repository attestation #80968597](https://github.com/mojtaba-arvin/agent-native/attestations/80968597)
 - GitHub Releases API read-back confirms both lock and SBOM assets and their SHA-256 digests.
 
-The exact image ran through the CI acceptance path for both accepted candidates; the Go generator's 2x-rate CI calibration and mocked-Docker launcher tests passed. These GitHub-hosted CI results are **not capacity evidence**. No external-host launch command should be generated until the host, separate databases, external calibration, and immutable preregistration gates are satisfied.
+The exact image ran through the CI acceptance path for both accepted candidates in run #49283208337: 5,000/5,000 requests per candidate at the registered 100 RPS / concurrency 32 with 250 warm-ups, no drops/rejections/timeouts, and no recorded functional failures. The manifests classify these as `ci-functional-smoke`, with `controlled_host=false` and `capacity_evidence_authorized=false`. These GitHub-hosted CI results are **not capacity evidence**. The direct host preflight remains a separate owner-controlled step.
 
 ## 7. Preregistration and evidence
 
@@ -119,7 +119,7 @@ CI image publication does not change the controlled-host gate: the final T02 coh
 | #483 Rust/Go workload and paired equivalence | Accepted |
 | #514 lifecycle readiness | Complete |
 | Draft preregistration template | Merged; draft only |
-| Dedicated controlled Linux host | Preliminary inventory available; full controlled-host probe, disk/available-memory gates, and runner execution still pending |
+| Dedicated controlled Linux host | Preliminary inventory only; full direct local preflight, PostgreSQL equivalence probe, and external generator calibration remain pending (no GitHub Actions runner is required) |
 | Equivalent separately measured PostgreSQL instances | Not provisioned / not verified |
 | T02 Go open-loop generator and calibration | Generator tests and 2x-rate CI calibration passed; external controlled-host calibration not run |
 | Dedicated T02 image, final-image CI execution and launcher | Digest-pinned release and exact-image CI accepted; mocked-Docker launcher tests passed; external-host launch not run |
@@ -137,7 +137,7 @@ Do not dispatch the ten-run cohort until #483 and #514 remain accepted on the ex
 
 The controlled host is used directly from an interactive shell. No GitHub Actions runner (hosted or self-hosted) is installed, registered, or required. The former self-hosted-runner workflow has been removed; GitHub Actions is used only to build and publish the immutable prebuilt image.
 
-The local preflight launcher is pinned to reviewed commit `9cb929bfa2a90c80652efd96c77068fc6ab1b26c`. It validates the host before image execution, verifies the published release lock and SBOM, creates a private temporary Docker config, downloads the pinned host probe, runs it with the exact image digest, and then generates the frozen preregistration from the host evidence. It does **not** dispatch the measured cohort.
+The local preflight launcher is pinned to reviewed commit `1b9fc9a6169712f5ddedce61a0ab4f44e5717959`. It validates the host before image execution, verifies the published release lock and SBOM, creates a private temporary Docker config, downloads the pinned host probe, runs it with the exact image digest, and then generates the frozen preregistration from the host evidence. It does **not** dispatch the measured cohort.
 
 Copy/paste command for the owner-controlled Linux amd64 host:
 
@@ -147,8 +147,8 @@ Copy/paste command for the owner-controlled Linux amd64 host:
   umask 077
   launcher="$(mktemp)"
   trap 'rm -f "$launcher"' EXIT
-  curl -fsSL 'https://raw.githubusercontent.com/mojtaba-arvin/agent-native/9cb929bfa2a90c80652efd96c77068fc6ab1b26c/experiments/e002/t02/run-t02-local-preflight.sh' -o "$launcher"
-  IMAGE_REF='ghcr.io/mojtaba-arvin/agent-native-t02@sha256:c8d64f4e5af54aa4be36df0007b17430d1f3b38d0cb3a69a5566a861993b8a7b'
+  curl -fsSL 'https://raw.githubusercontent.com/mojtaba-arvin/agent-native/1b9fc9a6169712f5ddedce61a0ab4f44e5717959/experiments/e002/t02/run-t02-local-preflight.sh' -o "$launcher"
+  IMAGE_REF='ghcr.io/mojtaba-arvin/agent-native-t02@sha256:f7ebf3a20221f53cc931a38dd243b7a8d4be52482d740b8e6bc12fdb451b0a45'
   bash "$launcher" "$IMAGE_REF"
 )
 ```
