@@ -217,6 +217,30 @@
         "C"
       ],
       "notes": "New preregistered no-apply cohort. It preserves the same Qwen3 model, task/case identities, 2x2 treatments, model settings and per-run budgets as v1. The sole protocol change is e009-next-actions-advisory-v1, which resolves the prompt-authority conflict without auto-executing tools or changing Gateway authorization. Execution order A-D-B-C is fixed by seed 20261212. Ready for manual Gateway dispatch only; no v2 run exists yet."
+    },
+    {
+      "record_id": "M3-007-ALTERNATE-CPU-CANDIDATES-20261214-V1",
+      "kind": "cohort_manifest",
+      "path": "experiments/e007/model_candidates_v2.json",
+      "git_blob_sha1": "cf1adc8e41ad151faf960bde81b17adadbe845dc",
+      "status": "ready_for_manual_dispatch",
+      "run_ids": [],
+      "decision_event_id": "DECISION-PREREG-M3-007-ALTERNATE-CPU-2026-12-14-V1",
+      "no_apply": true,
+      "cohort": "m3-007-alternative-cpu-v1",
+      "notes": "Independent M3-007 alternate CPU candidate cohort, registered from merged research issue #877. No model ranking or qualification is claimed. Manual dispatch only; no trial run exists."
+    },
+    {
+      "record_id": "M3-007-ALTERNATE-CPU-LOCK-20261214-V1",
+      "kind": "cohort_manifest",
+      "path": "experiments/e007/model-lock-v2.json",
+      "git_blob_sha1": "aa2ff64ac9b77c77f35d75f0e14f91955f3bc97c",
+      "status": "ready_for_manual_dispatch",
+      "run_ids": [],
+      "decision_event_id": "DECISION-PREREG-M3-007-ALTERNATE-CPU-2026-12-14-V1",
+      "no_apply": true,
+      "cohort": "m3-007-alternative-cpu-v1",
+      "notes": "Immutable model-lock file for the independent M3-007 alternate CPU candidate cohort. Candidate manifest SHA-256 is pinned in the lock file. Manual dispatch only; no trial run exists."
     }
   ]
 }
