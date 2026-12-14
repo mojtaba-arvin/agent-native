@@ -85,3 +85,13 @@ incomplete, the analyzer reports no_selection. A candidate with missing evidence
 is never treated as a demonstrated hard-gate failure.
 
 No analysis has been run against cohort data. No cohort has been dispatched.
+
+## Per-run candidate provenance
+
+Every one of the ten measured run records must repeat the exact candidate-level
+`source_sha`, immutable OCI `image_digest`, and `toolchain_version`. The
+analysis-only evaluator rejects any missing or mismatched value before hard-gate
+evaluation or scoring. Its output retains these three values alongside each
+run's metrics, so an auditor can trace every measurement to the candidate build
+that produced it. Candidate-level pins alone are not sufficient evidence for a
+cohort run.
