@@ -5,9 +5,18 @@ on:
     branches: [research/reboot-core]
     paths:
       - "experiments/e002/t02/Dockerfile"
-      - "experiments/e002/t02/**"
+      - "experiments/e002/t02/Dockerfile.dockerignore"
+      - "experiments/e002/t02/runner.py"
+      - "experiments/e002/t02/gate5_go.py"
+      - "experiments/e002/t02/calibrate-loadgen.py"
+      - "experiments/e002/t02/host-probe.py"
+      - "experiments/e002/t02/prepare-preregistration.py"
+      - "experiments/e002/t02/openloop/**"
+      - "experiments/e002/t02/t02-entrypoint.sh"
       - "experiments/e002/go/**"
       - "experiments/e002/rust/**"
+      - "experiments/e002/t16/tokens.py"
+      - "experiments/e002/v01_conformance.py"
       - "experiments/e002/v01_workload.py"
       - "experiments/e002/v01-rust-go-control-plane.json"
       - ".github/workflows/t02-image.yml"
@@ -15,12 +24,20 @@ on:
     branches: [research/reboot-core]
     paths:
       - "experiments/e002/t02/Dockerfile"
-      - "experiments/e002/t02/**"
+      - "experiments/e002/t02/Dockerfile.dockerignore"
+      - "experiments/e002/t02/runner.py"
+      - "experiments/e002/t02/gate5_go.py"
+      - "experiments/e002/t02/calibrate-loadgen.py"
+      - "experiments/e002/t02/host-probe.py"
+      - "experiments/e002/t02/prepare-preregistration.py"
+      - "experiments/e002/t02/openloop/**"
+      - "experiments/e002/t02/t02-entrypoint.sh"
       - "experiments/e002/go/**"
       - "experiments/e002/rust/**"
+      - "experiments/e002/t16/tokens.py"
+      - "experiments/e002/v01_conformance.py"
       - "experiments/e002/v01_workload.py"
       - "experiments/e002/v01-rust-go-control-plane.json"
-      - ".github/workflows/t02-image.yml"
 
 permissions:
   contents: read
