@@ -50,7 +50,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
 
     def test_published_image_is_pinned_but_not_capacity_evidence(self):
         for expected in (
-            "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:c8d64f4e5af54aa4be36df0007b17430d1f3b38d0cb3a69a5566a861993b8a7b",
+            "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:f7ebf3a20221f53cc931a38dd243b7a8d4be52482d740b8e6bc12fdb451b0a45",
             "Release lock asset SHA-256",
             "SBOM asset SHA-256",
             "external-host launch not run",
@@ -101,6 +101,26 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
         self.assertIn('bash "$launcher" "$IMAGE_REF"', self.text)
         self.assertNotIn("Settings → Actions → Runners", self.text)
         self.assertFalse((ROOT / ".github/workflows/t02-controlled-host.yml").exists())
+
+
+    def test_launcher_and_plan_pin_the_same_immutable_release(self):
+        launcher = (ROOT / "experiments/e002/t02/run-t02-local-preflight.sh").read_text(encoding="utf-8")
+        for expected in (
+            'SOURCE_SHA="c29572fc6e9588feed6fb6085d39a548a88e5938"',
+            'PROBE_COMMIT="c29572fc6e9588feed6fb6085d39a548a88e5938"',
+            'LOCK_SHA256="8209df2a5a5e997e53f50253d87d23fc35d6a31b798570718b847c11dde6c3aa"',
+            'SBOM_SHA256="646ca41fcca791dc3bc789c81634d95ba40bb5cdc735c3fe287fe133ec6e994d"',
+            "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:f7ebf3a20221f53cc931a38dd243b7a8d4be52482d740b8e6bc12fdb451b0a45",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, launcher)
+                self.assertIn(expected, self.text)
+        launcher_commit = "1b9fc9a6169712f5ddedce61a0ab4f44e5717959"
+        self.assertIn(f"pinned to reviewed commit `{launcher_commit}`", self.text)
+        self.assertIn(
+            f"https://raw.githubusercontent.com/mojtaba-arvin/agent-native/{launcher_commit}/experiments/e002/t02/run-t02-local-preflight.sh",
+            self.text,
+        )
 
     def test_plan_keeps_unknown_external_facts_unclaimed(self):
         for expected in (
