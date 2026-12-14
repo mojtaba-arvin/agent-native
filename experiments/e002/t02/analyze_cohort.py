@@ -76,6 +76,9 @@ def validate_input(data: dict[str, Any]) -> tuple[bool, list[str], dict[str, lis
             require(isinstance(run.get("run_id"), str) and run["run_id"].strip(), f"{candidate}: run {index} requires a non-empty run_id")
             require(run["run_id"] not in run_ids, f"{candidate}: duplicate run_id {run['run_id']}")
             run_ids.add(run["run_id"])
+            require(run.get("source_sha") == record["source_sha"], f"{candidate}/{run['run_id']}: source_sha differs from candidate provenance")
+            require(run.get("image_digest") == record["image_digest"], f"{candidate}/{run['run_id']}: image_digest differs from candidate provenance")
+            require(run.get("toolchain_version") == record["toolchain_version"], f"{candidate}/{run['run_id']}: toolchain_version differs from candidate provenance")
             require(isinstance(run.get("pair_id"), str) and run["pair_id"].strip(), f"{candidate}: run {index} requires a non-empty pair_id")
             require(isinstance(run.get("seed"), int) and not isinstance(run.get("seed"), bool), f"{candidate}: run {index} requires an integer seed")
             pair_id = run["pair_id"]
@@ -230,6 +233,8 @@ def analyze(data: dict[str, Any]) -> dict[str, Any]:
     report["run_level_metrics"] = {
         candidate: [
             {"run_id": run["run_id"], "pair_id": run["pair_id"], "seed": run["seed"],
+             "source_sha": run["source_sha"], "image_digest": run["image_digest"],
+             "toolchain_version": run["toolchain_version"],
              **{key: run[key] for key in METRICS}}
             for run in runs[candidate]
         ]
