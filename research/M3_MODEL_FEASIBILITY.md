@@ -181,3 +181,23 @@ The strongest upfront 3B model made the most progress: it inspected Catalog, sub
 M3-008 will intercept an already-satisfied identical `interface.describe` request with an explicit runner-origin `SCHEMA_ALREADY_DISCOVERED` response, avoid repeated full `service.inspect` payloads, and deduplicate identical outcomes in the compact state ledger. It must preserve the exact schema, base revision, next actions, raw provider request, and Gateway trust boundary. The 12,000-token budget and model lock remain unchanged. Only after deterministic tests pass will the same locked matrix be rerun.
 
 A second run [44541147095](https://github.com/mojtaba-arvin/agent-native/actions/runs/44541147095) was triggered unintentionally by the prior documentation path filter. It is retained as an **unplanned duplicate** and is not pooled with M3-005 or used to qualify a model.
+
+
+## M3-008 completion and current M3-003 evidence — 2026-12-14
+
+The M3-008 duplicate-call interception and outcome-compaction implementation is complete: [Issue #179](https://github.com/mojtaba-arvin/agent-native/issues/179) is closed and [PR #181](https://github.com/mojtaba-arvin/agent-native/pull/181) merged. Its post-merge M3 Free CPU Model Feasibility workflow [run #45792882422](https://github.com/mojtaba-arvin/agent-native/actions/runs/45792882422) completed successfully on source SHA `2f353d45d135544ea9a40116175fd6b813e78856`. The additional M3-003 smoke workflow [run #49319467714](https://github.com/mojtaba-arvin/agent-native/actions/runs/49319467714) also completed successfully on source SHA `22e39cf36736e180f17ecbfce0a22875686cb27d`.
+
+These runs are harness/workflow evidence only. A successful workflow does not mean a candidate model completed the E-009 inspect → propose → validate → plan lifecycle, does not qualify a model, and does not authorize selection. The alternate M3-007 cohort remains separate from the historical Granite 4.0 cohort and is not pooled with E-007 factorial evidence.
+
+### Official published metadata for the M3-007 shortlist
+
+| Nominal tier | Exact Ollama tag | Published size | Published context | License claim |
+|---|---|---:|---:|---|
+| Weak | `qwen3:1.7b` | 1.4 GB | 40K | Apache 2.0 |
+| Medium | `granite4.2:3b` | 2.2 GB | 128K | Apache 2.0 |
+| Strong | `qwen3:4b` | 2.5 GB | 256K | Apache 2.0 |
+| Reserve only | `gemma4:e2b` | 4.6–7.5 GB | 128K | Not asserted here; the cited Ollama library listing does not state a license in the model summary |
+
+Sources: [Qwen3 1.7B official Ollama tag](https://ollama.com/library/qwen3:1.7b), [Qwen3 library and tags](https://ollama.com/library/qwen3), [Granite 4.2 3B official Ollama tag](https://ollama.com/library/granite4.2:3b), and [Gemma 4 official Ollama library](https://ollama.com/library/gemma4). Published page sizes are not substituted for the frozen per-layer manifest sizes recorded in `model_candidates_v2.json` and `model-lock-v2.json`. Tier names remain size-based labels, not capability rankings. `gemma4:e2b` remains reserve-only and is not part of the primary three-model cohort.
+
+The separate M3-007 lock is not yet dispatch-authorized. The implementation PR must merge first, then the independent governance-pin issue [#879](https://github.com/mojtaba-arvin/agent-native/issues/879) must register the exact candidate and lock blobs. The trial workflow must pass `verify_model_lock_v2.py` against both registry records and the SHA-256 sidecar before any model download or inference. No model is selected.
