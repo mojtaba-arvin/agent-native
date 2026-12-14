@@ -12,7 +12,9 @@ NAME = "Mojtaba Arvin"
 EMAIL = "m.arvin@live.com"
 MARKER = "<!-- maintainer-directed-ai-work -->"
 AUTO_LABEL = "allow-automation-commits"
-AUTO_LOGINS = {"github-actions[bot]", "dependabot[bot]", "mojtaba-repository-automation[bot]"}
+AUTO_LOGINS = {"github-actions[bot]", "dependabot[bot]"}
+GATEWAY_LOGIN = "mojtaba-repository-automation[bot]"
+GATEWAY_ACCOUNT_ID = 365439602
 BOT_MARKERS = (
     "[bot]", "ai agent", "ai-agent", "agent bot", "copilot", "claude",
     "cursor", "windsurf", "codex", "chatgpt", "gemini", "openai", "gpt",
@@ -52,6 +54,41 @@ def approved_automation(item, allow_auto):
         and author.get("email", "").lower() == committer.get("email", "").lower()
     )
 
+def approved_gateway_branch_update(item, allow_auto, pr, commits):
+    """Accept only the exact GitHub-generated merge commit from Gateway GH-020."""
+    if not allow_auto or MARKER not in (pr.get("body") or ""):
+        return False
+    author_account = item.get("author") or {}
+    committer_account = item.get("committer") or {}
+    commit = item.get("commit") or {}
+    author = commit.get("author") or {}
+    committer = commit.get("committer") or {}
+    parents = item.get("parents") or []
+    base = pr.get("base") or {}
+    head = pr.get("head") or {}
+    if (
+        author_account.get("login") != GATEWAY_LOGIN
+        or author_account.get("id") != GATEWAY_ACCOUNT_ID
+        or author_account.get("type") != "Bot"
+        or author.get("name") != GATEWAY_LOGIN
+        or author.get("email", "").lower()
+        != "365439602+mojtaba-repository-automation[bot]@users.noreply.github.com"
+        or committer_account.get("login") != "web-flow"
+        or committer_account.get("type") != "User"
+        or committer.get("name") != "GitHub"
+        or committer.get("email", "").lower() != "noreply@github.com"
+        or len(parents) != 2
+        or parents[1].get("sha") != base.get("sha")
+        or item.get("sha") != head.get("sha")
+        or not base.get("ref")
+        or not head.get("ref")
+        or (commit.get("message") or "").splitlines()[0]
+        != f"Merge branch '{base['ref']}' into '{head['ref']}'"
+    ):
+        return False
+    prior_shas = {entry.get("sha") for entry in commits[:-1]}
+    return parents[0].get("sha") in prior_shas and bool(prior_shas)
+
 
 def validate(pr, commits):
     errors = []
@@ -84,7 +121,7 @@ def validate(pr, commits):
             committer_login,
             committer_type,
         )
-        automation_allowed = approved_automation(item, allow_auto)
+        automation_allowed = approved_automation(item, allow_auto) or approved_gateway_branch_update(item, allow_auto, pr, commits)
         if author_is_bot and not automation_allowed:
             errors.append(
                 f"{sha}: bot/agent author rejected or automation provenance incomplete: "
@@ -139,9 +176,10 @@ def get_json(url, token):
 def self_test():
     def item(name, email, login, account_type, message="feat: test",
              committer_login=None, committer_type=None,
-             committer_name=None, committer_email=None):
+             committer_name=None, committer_email=None, sha=None, parents=None):
         return {
-            "sha": "a" * 40,
+            "sha": sha or "a" * 40,
+            "parents": parents or [],
             "commit": {
                 "author": {"name": name, "email": email},
                 "committer": {
@@ -255,6 +293,43 @@ def self_test():
         {"body": "", "labels": [{"name": AUTO_LABEL}]},
         [mismatched_gateway],
     )
+
+    gateway_parent = "a" * 40
+    gateway_base = "c" * 40
+    gateway_head = "d" * 40
+    gateway_human = item(NAME, EMAIL, "mojtaba-arvin", "User", sha=gateway_parent)
+    gateway_merge = item(
+        "mojtaba-repository-automation[bot]",
+        "365439602+mojtaba-repository-automation[bot]@users.noreply.github.com",
+        GATEWAY_LOGIN, "Bot",
+        message="Merge branch 'research/reboot-core' into 'chore/issue-851-template-update-537eb3b35929'",
+        committer_login="web-flow", committer_type="User",
+        committer_name="GitHub", committer_email="noreply@github.com",
+        sha=gateway_head,
+        parents=[{"sha": gateway_parent}, {"sha": gateway_base}],
+    )
+    gateway_pr = {
+        "body": MARKER,
+        "labels": [{"name": AUTO_LABEL}],
+        "base": {"sha": gateway_base, "ref": "research/reboot-core"},
+        "head": {"sha": gateway_head, "ref": "chore/issue-851-template-update-537eb3b35929"},
+    }
+    assert not validate(gateway_pr, [gateway_human, gateway_merge])
+    assert validate(
+        {"body": MARKER, "labels": [], "base": gateway_pr["base"], "head": gateway_pr["head"]},
+        [gateway_human, gateway_merge],
+    )
+    assert validate(
+        {"body": "", "labels": [{"name": AUTO_LABEL}], "base": gateway_pr["base"], "head": gateway_pr["head"]},
+        [gateway_human, gateway_merge],
+    )
+    wrong_parent = dict(gateway_merge)
+    wrong_parent["parents"] = [{"sha": gateway_parent}, {"sha": "b" * 40}]
+    assert validate(gateway_pr, [gateway_human, wrong_parent])
+    wrong_committer = dict(gateway_merge)
+    wrong_committer["committer"] = {"login": GATEWAY_LOGIN, "type": "Bot"}
+    assert validate(gateway_pr, [gateway_human, wrong_committer])
+
     print("PASS: commit identity policy self-tests")
 
 
