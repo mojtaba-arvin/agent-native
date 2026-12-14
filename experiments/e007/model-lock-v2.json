@@ -1,5 +1,5 @@
 {
-  "candidate_manifest_sha256": "401a5612a4627ddc870e15c038e4ed7e4c1ac7fd12bbd8c04e72889296bb02dd",
+  "candidate_manifest_sha256": "be73505af01337de310ebbbcfa8a1390f1c561f3b1ad1b1fc770cd49ef681a92",
   "cohort": "m3-007-alternative-cpu-v1",
   "models": [
     {
@@ -112,6 +112,7 @@
       "tier": "strong"
     }
   ],
+  "no_apply": true,
   "policy": {
     "apply_enabled": false,
     "gemma4_e2b": "reserve_only",
