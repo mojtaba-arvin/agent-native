@@ -4,6 +4,7 @@ from pathlib import Path
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -13,7 +14,7 @@ PRELIGHT = LAUNCHER
 PROBE = (ROOT / "probe-t02-host.sh").read_text(encoding="utf-8")
 MEASURED = (ROOT / "run-t02-external.sh").read_text(encoding="utf-8")
 MEASURED_PUBLISHER = (ROOT / "publish-measured-evidence.py").read_text(encoding="utf-8")
-CLEANUP = (ROOT / "cleanup-t02-host-state.py").read_text(encoding="utf-8")
+PUBLISHER = MEASURED_PUBLISHER
 WORKFLOW = (ROOT.parents[2] / ".github/workflows/t02-host-launcher.yml").read_text(encoding="utf-8")
 
 
@@ -25,12 +26,13 @@ class StandaloneLauncherTests(unittest.TestCase):
         self.assertNotRegex(MEASURED, re.compile(r"\bgit\s+(?:clone|checkout|pull|worktree)\b"))
         self.assertIn('SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"', MEASURED)
         self.assertIn('"$SCRIPT_DIR/publish-measured-evidence.py"', MEASURED)
-        self.assertIn('"$SCRIPT_DIR/cleanup-t02-host-state.py"', MEASURED)
+        self.assertIn("--cleanup-host-state", MEASURED)
+        self.assertIn("def cleanup_host_state", PUBLISHER)
+        self.assertIn('["docker", "rm", "-f"', PUBLISHER)
+        self.assertIn('["docker", "volume", "rm"', PUBLISHER)
+        self.assertIn("shutil.rmtree(runtime_dir)", PUBLISHER)
         self.assertNotIn("run-t02-external.sh", PRELIGHT)
         self.assertNotIn("runner.py", PRELIGHT)
-        self.assertIn('["docker", "rm", "-f"', CLEANUP)
-        self.assertIn('["docker", "volume", "rm"', CLEANUP)
-        self.assertIn('shutil.rmtree(runtime_dir)', CLEANUP)
         self.assertNotIn("$PWD/experiments/", LAUNCHER)
         self.assertIn('"$SCRIPT_DIR/probe-t02-host.sh"', LAUNCHER)
         self.assertIn('"$SCRIPT_DIR/publish-preflight-evidence.py"', LAUNCHER)
@@ -63,12 +65,17 @@ class StandaloneLauncherTests(unittest.TestCase):
 
     def test_release_contains_complete_checksum_verified_payload(self):
         step = WORKFLOW.split("Package and publish standalone launcher", 1)[1]
-        for name in ("run-t02-local-preflight.sh", "probe-t02-host.sh", "publish-preflight-evidence.py", "run-t02-external.sh", "publish-measured-evidence.py", "cleanup-t02-host-state.py"):
+        for name in ("run-t02-local-preflight.sh", "probe-t02-host.sh", "publish-preflight-evidence.py", "run-t02-external.sh", "publish-measured-evidence.py"):
             self.assertIn(name, step)
         self.assertIn("sha256sum", step)
         self.assertIn("t02-host-launcher-$SOURCE_SHA", step)
         self.assertIn("gh release upload", step)
         self.assertIn("gh release create", step)
+
+    def test_publisher_and_cleanup_contract_suites(self):
+        for name in ("test_publish_preflight_evidence.py", "test_publish_measured_evidence.py"):
+            result = subprocess.run([sys.executable, str(ROOT / name)], capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":
