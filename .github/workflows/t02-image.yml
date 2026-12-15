@@ -15,6 +15,7 @@ on:
       - "experiments/e002/t02/run-t02-local-preflight.sh"
       - "experiments/e002/t02/publish-preflight-evidence.py"
       - "experiments/e002/t02/test_publish_preflight_evidence.py"
+      - "experiments/e002/t02/test_no_checkout_host_launcher.py"
       - "experiments/e002/t02/openloop/**"
       - "experiments/e002/t02/t02-entrypoint.sh"
       - "experiments/e002/go/**"
@@ -38,6 +39,7 @@ on:
       - "experiments/e002/t02/probe-t02-host.sh"
       - "experiments/e002/t02/publish-preflight-evidence.py"
       - "experiments/e002/t02/test_publish_preflight_evidence.py"
+      - "experiments/e002/t02/test_no_checkout_host_launcher.py"
       - "experiments/e002/t02/openloop/**"
       - "experiments/e002/t02/t02-entrypoint.sh"
       - "experiments/e002/go/**"
@@ -214,6 +216,7 @@ jobs:
           bash -n experiments/e002/t02/probe-t02-host.sh
           python3 -m py_compile experiments/e002/t02/publish-preflight-evidence.py
           python3 experiments/e002/t02/test_publish_preflight_evidence.py -v
+          python3 experiments/e002/t02/test_no_checkout_host_launcher.py -v
           python3 experiments/e002/t02/test_launcher_mock.py
           GO111MODULE=off go test ./experiments/e002/t02/openloop -count=1 -v
 
