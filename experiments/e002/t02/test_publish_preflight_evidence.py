@@ -100,30 +100,45 @@ class EvidencePublisherTests(unittest.TestCase):
             root.mkdir()
             prereg_sha = self.make_bundle(root)
             uploaded = {}
+            release = {
+                "id": 9,
+                "upload_url": "https://uploads.github.com/repos/mojtaba-arvin/agent-native/releases/9/assets{?name,label}",
+                "html_url": "https://github.com/mojtaba-arvin/agent-native/releases/tag/t02-preflight-test",
+                "assets": [],
+            }
 
             def fake_request(method, url, token, payload=None, content_type="application/vnd.github+json"):
                 if method == "POST" and url.endswith("/releases"):
-                    return (json.dumps({
-                        "upload_url": "https://uploads.github.com/repos/mojtaba-arvin/agent-native/releases/9/assets{?name,label}",
-                        "html_url": "https://github.com/mojtaba-arvin/agent-native/releases/tag/t02-preflight-test"
-                    }).encode(), {})
+                    return json.dumps(release).encode(), {}
                 if method == "POST" and "uploads.github.com" in url:
-                    uploaded["bytes"] = payload
-                    return (json.dumps({
-                        "id": 77, "name": url.split("name=", 1)[1],
-                        "state": "uploaded", "size": len(payload),
-                        "browser_download_url": "https://github.com/mojtaba-arvin/agent-native/releases/download/test/evidence.tar.gz"
-                    }).encode(), {})
-                if method == "GET" and url.endswith("/releases/assets/77"):
-                    return (uploaded["bytes"], {})
+                    asset_id = 77 + len(uploaded)
+                    name = url.split("name=", 1)[1]
+                    uploaded[asset_id] = payload
+                    asset = {
+                        "id": asset_id, "name": name, "state": "uploaded", "size": len(payload),
+                        "browser_download_url": "https://github.com/mojtaba-arvin/agent-native/releases/download/test/" + name,
+                    }
+                    release["assets"].append(asset)
+                    return json.dumps(asset).encode(), {}
+                if method == "GET" and "/releases/assets/" in url:
+                    return uploaded[int(url.rsplit("/", 1)[1])], {}
+                if method == "PATCH" and url.endswith("/releases/9"):
+                    release["body"] = payload["body"]
+                    return json.dumps(release).encode(), {}
                 raise AssertionError((method, url))
 
             with patch.dict("os.environ", {"GH_TOKEN": "test-token"}), patch.object(MODULE, "request", side_effect=fake_request):
                 receipt = MODULE.publish(root, SOURCE, IMAGE, prereg_sha)
 
             self.assertEqual(receipt["status"], "verified")
-            self.assertEqual(receipt["asset_size"], len(uploaded["bytes"]))
-            self.assertEqual(receipt["asset_sha256"], hashlib.sha256(uploaded["bytes"]).hexdigest())
+            self.assertEqual(receipt["asset_size"], len(uploaded[77]))
+            self.assertEqual(receipt["asset_sha256"], hashlib.sha256(uploaded[77]).hexdigest())
+            self.assertIn("receipt_url", receipt)
+            self.assertEqual(receipt["receipt_sha256"], hashlib.sha256(uploaded[78]).hexdigest())
+            self.assertIn(receipt["receipt_sha256"], release["body"])
+            receipt_document = json.loads(uploaded[78])
+            self.assertEqual(receipt_document["preregistration_sha256"], prereg_sha)
+            self.assertEqual(receipt_document["published_preregistration_sha256"], receipt["published_preregistration_sha256"])
 
     def test_rejects_changed_preregistration_digest(self):
         with tempfile.TemporaryDirectory() as temp:
