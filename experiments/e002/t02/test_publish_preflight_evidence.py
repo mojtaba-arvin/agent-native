@@ -2,6 +2,7 @@ import hashlib
 import json
 import sys
 import tempfile
+import tarfile
 import unittest
 from unittest.mock import patch
 from pathlib import Path
@@ -31,12 +32,19 @@ class EvidencePublisherTests(unittest.TestCase):
         }))
         (root / "host-probe" / "host-probe.json").write_text(json.dumps({
             "schema_version": 1, "source_sha": SOURCE, "image_ref": IMAGE,
-            "token_hmac_key_sha256": "b" * 64, "status": "pass"
+            "host_fingerprint_sha256": "d" * 64, "token_hmac_key_sha256": "b" * 64, "status": "pass",
+            "postgres": {"rust": {"system_identifier": "123456", "server_addr": "10.1.2.3",
+                "server_port": 5433, "database": "agent_native", "postmaster_start_time": "private",
+                "version": "PostgreSQL 16", "settings": {"fsync": "on"}}}
         }))
         prereg = root / "preregistration.json"
         prereg.write_text(json.dumps({
             "schema_version": 1, "status": "frozen", "source_sha": SOURCE,
-            "image_ref": IMAGE, "token_hmac_key_sha256": "b" * 64,
+            "image_ref": IMAGE, "host_probe_sha256": "e" * 64,
+            "host_fingerprint_sha256": "d" * 64, "token_hmac_key_sha256": "b" * 64,
+            "postgres_by_candidate": {"rust": {"system_identifier": "123456", "server_addr": "10.1.2.3",
+                "server_port": 5433, "database": "agent_native", "postmaster_start_time": "private",
+                "version": "PostgreSQL 16", "settings": {"fsync": "on"}}},
             "selection_authorized": False
         }))
         sha = hashlib.sha256(prereg.read_bytes()).hexdigest()
@@ -52,6 +60,18 @@ class EvidencePublisherTests(unittest.TestCase):
             manifest = safe_bundle(root, SOURCE, IMAGE, prereg_sha, "run-1", archive)
             self.assertEqual(set(manifest["files"]), ALLOWED)
             self.assertTrue(archive.is_file())
+            with tarfile.open(archive, "r:gz") as tar:
+                names = {member.name: member for member in tar.getmembers()}
+                public_probe = tar.extractfile(names["T02/run-1/host-probe/host-probe.json"]).read()
+                public_prereg = tar.extractfile(names["T02/run-1/preregistration.json"]).read()
+            for forbidden in (b"system_identifier", b"server_addr", b"server_port", b"postmaster_start_time",
+                              b"host_fingerprint_sha256", b"host_probe_sha256", b"token_hmac_key_sha256",
+                              b"10.1.2.3", b"agent_native"):
+                self.assertNotIn(forbidden, public_probe + public_prereg)
+            self.assertEqual(manifest["preregistration_sha256"], prereg_sha)
+            self.assertEqual(manifest["published_preregistration_sha256"],
+                             hashlib.sha256(public_prereg).hexdigest())
+            self.assertNotEqual(manifest["published_preregistration_sha256"], prereg_sha)
 
     def test_rejects_unexpected_files(self):
         with tempfile.TemporaryDirectory() as temp:
