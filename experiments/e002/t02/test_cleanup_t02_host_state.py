@@ -19,16 +19,25 @@ RUN_ID = "20261215T120000Z-abcdef123456"
 class RuntimeCleanupTests(unittest.TestCase):
     def make_state(self, parent):
         root = Path(parent) / RUN_ID
-        (root / "host-probe").mkdir(parents=True)
-        probe = {"status": "pass", "image_ref": IMAGE}
+        (root / "host-probe/loadgen-calibration").mkdir(parents=True)
+        probe = {"status": "pass", "image_ref": IMAGE, "token_hmac_key_sha256": "e" * 64}
         probe_bytes = json.dumps(probe).encode()
+        calibration_bytes = json.dumps({"status": "pass"}).encode()
+        (root / "host-probe/loadgen-calibration/calibration.json").write_bytes(calibration_bytes)
         (root / "host-probe/host-probe.json").write_bytes(probe_bytes)
         fingerprint = b"private-host-fingerprint"
         (root / "host-fingerprint.txt").write_bytes(fingerprint)
+        (root / "host-fingerprint.sha256").write_text(MODULE.hashlib.sha256(fingerprint).hexdigest() + "  host-fingerprint.txt\\n")
+        (root / "image-source.json").write_text(json.dumps({"source_sha": "c" * 40, "image_ref": IMAGE}))
+        (root / "postgres-storage-profile.txt").write_text("protected")
         prereg = {
             "status": "frozen", "image_ref": IMAGE,
             "host_probe_sha256": MODULE.hashlib.sha256(probe_bytes).hexdigest(),
             "host_fingerprint_sha256": MODULE.hashlib.sha256(fingerprint).hexdigest(),
+            "token_hmac_key_sha256": "e" * 64,
+            "source_sha": "c" * 40,
+            "postgres_storage_profile_sha256": "d" * 64,
+            "load_generator_calibration_sha256": MODULE.hashlib.sha256(calibration_bytes).hexdigest(),
         }
         prereg_bytes = json.dumps(prereg).encode()
         (root / "preregistration.json").write_bytes(prereg_bytes)
@@ -40,7 +49,7 @@ class RuntimeCleanupTests(unittest.TestCase):
             "VOL_GO": "t02-pg-go-20261215T120000Z-abcdef123456",
         }
         (root / "postgres-containers.env").write_text("".join(f"{key}={value}\n" for key, value in resources.items()))
-        files = MODULE.EXPECTED_FILES - {"host-probe/host-probe.json", "preregistration.json", "preregistration.sha256", "host-fingerprint.txt", "postgres-containers.env"}
+        files = MODULE.EXPECTED_FILES - {"host-probe/host-probe.json", "host-probe/loadgen-calibration/calibration.json", "preregistration.json", "preregistration.sha256", "host-fingerprint.txt", "host-fingerprint.sha256", "postgres-containers.env", "image-source.json", "postgres-storage-profile.txt"}
         for name in files:
             (root / name).write_text("protected")
         (root / "pg-credentials.env").write_text("export T02_RUST_DSN=secret\n")
@@ -48,6 +57,7 @@ class RuntimeCleanupTests(unittest.TestCase):
             if path.is_file():
                 path.chmod(0o600)
         (root / "host-probe").chmod(0o700)
+        (root / "host-probe/loadgen-calibration").chmod(0o700)
         root.chmod(0o700)
         return root, resources
 
