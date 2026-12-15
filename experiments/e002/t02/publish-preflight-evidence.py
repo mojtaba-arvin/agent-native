@@ -20,6 +20,7 @@ API = "https://api.github.com"
 REPO = "mojtaba-arvin/agent-native"
 ALLOWED = {
     "image-source.json",
+    "image-lock.json",
     "host-probe/host-probe.json",
     "preregistration.json",
     "preregistration.sha256",
@@ -104,15 +105,27 @@ def safe_bundle(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str
     prereg = evidence / "preregistration.json"
     if digest(prereg) != prereg_sha:
         raise ValueError("preregistration SHA-256 changed before publication")
-    lock = json.loads((evidence / "image-source.json").read_text(encoding="utf-8"))
-    if lock.get("source_sha") != source_sha:
-        raise ValueError("image source SHA does not match the requested source")
+    source = json.loads((evidence / "image-source.json").read_text(encoding="utf-8"))
+    lock = json.loads((evidence / "image-lock.json").read_text(encoding="utf-8"))
+    if source.get("source_sha") != source_sha or lock.get("source_sha") != source_sha:
+        raise ValueError("image source/lock SHA does not match the requested source")
+    if lock.get("image_ref") != image_ref or lock.get("platform") != "linux/amd64":
+        raise ValueError("image lock does not match the immutable image reference/platform")
+    if not re.fullmatch(r"[1-9][0-9]*", str(lock.get("build_run_id", ""))):
+        raise ValueError("image lock is missing its GitHub Actions build run ID")
+    if not re.fullmatch(r"[0-9a-f]{64}", str(lock.get("sbom_sha256", ""))):
+        raise ValueError("image lock is missing its SBOM SHA-256")
+    if lock.get("provenance") != "GitHub artifact attestation":
+        raise ValueError("image lock does not identify the expected GitHub provenance attestation")
     manifest = {
         "schema_version": 1,
         "task": "T02-preflight",
         "run_id": run_id,
         "source_sha": source_sha,
         "image_ref": image_ref,
+        "build_run_id": lock["build_run_id"],
+        "build_run_url": f"https://github.com/{REPO}/actions/runs/{lock['build_run_id']}",
+        "sbom_sha256": lock["sbom_sha256"],
         "preregistration_sha256": prereg_sha,
         "files": {name: digest(evidence / name) for name in sorted(ALLOWED)},
     }
