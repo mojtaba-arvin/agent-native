@@ -153,7 +153,10 @@ PREFLIGHT_OK=1
 # Keep only the protected PostgreSQL state needed for the later measured cohort.
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$(python3 -c 'import secrets; print(secrets.token_hex(6))')"
 RUNTIME_STATE_DIR="${T02_RUNTIME_STATE_DIR:-$HOME/.local/state/agent-native/t02/$RUN_ID}"
-mkdir -m 700 -p "$RUNTIME_STATE_DIR"
+[[ "$(basename "$RUNTIME_STATE_DIR")" == "$RUN_ID" ]] || fail "T02_RUNTIME_STATE_DIR must end in this preflight run ID"
+mkdir -p "$(dirname "$RUNTIME_STATE_DIR")"
+[[ ! -e "$RUNTIME_STATE_DIR" && ! -L "$RUNTIME_STATE_DIR" ]] || fail "T02_RUNTIME_STATE_DIR already exists; refusing to reuse or overwrite protected state"
+mkdir -m 700 "$RUNTIME_STATE_DIR"
 RUNTIME_STATE_DIR="$(cd "$RUNTIME_STATE_DIR" && pwd)"
 mv "$EVIDENCE_DIR/pg-credentials.env" "$RUNTIME_STATE_DIR/pg-credentials.env"
 mv "$EVIDENCE_DIR/postgres-containers.env" "$RUNTIME_STATE_DIR/postgres-containers.env"
