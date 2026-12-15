@@ -200,13 +200,11 @@ temporary workspace with mode 0700/0600 permissions. A failed publication exits
 nonzero and preserves only the minimum recovery state needed for a safe retry.
 
 
-## One-command measured-run publication
+## One-command end-to-end T02 execution
 
-After the preflight command succeeds and its authenticated Release read-back is verified, run the measured command below from the same dedicated Linux amd64 host. The new `run-t02-measured.sh` wrapper automatically discovers the single verified runtime-state directory under `$HOME/.local/state/agent-native/t02`; it verifies the frozen preregistration checksum, host-probe linkage, immutable image lock, and durable publication receipt before dispatch. It loads the protected PostgreSQL DSNs only inside its own process. No manually copied exports, `source` command, or manually supplied image digest is required.
+The complete host command runs the preparation-only preflight, validates its protected frozen preregistration and authenticated publication receipt, and then asks the operator to approve the exact preregistration SHA before dispatching the measured ten-pair cohort. The preflight script itself never dispatches a cohort. A wrong or declined approval, any preflight error, or any state-validation error exits without dispatch and retains protected recovery state.
 
-If more than one verified preflight state exists, the wrapper refuses to guess. Select the intended exact run by setting `T02_RUNTIME_STATE_DIR=/absolute/path/to/the/run-directory` in the same command environment. A missing, incomplete, symlinked, owner-mismatched, or permissively accessible state is rejected before the measured launcher starts.
-
-The measured wrapper is part of the complete checksum-verified bundle published by the launcher workflow. Use the exact reviewed merge commit SHA for this change; do not use the earlier bundle that predates `run-t02-measured.sh`:
+The command uses the same checksum-verified bundle for both phases. It does not require manually exporting `T02_RUNTIME_STATE_DIR`, `T02_HOST_PROBE_DIR`, `T02_PREREGISTRATION`, or `IMAGE_REF`, and it obtains `GH_TOKEN` once from `gh auth token` or a hidden prompt:
 
 ```bash
 (
@@ -222,10 +220,14 @@ The measured wrapper is part of the complete checksum-verified bundle published 
   (cd "$work" && sha256sum -c "$archive.sha256")
   mkdir "$work/payload"
   tar -xzf "$work/$archive" -C "$work/payload"
-  bash "$work/payload/run-t02-measured.sh"
+  bash "$work/payload/run-t02-complete.sh"
 )
 ```
 
-The wrapper never starts a cohort unless exactly one valid preflight state is selected and its public publication receipt binds the same frozen preregistration SHA-256, source SHA, and immutable image digest. The existing measured launcher then independently rechecks the release lock, exact host evidence, accepted integration pin, and candidate prerequisites before running the preregistered ten matched pairs. It publishes sanitized attempt evidence and a separate receipt to a unique public Release, verifies authenticated asset read-back by exact byte size and SHA-256, and preserves recovery material if publication fails.
+The operator must type `RUN-T02:<exact-preregistration-sha256>` shown by the command to approve that exact frozen preregistration and start the measured cohort. No measured work starts before that confirmation. If the operator declines, the preflight state remains available for a later measured-only retry.
+
+The bundle also includes `run-t02-measured.sh` for a standalone retry after a previously successful preflight. It automatically discovers exactly one valid protected state directory; if more than one exists, set `T02_RUNTIME_STATE_DIR` to the intended exact directory. It verifies ownership/modes, preregistration checksum, host/image/source pins, immutable image lock, and the durable authenticated preflight publication receipt before dispatch. It loads DSNs only inside its own process and invokes the existing measured launcher with the immutable preregistered digest.
+
+The measured launcher independently rechecks the release lock, exact host evidence, accepted integration pin, and candidate prerequisites before running the preregistered ten matched pairs. It publishes sanitized attempt evidence and a separate receipt to a unique public Release, verifies authenticated asset read-back by exact byte size and SHA-256, and preserves recovery material if publication fails.
 
 After verified measured-evidence publication, the launcher removes the evidence workspace, private preflight evidence/preregistration copy, the two T02 PostgreSQL containers and their dedicated volumes, and protected credential/state files. If exact container/volume identity cannot be verified or cleanup fails, remaining state is retained and the command exits nonzero. No candidate is selected and D-0016 remains **No Selection**.
