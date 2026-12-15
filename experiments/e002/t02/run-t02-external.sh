@@ -19,6 +19,10 @@ RELEASE_ID=""
 T02_TEST_MODE="${T02_TEST_MODE:-0}"
 PROC_ROOT="${T02_PROC_ROOT:-/proc}"
 CGROUP_ROOT="${T02_CGROUP_ROOT:-/sys/fs/cgroup}"
+DOCKER_CONFIG_DIR=""
+VERIFY_ARCHIVE=""
+EXTERNAL_RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$"
+RUN_STARTED_AT_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 cleanup() {
   local status=$?
@@ -40,7 +44,9 @@ cleanup() {
   [[ -z "$RELEASE_META" ]] || rm -f "$RELEASE_META"
   [[ -z "$IMAGE_LOCK_META" ]] || rm -f "$IMAGE_LOCK_META"
   [[ -z "$UPLOAD_RESPONSE" ]] || rm -f "$UPLOAD_RESPONSE"
-  unset GHCR_TOKEN GH_TOKEN AGENT_NATIVE_E002_POSTGRES_DSN
+  [[ -z "$VERIFY_ARCHIVE" ]] || rm -f "$VERIFY_ARCHIVE"
+  [[ -z "$DOCKER_CONFIG_DIR" ]] || rm -rf "$DOCKER_CONFIG_DIR"
+  unset DOCKER_CONFIG GHCR_TOKEN GH_TOKEN AGENT_NATIVE_E002_POSTGRES_DSN
   exit "$status"
 }
 trap cleanup EXIT
@@ -62,6 +68,9 @@ if [[ "$T02_TEST_MODE" == "1" ]]; then
   [[ "$(command -v docker)" == "$T02_TEST_BIN/docker" ]] || fail "T02_TEST_MODE refuses a Docker executable outside T02_TEST_BIN"
 fi
 if [[ "$T02_TEST_MODE" != "1" && ( -n "${T02_PROC_ROOT:-}" || -n "${T02_CGROUP_ROOT:-}" ) ]]; then fail "cgroup root overrides are restricted to T02_TEST_MODE=1"; fi
+DOCKER_CONFIG_DIR="$(mktemp -d)"
+chmod 700 "$DOCKER_CONFIG_DIR"
+export DOCKER_CONFIG="$DOCKER_CONFIG_DIR"
 docker info >/dev/null 2>&1 || fail "Docker daemon is not reachable"
 [[ -n "${T02_RUST_DSN:-}" && -n "${T02_GO_DSN:-}" ]] || fail "set T02_RUST_DSN and T02_GO_DSN to two separately provisioned PostgreSQL instances"
 [[ -n "${T02_PREREGISTRATION:-}" && -f "$T02_PREREGISTRATION" ]] || fail "T02_PREREGISTRATION must point to a frozen preregistration JSON"
@@ -379,7 +388,7 @@ while read -r pair_id seed first_candidate second_candidate; do
   done
 done < "$EVIDENCE_DIR/pairs.tsv"
 
-python3 - "$EVIDENCE_DIR" "$SOURCE_SHA" "$IMAGE_REF" "$PREREG_SHA256" "$HOST_PROBE_SHA256" "$HOST_FINGERPRINT_SHA256" <<'PY'
+python3 - "$EVIDENCE_DIR" "$SOURCE_SHA" "$IMAGE_REF" "$PREREG_SHA256" "$HOST_PROBE_SHA256" "$HOST_FINGERPRINT_SHA256" "$EXTERNAL_RUN_ID" "$RUN_STARTED_AT_UTC" <<'PY'
 import hashlib, json, os, pathlib, sys
 root=pathlib.Path(sys.argv[1])
 prereg=json.loads((root/"preregistration.json").read_text(encoding="utf-8"))
@@ -417,7 +426,9 @@ for pair in prereg["pairs"]:
     paired.append({"pair_id":pair_id,"seed":pair["seed"],"candidate_order":pair["candidate_order"],"runs":candidates})
 controlled=(os.environ.get("T02_TEST_MODE")!="1")
 cohort={
-    "schema_version":1,"status":"collected","image_ref":sys.argv[3],"source_sha":sys.argv[2],
+    "schema_version":1,"status":"collected","external_run_id":sys.argv[7],"started_at_utc":sys.argv[8],
+    "collected_at_utc":__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat().replace("+00:00","Z"),
+    "image_ref":sys.argv[3],"source_sha":sys.argv[2],
     "preregistration_sha256":sys.argv[4],"host_probe_sha256":sys.argv[5],
     "host_fingerprint_sha256":sys.argv[6],"token_hmac_key_sha256":prereg.get("token_hmac_key_sha256"),"controlled_host":controlled,
     "pair_count":len(paired),"candidate_run_count":sum(len(item["runs"]) for item in paired),
