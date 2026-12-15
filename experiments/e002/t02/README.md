@@ -184,3 +184,37 @@ the evidence workspace and temporary bundle are removed. Only protected
 PostgreSQL runtime state needed for a later measured run remains, outside the
 temporary workspace with mode 0700/0600 permissions. A failed publication exits
 nonzero and preserves only the minimum recovery state needed for a safe retry.
+
+
+## One-command measured-run publication
+
+After the preflight command succeeds, copy the four exported assignments it prints into the same dedicated-host shell. The protected runtime-state directory contains the exact raw host probe/fingerprint, frozen preregistration, PostgreSQL container metadata, and credentials needed by the measured launcher. It is mode 0700 and is never part of a public Release. Load only the database DSNs into the current shell:
+
+```bash
+source "$T02_RUNTIME_STATE_DIR/pg-credentials.env"
+```
+
+The measured launcher is included in the same full-SHA, checksum-verified no-checkout bundle. Use the same reviewed merge SHA from the published `t02-host-launcher-<SHA>` Release:
+
+```bash
+(
+  set -euo pipefail
+  umask 077
+  LAUNCHER_SHA="<reviewed-merge-commit-sha>"
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  base="https://github.com/mojtaba-arvin/agent-native/releases/download/t02-host-launcher-$LAUNCHER_SHA"
+  archive="t02-host-preflight-$LAUNCHER_SHA.tar.gz"
+  curl -fsSL "$base/$archive" -o "$work/$archive"
+  curl -fsSL "$base/$archive.sha256" -o "$work/$archive.sha256"
+  (cd "$work" && sha256sum -c "$archive.sha256")
+  mkdir "$work/payload"
+  tar -xzf "$work/$archive" -C "$work/payload"
+  source "$T02_RUNTIME_STATE_DIR/pg-credentials.env"
+  bash "$work/payload/run-t02-external.sh" "$IMAGE_REF"
+)
+```
+
+The measured launcher verifies the exact frozen preregistration and host evidence, runs only the preregistered ten matched pairs, and publishes completed, failed, or interrupted attempt evidence to a unique public Release. It does not publish raw host identifiers, credentials, Docker logs, or unknown files. A successful upload is not reported until GitHub's asset is downloaded again and its exact size and SHA-256 match. If publication fails, the local recovery workspace and protected runtime state remain for retry.
+
+Only after verified publication does the launcher remove the evidence workspace, the private preflight evidence/preregistration copy, the two T02 PostgreSQL containers and their dedicated volumes, and the protected credential/state files. If the exact container/volume identity cannot be verified or cleanup fails, the remaining state is retained and the command exits nonzero. No candidate is selected and D-0016 remains **No Selection**.
