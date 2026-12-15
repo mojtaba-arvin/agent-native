@@ -138,12 +138,48 @@ cleanup rules before any measured cohort is authorized.
 
 ## One-command controlled-host preflight
 
-After the preflight publication change is merged into `research/reboot-core`, run this from the repository checkout on the dedicated Linux amd64 host:
+The dedicated Linux amd64 host is an execution boundary, not a repository workspace.
+Do not clone, checkout, pull, or create a worktree on it. The launcher and every
+host-side helper are distributed as a versioned, checksum-verified bundle built
+by GitHub Actions and attached to a GitHub Release. The bundle contains only the
+reviewed launcher, host probe, and evidence publisher; it is not a source archive.
+
+After the launcher-bundle release for the reviewed merge commit is published,
+run the following from any directory on the dedicated host. Replace the value
+with the exact merge commit SHA shown in the PR and matching
+`t02-host-launcher-<SHA>` Release:
 
 ```bash
-bash experiments/e002/t02/run-t02-local-preflight.sh
+(
+  set -euo pipefail
+  umask 077
+  LAUNCHER_SHA="<reviewed-merge-commit-sha>"
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  base="https://github.com/mojtaba-arvin/agent-native/releases/download/t02-host-launcher-$LAUNCHER_SHA"
+  curl -fsSL "$base/t02-host-preflight-$LAUNCHER_SHA.tar.gz" -o "$work/launcher.tar.gz"
+  curl -fsSL "$base/t02-host-preflight-$LAUNCHER_SHA.tar.gz.sha256" -o "$work/launcher.tar.gz.sha256"
+  (cd "$work" && sha256sum -c launcher.tar.gz.sha256)
+  mkdir "$work/payload"
+  tar -xzf "$work/launcher.tar.gz" -C "$work/payload"
+  bash "$work/payload/run-t02-local-preflight.sh"
+)
 ```
 
-The script downloads and verifies the versioned T02 image lock and SBOM, resolves the immutable image digest from that lock, probes the host, creates the frozen preregistration, and publishes the allow-listed evidence automatically. It uses an existing `gh auth` session when available; otherwise it prompts for `GH_TOKEN` without echoing it. The token must have repository Contents: write permission. Do not pass the token as a command argument or export it in a shell command that will be saved in history.
+This command downloads only the exact launcher bundle from a full-SHA release,
+verifies the bundle checksum before extraction, executes it from a temporary
+directory, and removes that directory on exit. It never fetches or retains a
+repository checkout. The launcher separately verifies the immutable T02 image
+lock and SBOM, probes the host, creates the frozen preregistration, and publishes
+the public-safe allow-listed evidence. It does not dispatch the measured cohort.
 
-The script exits successfully only after GitHub asset read-back and SHA-256/size verification. It prints the public Release URL, asset URL, preregistration digest, and the protected runtime-state directory. It does not start the measured cohort.
+A GitHub token with repository Contents: write permission is required for
+evidence Release creation. The launcher uses an existing `gh auth` session when
+available; otherwise it prompts for `GH_TOKEN` without echoing it. Never put
+the token in command arguments, shell history, logs, or chat.
+
+After successful authenticated read-back and exact size/SHA-256 verification,
+the evidence workspace and temporary bundle are removed. Only protected
+PostgreSQL runtime state needed for a later measured run remains, outside the
+temporary workspace with mode 0700/0600 permissions. A failed publication exits
+nonzero and preserves only the minimum recovery state needed for a safe retry.
