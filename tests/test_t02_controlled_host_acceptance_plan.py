@@ -161,6 +161,30 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             with self.subTest(non_image_input=non_image_input):
                 self.assertNotIn(non_image_input, workflow)
 
+    def test_external_launcher_isolates_docker_and_verifies_release_evidence(self):
+        launcher_path = ROOT / "experiments/e002/t02/run-t02-external.sh"
+        launcher = launcher_path.read_text(encoding="utf-8")
+        syntax = subprocess.run(
+            ["bash", "-n", str(launcher_path)],
+            capture_output=True, text=True, check=False, timeout=10,
+        )
+        self.assertEqual(syntax.returncode, 0, syntax.stderr)
+        for expected in (
+            'DOCKER_CONFIG_DIR="$(mktemp -d)"',
+            'export DOCKER_CONFIG="$DOCKER_CONFIG_DIR"',
+            'docker logout ghcr.io',
+            'rm -rf "$DOCKER_CONFIG_DIR"',
+            'EXTERNAL_RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$"',
+            'asset.get("size")==int(sys.argv[3])',
+            'releases/assets/$ASSET_ID',
+            'VERIFIED_SHA256="$(sha256sum "$VERIFY_ARCHIVE" | awk \'{print $1}\')"',
+            'download_verified":True',
+            'if [[ "$VERIFIED_SIZE" == "$ARCHIVE_SIZE" && "$VERIFIED_SHA256" == "$ARCHIVE_SHA256" ]]',
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, launcher)
+        self.assertIn("automatic durable publication is part of the measured external run", self.text)
+
     def test_plan_keeps_unknown_external_facts_unclaimed(self):
         for expected in (
             "not yet independently provisioned or verified",
