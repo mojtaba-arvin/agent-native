@@ -140,7 +140,7 @@ Do not dispatch the ten-run cohort until #483 and #514 remain accepted on the ex
 
 The controlled host is an execution boundary, not a repository workspace. No GitHub Actions runner (hosted or self-hosted) is installed, registered, or required on it. The host must not clone, checkout, pull, or create a Git worktree.
 
-The reviewed launcher, host probe, and evidence publisher are packaged by
+The reviewed launcher, host probe, and evidence publisher are packaged as a checksum-verified bundle by
 `.github/workflows/t02-host-launcher.yml` into one deterministic bundle. The
 workflow publishes the archive and its SHA-256 sidecar to a GitHub Release named
 `t02-host-launcher-<reviewed-merge-commit-sha>`. This bundle contains only the
