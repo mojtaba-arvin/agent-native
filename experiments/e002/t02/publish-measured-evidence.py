@@ -24,7 +24,7 @@ SOURCE_RE = re.compile(r"[0-9a-f]{40}\Z")
 IMAGE_RE = re.compile(r"ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}\Z")
 REJECT_KEY = re.compile(r"(?:dsn|password|passwd|secret|credential|private.?key|token(?!_hmac_key_sha256)|docker.?config|username)", re.I)
 SENSITIVE_KEY = re.compile(
-    r"(?:host.?fingerprint|token.?hmac.?key|system.?identifier|server.?addr|server.?port|postmaster|"
+    r"(?:host.?fingerprint|host.?probe.?sha|token.?hmac.?key|system.?identifier|server.?addr|server.?port|postmaster|^host$|"
     r"hostname|machine.?id|mac.?address|ip.?address|database$)", re.I
 )
 SECRET_VALUE = re.compile(
@@ -71,7 +71,7 @@ def safe_json(value, path="$"):
     if isinstance(value, list):
         return [safe_json(child, f"{path}[{i}]") for i, child in enumerate(value)]
     if isinstance(value, str):
-        if SECRET_VALUE.search(value) or re.search(r"(?:^|\s)(?:/home/|/root/|/Users/)", value):
+        if SECRET_VALUE.search(value) or re.search(r"(?:^|\s)(?:/home/|/root/|/Users/|/var/lib/|/etc/|/tmp/|/opt/)", value) or re.search(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", value):
             raise ValueError(f"credential or private host path detected in {path}")
         return value
     return value
@@ -221,8 +221,23 @@ def request(method: str, url: str, token: str, payload=None, content_type="appli
         "Content-Type": content_type,
     }
     req = urllib.request.Request(url, data=body, method=method, headers=headers)
-    with urllib.request.urlopen(req, timeout=300) as response:
-        return response.read(), dict(response.headers)
+    for attempt in range(1, 6):
+        try:
+            with urllib.request.urlopen(req, timeout=300) as response:
+                return response.read(), dict(response.headers)
+        except urllib.error.HTTPError as error:
+            retryable = error.code in {408, 425, 429, 500, 502, 503, 504} or (
+                error.code == 403 and error.headers.get("X-RateLimit-Remaining") == "0"
+            )
+            if not retryable or attempt == 5:
+                raise
+            delay = min(60, int(error.headers.get("Retry-After", "0") or 0) or attempt * 5)
+            time.sleep(delay)
+        except urllib.error.URLError:
+            if attempt == 5:
+                raise
+            time.sleep(min(60, attempt * 5))
+    raise RuntimeError("GitHub API retry loop exhausted")
 
 
 def api_json(method, path, token, payload=None):
