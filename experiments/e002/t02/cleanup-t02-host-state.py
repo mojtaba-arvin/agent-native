@@ -26,6 +26,7 @@ EXPECTED_FILES = {
     "preregistration.json",
     "preregistration.sha256",
     "host-probe/host-probe.json",
+    "host-probe/loadgen-calibration/calibration.json",
 }
 RUN_ID = re.compile(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}\\Z")
 IMAGE_REF = re.compile(r"ghcr\\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}\\Z")
@@ -73,8 +74,11 @@ def cleanup(runtime_dir: Path, preregistration: Path, host_probe_dir: Path, imag
     if stat.S_IMODE(runtime_dir.stat().st_mode) != 0o700:
         raise ValueError("runtime_state_directory_permissions_mismatch")
     host_probe = runtime_dir / "host-probe"
+    calibration_dir = host_probe / "loadgen-calibration"
     if not host_probe.is_dir() or host_probe.is_symlink() or stat.S_IMODE(host_probe.stat().st_mode) != 0o700:
         raise ValueError("host_probe_directory_permissions_mismatch")
+    if not calibration_dir.is_dir() or calibration_dir.is_symlink() or stat.S_IMODE(calibration_dir.stat().st_mode) != 0o700:
+        raise ValueError("loadgen_calibration_directory_permissions_mismatch")
     actual = {p.relative_to(runtime_dir).as_posix() for p in runtime_dir.rglob("*") if p.is_file()}
     if actual != EXPECTED_FILES:
         raise ValueError("runtime_state_allow_list_mismatch")
@@ -90,8 +94,21 @@ def cleanup(runtime_dir: Path, preregistration: Path, host_probe_dir: Path, imag
         raise ValueError("frozen_preregistration_checksum_mismatch")
     if sha256(host_probe / "host-probe.json") != prereg.get("host_probe_sha256"):
         raise ValueError("host_probe_checksum_mismatch")
-    if sha256(runtime_dir / "host-fingerprint.txt") != prereg.get("host_fingerprint_sha256"):
+    fingerprint = runtime_dir / "host-fingerprint.txt"
+    fingerprint_sidecar = (runtime_dir / "host-fingerprint.sha256").read_text(encoding="ascii").strip().split()
+    if len(fingerprint_sidecar) != 2 or fingerprint_sidecar[1] != "host-fingerprint.txt" or fingerprint_sidecar[0] != sha256(fingerprint) or sha256(fingerprint) != prereg.get("host_fingerprint_sha256"):
         raise ValueError("host_fingerprint_checksum_mismatch")
+    image_source = json.loads((runtime_dir / "image-source.json").read_text(encoding="utf-8"))
+    if image_source.get("source_sha") != prereg.get("source_sha") or image_source.get("image_ref") != image_ref:
+        raise ValueError("image_source_identity_mismatch")
+    if probe.get("token_hmac_key_sha256") != prereg.get("token_hmac_key_sha256"):
+        raise ValueError("token_key_fingerprint_mismatch")
+    if sha256(runtime_dir / "postgres-storage-profile.txt") != prereg.get("postgres_storage_profile_sha256"):
+        raise ValueError("postgres_storage_profile_checksum_mismatch")
+    calibration = calibration_dir / "calibration.json"
+    calibration_data = json.loads(calibration.read_text(encoding="utf-8"))
+    if sha256(calibration) != prereg.get("load_generator_calibration_sha256") or calibration_data.get("status") != "pass":
+        raise ValueError("load_generator_calibration_checksum_mismatch")
     resources = read_resources(runtime_dir / "postgres-containers.env")
     pairs = (
         (resources["PG_RUST"], resources["VOL_RUST"]),
