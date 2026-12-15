@@ -251,23 +251,34 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
     built = build_bundle(evidence, source_sha, image_ref, prereg_sha, status, diagnostic_code, run_id, archive)
     data = archive.read_bytes()
     archive_sha = sha256_bytes(data)
-    release = api_json("POST", f"/repos/{REPO}/releases", token, {
-        "tag_name": tag, "target_commitish": source_sha, "name": "T02 measured attempt " + run_id,
-        "body": (
-            "PUBLIC, sanitized T02 measured-run attempt evidence.\n\n"
-            f"Status: {status}\nSource SHA: {source_sha}\nImage: {image_ref}\n"
-            f"Preregistration SHA-256: {prereg_sha}\n"
-            "This is an evidence publication, not a runtime selection or capacity approval."
-        ), "draft": False, "prerelease": False,
-    })
-    upload_url = release["upload_url"].split("{", 1)[0] + "?name=" + urllib.parse.quote(asset_name)
-    raw, _ = request("POST", upload_url, token, data, "application/octet-stream")
-    asset = json.loads(raw)
-    if asset.get("name") != asset_name or asset.get("state") != "uploaded" or int(asset.get("size", -1)) != len(data):
-        raise RuntimeError("GitHub upload metadata mismatch")
-    downloaded, _ = request("GET", f"{API}/repos/{REPO}/releases/assets/{int(asset['id'])}", token, None, "application/octet-stream")
-    if len(downloaded) != len(data) or sha256_bytes(downloaded) != archive_sha:
-        raise RuntimeError("GitHub read-back size/SHA-256 verification failed")
+    try:
+        release = api_json("GET", f"/repos/{REPO}/releases/tags/{tag}", token)
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+        release = api_json("POST", f"/repos/{REPO}/releases", token, {
+            "tag_name": tag, "target_commitish": source_sha, "name": "T02 measured attempt " + run_id,
+            "body": (
+                "PUBLIC, sanitized T02 measured-run attempt evidence.\n\n"
+                f"Status: {status}\nSource SHA: {source_sha}\nImage: {image_ref}\n"
+                f"Preregistration SHA-256: {prereg_sha}\n"
+                "This is an evidence publication, not a runtime selection or capacity approval."
+            ), "draft": False, "prerelease": False,
+        })
+    asset = next((item for item in release.get("assets", []) if item.get("name") == asset_name), None)
+    if asset is not None:
+        downloaded, _ = request("GET", f"{API}/repos/{REPO}/releases/assets/{int(asset['id'])}", token, None, "application/octet-stream")
+        if int(asset.get("size", -1)) != len(data) or len(downloaded) != len(data) or sha256_bytes(downloaded) != archive_sha:
+            raise RuntimeError("existing run asset differs from the retry payload")
+    else:
+        upload_url = release["upload_url"].split("{", 1)[0] + "?name=" + urllib.parse.quote(asset_name)
+        raw, _ = request("POST", upload_url, token, data, "application/octet-stream")
+        asset = json.loads(raw)
+        if asset.get("name") != asset_name or asset.get("state") != "uploaded" or int(asset.get("size", -1)) != len(data):
+            raise RuntimeError("GitHub upload metadata mismatch")
+        downloaded, _ = request("GET", f"{API}/repos/{REPO}/releases/assets/{int(asset['id'])}", token, None, "application/octet-stream")
+        if len(downloaded) != len(data) or sha256_bytes(downloaded) != archive_sha:
+            raise RuntimeError("GitHub read-back size/SHA-256 verification failed")
     receipt = {
         "status": "verified", "run_id": run_id, "attempt_status": status,
         "release_url": release["html_url"], "asset_url": asset.get("browser_download_url"),
@@ -275,6 +286,7 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
         "source_sha": source_sha, "image_ref": image_ref,
         "preregistration_sha256": prereg_sha, "manifest": built["manifest"],
     }
+    archive.unlink(missing_ok=True)
     print(json.dumps(receipt, sort_keys=True))
     return receipt
 
