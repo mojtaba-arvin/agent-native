@@ -15,6 +15,7 @@ fail() {
 
 cleanup() {
   local status=$?
+  trap - EXIT
   unset GH_TOKEN GHCR_TOKEN GHCR_USER T02_RUST_DSN T02_GO_DSN
   [[ -z "$TMP_DIR" ]] || rm -rf "$TMP_DIR"
   exit "$status"
@@ -30,8 +31,8 @@ done
 [[ -s "$SCRIPT_DIR/run-t02-measured.sh" ]] || fail "bundled T02 measured launcher is missing"
 
 # Do not inherit stale phase-specific values from an earlier shell attempt.
-unset T02_RUNTIME_STATE_DIR T02_HOST_PROBE_DIR T02_PREREGISTRATION IMAGE_REF
-unset T02_RUST_DSN T02_GO_DSN GHCR_USER GHCR_TOKEN
+unset T02_RUNTIME_STATE_DIR T02_HOST_PROBE_DIR T02_PREREGISTRATION IMAGE_REF T02_EVIDENCE_DIR
+unset T02_RUST_DSN T02_GO_DSN GHCR_USER GHCR_TOKEN T02_TEST_MODE T02_TEST_BIN T02_PROC_ROOT T02_CGROUP_ROOT
 
 if [[ -z "$GH_TOKEN" ]] && command -v gh >/dev/null 2>&1; then
   GH_TOKEN="$(gh auth token --hostname github.com 2>/dev/null || true)"
