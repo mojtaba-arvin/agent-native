@@ -19,16 +19,16 @@ from pathlib import Path
 API = "https://api.github.com"
 REPO = "mojtaba-arvin/agent-native"
 CANDIDATES = ("rust", "go")
-PAIR_RE = re.compile(r"pair-[0-9]{2}\\Z")
-SOURCE_RE = re.compile(r"[0-9a-f]{40}\\Z")
-IMAGE_RE = re.compile(r"ghcr\\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}\\Z")
+PAIR_RE = re.compile(r"pair-[0-9]{2}\Z")
+SOURCE_RE = re.compile(r"[0-9a-f]{40}\Z")
+IMAGE_RE = re.compile(r"ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}\Z")
 SENSITIVE_KEY = re.compile(
     r"(?:dsn|password|passwd|secret|credential|private.?key|token|host.?fingerprint|"
     r"system.?identifier|server.?addr|server.?port|postmaster|hostname|machine.?id|"
     r"mac.?address|ip.?address|docker.?config|username|database$)", re.I
 )
 SECRET_VALUE = re.compile(
-    r"(?:postgres(?:ql)?://|Bearer\\s+[A-Za-z0-9._~-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|"
+    r"(?:postgres(?:ql)?://|Bearer\s+[A-Za-z0-9._~-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|"
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----)", re.I
 )
 BASE_FILES = {
@@ -55,7 +55,7 @@ def sha256_file(path: Path) -> str:
 
 
 def canonical_json(value) -> bytes:
-    return (json.dumps(value, indent=2, sort_keys=True) + "\\n").encode("utf-8")
+    return (json.dumps(value, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 
 def safe_json(value, path="$"):
@@ -69,7 +69,7 @@ def safe_json(value, path="$"):
     if isinstance(value, list):
         return [safe_json(child, f"{path}[{i}]") for i, child in enumerate(value)]
     if isinstance(value, str):
-        if SECRET_VALUE.search(value) or re.search(r"(?:^|\\s)(?:/home/|/root/|/Users/)", value):
+        if SECRET_VALUE.search(value) or re.search(r"(?:^|\s)(?:/home/|/root/|/Users/)", value):
             raise ValueError(f"credential or private host path detected in {path}")
         return value
     return value
@@ -173,8 +173,8 @@ def build_bundle(evidence: Path, source_sha: str, image_ref: str, prereg_sha: st
         "files": {name: sha256_bytes(data) for name, data in sorted(staged.items())},
     }
     staged["evidence-manifest.json"] = canonical_json(manifest)
-    checksums = "".join(f"{manifest['files'][name]}  {name}\\n" for name in sorted(manifest["files"]))
-    checksums += f"{sha256_bytes(staged['evidence-manifest.json'])}  evidence-manifest.json\\n"
+    checksums = "".join(f"{manifest['files'][name]}  {name}\n" for name in sorted(manifest["files"]))
+    checksums += f"{sha256_bytes(staged['evidence-manifest.json'])}  evidence-manifest.json\n"
     staged["checksums.sha256"] = checksums.encode("ascii")
     with tarfile.open(archive, "w:gz", compresslevel=6) as tar:
         for name, data in sorted(staged.items()):
