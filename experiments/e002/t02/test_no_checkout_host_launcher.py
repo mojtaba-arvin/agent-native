@@ -9,6 +9,7 @@ import unittest
 
 ROOT = Path(__file__).parent
 LAUNCHER = (ROOT / "run-t02-local-preflight.sh").read_text(encoding="utf-8")
+PRELIGHT = LAUNCHER
 PROBE = (ROOT / "probe-t02-host.sh").read_text(encoding="utf-8")
 MEASURED = (ROOT / "run-t02-external.sh").read_text(encoding="utf-8")
 MEASURED_PUBLISHER = (ROOT / "publish-measured-evidence.py").read_text(encoding="utf-8")
@@ -25,6 +26,8 @@ class StandaloneLauncherTests(unittest.TestCase):
         self.assertIn('SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"', MEASURED)
         self.assertIn('"$SCRIPT_DIR/publish-measured-evidence.py"', MEASURED)
         self.assertIn('"$SCRIPT_DIR/cleanup-t02-host-state.py"', MEASURED)
+        self.assertNotIn("run-t02-external.sh", PRELIGHT)
+        self.assertNotIn("runner.py", PRELIGHT)
         self.assertIn('["docker", "rm", "-f"', CLEANUP)
         self.assertIn('["docker", "volume", "rm"', CLEANUP)
         self.assertIn('shutil.rmtree(runtime_dir)', CLEANUP)
