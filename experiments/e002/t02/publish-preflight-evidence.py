@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Publish a strictly allow-listed T02 evidence bundle to a per-run GitHub Release."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import tarfile
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+
+API = "https://api.github.com"
+REPO = "mojtaba-arvin/agent-native"
+ALLOWED = {
+    "image-source.json",
+    "host-probe/host-probe.json",
+    "preregistration.json",
+    "preregistration.sha256",
+}
+FORBIDDEN_KEY = re.compile(
+    r"(?:dsn|password|passwd|secret|token(?!_hmac_key_sha256)|credential|private.?key|"
+    r"machine.?id|hostname|host.?name|ip.?address|mac.?address|username)", re.I
+)
+
+
+def digest(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def validate_json(path: Path) -> None:
+    data = json.loads(path.read_text(encoding="utf-8"))
+
+    def walk(value):
+        if isinstance(value, dict):
+            for key, child in value.items():
+                if FORBIDDEN_KEY.search(str(key)):
+                    raise ValueError(f"disallowed evidence field: {key}")
+                walk(child)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child)
+        elif isinstance(value, str):
+            if re.search(r"(?:postgres(?:ql)?://|Bearer\s+[A-Za-z0-9._~-]{12,}|gh[pousr]_[A-Za-z0-9]{20,})", value, re.I):
+                raise ValueError("credential-like value detected in evidence")
+
+    walk(data)
+
+
+def request(method: str, url: str, token: str, payload=None, content_type="application/vnd.github+json"):
+    body = json.dumps(payload).encode() if payload is not None else None
+    headers = {
+        "Authorization": "Bearer " + token,
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "agent-native-t02-evidence-publisher",
+        "Content-Type": content_type,
+    }
+    req = urllib.request.Request(url, data=body, method=method, headers=headers)
+    for attempt in range(1, 6):
+        try:
+            with urllib.request.urlopen(req, timeout=300) as response:
+                return response.read(), dict(response.headers)
+        except urllib.error.HTTPError as exc:
+            detail = exc.read(2000).decode("utf-8", "replace")
+            retryable = exc.code in {408, 425, 429, 500, 502, 503, 504} or (
+                exc.code == 403 and exc.headers.get("X-RateLimit-Remaining") == "0"
+            )
+            if not retryable or attempt == 5:
+                raise RuntimeError(f"GitHub API {method} failed ({exc.code}): {detail}") from exc
+            delay = min(60, int(exc.headers.get("Retry-After", "0") or 0) or attempt * 5)
+            time.sleep(delay)
+    raise RuntimeError("GitHub API retry loop exhausted")
+
+
+def api_json(method, path, token, payload=None):
+    raw, _ = request(method, API + path, token, payload)
+    return json.loads(raw) if raw else {}
+
+
+def safe_bundle(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str, run_id: str, archive: Path):
+    present = {p.relative_to(evidence).as_posix() for p in evidence.rglob("*") if p.is_file()}
+    if not ALLOWED.issubset(present):
+        raise ValueError("required allow-listed evidence files are missing: " + ", ".join(sorted(ALLOWED - present)))
+    unexpected = present - ALLOWED
+    if unexpected:
+        raise ValueError("refusing to publish non-allow-listed files: " + ", ".join(sorted(unexpected)))
+    for name in sorted(ALLOWED):
+        path = evidence / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"evidence path is not a regular file: {name}")
+        if name.endswith(".json"):
+            validate_json(path)
+    prereg = evidence / "preregistration.json"
+    if digest(prereg) != prereg_sha:
+        raise ValueError("preregistration SHA-256 changed before publication")
+    lock = json.loads((evidence / "image-source.json").read_text(encoding="utf-8"))
+    if lock.get("source_sha") != source_sha:
+        raise ValueError("image source SHA does not match the requested source")
+    if lock.get("image_ref") != image_ref:
+        raise ValueError("image reference does not match the immutable image digest")
+    manifest = {
+        "schema_version": 1,
+        "task": "T02-preflight",
+        "run_id": run_id,
+        "source_sha": source_sha,
+        "image_ref": image_ref,
+        "preregistration_sha256": prereg_sha,
+        "files": {name: digest(evidence / name) for name in sorted(ALLOWED)},
+    }
+    (evidence / "evidence-manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    (evidence / "checksums.sha256").write_text(
+        "".join(f"{manifest['files'][name]}  {name}\n" for name in sorted(ALLOWED))
+        + f"{digest(evidence / 'evidence-manifest.json')}  evidence-manifest.json\n",
+        encoding="utf-8",
+    )
+    with tarfile.open(archive, "w:gz", compresslevel=6) as tar:
+        for name in sorted(ALLOWED | {"evidence-manifest.json", "checksums.sha256"}):
+            info = tar.gettarinfo(str(evidence / name), arcname="T02/" + run_id + "/" + name)
+            info.uid = info.gid = 0
+            info.uname = info.gname = ""
+            info.mtime = 0
+            with (evidence / name).open("rb") as stream:
+                tar.addfile(info, stream)
+    with tarfile.open(archive, "r:gz") as tar:
+        names = {m.name.removeprefix("T02/" + run_id + "/") for m in tar.getmembers()}
+        expected = ALLOWED | {"evidence-manifest.json", "checksums.sha256"}
+        if names != expected or any(not m.isfile() for m in tar.getmembers()):
+            raise ValueError("archive contents failed the strict allow-list check")
+    return manifest
+
+
+def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str):
+    token = os.environ.get("GH_TOKEN", "")
+    if not token:
+        raise RuntimeError("GH_TOKEN is required (supply it via a protected environment, not command arguments)")
+    run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + uuid.uuid4().hex[:12]
+    tag = "t02-preflight-" + run_id
+    asset_name = "t02-preflight-evidence-" + run_id + ".tar.gz"
+    with tempfile.TemporaryDirectory(prefix="t02-publish-") as temp:
+        archive = Path(temp) / asset_name
+        manifest = safe_bundle(evidence, source_sha, image_ref, prereg_sha, run_id, archive)
+        release = api_json("POST", f"/repos/{REPO}/releases", token, {
+            "tag_name": tag,
+            "target_commitish": source_sha,
+            "name": "T02 preflight " + run_id,
+            "body": (
+                "Public, allow-listed T02 preflight evidence.\n\n"
+                f"Source SHA: {source_sha}\nImage: {image_ref}\n"
+                f"Prere gistration SHA-256: {prereg_sha}\n"
+                "This release contains preflight evidence only; it does not authorize or dispatch the measured cohort."
+            ),
+            "draft": False,
+            "prerelease": False,
+        })
+        upload_url = release["upload_url"].split("{", 1)[0] + "?name=" + urllib.parse.quote(asset_name)
+        data = archive.read_bytes()
+        archive_sha = hashlib.sha256(data).hexdigest()
+        raw, _ = request("POST", upload_url, token, data, "application/octet-stream")
+        asset = json.loads(raw)
+        if asset.get("state") != "uploaded" or asset.get("name") != asset_name or int(asset.get("size", -1)) != len(data):
+            raise RuntimeError("GitHub upload metadata did not match the local archive")
+        asset_id = int(asset["id"])
+        downloaded, _ = request(
+            "GET",
+            f"https://api.github.com/repos/{REPO}/releases/assets/{asset_id}",
+            token,
+            None,
+            "application/octet-stream",
+        )
+        if len(downloaded) != len(data) or hashlib.sha256(downloaded).hexdigest() != archive_sha:
+            raise RuntimeError("GitHub read-back size/SHA-256 verification failed")
+        receipt = {
+            "status": "verified",
+            "run_id": run_id,
+            "release_url": release["html_url"],
+            "asset_url": asset.get("browser_download_url"),
+            "asset_name": asset_name,
+            "asset_size": len(data),
+            "asset_sha256": archive_sha,
+            "source_sha": source_sha,
+            "image_ref": image_ref,
+            "preregistration_sha256": prereg_sha,
+            "manifest": manifest,
+        }
+        print(json.dumps(receipt, sort_keys=True))
+        return receipt
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--evidence-dir", required=True, type=Path)
+    parser.add_argument("--source-sha", required=True)
+    parser.add_argument("--image-ref", required=True)
+    parser.add_argument("--prereg-sha256", required=True)
+    args = parser.parse_args()
+    if not re.fullmatch(r"[0-9a-f]{40}", args.source_sha):
+        raise SystemExit("invalid source SHA")
+    if not re.fullmatch(r"ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}", args.image_ref):
+        raise SystemExit("immutable T02 image digest is required")
+    if not re.fullmatch(r"[0-9a-f]{64}", args.prereg_sha256):
+        raise SystemExit("invalid preregistration SHA-256")
+    publish(args.evidence_dir.resolve(), args.source_sha, args.image_ref, args.prereg_sha256)
+
+
+if __name__ == "__main__":
+    main()
