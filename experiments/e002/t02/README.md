@@ -164,7 +164,7 @@ with the exact merge commit SHA shown in the PR and matching
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
   base="https://github.com/mojtaba-arvin/agent-native/releases/download/t02-host-launcher-$LAUNCHER_SHA"
-  archive="t02-host-preflight-$LAUNCHER_SHA.tar.gz"
+  archive="t02-host-launcher-$LAUNCHER_SHA.tar.gz"
   curl -fsSL "$base/$archive" -o "$work/$archive"
   curl -fsSL "$base/$archive.sha256" -o "$work/$archive.sha256"
   (cd "$work" && sha256sum -c "$archive.sha256")
@@ -201,7 +201,7 @@ After the preflight command succeeds, copy the four exported assignments it prin
 source "$T02_RUNTIME_STATE_DIR/pg-credentials.env"
 ```
 
-The measured launcher and publisher are implemented and tested in this change. Packaging them into the existing no-checkout Release is deliberately separated into process issue #894 because the repository's code-task acceptance policy forbids workflow edits in a `kind:code` PR. **Do not run the measured command until #894 is merged and a new full-SHA launcher Release containing both entry points is published.** After that release, use its reviewed merge SHA:
+The complete two-phase launcher is now published in the full-SHA Release linked above. Use the same `LAUNCHER_SHA` and `t02-host-launcher-$LAUNCHER_SHA.tar.gz` archive for measured execution; the earlier preflight-only archive must not be used for the measured run:
 
 ```bash
 (
@@ -211,7 +211,7 @@ The measured launcher and publisher are implemented and tested in this change. P
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
   base="https://github.com/mojtaba-arvin/agent-native/releases/download/t02-host-launcher-$LAUNCHER_SHA"
-  archive="t02-host-preflight-$LAUNCHER_SHA.tar.gz"
+  archive="t02-host-launcher-$LAUNCHER_SHA.tar.gz"
   curl -fsSL "$base/$archive" -o "$work/$archive"
   curl -fsSL "$base/$archive.sha256" -o "$work/$archive.sha256"
   (cd "$work" && sha256sum -c "$archive.sha256")
