@@ -449,7 +449,7 @@ PY
 if [[ "$T02_TEST_MODE" != "1" ]]; then
   ASSET_NAME="t02-evidence-$SOURCE_SHA-${HOST_FINGERPRINT_SHA256:0:12}-$EXTERNAL_RUN_ID.tar.gz"
   ARCHIVE_PATH="$EVIDENCE_DIR/../$ASSET_NAME"
-  tar --exclude=pg-credentials.env --exclude=\\*.env -czf "$ARCHIVE_PATH" -C "$(dirname "$EVIDENCE_DIR")" "$(basename "$EVIDENCE_DIR")"
+  tar --exclude=pg-credentials.env --exclude=\*.env -czf "$ARCHIVE_PATH" -C "$(dirname "$EVIDENCE_DIR")" "$(basename "$EVIDENCE_DIR")"
   ARCHIVE_SHA256="$(sha256sum "$ARCHIVE_PATH" | awk '{print $1}')"
   ARCHIVE_SIZE="$(wc -c < "$ARCHIVE_PATH" | tr -d '[:space:]')"
   UPLOAD_RESPONSE="$(mktemp)"
