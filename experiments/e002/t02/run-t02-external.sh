@@ -67,7 +67,7 @@ PY
 cleanup_preflight_inputs() {
   [[ -z "${T02_PREREGISTRATION:-}" ]] || rm -f "$T02_PREREGISTRATION"
   local file
-  for file in host-fingerprint.txt host-fingerprint.sha256 image-source.json cgroup-candidate-rust.txt cgroup-candidate-go.txt cgroup-postgres-rust.txt cgroup-postgres-go.txt postgres-storage-profile.txt preregistration.sha256 pg-credentials.env postgres-containers.env; do
+  for file in host-fingerprint.txt host-fingerprint.sha256 image-source.json cgroup-candidate-rust.txt cgroup-candidate-go.txt cgroup-postgres-rust.txt cgroup-postgres-go.txt postgres-storage-profile.txt preregistration.sha256; do
     [[ -z "${T02_HOST_PROBE_DIR:-}" ]] || rm -f "$T02_HOST_PROBE_DIR/$file"
   done
   if [[ -n "${T02_HOST_PROBE_DIR:-}" ]]; then
@@ -141,6 +141,9 @@ if [[ "$T02_TEST_MODE" != "1" ]]; then
   [[ -f "$T02_RUNTIME_STATE_DIR/pg-credentials.env" && -f "$T02_RUNTIME_STATE_DIR/postgres-containers.env" ]] || fail "protected PostgreSQL runtime state files are missing"
 fi
 [[ -n "${T02_HOST_PROBE_DIR:-}" && -f "$T02_HOST_PROBE_DIR/host-probe/host-probe.json" ]] || fail "T02_HOST_PROBE_DIR must point to a successful host preflight evidence directory"
+if [[ "$T02_TEST_MODE" != "1" ]]; then
+  [[ "$T02_HOST_PROBE_DIR" == "$T02_RUNTIME_STATE_DIR" && "$T02_PREREGISTRATION" == "$T02_RUNTIME_STATE_DIR/preregistration.json" ]] || fail "preflight evidence and protected runtime state must use the exact exported paths"
+fi
 [[ "$T02_RUST_DSN" != "$T02_GO_DSN" ]] || fail "Rust and Go must use distinct PostgreSQL DSNs"
 if ss -ltn | grep -Eq ":8080$"; then fail "candidate port 8080 is already in use"; fi
 mkdir -p "$EVIDENCE_DIR"
