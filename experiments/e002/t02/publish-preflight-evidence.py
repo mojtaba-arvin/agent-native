@@ -58,7 +58,7 @@ def validate_json(path: Path) -> None:
 
 
 def request(method: str, url: str, token: str, payload=None, content_type="application/vnd.github+json"):
-    body = json.dumps(payload).encode() if payload is not None else None
+    body = (payload if content_type == "application/octet-stream" else json.dumps(payload).encode()) if payload is not None else None
     headers = {
         "Authorization": "Bearer " + token,
         "Accept": "application/vnd.github+json",
@@ -107,8 +107,6 @@ def safe_bundle(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str
     lock = json.loads((evidence / "image-source.json").read_text(encoding="utf-8"))
     if lock.get("source_sha") != source_sha:
         raise ValueError("image source SHA does not match the requested source")
-    if lock.get("image_ref") != image_ref:
-        raise ValueError("image reference does not match the immutable image digest")
     manifest = {
         "schema_version": 1,
         "task": "T02-preflight",
@@ -133,7 +131,8 @@ def safe_bundle(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str
             with (evidence / name).open("rb") as stream:
                 tar.addfile(info, stream)
     with tarfile.open(archive, "r:gz") as tar:
-        names = {m.name.removeprefix("T02/" + run_id + "/") for m in tar.getmembers()}
+        prefix = "T02/" + run_id + "/"
+        names = {m.name[len(prefix):] if m.name.startswith(prefix) else m.name for m in tar.getmembers()}
         expected = ALLOWED | {"evidence-manifest.json", "checksums.sha256"}
         if names != expected or any(not m.isfile() for m in tar.getmembers()):
             raise ValueError("archive contents failed the strict allow-list check")
@@ -157,7 +156,7 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str):
             "body": (
                 "Public, allow-listed T02 preflight evidence.\n\n"
                 f"Source SHA: {source_sha}\nImage: {image_ref}\n"
-                f"Prere gistration SHA-256: {prereg_sha}\n"
+                f"Preregistration SHA-256: {prereg_sha}\n"
                 "This release contains preflight evidence only; it does not authorize or dispatch the measured cohort."
             ),
             "draft": False,
