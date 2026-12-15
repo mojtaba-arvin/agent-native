@@ -174,7 +174,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             'export DOCKER_CONFIG="$DOCKER_CONFIG_DIR"',
             'docker logout ghcr.io',
             'rm -rf "$DOCKER_CONFIG_DIR"',
-            'EXTERNAL_RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$"',
+            'EXTERNAL_RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"',
             'asset.get("size")==int(sys.argv[3])',
             'releases/assets/$ASSET_ID',
             'VERIFIED_SHA256="$(sha256sum "$VERIFY_ARCHIVE" | awk \'{print $1}\')"',
