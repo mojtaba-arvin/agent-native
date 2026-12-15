@@ -2,6 +2,9 @@
 # T02 external-host launcher. Run as a standalone Bash process; never source it.
 set -Eeuo pipefail
 umask 077
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ATTEMPT_STATUS="failed"
+DIAGNOSTIC_CODE="execution_failed"
 
 IMAGE_REF="${1:-}"
 IMAGE_NAME="ghcr.io/mojtaba-arvin/agent-native-t02"
@@ -23,31 +26,38 @@ CGROUP_ROOT="${T02_CGROUP_ROOT:-/sys/fs/cgroup}"
 cleanup() {
   local status=$?
   if [[ -n "$ACTIVE_CONTAINER" ]]; then
-    if ! docker logs "$ACTIVE_CONTAINER" > "$EVIDENCE_DIR/$ACTIVE_CONTAINER.log" 2>&1; then
-      printf 'WARNING: could not collect logs for %s\n' "$ACTIVE_CONTAINER" >&2
-    fi
-    if ! docker stop --time 10 "$ACTIVE_CONTAINER" >/dev/null 2>&1; then
-      printf 'WARNING: could not stop %s during cleanup\n' "$ACTIVE_CONTAINER" >&2
-    fi
-    if ! docker rm "$ACTIVE_CONTAINER" >/dev/null 2>&1; then
-      printf 'WARNING: could not remove %s during cleanup\n' "$ACTIVE_CONTAINER" >&2
-    fi
+    docker logs "$ACTIVE_CONTAINER" >/dev/null 2>&1 || true
+    docker stop --time 10 "$ACTIVE_CONTAINER" >/dev/null 2>&1 || true
+    docker rm "$ACTIVE_CONTAINER" >/dev/null 2>&1 || true
     ACTIVE_CONTAINER=""
   fi
-  if [[ "$LOGIN_DONE" == "1" ]] && ! docker logout ghcr.io >/dev/null 2>&1; then
-    printf 'WARNING: Docker registry logout did not complete\n' >&2
-  fi
+  if [[ "$LOGIN_DONE" == "1" ]]; then docker logout ghcr.io >/dev/null 2>&1 || true; fi
   [[ -z "$RELEASE_META" ]] || rm -f "$RELEASE_META"
   [[ -z "$IMAGE_LOCK_META" ]] || rm -f "$IMAGE_LOCK_META"
   [[ -z "$UPLOAD_RESPONSE" ]] || rm -f "$UPLOAD_RESPONSE"
+  if [[ "$T02_TEST_MODE" != "1" && -d "$EVIDENCE_DIR" && -n "$PREREG_SHA256" && -n "$GH_TOKEN" && -n "$SOURCE_SHA" ]]; then
+    rm -rf "$EVIDENCE_DIR/host-preflight"
+    find "$EVIDENCE_DIR" -type f -name '.pg-*' -delete
+    find "$EVIDENCE_DIR" -type f -name '*.log' -delete
+    local attempt_status="$ATTEMPT_STATUS"
+    if [[ "$status" -eq 0 ]]; then attempt_status="completed"; fi
+    if [[ "$status" -eq 130 || "$status" -eq 143 ]]; then attempt_status="interrupted"; fi
+    if python3 "$SCRIPT_DIR/publish-measured-evidence.py" --evidence-dir "$EVIDENCE_DIR" --source-sha "$SOURCE_SHA" --image-ref "$IMAGE_REF" --prereg-sha256 "$PREREG_SHA256" --status "$attempt_status" --diagnostic-code "$DIAGNOSTIC_CODE"; then
+      rm -rf "$EVIDENCE_DIR"
+    else
+      printf 'ERROR: measured evidence publication failed; recovery evidence retained at %s\n' "$EVIDENCE_DIR" >&2
+      if [[ "$status" -eq 0 ]]; then status=2; fi
+    fi
+  fi
   unset GHCR_TOKEN GH_TOKEN AGENT_NATIVE_E002_POSTGRES_DSN
   exit "$status"
 }
 trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+trap 'DIAGNOSTIC_CODE=command_failed' ERR
+trap 'ATTEMPT_STATUS=interrupted; DIAGNOSTIC_CODE=signal_interrupt; exit 130' INT
+trap 'ATTEMPT_STATUS=interrupted; DIAGNOSTIC_CODE=signal_terminate; exit 143' TERM
 
-fail() { printf 'ERROR: %s\n' "$*" >&2; exit 2; }
+fail() { DIAGNOSTIC_CODE="validation_or_execution_failed"; printf 'ERROR: %s\n' "$*" >&2; exit 2; }
 [[ "$#" -eq 1 ]] || fail "usage: run-t02-external.sh ghcr.io/mojtaba-arvin/agent-native-t02@sha256:<64 hex>"
 [[ "$IMAGE_REF" =~ ^ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$ ]] || fail "a full immutable T02 image digest is required; mutable tags are rejected"
 [[ "$(uname -s)" == "Linux" && "$(uname -m)" == "x86_64" ]] || fail "T02 external acceptance requires Linux amd64"
@@ -189,14 +199,6 @@ assert firsts["rust"] >= 4 and firsts["go"] >= 4
 for pair in pairs:
     print("\t".join((pair["pair_id"],pair["seed"],pair["candidate_order"][0],pair["candidate_order"][1])))
 PY
-mkdir -p "$EVIDENCE_DIR/host-preflight"
-cp "$HOST_PROBE_JSON" "$EVIDENCE_DIR/host-preflight/host-probe.json"
-cp "$T02_HOST_PROBE_DIR/host-fingerprint.txt" "$EVIDENCE_DIR/host-preflight/"
-cp "$T02_HOST_PROBE_DIR/host-fingerprint.sha256" "$EVIDENCE_DIR/host-preflight/"
-cp "$T02_HOST_PROBE_DIR/image-source.json" "$EVIDENCE_DIR/host-preflight/"
-cp "$T02_HOST_PROBE_DIR"/cgroup-*.txt "$EVIDENCE_DIR/host-preflight/"
-cp "$T02_HOST_PROBE_DIR/postgres-storage-profile.txt" "$EVIDENCE_DIR/host-preflight/"
-cp -a "$T02_HOST_PROBE_DIR/host-probe" "$EVIDENCE_DIR/host-preflight/"
 cp "$T02_PREREGISTRATION" "$EVIDENCE_DIR/preregistration.json"
 PG_RUST_CONTAINER="$(awk -F= '$1=="postgres_rust_container" {print $2}' "$T02_HOST_PROBE_DIR/host-fingerprint.txt")"
 PG_GO_CONTAINER="$(awk -F= '$1=="postgres_go_container" {print $2}' "$T02_HOST_PROBE_DIR/host-fingerprint.txt")"
@@ -270,7 +272,7 @@ run_candidate() {
     --output-dir "/evidence/$pair_id/$candidate" --schema "$schema" --seed "$seed" --phase measured \
     --warmup-manifest "/evidence/$pair_id/$candidate-warmup/phase_manifest.json" \
     --preregistration /preregistration.json --host-probe /host-probe.json --image-ref "$IMAGE_REF"
-  docker logs "$name" > "$EVIDENCE_DIR/$pair_id/$name.log" 2>&1
+  docker logs "$name" >/dev/null 2>&1 || true
   python3 - "$cgroup_dir" "$cpu_before" "$oom_before" "$oom_kill_before" "$measured_dir/candidate_cgroup.json" <<'PY'
 import json, pathlib, sys
 root=pathlib.Path(sys.argv[1])
@@ -431,29 +433,7 @@ encoded=json.dumps(cohort,indent=2,sort_keys=True).encode()+b"\n"
 (root/"cohort_manifest.sha256").write_text(hashlib.sha256(encoded).hexdigest()+"  cohort_manifest.json\n",encoding="ascii")
 PY
 
-(
-  cd "$EVIDENCE_DIR"
-  find . -type f ! -name SHA256SUMS ! -name pg-credentials.env ! -name '*.env' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
-)
-if [[ "$T02_TEST_MODE" != "1" ]]; then
-  ASSET_NAME="t02-evidence-$SOURCE_SHA-${HOST_FINGERPRINT_SHA256:0:12}.tar.gz"
-  ARCHIVE_PATH="$EVIDENCE_DIR/../$ASSET_NAME"
-  tar --exclude=pg-credentials.env --exclude=\*.env -czf "$ARCHIVE_PATH" -C "$(dirname "$EVIDENCE_DIR")" "$(basename "$EVIDENCE_DIR")"
-  ARCHIVE_SHA256="$(sha256sum "$ARCHIVE_PATH" | awk '{print $1}')"
-  UPLOAD_RESPONSE="$(mktemp)"
-  curl --fail --silent --show-error --retry 5 --retry-delay 2 \
-    -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-    -H "Content-Type: application/gzip" --data-binary "@$ARCHIVE_PATH" \
-    "$RELEASE_UPLOAD_URL?name=$ASSET_NAME" -o "$UPLOAD_RESPONSE" \
-    || fail "evidence archive upload failed; local archive retained at $ARCHIVE_PATH"
-  python3 - "$UPLOAD_RESPONSE" "$ASSET_NAME" "$ARCHIVE_SHA256" <<'PY'
-import json,sys
-asset=json.load(open(sys.argv[1],encoding="utf-8"))
-assert asset.get("name")==sys.argv[2] and asset.get("state")=="uploaded" and asset.get("size",0)>0
-print(json.dumps({"asset":asset["name"],"size":asset["size"],"url":asset.get("browser_download_url"),"archive_sha256":sys.argv[3]},indent=2))
-PY
-  rm -f "$ARCHIVE_PATH"
-  printf 'PASS: versioned evidence archive uploaded to T02 image release. SHA-256: %s\n' "$ARCHIVE_SHA256"
-fi
+ATTEMPT_STATUS="completed"
+DIAGNOSTIC_CODE="none"
 printf 'PASS: ten matched pairs collected. Evidence: %s\n' "$EVIDENCE_DIR"
 printf 'No capacity score or D-0016 selection is authorized by this collection step.\n'
