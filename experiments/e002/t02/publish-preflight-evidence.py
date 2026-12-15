@@ -59,7 +59,7 @@ def public_json(value, path="$"):
     if isinstance(value, str):
         if re.search(r"(?:postgres(?:ql)?://|Bearer\s+[A-Za-z0-9._~-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)", value, re.I):
             raise ValueError(f"credential-like value detected in {path}")
-        if re.search(r"(?:^|\s)(?:/home/|/root/|/Users/|/var/lib/|/etc/)", value):
+        if re.search(r"(?:^|\s)(?:/home/|/root/|/Users/|/var/lib/|/etc/|/tmp/|/opt/)", value):
             raise ValueError(f"private host path detected in {path}")
         if re.search(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", value):
             raise ValueError(f"host address detected in {path}")
