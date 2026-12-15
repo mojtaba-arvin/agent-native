@@ -48,7 +48,7 @@ cleanup() {
     if [[ "$status" -eq 130 || "$status" -eq 143 ]]; then attempt_status="interrupted"; fi
     if python3 "$SCRIPT_DIR/publish-measured-evidence.py" --evidence-dir "$EVIDENCE_DIR" --source-sha "$SOURCE_SHA" --image-ref "$IMAGE_REF" --prereg-sha256 "$PREREG_SHA256" --status "$attempt_status" --diagnostic-code "$DIAGNOSTIC_CODE"; then
       rm -rf "$EVIDENCE_DIR"
-      if python3 "$SCRIPT_DIR/cleanup-t02-host-state.py" --runtime-state-dir "$T02_RUNTIME_STATE_DIR" --preregistration "$T02_PREREGISTRATION" --host-probe-dir "$T02_HOST_PROBE_DIR" --image-ref "$IMAGE_REF"; then
+      if python3 "$SCRIPT_DIR/publish-measured-evidence.py" --cleanup-host-state --runtime-state-dir "$T02_RUNTIME_STATE_DIR" --preregistration "$T02_PREREGISTRATION" --host-probe-dir "$T02_HOST_PROBE_DIR" --image-ref "$IMAGE_REF"; then
         :
       else
         printf 'WARNING: publication verified, but protected PostgreSQL runtime cleanup failed; state retained at %s\\n' "$T02_RUNTIME_STATE_DIR" >&2
