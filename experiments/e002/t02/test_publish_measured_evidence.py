@@ -31,6 +31,7 @@ class MeasuredEvidenceTests(unittest.TestCase):
         (rust / "run_manifest.json").write_text(json.dumps({
             "status": "pass", "candidate": "rust", "pair_id": "pair-01",
             "host_fingerprint_sha256": "f" * 64, "host_probe_sha256": "d" * 64, "token_hmac_key_sha256": "e" * 64,
+            "postgres": {"data_directory": "/var/lib/postgresql/16/main", "unix_socket_directories": "/var/run/postgresql"},
             "latency_ms": {"p99": 50}, "postgres_metrics_delta": {"database_counters": {"xact_commit": 10}},
         }), encoding="utf-8")
         (rust / "candidate_cgroup.json").write_text(json.dumps({"cpu_seconds_per_5000": 10}), encoding="utf-8")
@@ -56,6 +57,10 @@ class MeasuredEvidenceTests(unittest.TestCase):
             self.assertNotIn(b"host_fingerprint_sha256", payload)
             self.assertNotIn(b"token_hmac_key_sha256", payload)
             self.assertNotIn(b"host_probe_sha256", payload)
+            self.assertNotIn(b"data_directory", payload)
+            self.assertNotIn(b"unix_socket_directories", payload)
+            self.assertNotIn(b"/var/lib/", payload)
+            self.assertNotIn(b"/var/run/", payload)
 
     def test_rejects_unknown_file_even_if_filename_looks_harmless(self):
         with tempfile.TemporaryDirectory() as temp:
