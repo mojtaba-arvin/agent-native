@@ -184,7 +184,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             'external_run_status.json',
             'status":"completed" if int(sys.argv[6])==0 else "failed"',
             'status=3',
-            'if [[ "$VERIFIED_SIZE" == "$ARCHIVE_SIZE" && "$VERIFIED_SHA256" == "$ARCHIVE_SHA256" ]]',
+            '[[ "$verified_size" == "$archive_size" && "$verified_sha256" == "$archive_sha256" ]] || {',
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, launcher)
