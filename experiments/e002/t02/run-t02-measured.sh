@@ -4,9 +4,9 @@
 set -Eeuo pipefail
 umask 077
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")" && pwd)"
-STATE_ROOT="\${HOME:?HOME must be set}/.local/state/agent-native/t02"
-EXPLICIT_STATE="\${T02_RUNTIME_STATE_DIR:-}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+STATE_ROOT="${HOME:?HOME must be set}/.local/state/agent-native/t02"
+EXPLICIT_STATE="${T02_RUNTIME_STATE_DIR:-}"
 
 fail() {
   printf 'ERROR: %s\n' "$*" >&2
@@ -197,7 +197,7 @@ export IMAGE_REF
   set -Eeuo pipefail
   umask 077
   source "$T02_RUNTIME_STATE_DIR/pg-credentials.env"
-  [[ -n "\${T02_RUST_DSN:-}" && -n "\${T02_GO_DSN:-}" ]] || fail "protected PostgreSQL DSNs are missing"
+  [[ -n "${T02_RUST_DSN:-}" && -n "${T02_GO_DSN:-}" ]] || fail "protected PostgreSQL DSNs are missing"
   [[ "$T02_RUST_DSN" != "$T02_GO_DSN" ]] || fail "Rust and Go PostgreSQL DSNs must be distinct"
   printf 'Verified T02 preflight state: %s\n' "$(basename "$T02_RUNTIME_STATE_DIR")"
   printf 'Starting the measured cohort with the immutable preregistered image.\n'
