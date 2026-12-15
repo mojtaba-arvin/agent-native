@@ -447,24 +447,41 @@ PY
   find . -type f ! -name SHA256SUMS ! -name pg-credentials.env ! -name '*.env' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
 )
 if [[ "$T02_TEST_MODE" != "1" ]]; then
-  ASSET_NAME="t02-evidence-$SOURCE_SHA-${HOST_FINGERPRINT_SHA256:0:12}.tar.gz"
+  ASSET_NAME="t02-evidence-$SOURCE_SHA-${HOST_FINGERPRINT_SHA256:0:12}-$EXTERNAL_RUN_ID.tar.gz"
   ARCHIVE_PATH="$EVIDENCE_DIR/../$ASSET_NAME"
-  tar --exclude=pg-credentials.env --exclude=\*.env -czf "$ARCHIVE_PATH" -C "$(dirname "$EVIDENCE_DIR")" "$(basename "$EVIDENCE_DIR")"
+  tar --exclude=pg-credentials.env --exclude=\\*.env -czf "$ARCHIVE_PATH" -C "$(dirname "$EVIDENCE_DIR")" "$(basename "$EVIDENCE_DIR")"
   ARCHIVE_SHA256="$(sha256sum "$ARCHIVE_PATH" | awk '{print $1}')"
+  ARCHIVE_SIZE="$(wc -c < "$ARCHIVE_PATH" | tr -d '[:space:]')"
   UPLOAD_RESPONSE="$(mktemp)"
   curl --fail --silent --show-error --retry 5 --retry-delay 2 \
     -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
     -H "Content-Type: application/gzip" --data-binary "@$ARCHIVE_PATH" \
     "$RELEASE_UPLOAD_URL?name=$ASSET_NAME" -o "$UPLOAD_RESPONSE" \
     || fail "evidence archive upload failed; local archive retained at $ARCHIVE_PATH"
-  python3 - "$UPLOAD_RESPONSE" "$ASSET_NAME" "$ARCHIVE_SHA256" <<'PY'
+  ASSET_ID="$(python3 - "$UPLOAD_RESPONSE" "$ASSET_NAME" "$ARCHIVE_SIZE" <<'PY'
+import json,re,sys
+asset=json.load(open(sys.argv[1],encoding="utf-8"))
+assert asset.get("name")==sys.argv[2] and asset.get("state")=="uploaded"
+assert asset.get("size")==int(sys.argv[3]) and re.fullmatch(r"[1-9][0-9]*",str(asset.get("id","")))
+print(asset["id"])
+PY
+)" || fail "GitHub did not confirm the exact uploaded evidence asset and byte size"
+  VERIFY_ARCHIVE="$(mktemp)"
+  curl --location --fail --silent --show-error --retry 3 --retry-delay 2 \
+    -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
+    "https://api.github.com/repos/mojtaba-arvin/agent-native/releases/assets/$ASSET_ID" \
+    -o "$VERIFY_ARCHIVE" || fail "uploaded evidence asset could not be retrieved for verification"
+  VERIFIED_SIZE="$(wc -c < "$VERIFY_ARCHIVE" | tr -d '[:space:]')"
+  VERIFIED_SHA256="$(sha256sum "$VERIFY_ARCHIVE" | awk '{print $1}')"
+  [[ "$VERIFIED_SIZE" == "$ARCHIVE_SIZE" && "$VERIFIED_SHA256" == "$ARCHIVE_SHA256" ]] || fail "uploaded evidence asset size or SHA-256 does not match the local archive"
+  python3 - "$UPLOAD_RESPONSE" "$ARCHIVE_SHA256" "$ARCHIVE_SIZE" "$EXTERNAL_RUN_ID" <<'PY'
 import json,sys
 asset=json.load(open(sys.argv[1],encoding="utf-8"))
-assert asset.get("name")==sys.argv[2] and asset.get("state")=="uploaded" and asset.get("size",0)>0
-print(json.dumps({"asset":asset["name"],"size":asset["size"],"url":asset.get("browser_download_url"),"archive_sha256":sys.argv[3]},indent=2))
+print(json.dumps({"external_run_id":sys.argv[4],"asset":asset["name"],"size":int(sys.argv[3]),"url":asset.get("browser_download_url"),"archive_sha256":sys.argv[2],"download_verified":True},indent=2))
 PY
-  rm -f "$ARCHIVE_PATH"
-  printf 'PASS: versioned evidence archive uploaded to T02 image release. SHA-256: %s\n' "$ARCHIVE_SHA256"
+  rm -f "$ARCHIVE_PATH" "$VERIFY_ARCHIVE"
+  VERIFY_ARCHIVE=""
+  printf 'PASS: unique evidence archive uploaded and independently downloaded/verified from the T02 image release. SHA-256: %s\n' "$ARCHIVE_SHA256"
 fi
 printf 'PASS: ten matched pairs collected. Evidence: %s\n' "$EVIDENCE_DIR"
 printf 'No capacity score or D-0016 selection is authorized by this collection step.\n'
