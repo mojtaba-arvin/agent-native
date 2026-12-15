@@ -250,7 +250,7 @@ esac
             self.assertEqual(cohort["candidate_run_count"], 20)
             self.assertFalse(cohort["controlled_host"])
             self.assertFalse(cohort["selection_authorized"])
-            self.assertTrue((evidence / "SHA256SUMS").is_file())
+            self.assertTrue((evidence / "checksums.sha256").is_file())
 
 
     @unittest.skipUnless(
@@ -277,11 +277,15 @@ esac
             command = fakebin / name
             command.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
             command.chmod(0o755)
-        prereg = root / "preregistration.json"
-        prereg.write_text("{}\n", encoding="utf-8")
-        host_dir = root / "host-probe"
-        (host_dir / "host-probe").mkdir(parents=True)
-        (host_dir / "host-probe" / "host-probe.json").write_text("{}\n", encoding="utf-8")
+        runtime_state_dir = root / "runtime-state"
+        runtime_state_dir.mkdir(mode=0o700)
+        prereg = runtime_state_dir / "preregistration.json"
+        prereg.write_text("{}\\n", encoding="utf-8")
+        host_dir = runtime_state_dir
+        (host_dir / "host-probe").mkdir(mode=0o700)
+        (host_dir / "host-probe" / "host-probe.json").write_text("{}\\n", encoding="utf-8")
+        (runtime_state_dir / "pg-credentials.env").write_text("T02_RUST_DSN=private\\n", encoding="utf-8")
+        (runtime_state_dir / "postgres-containers.env").write_text("PG_RUST=t02-rust\\n", encoding="utf-8")
         env = os.environ.copy()
         for key in ("GHCR_USER", "GHCR_TOKEN", "GH_TOKEN", "T02_TEST_MODE", "T02_TEST_BIN"):
             env.pop(key, None)
@@ -290,6 +294,7 @@ esac
             "MOCK_DOCKER_LOG": str(log),
             "T02_RUST_DSN": "postgresql://rust:password@127.0.0.1:5433/agent_native",
             "T02_GO_DSN": "postgresql://go:password@127.0.0.1:5434/agent_native",
+            "T02_RUNTIME_STATE_DIR": str(runtime_state_dir),
             "T02_PREREGISTRATION": str(prereg),
             "T02_HOST_PROBE_DIR": str(host_dir),
             "T02_EVIDENCE_DIR": str(root / "evidence"),
