@@ -32,7 +32,7 @@ FORBIDDEN_KEY = re.compile(
 SENSITIVE_KEY = re.compile(
     r"(?:host.?fingerprint|host.?probe.?sha|token.?hmac.?key|system.?identifier|"
     r"server.?addr|server.?port|postmaster|database$|data.?directory|config.?file|hba.?file|"
-    r"ident.?file|ssl.?cert.?file|ssl.?key.?file|unix.?socket|log.?directory|"
+    r"ident.?file|ssl.*file|primary.?conninfo|restore.?command|unix.?socket|log.?directory|"
     r"temp.?directory|archive.?command|hostname|machine.?id|"
     r"ip.?address|mac.?address)", re.I
 )
