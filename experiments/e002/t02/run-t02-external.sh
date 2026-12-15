@@ -21,7 +21,7 @@ PROC_ROOT="${T02_PROC_ROOT:-/proc}"
 CGROUP_ROOT="${T02_CGROUP_ROOT:-/sys/fs/cgroup}"
 DOCKER_CONFIG_DIR=""
 VERIFY_ARCHIVE=""
-EXTERNAL_RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$"
+EXTERNAL_RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
 RUN_STARTED_AT_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 cleanup() {
