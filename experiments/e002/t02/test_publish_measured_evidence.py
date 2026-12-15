@@ -93,31 +93,50 @@ class MeasuredEvidenceTests(unittest.TestCase):
             root = Path(temp) / "evidence"
             root.mkdir()
             prereg_sha = self.make_evidence(root)
-            uploaded = {}
+            state = {"release": None, "data": {}, "next_id": 7}
             def fake_request(method, url, token, payload=None, content_type="application/vnd.github+json"):
                 if method == "GET" and "/releases/tags/" in url:
                     raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
                 if method == "POST" and url.endswith("/releases"):
-                    return json.dumps({"upload_url": "https://uploads.github.com/x/assets{?name,label}", "html_url": "https://github.com/x/release", "assets": []}).encode(), {}
+                    state["release"] = {
+                        "id": 7, "upload_url": "https://uploads.github.com/x/assets{?name,label}",
+                        "html_url": "https://github.com/x/release", "assets": [],
+                    }
+                    return json.dumps(state["release"]).encode(), {}
                 if method == "POST" and "uploads.github.com" in url:
-                    uploaded["data"] = payload
-                    return json.dumps({"id": 7, "name": url.split("name=", 1)[1], "state": "uploaded", "size": len(payload), "browser_download_url": "https://github.com/x/asset"}).encode(), {}
-                if method == "GET" and url.endswith("/releases/assets/7"):
-                    return uploaded["data"], {}
+                    asset_id = state["next_id"]
+                    state["next_id"] += 1
+                    state["data"][asset_id] = payload
+                    asset = {
+                        "id": asset_id, "name": url.split("name=", 1)[1], "state": "uploaded",
+                        "size": len(payload), "browser_download_url": "https://github.com/x/asset/" + str(asset_id),
+                    }
+                    state["release"]["assets"].append(asset)
+                    return json.dumps(asset).encode(), {}
+                if method == "GET" and "/releases/assets/" in url:
+                    return state["data"][int(url.rsplit("/", 1)[1])], {}
+                if method == "PATCH" and url.endswith("/releases/7"):
+                    state["release"]["body"] = payload["body"]
+                    return json.dumps(state["release"]).encode(), {}
                 raise AssertionError((method, url))
             with patch.dict(os.environ, {"GH_TOKEN": "test-token"}), patch.object(MODULE, "request", side_effect=fake_request):
                 receipt = MODULE.publish(root, SOURCE, IMAGE, prereg_sha, "failed", "candidate_failed")
+            archive_data = state["data"][7]
+            receipt_data = state["data"][8]
             self.assertEqual(receipt["status"], "verified")
-            self.assertEqual(receipt["asset_size"], len(uploaded["data"]))
-            self.assertEqual(receipt["asset_sha256"], hashlib.sha256(uploaded["data"]).hexdigest())
-
+            self.assertEqual(receipt["asset_size"], len(archive_data))
+            self.assertEqual(receipt["asset_sha256"], hashlib.sha256(archive_data).hexdigest())
+            self.assertEqual(receipt["receipt_sha256"], hashlib.sha256(receipt_data).hexdigest())
+            self.assertIn(receipt["receipt_sha256"], state["release"]["body"])
+            receipt_document = json.loads(receipt_data)
+            self.assertEqual(receipt_document["preregistration_sha256"], prereg_sha)
 
     def test_retry_reuses_run_id_and_existing_verified_asset(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "evidence"
             root.mkdir()
             prereg_sha = self.make_evidence(root)
-            state = {"release": None, "asset": None, "uploads": 0}
+            state = {"release": None, "data": {}, "uploads": 0}
             def fake_request(method, url, token, payload=None, content_type="application/vnd.github+json"):
                 if method == "GET" and "/releases/tags/" in url:
                     if state["release"] is None:
@@ -125,28 +144,33 @@ class MeasuredEvidenceTests(unittest.TestCase):
                     return json.dumps(state["release"]).encode(), {}
                 if method == "POST" and url.endswith("/releases"):
                     state["release"] = {
-                        "upload_url": "https://uploads.github.com/x/assets{?name,label}",
+                        "id": 9, "upload_url": "https://uploads.github.com/x/assets{?name,label}",
                         "html_url": "https://github.com/x/release", "assets": [],
                     }
                     return json.dumps(state["release"]).encode(), {}
                 if method == "POST" and "uploads.github.com" in url:
                     state["uploads"] += 1
-                    state["data"] = payload
-                    state["asset"] = {
-                        "id": 9, "name": url.split("name=", 1)[1], "state": "uploaded",
-                        "size": len(payload), "browser_download_url": "https://github.com/x/asset",
+                    asset_id = 9 + state["uploads"] - 1
+                    state["data"][asset_id] = payload
+                    asset = {
+                        "id": asset_id, "name": url.split("name=", 1)[1], "state": "uploaded",
+                        "size": len(payload), "browser_download_url": "https://github.com/x/asset/" + str(asset_id),
                     }
-                    state["release"]["assets"] = [state["asset"]]
-                    return json.dumps(state["asset"]).encode(), {}
-                if method == "GET" and url.endswith("/releases/assets/9"):
-                    return state["data"], {}
+                    state["release"]["assets"].append(asset)
+                    return json.dumps(asset).encode(), {}
+                if method == "GET" and "/releases/assets/" in url:
+                    return state["data"][int(url.rsplit("/", 1)[1])], {}
+                if method == "PATCH" and url.endswith("/releases/9"):
+                    state["release"]["body"] = payload["body"]
+                    return json.dumps(state["release"]).encode(), {}
                 raise AssertionError((method, url))
             with patch.dict(os.environ, {"GH_TOKEN": "test-token"}), patch.object(MODULE, "request", side_effect=fake_request):
                 first = MODULE.publish(root, SOURCE, IMAGE, prereg_sha, "failed", "candidate_failed")
                 second = MODULE.publish(root, SOURCE, IMAGE, prereg_sha, "failed", "candidate_failed")
             self.assertEqual(first["run_id"], second["run_id"])
-            self.assertEqual(state["uploads"], 1)
+            self.assertEqual(state["uploads"], 2)
             self.assertEqual(first["asset_sha256"], second["asset_sha256"])
+            self.assertEqual(first["receipt_sha256"], second["receipt_sha256"])
 
     def test_readback_mismatch_fails_closed(self):
         with tempfile.TemporaryDirectory() as temp:
