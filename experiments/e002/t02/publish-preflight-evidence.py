@@ -29,6 +29,11 @@ FORBIDDEN_KEY = re.compile(
     r"(?:dsn|password|passwd|secret|token(?!_hmac_key_sha256)|credential|private.?key|"
     r"machine.?id|hostname|host.?name|ip.?address|mac.?address|username)", re.I
 )
+SENSITIVE_KEY = re.compile(
+    r"(?:host.?fingerprint|host.?probe.?sha|token.?hmac.?key|system.?identifier|"
+    r"server.?addr|server.?port|postmaster|database$|hostname|machine.?id|"
+    r"ip.?address|mac.?address)", re.I
+)
 
 
 def digest(path: Path) -> str:
@@ -39,23 +44,31 @@ def digest(path: Path) -> str:
     return h.hexdigest()
 
 
-def validate_json(path: Path) -> None:
-    data = json.loads(path.read_text(encoding="utf-8"))
+def public_json(value, path="$"):
+    if isinstance(value, dict):
+        clean = {}
+        for key, child in value.items():
+            if SENSITIVE_KEY.search(str(key)):
+                continue
+            if FORBIDDEN_KEY.search(str(key)):
+                raise ValueError(f"disallowed evidence field: {key}")
+            clean[key] = public_json(child, f"{path}.{key}")
+        return clean
+    if isinstance(value, list):
+        return [public_json(child, f"{path}[{index}]") for index, child in enumerate(value)]
+    if isinstance(value, str):
+        if re.search(r"(?:postgres(?:ql)?://|Bearer\s+[A-Za-z0-9._~-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)", value, re.I):
+            raise ValueError(f"credential-like value detected in {path}")
+        if re.search(r"(?:^|\s)(?:/home/|/root/|/Users/|/var/lib/|/etc/)", value):
+            raise ValueError(f"private host path detected in {path}")
+        if re.search(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", value):
+            raise ValueError(f"host address detected in {path}")
+    return value
 
-    def walk(value):
-        if isinstance(value, dict):
-            for key, child in value.items():
-                if FORBIDDEN_KEY.search(str(key)):
-                    raise ValueError(f"disallowed evidence field: {key}")
-                walk(child)
-        elif isinstance(value, list):
-            for child in value:
-                walk(child)
-        elif isinstance(value, str):
-            if re.search(r"(?:postgres(?:ql)?://|Bearer\s+[A-Za-z0-9._~-]{12,}|gh[pousr]_[A-Za-z0-9]{20,})", value, re.I):
-                raise ValueError("credential-like value detected in evidence")
 
-    walk(data)
+def public_json_bytes(path: Path) -> bytes:
+    data = public_json(json.loads(path.read_text(encoding="utf-8")))
+    return (json.dumps(data, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 
 def request(method: str, url: str, token: str, payload=None, content_type="application/vnd.github+json"):
@@ -100,11 +113,12 @@ def safe_bundle(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str
         path = evidence / name
         if path.is_symlink() or not path.is_file():
             raise ValueError(f"evidence path is not a regular file: {name}")
-        if name.endswith(".json"):
-            validate_json(path)
     prereg = evidence / "preregistration.json"
     if digest(prereg) != prereg_sha:
         raise ValueError("preregistration SHA-256 changed before publication")
+    sidecar = (evidence / "preregistration.sha256").read_text(encoding="ascii").strip().split()
+    if len(sidecar) != 2 or sidecar[0] != prereg_sha or sidecar[1] != "preregistration.json":
+        raise ValueError("preregistration checksum sidecar mismatch")
     source = json.loads((evidence / "image-source.json").read_text(encoding="utf-8"))
     lock = json.loads((evidence / "image-lock.json").read_text(encoding="utf-8"))
     if source.get("source_sha") != source_sha or lock.get("source_sha") != source_sha:
@@ -117,6 +131,16 @@ def safe_bundle(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str
         raise ValueError("image lock is missing its SBOM SHA-256")
     if lock.get("provenance") != "GitHub artifact attestation":
         raise ValueError("image lock does not identify the expected GitHub provenance attestation")
+
+    files = {}
+    for name in sorted(ALLOWED):
+        path = evidence / name
+        if name.endswith(".json"):
+            files[name] = public_json_bytes(path)
+        else:
+            files[name] = path.read_bytes()
+    published_prereg_sha = hashlib.sha256(files["preregistration.json"]).hexdigest()
+    files["preregistration.sha256"] = f"{published_prereg_sha}  preregistration.json\n".encode("ascii")
     manifest = {
         "schema_version": 1,
         "task": "T02-preflight",
@@ -127,22 +151,29 @@ def safe_bundle(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str
         "build_run_url": f"https://github.com/{REPO}/actions/runs/{lock['build_run_id']}",
         "sbom_sha256": lock["sbom_sha256"],
         "preregistration_sha256": prereg_sha,
-        "files": {name: digest(evidence / name) for name in sorted(ALLOWED)},
+        "published_preregistration_sha256": published_prereg_sha,
+        "redaction_policy": "host and database identifiers removed; private original retained only in protected host state",
+        "files": {name: hashlib.sha256(files[name]).hexdigest() for name in sorted(files)},
     }
-    (evidence / "evidence-manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    (evidence / "checksums.sha256").write_text(
-        "".join(f"{manifest['files'][name]}  {name}\n" for name in sorted(ALLOWED))
-        + f"{digest(evidence / 'evidence-manifest.json')}  evidence-manifest.json\n",
-        encoding="utf-8",
-    )
-    with tarfile.open(archive, "w:gz", compresslevel=6) as tar:
-        for name in sorted(ALLOWED | {"evidence-manifest.json", "checksums.sha256"}):
-            info = tar.gettarinfo(str(evidence / name), arcname="T02/" + run_id + "/" + name)
-            info.uid = info.gid = 0
-            info.uname = info.gname = ""
-            info.mtime = 0
-            with (evidence / name).open("rb") as stream:
-                tar.addfile(info, stream)
+    manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    checksums = "".join(f"{manifest['files'][name]}  {name}\n" for name in sorted(files))
+    checksums += f"{hashlib.sha256(manifest_bytes).hexdigest()}  evidence-manifest.json\n"
+    files["evidence-manifest.json"] = manifest_bytes
+    files["checksums.sha256"] = checksums.encode("ascii")
+
+    import gzip
+    import io
+    with archive.open("wb") as raw_archive:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=raw_archive, mtime=0) as compressed:
+            with tarfile.open(fileobj=compressed, mode="w") as tar:
+                for name, data in sorted(files.items()):
+                    info = tarfile.TarInfo("T02/" + run_id + "/" + name)
+                    info.size = len(data)
+                    info.mode = 0o644
+                    info.uid = info.gid = 0
+                    info.uname = info.gname = ""
+                    info.mtime = 0
+                    tar.addfile(info, io.BytesIO(data))
     with tarfile.open(archive, "r:gz") as tar:
         prefix = "T02/" + run_id + "/"
         names = {m.name[len(prefix):] if m.name.startswith(prefix) else m.name for m in tar.getmembers()}
