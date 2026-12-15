@@ -7,13 +7,12 @@ umask 077
 IMAGE_REF="${1:-}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_SHA="c29572fc6e9588feed6fb6085d39a548a88e5938"
-PROBE_COMMIT="c29572fc6e9588feed6fb6085d39a548a88e5938"
 LOCK_SHA256="8209df2a5a5e997e53f50253d87d23fc35d6a31b798570718b847c11dde6c3aa"
 SBOM_SHA256="646ca41fcca791dc3bc789c81634d95ba40bb5cdc735c3fe287fe133ec6e994d"
 PREFLIGHT_OK=0
 TMP_DIR=""
 DOCKER_CONFIG_DIR=""
-EVIDENCE_DIR="${T02_EVIDENCE_DIR:-${TMPDIR:-/tmp}/t02-host-preflight-$(date -u +%Y%m%dT%H%M%SZ)-$}"
+EVIDENCE_DIR="${T02_EVIDENCE_DIR:-${TMPDIR:-/tmp}/t02-host-preflight-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
 
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 2; }
 
