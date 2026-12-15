@@ -95,3 +95,41 @@ evaluation or scoring. Its output retains these three values alongside each
 run's metrics, so an auditor can trace every measurement to the candidate build
 that produced it. Candidate-level pins alone are not sufficient evidence for a
 cohort run.
+
+
+## Preflight evidence publication and visibility
+
+The controlled-host preflight publishes its evidence automatically to a per-run
+GitHub Release in this repository. This repository is public; therefore every
+Release and attached asset is public. These assets are **not private storage**.
+
+The publisher accepts only the following files:
+- `image-source.json`
+- `host-probe/host-probe.json`
+- `preregistration.json`
+- `preregistration.sha256`
+
+It rejects unknown files and credential-like fields, builds a checksum-manifested
+archive, uploads it under a unique `t02-preflight-<run-id>` Release, downloads the
+asset again, and verifies its exact byte size and SHA-256 before reporting success.
+The frozen preregistration is published byte-for-byte and its SHA-256 is recorded
+in the receipt. The measured ten-pair cohort is never dispatched by preflight.
+
+A GitHub token with repository Contents: write permission is required for Release
+creation and asset upload. Supply it as `GH_TOKEN` through a protected environment
+or the hidden terminal prompt. Never put it in a command argument, shell history,
+or log. The helper does not upload DSNs, PostgreSQL credentials, Docker auth,
+private keys, or the host's raw inventory/fingerprint files.
+
+After successful read-back verification, the temporary evidence directory and
+publication staging files are removed from the host. The PostgreSQL credential
+and container-state files required for a later measured run are moved to a
+separate mode-0700 runtime-state directory under the user's home directory; they
+are not part of the evidence archive and must not be shared. If publication
+fails, the command exits nonzero and preserves the local evidence/runtime state
+for a safe retry. No cohort may proceed until a verified publication receipt
+exists.
+
+The measured-run publisher must follow the same public-safe allow-list,
+per-run Release naming, authenticated read-back verification, and post-verification
+cleanup rules before any measured cohort is authorized.
