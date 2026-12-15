@@ -14,6 +14,7 @@ PRELIGHT = LAUNCHER
 PROBE = (ROOT / "probe-t02-host.sh").read_text(encoding="utf-8")
 MEASURED = (ROOT / "run-t02-external.sh").read_text(encoding="utf-8")
 MEASURED_WRAPPER = (ROOT / "run-t02-measured.sh").read_text(encoding="utf-8")
+COMPLETE = (ROOT / "run-t02-complete.sh").read_text(encoding="utf-8")
 MEASURED_PUBLISHER = (ROOT / "publish-measured-evidence.py").read_text(encoding="utf-8")
 PUBLISHER = MEASURED_PUBLISHER
 WORKFLOW = (ROOT.parents[2] / ".github/workflows/t02-host-launcher.yml").read_text(encoding="utf-8")
@@ -26,6 +27,10 @@ class StandaloneLauncherTests(unittest.TestCase):
         self.assertNotRegex(PROBE, re.compile(r"\bgit\s+(?:clone|checkout|pull|worktree)\b"))
         self.assertNotRegex(MEASURED, re.compile(r"\bgit\s+(?:clone|checkout|pull|worktree)\b"))
         self.assertNotRegex(MEASURED_WRAPPER, re.compile(r"\bgit\s+(?:clone|checkout|pull|worktree)\b"))
+        self.assertNotRegex(COMPLETE, re.compile(r"\bgit\s+(?:clone|checkout|pull|worktree)\b"))
+        self.assertIn("RUN-T02:", COMPLETE)
+        self.assertIn("bash \"$SCRIPT_DIR/run-t02-local-preflight.sh\"", COMPLETE)
+        self.assertIn("bash \"$SCRIPT_DIR/run-t02-measured.sh\"", COMPLETE)
         self.assertIn("preflight-publication-receipt.json", MEASURED_WRAPPER)
         self.assertIn("preregistration SHA-256 verification failed", MEASURED_WRAPPER)
         self.assertIn("Multiple verified T02 preflight states", MEASURED_WRAPPER)
@@ -73,7 +78,7 @@ class StandaloneLauncherTests(unittest.TestCase):
 
     def test_release_contains_complete_checksum_verified_payload(self):
         step = WORKFLOW.split("Package and publish standalone launcher", 1)[1]
-        for name in ("run-t02-local-preflight.sh", "probe-t02-host.sh", "publish-preflight-evidence.py", "run-t02-external.sh", "run-t02-measured.sh", "publish-measured-evidence.py"):
+        for name in ("run-t02-local-preflight.sh", "probe-t02-host.sh", "publish-preflight-evidence.py", "run-t02-external.sh", "run-t02-measured.sh", "run-t02-complete.sh", "publish-measured-evidence.py"):
             self.assertIn(name, step)
         self.assertIn("sha256sum", step)
         self.assertIn("t02-host-launcher-$SOURCE_SHA", step)
@@ -82,10 +87,11 @@ class StandaloneLauncherTests(unittest.TestCase):
         self.assertIn("t02-host-launcher-$SOURCE_SHA.tar.gz", step)
         self.assertIn('install -m 755 experiments/e002/t02/run-t02-external.sh', step)
         self.assertIn('install -m 755 experiments/e002/t02/run-t02-measured.sh', step)
+        self.assertIn('install -m 755 experiments/e002/t02/run-t02-complete.sh', step)
         self.assertIn('install -m 644 experiments/e002/t02/publish-measured-evidence.py', step)
 
     def test_publisher_and_cleanup_contract_suites(self):
-        for name in ("test_publish_preflight_evidence.py", "test_publish_measured_evidence.py", "test_run_t02_measured.py", "test_launcher_mock.py"):
+        for name in ("test_publish_preflight_evidence.py", "test_publish_measured_evidence.py", "test_run_t02_measured.py", "test_run_t02_complete.py", "test_launcher_mock.py"):
             result = subprocess.run([sys.executable, str(ROOT / name)], capture_output=True, text=True, check=False)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
