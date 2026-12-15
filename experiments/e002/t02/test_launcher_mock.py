@@ -136,6 +136,7 @@ class LauncherMockTest(unittest.TestCase):
             docker.write_text("""#!/usr/bin/env bash
 set -euo pipefail
 echo "$*" >> "$MOCK_DOCKER_LOG"
+printf "DOCKER_CONFIG=%s\\n" "\${DOCKER_CONFIG:-}" >> "$MOCK_DOCKER_LOG"
 case "$1" in
   info|pull|login|logout|logs|stop|rm) exit 0 ;;
   image)
@@ -197,6 +198,7 @@ esac
                 script.chmod(0o755)
 
             env = os.environ.copy()
+            env.pop("DOCKER_CONFIG", None)
             env.update({
                 "PATH": f"{fakebin}:{env['PATH']}", "MOCK_DOCKER_LOG": str(docker_log),
                 "MOCK_SOURCE_SHA": SOURCE_SHA, "MOCK_IMAGE_REF": IMAGE_REF,
@@ -214,6 +216,10 @@ esac
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False, timeout=90,
             )
             calls = docker_log.read_text(encoding="utf-8")
+            config_paths = {line.split("=", 1)[1] for line in calls.splitlines() if line.startswith("DOCKER_CONFIG=")}
+            self.assertEqual(len(config_paths), 1, calls)
+            docker_config = Path(next(iter(config_paths)))
+            self.assertFalse(docker_config.exists(), "isolated Docker credentials must be removed after the run")
             if fail_on_measured:
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn("logs t02-pair-01-rust", calls)
