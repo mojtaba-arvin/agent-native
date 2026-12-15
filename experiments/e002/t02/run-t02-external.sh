@@ -3,6 +3,9 @@
 set -Eeuo pipefail
 umask 077
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SOURCE_SHA=""
+PREREG_SHA256=""
+GH_TOKEN="${GH_TOKEN:-}"
 ATTEMPT_STATUS="failed"
 DIAGNOSTIC_CODE="execution_failed"
 
@@ -36,9 +39,9 @@ cleanup() {
   [[ -z "$IMAGE_LOCK_META" ]] || rm -f "$IMAGE_LOCK_META"
   [[ -z "$UPLOAD_RESPONSE" ]] || rm -f "$UPLOAD_RESPONSE"
   if [[ "$T02_TEST_MODE" != "1" && -d "$EVIDENCE_DIR" && -n "$PREREG_SHA256" && -n "$GH_TOKEN" && -n "$SOURCE_SHA" ]]; then
-    rm -rf "$EVIDENCE_DIR/host-preflight"
-    find "$EVIDENCE_DIR" -type f -name '.pg-*' -delete
-    find "$EVIDENCE_DIR" -type f -name '*.log' -delete
+    rm -rf "$EVIDENCE_DIR/host-preflight" || true
+    find "$EVIDENCE_DIR" -type f -name '.pg-*' -delete || true
+    find "$EVIDENCE_DIR" -type f -name '*.log' -delete || true
     local attempt_status="$ATTEMPT_STATUS"
     if [[ "$status" -eq 0 ]]; then attempt_status="completed"; fi
     if [[ "$status" -eq 130 || "$status" -eq 143 ]]; then attempt_status="interrupted"; fi
