@@ -96,6 +96,10 @@ def request(method: str, url: str, token: str, payload=None, content_type="appli
                 raise RuntimeError(f"GitHub API {method} failed ({exc.code}): {detail}") from exc
             delay = min(60, int(exc.headers.get("Retry-After", "0") or 0) or attempt * 5)
             time.sleep(delay)
+        except urllib.error.URLError:
+            if attempt == 5:
+                raise
+            time.sleep(min(60, attempt * 5))
     raise RuntimeError("GitHub API retry loop exhausted")
 
 
