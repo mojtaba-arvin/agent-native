@@ -113,8 +113,13 @@ The publisher accepts only the following files:
 It rejects unknown files and credential-like fields, builds a checksum-manifested
 archive, uploads it under a unique `t02-preflight-<run-id>` Release, downloads the
 asset again, and verifies its exact byte size and SHA-256 before reporting success.
-The frozen preregistration is published byte-for-byte and its SHA-256 is recorded
-in the receipt. The measured ten-pair cohort is never dispatched by preflight.
+The public preregistration is a redacted projection: host/database identifiers,
+instance addresses, stable host fingerprints, and token-key fingerprints are
+removed before archiving. The receipt and evidence manifest retain the SHA-256
+of the exact private frozen preregistration, and separately record the SHA-256
+of the published redacted projection. The original preregistration and raw host
+probe remain only in the protected runtime-state directory for the measured
+launcher. The measured ten-pair cohort is never dispatched by preflight.
 
 A GitHub token with repository Contents: write permission is required for Release
 creation and asset upload. Supply it as `GH_TOKEN` through a protected environment
@@ -122,14 +127,14 @@ or the hidden terminal prompt. Never put it in a command argument, shell history
 or log. The helper does not upload DSNs, PostgreSQL credentials, Docker auth,
 private keys, or the host's raw inventory/fingerprint files.
 
-After successful read-back verification, the temporary evidence directory and
-publication staging files are removed from the host. The PostgreSQL credential
-and container-state files required for a later measured run are moved to a
-separate mode-0700 runtime-state directory under the user's home directory; they
-are not part of the evidence archive and must not be shared. If publication
-fails, the command exits nonzero and preserves the local evidence/runtime state
-for a safe retry. No cohort may proceed until a verified publication receipt
-exists.
+After successful read-back verification, the temporary evidence directory
+and publication staging files are removed from the host. The PostgreSQL
+credential/container-state files, raw host-probe/fingerprint/cgroup files, and
+original frozen preregistration are moved to a separate mode-0700 runtime-state
+directory under the user's home directory. This directory is not part of the
+evidence archive and must not be shared. If publication fails, the command
+exits nonzero and preserves the local evidence/runtime state for a safe retry.
+No cohort may proceed until a verified publication receipt exists.
 
 The measured-run publisher must follow the same public-safe allow-list,
 per-run Release naming, authenticated read-back verification, and post-verification
@@ -188,7 +193,7 @@ nonzero and preserves only the minimum recovery state needed for a safe retry.
 
 ## One-command measured-run publication
 
-After the preflight command succeeds, copy the four exported assignments it prints into the same dedicated-host shell. The protected runtime-state directory contains the exact raw host probe/fingerprint, frozen preregistration, PostgreSQL container metadata, and credentials needed by the measured launcher. It is mode 0700 and is never part of a public Release. Load only the database DSNs into the current shell:
+After the preflight command succeeds, copy the four exported assignments it prints into the same dedicated-host shell. The protected runtime-state directory contains the exact raw host probe/fingerprint, frozen preregistration, PostgreSQL container metadata, and credentials needed by the measured launcher. It is mode 0700 and is never part of a public Release. The preflight output prints the exact export assignments for T02_RUNTIME_STATE_DIR, T02_HOST_PROBE_DIR, and T02_PREREGISTRATION; use those exact values. Load only the database DSNs into the current shell:
 
 ```bash
 source "$T02_RUNTIME_STATE_DIR/pg-credentials.env"
