@@ -136,7 +136,7 @@ class LauncherMockTest(unittest.TestCase):
             docker.write_text("""#!/usr/bin/env bash
 set -euo pipefail
 echo "$*" >> "$MOCK_DOCKER_LOG"
-printf "DOCKER_CONFIG=%s\\n" "\${DOCKER_CONFIG:-}" >> "$MOCK_DOCKER_LOG"
+printf "DOCKER_CONFIG=%s\\n" "${DOCKER_CONFIG:-}" >> "$MOCK_DOCKER_LOG"
 case "$1" in
   info|pull|login|logout|logs|stop|rm) exit 0 ;;
   image)
