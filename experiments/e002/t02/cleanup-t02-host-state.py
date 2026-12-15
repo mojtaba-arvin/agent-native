@@ -80,6 +80,9 @@ def cleanup(runtime_dir: Path, preregistration: Path, host_probe_dir: Path, imag
     if not calibration_dir.is_dir() or calibration_dir.is_symlink() or stat.S_IMODE(calibration_dir.stat().st_mode) != 0o700:
         raise ValueError("loadgen_calibration_directory_permissions_mismatch")
     actual = {p.relative_to(runtime_dir).as_posix() for p in runtime_dir.rglob("*") if p.is_file()}
+    directories = {p.relative_to(runtime_dir).as_posix() for p in runtime_dir.rglob("*") if p.is_dir()}
+    if directories != {"host-probe", "host-probe/loadgen-calibration"}:
+        raise ValueError("runtime_state_directory_allow_list_mismatch")
     if actual != EXPECTED_FILES:
         raise ValueError("runtime_state_allow_list_mismatch")
     for relative in EXPECTED_FILES:
@@ -88,8 +91,16 @@ def cleanup(runtime_dir: Path, preregistration: Path, host_probe_dir: Path, imag
             raise ValueError("runtime_state_file_permissions_or_type_mismatch")
     prereg = json.loads(preregistration.read_text(encoding="utf-8"))
     probe = json.loads((host_probe / "host-probe.json").read_text(encoding="utf-8"))
-    if prereg.get("status") != "frozen" or prereg.get("image_ref") != image_ref or probe.get("image_ref") != image_ref:
+    if prereg.get("status") != "frozen" or prereg.get("image_ref") != image_ref or probe.get("image_ref") != image_ref or prereg.get("source_sha") != probe.get("source_sha"):
         raise ValueError("frozen_preregistration_identity_mismatch")
+    if probe.get("status") != "pass" or probe.get("candidate_benchmark_dispatched") is not False or probe.get("preregistration_frozen") is not False:
+        raise ValueError("host_preflight_status_mismatch")
+    if probe.get("host_fingerprint_sha256") != prereg.get("host_fingerprint_sha256"):
+        raise ValueError("host_fingerprint_identity_mismatch")
+    if probe.get("candidate_source_shas") != prereg.get("candidate_source_shas"):
+        raise ValueError("candidate_source_pin_mismatch")
+    if probe.get("postgres", {}).get("distinct_clusters") is not True or probe.get("postgres", {}).get("equivalent_build_and_settings") is not True:
+        raise ValueError("postgres_cluster_preflight_mismatch")
     if sha256(preregistration) != (runtime_dir / "preregistration.sha256").read_text(encoding="ascii").split()[0]:
         raise ValueError("frozen_preregistration_checksum_mismatch")
     if sha256(host_probe / "host-probe.json") != prereg.get("host_probe_sha256"):
@@ -109,7 +120,16 @@ def cleanup(runtime_dir: Path, preregistration: Path, host_probe_dir: Path, imag
     calibration_data = json.loads(calibration.read_text(encoding="utf-8"))
     if sha256(calibration) != prereg.get("load_generator_calibration_sha256") or calibration_data.get("status") != "pass":
         raise ValueError("load_generator_calibration_checksum_mismatch")
+    fingerprint_values = {}
+    for line in (runtime_dir / "host-fingerprint.txt").read_text(encoding="utf-8").splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            fingerprint_values[key] = value
     resources = read_resources(runtime_dir / "postgres-containers.env")
+    if fingerprint_values.get("image_ref") != image_ref or fingerprint_values.get("source_sha") != prereg.get("source_sha"):
+        raise ValueError("host_fingerprint_source_mismatch")
+    if fingerprint_values.get("postgres_rust_container") != resources["PG_RUST"] or fingerprint_values.get("postgres_go_container") != resources["PG_GO"] or fingerprint_values.get("postgres_rust_volume") != resources["VOL_RUST"] or fingerprint_values.get("postgres_go_volume") != resources["VOL_GO"]:
+        raise ValueError("postgres_container_ownership_mismatch")
     pairs = (
         (resources["PG_RUST"], resources["VOL_RUST"]),
         (resources["PG_GO"], resources["VOL_GO"]),
