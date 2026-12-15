@@ -43,11 +43,11 @@ if [[ "${PREFLIGHT_MODE:-success}" != "missing-receipt" ]]; then
   chmod 600 "$state/preflight-publication-receipt.json"
 fi
 if [[ "${PREFLIGHT_MODE:-success}" == "bad-digest" ]]; then
-  printf 'PREREGISTRATION_SHA256=%064d\\n' 1
+  printf 'PREREGISTRATION_SHA256=%064d\n' 1
 else
-  printf 'PREREGISTRATION_SHA256=%s\\n' "$sha"
+  printf 'PREREGISTRATION_SHA256=%s\n' "$sha"
 fi
-printf 'export T02_RUNTIME_STATE_DIR=%q\\n' "$state"
+printf 'export T02_RUNTIME_STATE_DIR=%q\n' "$state"
 if [[ "${PREFLIGHT_MODE:-success}" == "fail" ]]; then exit 9; fi
 """,
             encoding="utf-8",
