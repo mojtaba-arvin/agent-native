@@ -22,10 +22,10 @@ CANDIDATES = ("rust", "go")
 PAIR_RE = re.compile(r"pair-[0-9]{2}\Z")
 SOURCE_RE = re.compile(r"[0-9a-f]{40}\Z")
 IMAGE_RE = re.compile(r"ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}\Z")
+REJECT_KEY = re.compile(r"(?:dsn|password|passwd|secret|credential|private.?key|token|docker.?config|username)", re.I)
 SENSITIVE_KEY = re.compile(
-    r"(?:dsn|password|passwd|secret|credential|private.?key|token|host.?fingerprint|"
-    r"system.?identifier|server.?addr|server.?port|postmaster|hostname|machine.?id|"
-    r"mac.?address|ip.?address|docker.?config|username|database$)", re.I
+    r"(?:host.?fingerprint|system.?identifier|server.?addr|server.?port|postmaster|"
+    r"hostname|machine.?id|mac.?address|ip.?address|database$)", re.I
 )
 SECRET_VALUE = re.compile(
     r"(?:postgres(?:ql)?://|Bearer\s+[A-Za-z0-9._~-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|"
@@ -33,12 +33,12 @@ SECRET_VALUE = re.compile(
 )
 BASE_FILES = {
     "run_manifest.json", "candidate_cgroup.json", "postgres_cgroup.json",
-    "request_schedule.json", "fixtures.json",
+    "request_schedule.json", "fixtures.json", "run_manifest.sha256",
 }
 LOAD_FILES = {"load/summary.json", "load/raw_trace.jsonl"}
 WARM_FILES = {
     "phase_manifest.json", "request_schedule.json", "fixtures.json",
-    "load/summary.json", "load/raw_trace.jsonl",
+    "load/summary.json", "load/raw_trace.jsonl", "phase_manifest.sha256",
 }
 
 
@@ -62,6 +62,8 @@ def safe_json(value, path="$"):
     if isinstance(value, dict):
         clean = {}
         for key, child in value.items():
+            if REJECT_KEY.search(str(key)):
+                raise ValueError(f"disallowed credential field: {key}")
             if SENSITIVE_KEY.search(str(key)):
                 continue
             clean[key] = safe_json(child, f"{path}.{key}")
@@ -76,7 +78,7 @@ def safe_json(value, path="$"):
 
 
 def expected_paths(evidence: Path, pairs: list[dict]) -> set[str]:
-    expected = {"preregistration.json", "pairs.tsv"}
+    expected = {"preregistration.json", "pairs.tsv", "attempt.json", "cohort_manifest.json", "cohort_manifest.sha256", "SHA256SUMS"}
     for pair in pairs:
         pair_id = pair.get("pair_id")
         if not isinstance(pair_id, str) or not PAIR_RE.fullmatch(pair_id):
@@ -112,7 +114,7 @@ def build_bundle(evidence: Path, source_sha: str, image_ref: str, prereg_sha: st
     if unexpected:
         raise ValueError("refusing non-allow-listed files: " + ", ".join(sorted(unexpected)))
     if status == "completed":
-        required = expected - {"preregistration.json", "pairs.tsv"}
+        required = expected - {"preregistration.json", "pairs.tsv", "attempt.json", "SHA256SUMS"}
         missing = required - present
         if missing:
             raise ValueError("completed cohort is missing required evidence: " + ", ".join(sorted(missing)))
@@ -131,10 +133,12 @@ def build_bundle(evidence: Path, source_sha: str, image_ref: str, prereg_sha: st
             warm_path = evidence / warm_rel
             if warm_path.is_file():
                 staged[warm_rel] = canonical_json(safe_json(json.loads(warm_path.read_text(encoding="utf-8"))))
-    for rel in sorted(present - {"preregistration.json", "pairs.tsv"}):
+    for rel in sorted(present - {"preregistration.json", "pairs.tsv", "attempt.json", "SHA256SUMS"}):
         path = evidence / rel
         if path.is_symlink() or not path.is_file():
             raise ValueError(f"non-regular evidence path: {rel}")
+        if rel.endswith(".sha256"):
+            continue
         if rel.endswith(".json") and rel not in staged:
             staged[rel] = canonical_json(safe_json(json.loads(path.read_text(encoding="utf-8"))))
         elif rel.endswith(".jsonl"):
@@ -156,15 +160,23 @@ def build_bundle(evidence: Path, source_sha: str, image_ref: str, prereg_sha: st
         staged["cohort_manifest.json"] = canonical_json(cohort)
     elif status == "completed":
         raise ValueError("completed cohort is missing cohort_manifest.json")
-    attempt = {
-        "schema_version": 1, "task": "T02-measured-cohort", "run_id": run_id,
-        "status": status, "diagnostic_code": diagnostic_code if status != "completed" else None,
-        "source_sha": source_sha, "image_ref": image_ref,
-        "preregistration_sha256": prereg_sha,
-        "started_at": datetime.now(timezone.utc).isoformat(),
-        "capacity_evidence_authorized": False, "selection_authorized": False,
-        "decision": "not_selected",
-    }
+    attempt_path = evidence / "attempt.json"
+    if attempt_path.is_file():
+        attempt = json.loads(attempt_path.read_text(encoding="utf-8"))
+        if attempt.get("run_id") != run_id or attempt.get("source_sha") != source_sha or attempt.get("image_ref") != image_ref or attempt.get("preregistration_sha256") != prereg_sha or attempt.get("status") != status:
+            raise ValueError("persisted attempt identity does not match publication")
+        attempt = safe_json(attempt)
+        attempt["diagnostic_code"] = diagnostic_code if status != "completed" else None
+    else:
+        attempt = {
+            "schema_version": 1, "task": "T02-measured-cohort", "run_id": run_id,
+            "status": status, "diagnostic_code": diagnostic_code if status != "completed" else None,
+            "source_sha": source_sha, "image_ref": image_ref,
+            "preregistration_sha256": prereg_sha,
+            "started_at": datetime.now(timezone.utc).isoformat(),
+            "capacity_evidence_authorized": False, "selection_authorized": False,
+            "decision": "not_selected",
+        }
     staged["attempt.json"] = canonical_json(attempt)
     manifest = {
         "schema_version": 1, "run_id": run_id, "task": "T02-measured-cohort",
@@ -222,8 +234,17 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
         run_id = prior.get("run_id")
         if not isinstance(run_id, str) or not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}", run_id):
             raise ValueError("invalid persisted T02 run ID")
+        if prior.get("source_sha") != source_sha or prior.get("image_ref") != image_ref or prior.get("preregistration_sha256") != prereg_sha or prior.get("status") != status:
+            raise ValueError("persisted attempt differs from retry inputs")
     else:
         run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(6)
+        attempt_path.write_bytes(canonical_json({
+            "schema_version": 1, "task": "T02-measured-cohort", "run_id": run_id,
+            "status": status, "diagnostic_code": diagnostic_code if status != "completed" else None,
+            "source_sha": source_sha, "image_ref": image_ref, "preregistration_sha256": prereg_sha,
+            "started_at": datetime.now(timezone.utc).isoformat(),
+            "capacity_evidence_authorized": False, "selection_authorized": False, "decision": "not_selected",
+        }))
     tag = "t02-measured-" + run_id
     asset_name = "t02-measured-evidence-" + run_id + ".tar.gz"
     archive = evidence.parent / asset_name
