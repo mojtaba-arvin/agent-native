@@ -31,7 +31,9 @@ FORBIDDEN_KEY = re.compile(
 )
 SENSITIVE_KEY = re.compile(
     r"(?:host.?fingerprint|host.?probe.?sha|token.?hmac.?key|system.?identifier|"
-    r"server.?addr|server.?port|postmaster|database$|hostname|machine.?id|"
+    r"server.?addr|server.?port|postmaster|database$|data.?directory|config.?file|hba.?file|"
+    r"ident.?file|ssl.?cert.?file|ssl.?key.?file|unix.?socket|log.?directory|"
+    r"temp.?directory|archive.?command|hostname|machine.?id|"
     r"ip.?address|mac.?address)", re.I
 )
 
@@ -59,7 +61,7 @@ def public_json(value, path="$"):
     if isinstance(value, str):
         if re.search(r"(?:postgres(?:ql)?://|Bearer\s+[A-Za-z0-9._~-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)", value, re.I):
             raise ValueError(f"credential-like value detected in {path}")
-        if re.search(r"(?:^|\s)(?:/home/|/root/|/Users/|/var/lib/|/etc/|/tmp/|/opt/)", value):
+        if re.search(r"(?:^|\s)(?:/home/|/root/|/Users/|/var/|/etc/|/tmp/|/opt/|/mnt/|/srv/|/run/|/data/|/workspace/)", value):
             raise ValueError(f"private host path detected in {path}")
         if re.search(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", value):
             raise ValueError(f"host address detected in {path}")
