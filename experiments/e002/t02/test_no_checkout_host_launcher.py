@@ -6,7 +6,7 @@ import unittest
 
 ROOT = Path(__file__).parent
 LAUNCHER = (ROOT / "run-t02-local-preflight.sh").read_text(encoding="utf-8")
-WORKFLOW = (ROOT.parents[3] / ".github/workflows/t02-image.yml").read_text(encoding="utf-8")
+WORKFLOW = (ROOT.parents[2] / ".github/workflows/t02-image.yml").read_text(encoding="utf-8")
 
 
 class StandaloneLauncherTests(unittest.TestCase):
