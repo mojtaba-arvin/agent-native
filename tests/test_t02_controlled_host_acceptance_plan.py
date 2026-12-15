@@ -180,6 +180,10 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             'releases/assets/$ASSET_ID',
             'VERIFIED_SHA256="$(sha256sum "$VERIFY_ARCHIVE" | awk \'{print $1}\')"',
             'download_verified":True',
+            'publish_evidence_bundle "$status"',
+            'external_run_status.json',
+            'status":"completed" if int(sys.argv[6])==0 else "failed"',
+            'status=3',
             'if [[ "$VERIFIED_SIZE" == "$ARCHIVE_SIZE" && "$VERIFIED_SHA256" == "$ARCHIVE_SHA256" ]]',
         ):
             with self.subTest(expected=expected):
