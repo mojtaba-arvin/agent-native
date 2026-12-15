@@ -36,7 +36,7 @@ class RuntimeCleanupTests(unittest.TestCase):
             "host_fingerprint_sha256": MODULE.hashlib.sha256(fingerprint).hexdigest(),
             "token_hmac_key_sha256": "e" * 64,
             "source_sha": "c" * 40,
-            "postgres_storage_profile_sha256": "d" * 64,
+            "postgres_storage_profile_sha256": MODULE.hashlib.sha256(b"protected").hexdigest(),
             "load_generator_calibration_sha256": MODULE.hashlib.sha256(calibration_bytes).hexdigest(),
         }
         prereg_bytes = json.dumps(prereg).encode()
