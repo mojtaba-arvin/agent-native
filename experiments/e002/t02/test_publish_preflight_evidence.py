@@ -140,6 +140,37 @@ class EvidencePublisherTests(unittest.TestCase):
             self.assertEqual(receipt_document["preregistration_sha256"], prereg_sha)
             self.assertEqual(receipt_document["published_preregistration_sha256"], receipt["published_preregistration_sha256"])
 
+
+    def test_readback_mismatch_fails_without_receipt_asset(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "evidence"
+            root.mkdir()
+            prereg_sha = self.make_bundle(root)
+            uploads = []
+            release = {
+                "id": 9,
+                "upload_url": "https://uploads.github.com/repos/mojtaba-arvin/agent-native/releases/9/assets{?name,label}",
+                "html_url": "https://github.com/mojtaba-arvin/agent-native/releases/tag/t02-preflight-test",
+                "assets": [],
+            }
+            def fake_request(method, url, token, payload=None, content_type="application/vnd.github+json"):
+                if method == "POST" and url.endswith("/releases"):
+                    return json.dumps(release).encode(), {}
+                if method == "POST" and "uploads.github.com" in url:
+                    uploads.append(url)
+                    return json.dumps({"id": 77, "name": url.split("name=", 1)[1], "state": "uploaded",
+                                       "size": len(payload), "browser_download_url": "https://github.com/x/asset"}).encode(), {}
+                if method == "GET" and "/releases/assets/" in url:
+                    return b"tampered", {}
+                if method == "PATCH":
+                    self.fail("release must not be marked verified after read-back mismatch")
+                raise AssertionError((method, url))
+            with patch.dict("os.environ", {"GH_TOKEN": "test-token"}), patch.object(MODULE, "request", side_effect=fake_request):
+                with self.assertRaisesRegex(RuntimeError, "read-back"):
+                    MODULE.publish(root, SOURCE, IMAGE, prereg_sha)
+            self.assertEqual(len(uploads), 1)
+            self.assertIn("t02-preflight-evidence-", uploads[0])
+
     def test_rejects_changed_preregistration_digest(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "evidence"
