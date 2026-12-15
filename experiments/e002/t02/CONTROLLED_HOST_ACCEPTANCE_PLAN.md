@@ -134,34 +134,74 @@ Do not dispatch the ten-run cohort until #483 and #514 remain accepted on the ex
 
 
 
-## 11. Direct local execution on the owner-controlled Linux host (no runner)
+## 11. Direct local execution on the owner-controlled Linux host (no runner, no checkout)
 
-The controlled host is used directly from an interactive shell. No GitHub Actions runner (hosted or self-hosted) is installed, registered, or required. The former self-hosted-runner workflow has been removed; GitHub Actions is used only to build and publish the immutable prebuilt image.
+The controlled host is an execution boundary, not a repository workspace. No GitHub Actions runner (hosted or self-hosted) is installed, registered, or required on it. The host must not clone, checkout, pull, or create a Git worktree.
 
-The local preflight launcher is pinned to reviewed commit `1b9fc9a6169712f5ddedce61a0ab4f44e5717959`. It validates the host before image execution, verifies the published release lock and SBOM, creates a private temporary Docker config, downloads the pinned host probe, runs it with the exact image digest, and then generates the frozen preregistration from the host evidence. It does **not** dispatch the measured cohort.
+The reviewed launcher, host probe, and evidence publisher are packaged by
+`.github/workflows/t02-host-launcher.yml` into one deterministic bundle. The
+workflow publishes the archive and its SHA-256 sidecar to a GitHub Release named
+`t02-host-launcher-<reviewed-merge-commit-sha>`. This bundle contains only the
+three required host-side files; it is not a repository source archive.
 
-Copy/paste command for the owner-controlled Linux amd64 host:
+The host command is authorized only after PR #892 merges and the matching
+launcher Release and SHA-256 sidecar are verified. Replace the placeholder with
+the exact merge commit SHA associated with that Release:
 
 ```bash
 (
   set -euo pipefail
   umask 077
-  launcher="$(mktemp)"
-  trap 'rm -f "$launcher"' EXIT
-  curl -fsSL 'https://raw.githubusercontent.com/mojtaba-arvin/agent-native/1b9fc9a6169712f5ddedce61a0ab4f44e5717959/experiments/e002/t02/run-t02-local-preflight.sh' -o "$launcher"
-  IMAGE_REF='ghcr.io/mojtaba-arvin/agent-native-t02@sha256:f7ebf3a20221f53cc931a38dd243b7a8d4be52482d740b8e6bc12fdb451b0a45'
-  bash "$launcher" "$IMAGE_REF"
+  LAUNCHER_SHA="<reviewed-merge-commit-sha>"
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  base="https://github.com/mojtaba-arvin/agent-native/releases/download/t02-host-launcher-$LAUNCHER_SHA"
+  archive="t02-host-preflight-$LAUNCHER_SHA.tar.gz"
+  curl -fsSL "$base/$archive" -o "$work/$archive"
+  curl -fsSL "$base/$archive.sha256" -o "$work/$archive.sha256"
+  (cd "$work" && sha256sum -c "$archive.sha256")
+  mkdir "$work/payload"
+  tar -xzf "$work/$archive" -C "$work/payload"
+  bash "$work/payload/run-t02-local-preflight.sh"
 )
 ```
 
-The launcher prompts for GHCR credentials only if the anonymous pull fails. It never uses the default Docker credential store: authentication is isolated to a private temporary DOCKER_CONFIG and removed on exit. The successful preflight intentionally retains the two PostgreSQL containers/volumes and the private `pg-credentials.env` file for the later measured cohort. **Never upload or share that credentials file or either DSN.** Share only the preregistration, host-probe JSON, host fingerprint, cgroup evidence, and calibration outputs.
+The command downloads only the exact launcher bundle, verifies its checksum
+before extraction, runs it from a temporary directory, and removes that
+directory on exit. The launcher uses paths relative to the extracted bundle,
+validates the immutable T02 image lock and SBOM, checks host/cgroup/disk/port
+prerequisites, isolates Docker credentials in a temporary Docker config, runs
+the pinned host probe, creates the frozen preregistration, and publishes only
+the public-safe allow-listed evidence. It does not dispatch the measured cohort.
 
-The preliminary host inventory (2026-12-08; Linux amd64, cgroup v2, 8 logical CPUs, 15.50 GiB RAM, Docker 24.0.5) is operator-reported context, not acceptance evidence. The local launcher independently verifies CPU, RAM, available memory, Docker cgroup v2, free disk, required utilities, ports, PostgreSQL equivalence, candidate cgroup limits, and generator calibration. No new paid host or managed database is provisioned.
+The evidence repository and per-run GitHub Releases are public. The publisher
+rejects unknown files and credential-like fields, verifies the uploaded asset
+by authenticated read-back size and SHA-256, and reports the release URL and
+preregistration digest only after verification. Never upload DSNs, PostgreSQL
+credentials, Docker auth, private keys, or raw host fingerprint files.
+
+The launcher prompts for GHCR credentials only if the anonymous pull fails.
+It never uses the default Docker credential store: authentication is isolated
+to a private temporary DOCKER_CONFIG and removed on exit. After successful
+preflight publication, temporary evidence and launcher workspaces are removed.
+Only protected PostgreSQL runtime state needed for the later measured cohort
+remains outside the temporary workspace, with mode 0700/0600 permissions.
+On publication failure the command exits nonzero, dispatches no cohort, and
+prints the recovery-evidence and protected-state locations needed for a safe
+retry.
+
+The preliminary host inventory (2026-12-08; Linux amd64, cgroup v2, 8 logical
+CPUs, 15.50 GiB RAM, Docker 24.0.5) is operator-reported context, not acceptance
+evidence. The launcher independently verifies CPU, RAM, available memory,
+Docker cgroup v2, free disk, required utilities, ports, PostgreSQL equivalence,
+candidate cgroup limits, and generator calibration. No new paid host or managed
+database is provisioned.
 
 ## 10. Next execution sequence
 
-1. Run the single local command above on the owner-controlled Linux amd64 host. Do not register any runner.
-2. Inspect the frozen preregistration and safe host evidence. Keep the DSNs and private credentials file local; provide only the sanitized evidence needed for verification.
-3. Commit the exact preregistration and its SHA-256 through a normal PR. No separate reviewer approval is required; the owner must preserve the exact frozen inputs and thresholds.
-4. After the preregistration and accepted source identities are verified, run the measured ten-pair cohort directly on the same host with `run-t02-external.sh` and the same immutable image digest. The measured launcher uploads raw evidence and summaries to the T02 release and cleans up the PostgreSQL containers/volumes after the cohort attempt.
-5. Apply D-0015/D-0016 only to the complete preregistered evidence. Until then, runtime selection remains **No Selection**.
+1. Merge PR #892 through the normal PR path after its launcher and repository CI checks pass.
+2. Verify the generated `t02-host-launcher-<merge-sha>` Release, archive, and SHA-256 sidecar.
+3. Run the single bundle-based command above on the owner-controlled Linux amd64 host. Do not register any runner and do not clone or checkout the repository.
+4. Verify the published preflight Release, asset read-back receipt, preregistration SHA-256, exact image digest, and source SHA. Keep DSNs and private PostgreSQL credentials out of the public evidence.
+5. Preserve the existing #484 gate: no measured cohort until the immutable preregistration, host acceptance, PostgreSQL equivalence, and external generator calibration are accepted.
+6. Apply D-0015/D-0016 only to the complete preregistered evidence. Until then, runtime selection remains **No Selection**.
