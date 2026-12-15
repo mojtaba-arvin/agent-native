@@ -9,6 +9,7 @@ on:
       - "experiments/e002/t02/publish-preflight-evidence.py"
       - "experiments/e002/t02/test_publish_preflight_evidence.py"
       - "experiments/e002/t02/test_no_checkout_host_launcher.py"
+      - "experiments/e002/t02/test_publish_preflight_evidence.py"
       - "experiments/e002/t02/run-t02-external.sh"
       - "experiments/e002/t02/publish-measured-evidence.py"
       - "experiments/e002/t02/test_publish_measured_evidence.py"
@@ -23,6 +24,7 @@ on:
       - "experiments/e002/t02/publish-preflight-evidence.py"
       - "experiments/e002/t02/test_publish_preflight_evidence.py"
       - "experiments/e002/t02/test_no_checkout_host_launcher.py"
+      - "experiments/e002/t02/test_publish_preflight_evidence.py"
       - "experiments/e002/t02/run-t02-external.sh"
       - "experiments/e002/t02/publish-measured-evidence.py"
       - "experiments/e002/t02/test_publish_measured_evidence.py"
@@ -50,6 +52,7 @@ jobs:
           python3 -m py_compile experiments/e002/t02/publish-preflight-evidence.py experiments/e002/t02/publish-measured-evidence.py experiments/e002/t02/cleanup-t02-host-state.py
           python3 experiments/e002/t02/test_publish_preflight_evidence.py -v
           python3 experiments/e002/t02/test_no_checkout_host_launcher.py -v
+          python3 experiments/e002/t02/test_publish_preflight_evidence.py -v
           python3 experiments/e002/t02/test_publish_measured_evidence.py -v
           python3 experiments/e002/t02/test_cleanup_t02_host_state.py -v
 
