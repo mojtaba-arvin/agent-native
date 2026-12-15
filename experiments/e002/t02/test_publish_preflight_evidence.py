@@ -5,8 +5,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
-from publish_preflight_evidence import ALLOWED, safe_bundle
+import importlib.util
+MODULE_PATH = Path(__file__).parent / "publish-preflight-evidence.py"
+SPEC = importlib.util.spec_from_file_location("publish_preflight_evidence", MODULE_PATH)
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+ALLOWED, safe_bundle = MODULE.ALLOWED, MODULE.safe_bundle
 
 
 SOURCE = "c29572fc6e9588feed6fb6085d39a548a88e5938"
