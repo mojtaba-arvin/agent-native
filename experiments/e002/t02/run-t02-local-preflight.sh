@@ -154,7 +154,11 @@ PREFLIGHT_OK=1
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$(python3 -c 'import secrets; print(secrets.token_hex(6))')"
 RUNTIME_STATE_DIR="${T02_RUNTIME_STATE_DIR:-$HOME/.local/state/agent-native/t02/$RUN_ID}"
 [[ "$(basename "$RUNTIME_STATE_DIR")" == "$RUN_ID" ]] || fail "T02_RUNTIME_STATE_DIR must end in this preflight run ID"
-mkdir -p "$(dirname "$RUNTIME_STATE_DIR")"
+STATE_ROOT="$(dirname "$RUNTIME_STATE_DIR")"
+[[ ! -L "$STATE_ROOT" ]] || fail "T02 state root must not be a symlink"
+mkdir -m 700 -p "$STATE_ROOT"
+[[ -d "$STATE_ROOT" && -O "$STATE_ROOT" ]] || fail "T02 state root must be owned by the current user"
+chmod 700 "$STATE_ROOT"
 [[ ! -e "$RUNTIME_STATE_DIR" && ! -L "$RUNTIME_STATE_DIR" ]] || fail "T02_RUNTIME_STATE_DIR already exists; refusing to reuse or overwrite protected state"
 mkdir -m 700 "$RUNTIME_STATE_DIR"
 RUNTIME_STATE_DIR="$(cd "$RUNTIME_STATE_DIR" && pwd)"
@@ -207,6 +211,8 @@ install -m 600 "$EVIDENCE_DIR/host-probe/loadgen-calibration/calibration.json" "
 for file in host-fingerprint.txt host-fingerprint.sha256 image-source.json cgroup-candidate-rust.txt cgroup-candidate-go.txt cgroup-postgres-rust.txt cgroup-postgres-go.txt postgres-storage-profile.txt preregistration.json preregistration.sha256; do
   install -m 600 "$EVIDENCE_DIR/$file" "$RUNTIME_STATE_DIR/$file"
 done
+install -m 600 "$TMP_DIR/t02-image-lock.json" "$RUNTIME_STATE_DIR/image-lock.json"
+install -m 600 "$PUBLISH_RECEIPT" "$RUNTIME_STATE_DIR/preflight-publication-receipt.json"
 rm -rf "$EVIDENCE_DIR"
 unset GH_TOKEN
 printf '\nT02 host preflight evidence was published and read-back SHA-256 verified.\n'
