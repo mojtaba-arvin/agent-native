@@ -24,6 +24,11 @@ class EvidencePublisherTests(unittest.TestCase):
         (root / "image-source.json").write_text(json.dumps({
             "source_sha": SOURCE, "image_ref": IMAGE, "platform": "linux/amd64"
         }))
+        (root / "image-lock.json").write_text(json.dumps({
+            "source_sha": SOURCE, "image_ref": IMAGE, "platform": "linux/amd64",
+            "build_run_id": "123456", "sbom_sha256": "c" * 64,
+            "provenance": "GitHub artifact attestation"
+        }))
         (root / "host-probe" / "host-probe.json").write_text(json.dumps({
             "schema_version": 1, "source_sha": SOURCE, "image_ref": IMAGE,
             "token_hmac_key_sha256": "b" * 64, "status": "pass"
