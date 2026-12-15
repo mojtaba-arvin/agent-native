@@ -22,9 +22,9 @@ CANDIDATES = ("rust", "go")
 PAIR_RE = re.compile(r"pair-[0-9]{2}\Z")
 SOURCE_RE = re.compile(r"[0-9a-f]{40}\Z")
 IMAGE_RE = re.compile(r"ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}\Z")
-REJECT_KEY = re.compile(r"(?:dsn|password|passwd|secret|credential|private.?key|token|docker.?config|username)", re.I)
+REJECT_KEY = re.compile(r"(?:dsn|password|passwd|secret|credential|private.?key|token(?!_hmac_key_sha256)|docker.?config|username)", re.I)
 SENSITIVE_KEY = re.compile(
-    r"(?:host.?fingerprint|system.?identifier|server.?addr|server.?port|postmaster|"
+    r"(?:host.?fingerprint|token.?hmac.?key|system.?identifier|server.?addr|server.?port|postmaster|"
     r"hostname|machine.?id|mac.?address|ip.?address|database$)", re.I
 )
 SECRET_VALUE = re.compile(
@@ -188,16 +188,19 @@ def build_bundle(evidence: Path, source_sha: str, image_ref: str, prereg_sha: st
     checksums = "".join(f"{manifest['files'][name]}  {name}\n" for name in sorted(manifest["files"]))
     checksums += f"{sha256_bytes(staged['evidence-manifest.json'])}  evidence-manifest.json\n"
     staged["checksums.sha256"] = checksums.encode("ascii")
-    with tarfile.open(archive, "w:gz", compresslevel=6) as tar:
-        for name, data in sorted(staged.items()):
-            info = tarfile.TarInfo(f"T02/{run_id}/{name}")
-            info.size = len(data)
-            info.mode = 0o644
-            info.uid = info.gid = 0
-            info.uname = info.gname = ""
-            info.mtime = 0
-            import io
-            tar.addfile(info, io.BytesIO(data))
+    import gzip
+    import io
+    with archive.open("wb") as raw_archive:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=raw_archive, mtime=0) as compressed:
+            with tarfile.open(fileobj=compressed, mode="w") as tar:
+                for name, data in sorted(staged.items()):
+                    info = tarfile.TarInfo(f"T02/{run_id}/{name}")
+                    info.size = len(data)
+                    info.mode = 0o644
+                    info.uid = info.gid = 0
+                    info.uname = info.gname = ""
+                    info.mtime = 0
+                    tar.addfile(info, io.BytesIO(data))
     with tarfile.open(archive, "r:gz") as tar:
         names = {m.name for m in tar.getmembers()}
         expected_names = {f"T02/{run_id}/{name}" for name in staged}
