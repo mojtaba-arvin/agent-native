@@ -44,7 +44,7 @@ class RuntimeCleanupTests(unittest.TestCase):
         }
         probe_bytes = json.dumps(probe).encode()
         (root / "host-probe/host-probe.json").write_bytes(probe_bytes)
-        (root / "host-fingerprint.sha256").write_text(fingerprint_sha + "  host-fingerprint.txt\\n")
+        (root / "host-fingerprint.sha256").write_text(fingerprint_sha + "  host-fingerprint.txt" + chr(10))
         storage_profile = b"protected"
         (root / "postgres-storage-profile.txt").write_bytes(storage_profile)
         (root / "image-source.json").write_text(json.dumps({"source_sha": "c" * 40, "image_ref": IMAGE}))
@@ -58,8 +58,8 @@ class RuntimeCleanupTests(unittest.TestCase):
         }
         prereg_bytes = json.dumps(prereg).encode()
         (root / "preregistration.json").write_bytes(prereg_bytes)
-        (root / "preregistration.sha256").write_text(MODULE.hashlib.sha256(prereg_bytes).hexdigest() + "  preregistration.json\\n")
-        (root / "postgres-containers.env").write_text("".join(f"{key}={value}\\n" for key, value in resources.items()))
+        (root / "preregistration.sha256").write_text(MODULE.hashlib.sha256(prereg_bytes).hexdigest() + "  preregistration.json" + chr(10))
+        (root / "postgres-containers.env").write_text("".join(f"{key}={value}" + chr(10) for key, value in resources.items()))
         files = MODULE.EXPECTED_FILES - {
             "host-probe/host-probe.json", "host-probe/loadgen-calibration/calibration.json",
             "preregistration.json", "preregistration.sha256", "host-fingerprint.txt",
