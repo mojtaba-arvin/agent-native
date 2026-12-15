@@ -22,6 +22,9 @@ class StandaloneLauncherTests(unittest.TestCase):
         self.assertIn('"$SCRIPT_DIR/probe-t02-host.sh"', LAUNCHER)
         self.assertIn('"$SCRIPT_DIR/publish-preflight-evidence.py"', LAUNCHER)
         self.assertIn('${TMPDIR:-/tmp}/t02-host-preflight-', LAUNCHER)
+        self.assertLess(LAUNCHER.index("trap cleanup EXIT"), LAUNCHER.index('mkdir -m 700 -p "$EVIDENCE_DIR"'))
+        self.assertIn('rm -rf "$TMP_DIR"', LAUNCHER)
+        self.assertIn("Recovery evidence retained", LAUNCHER)
 
     def test_mocked_git_is_never_invoked_and_no_worktree_is_created(self):
         with tempfile.TemporaryDirectory() as temp:
