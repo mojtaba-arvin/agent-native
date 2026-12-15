@@ -16,6 +16,7 @@ SPEC.loader.exec_module(MODULE)
 
 SOURCE = "a" * 40
 IMAGE = "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:" + "b" * 64
+RUN_ID = "20261215T120000Z-abcdef123456"
 PREREG = {
     "status": "frozen", "source_sha": SOURCE, "image_ref": IMAGE,
     "pairs": [{"pair_id": f"pair-{i:02d}", "seed": f"seed-{i}", "candidate_order": ["rust", "go"]} for i in range(1, 11)]
@@ -286,7 +287,7 @@ class RuntimeCleanupTests(unittest.TestCase):
             calls, fake_run = self.fake_docker(resources, wrong_image=True)
             with patch.object(MODULE.subprocess, "run", side_effect=fake_run):
                 with self.assertRaisesRegex(ValueError, "image_mismatch"):
-                    MODULE.cleanup(root, root / "preregistration.json", root, IMAGE)
+                    MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE)
             self.assertTrue(root.exists())
             self.assertFalse(any(call[:3] == ["docker", "rm", "-f"] for call in calls))
 
@@ -295,7 +296,7 @@ class RuntimeCleanupTests(unittest.TestCase):
             root, resources = self.make_state(temp)
             (root / "operator-file.txt").write_text("retain")
             with self.assertRaisesRegex(ValueError, "allow_list_mismatch"):
-                MODULE.cleanup(root, root / "preregistration.json", root, IMAGE)
+                MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE)
             self.assertTrue(root.exists())
 
 
