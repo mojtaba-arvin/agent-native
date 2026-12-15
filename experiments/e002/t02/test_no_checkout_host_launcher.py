@@ -15,7 +15,7 @@ WORKFLOW = (ROOT.parents[2] / ".github/workflows/t02-image.yml").read_text(encod
 class StandaloneLauncherTests(unittest.TestCase):
     def test_launcher_has_no_repository_checkout_dependency(self):
         self.assertIn('SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"', LAUNCHER)
-        self.assertNotRegex(LAUNCHER, re.compile(r"\\bgit\\s+(?:clone|checkout|pull|worktree)\\b"))
+        self.assertNotRegex(LAUNCHER, re.compile(r"\bgit\s+(?:clone|checkout|pull|worktree)\b"))
         self.assertNotIn("$PWD/experiments/", LAUNCHER)
         self.assertIn('"$SCRIPT_DIR/probe-t02-host.sh"', LAUNCHER)
         self.assertIn('"$SCRIPT_DIR/publish-preflight-evidence.py"', LAUNCHER)
