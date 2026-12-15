@@ -170,5 +170,21 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
                 self.assertIn(expected, self.text)
 
 
+    def test_published_two_phase_launcher_instructions_match_verified_release(self):
+        readme = (ROOT / "experiments/e002/t02/README.md").read_text(encoding="utf-8")
+        for expected in (
+            "t02-host-launcher-604a5146bce484f5d0a9ff700d09067d1c0d91a7",
+            "t02-host-launcher-$LAUNCHER_SHA.tar.gz",
+            "bedd4160f05f265a2adac824c5e5dc75275f065c20c2d6544e09bbe97fb91193",
+            "run-t02-external.sh",
+            "publish-measured-evidence.py",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, readme)
+        self.assertNotIn("t02-host-preflight-$LAUNCHER_SHA.tar.gz", readme)
+        self.assertNotIn("Do not run the measured command until #894 is merged", readme)
+
+
+
 if __name__ == "__main__":
     unittest.main()
