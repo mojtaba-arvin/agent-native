@@ -9,6 +9,7 @@ import unittest
 
 ROOT = Path(__file__).parent
 LAUNCHER = (ROOT / "run-t02-local-preflight.sh").read_text(encoding="utf-8")
+PROBE = (ROOT / "probe-t02-host.sh").read_text(encoding="utf-8")
 WORKFLOW = (ROOT.parents[2] / ".github/workflows/t02-image.yml").read_text(encoding="utf-8")
 
 
@@ -16,6 +17,7 @@ class StandaloneLauncherTests(unittest.TestCase):
     def test_launcher_has_no_repository_checkout_dependency(self):
         self.assertIn('SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"', LAUNCHER)
         self.assertNotRegex(LAUNCHER, re.compile(r"\bgit\s+(?:clone|checkout|pull|worktree)\b"))
+        self.assertNotRegex(PROBE, re.compile(r"\bgit\s+(?:clone|checkout|pull|worktree)\b"))
         self.assertNotIn("$PWD/experiments/", LAUNCHER)
         self.assertIn('"$SCRIPT_DIR/probe-t02-host.sh"', LAUNCHER)
         self.assertIn('"$SCRIPT_DIR/publish-preflight-evidence.py"', LAUNCHER)
