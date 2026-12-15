@@ -3,6 +3,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import importlib.util
@@ -66,6 +67,37 @@ class EvidencePublisherTests(unittest.TestCase):
             }))
             with self.assertRaisesRegex(ValueError, "disallowed evidence field"):
                 safe_bundle(root, SOURCE, IMAGE, prereg_sha, "run-3", Path(temp) / "x.tar.gz")
+
+    def test_upload_and_authenticated_readback_verify_size_and_sha(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "evidence"
+            root.mkdir()
+            prereg_sha = self.make_bundle(root)
+            uploaded = {}
+
+            def fake_request(method, url, token, payload=None, content_type="application/vnd.github+json"):
+                if method == "POST" and url.endswith("/releases"):
+                    return (json.dumps({
+                        "upload_url": "https://uploads.github.com/repos/mojtaba-arvin/agent-native/releases/9/assets{?name,label}",
+                        "html_url": "https://github.com/mojtaba-arvin/agent-native/releases/tag/t02-preflight-test"
+                    }).encode(), {})
+                if method == "POST" and "uploads.github.com" in url:
+                    uploaded["bytes"] = payload
+                    return (json.dumps({
+                        "id": 77, "name": url.split("name=", 1)[1],
+                        "state": "uploaded", "size": len(payload),
+                        "browser_download_url": "https://github.com/mojtaba-arvin/agent-native/releases/download/test/evidence.tar.gz"
+                    }).encode(), {})
+                if method == "GET" and url.endswith("/releases/assets/77"):
+                    return (uploaded["bytes"], {})
+                raise AssertionError((method, url))
+
+            with patch.dict("os.environ", {"GH_TOKEN": "test-token"}), patch.object(MODULE, "request", side_effect=fake_request):
+                receipt = MODULE.publish(root, SOURCE, IMAGE, prereg_sha)
+
+            self.assertEqual(receipt["status"], "verified")
+            self.assertEqual(receipt["asset_size"], len(uploaded["bytes"]))
+            self.assertEqual(receipt["asset_sha256"], hashlib.sha256(uploaded["bytes"]).hexdigest())
 
     def test_rejects_changed_preregistration_digest(self):
         with tempfile.TemporaryDirectory() as temp:
