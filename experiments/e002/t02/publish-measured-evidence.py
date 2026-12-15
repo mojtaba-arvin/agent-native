@@ -216,7 +216,8 @@ def build_bundle(evidence: Path, source_sha: str, image_ref: str, prereg_sha: st
 def request(method: str, url: str, token: str, payload=None, content_type="application/vnd.github+json"):
     body = payload if content_type == "application/octet-stream" else (json.dumps(payload).encode() if payload is not None else None)
     headers = {
-        "Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
+        "Authorization": "Bearer " + token,
+        "Accept": "application/octet-stream" if method == "GET" and content_type == "application/octet-stream" else "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "agent-native-t02-measured-publisher",
         "Content-Type": content_type,
     }
