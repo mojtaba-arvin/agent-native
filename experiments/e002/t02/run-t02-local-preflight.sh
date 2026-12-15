@@ -198,6 +198,11 @@ print("Verified archive SHA-256:", receipt["asset_sha256"])
 PY
 
 # Remove all preflight evidence and temporary staging after verified publication.
+mkdir -m 700 -p "$RUNTIME_STATE_DIR/host-probe"
+install -m 600 "$EVIDENCE_DIR/host-probe/host-probe.json" "$RUNTIME_STATE_DIR/host-probe/host-probe.json"
+for file in host-fingerprint.txt host-fingerprint.sha256 image-source.json cgroup-candidate-rust.txt cgroup-candidate-go.txt cgroup-postgres-rust.txt cgroup-postgres-go.txt postgres-storage-profile.txt preregistration.json preregistration.sha256; do
+  install -m 600 "$EVIDENCE_DIR/$file" "$RUNTIME_STATE_DIR/$file"
+done
 rm -rf "$EVIDENCE_DIR"
 unset GH_TOKEN
 printf '\nT02 host preflight evidence was published and read-back SHA-256 verified.\n'
@@ -206,5 +211,8 @@ printf 'PUBLIC_RELEASE=%s\n' "$(python3 -c 'import json,sys; print(json.load(ope
 printf 'EVIDENCE_ASSET=%s\n' "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["asset_url"])' "$PUBLISH_RECEIPT")"
 printf 'PREREGISTRATION_SHA256=%s\n' "$PREREG_SHA256"
 printf 'export T02_RUNTIME_STATE_DIR=%q\n' "$RUNTIME_STATE_DIR"
-printf 'RUNTIME_STATE_DIR=%s (contains protected DB state; do not upload or share)\n' "$RUNTIME_STATE_DIR"
+printf 'export T02_HOST_PROBE_DIR=%q\n' "$RUNTIME_STATE_DIR"
+printf 'export T02_PREREGISTRATION=%q\n' "$RUNTIME_STATE_DIR/preregistration.json"
+printf 'IMAGE_REF=%q\n' "$IMAGE_REF"
+printf 'RUNTIME_STATE_DIR=%s (contains protected DB credentials, container metadata, and raw host evidence; do not upload or share)\n' "$RUNTIME_STATE_DIR"
 printf 'PostgreSQL containers and volumes remain available for the later measured cohort.\n'
