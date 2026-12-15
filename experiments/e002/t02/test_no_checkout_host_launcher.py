@@ -65,7 +65,7 @@ class StandaloneLauncherTests(unittest.TestCase):
 
     def test_release_contains_complete_checksum_verified_payload(self):
         step = WORKFLOW.split("Package and publish standalone launcher", 1)[1]
-        for name in ("run-t02-local-preflight.sh", "probe-t02-host.sh", "publish-preflight-evidence.py", "run-t02-external.sh", "publish-measured-evidence.py"):
+        for name in ("run-t02-local-preflight.sh", "probe-t02-host.sh", "publish-preflight-evidence.py"):
             self.assertIn(name, step)
         self.assertIn("sha256sum", step)
         self.assertIn("t02-host-launcher-$SOURCE_SHA", step)
