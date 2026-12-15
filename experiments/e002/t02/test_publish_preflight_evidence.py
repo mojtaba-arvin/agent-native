@@ -18,6 +18,36 @@ ALLOWED, safe_bundle = MODULE.ALLOWED, MODULE.safe_bundle
 SOURCE = "c29572fc6e9588feed6fb6085d39a548a88e5938"
 IMAGE = "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:" + "a" * 64
 
+def assert_receipt_schema(testcase, schema_path, document):
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    properties = schema["properties"]
+    testcase.assertTrue(set(schema["required"]).issubset(document))
+    if schema.get("additionalProperties") is False:
+        testcase.assertLessEqual(set(document), set(properties))
+    for key, rule in properties.items():
+        if key not in document:
+            continue
+        value = document[key]
+        if "const" in rule:
+            testcase.assertEqual(value, rule["const"], key)
+        if "enum" in rule:
+            testcase.assertIn(value, rule["enum"], key)
+        allowed_types = rule.get("type")
+        if allowed_types is not None:
+            allowed_types = allowed_types if isinstance(allowed_types, list) else [allowed_types]
+            valid = (
+                ("string" in allowed_types and isinstance(value, str))
+                or ("integer" in allowed_types and isinstance(value, int) and not isinstance(value, bool))
+                or ("null" in allowed_types and value is None)
+            )
+            testcase.assertTrue(valid, f"{key} has invalid type")
+        if "pattern" in rule and isinstance(value, str):
+            testcase.assertRegex(value, rule["pattern"], key)
+        if "minimum" in rule:
+            testcase.assertGreaterEqual(value, rule["minimum"], key)
+
+
+
 
 class EvidencePublisherTests(unittest.TestCase):
     def make_bundle(self, root):
@@ -138,6 +168,11 @@ class EvidencePublisherTests(unittest.TestCase):
             self.assertIn(receipt["receipt_sha256"], release["body"])
             receipt_document = json.loads(uploaded[78])
             self.assertEqual(receipt_document["preregistration_sha256"], prereg_sha)
+            assert_receipt_schema(
+                self,
+                Path(__file__).resolve().parents[3] / "schemas/t02-preflight-evidence-receipt-v1.schema.json",
+                receipt_document,
+            )
             self.assertEqual(receipt_document["published_preregistration_sha256"], receipt["published_preregistration_sha256"])
 
 
