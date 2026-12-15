@@ -77,7 +77,7 @@ def request(method: str, url: str, token: str, payload=None, content_type="appli
     body = (payload if content_type == "application/octet-stream" else json.dumps(payload).encode()) if payload is not None else None
     headers = {
         "Authorization": "Bearer " + token,
-        "Accept": "application/vnd.github+json",
+        "Accept": "application/octet-stream" if method == "GET" and content_type == "application/octet-stream" else "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "agent-native-t02-evidence-publisher",
         "Content-Type": content_type,
