@@ -224,6 +224,39 @@ class T02MeasuredLauncherTests(unittest.TestCase):
         self.assertIn("symlink file is not accepted", result.stderr)
         self.assertFalse(self.sentinel.exists())
 
+    def test_image_lock_mismatch_fails_before_dispatch(self):
+        state = make_state(self.home)
+        lock_path = state / "image-lock.json"
+        lock = json.loads(lock_path.read_text(encoding="utf-8"))
+        lock["image_ref"] = "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:" + "f" * 64
+        write_file(lock_path, lock)
+        result = self.run_wrapper({"T02_RUNTIME_STATE_DIR": str(state)})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("image-lock pins do not match", result.stderr)
+        self.assertFalse(self.sentinel.exists())
+
+    def test_publication_receipt_must_bind_exact_preregistration(self):
+        state = make_state(self.home)
+        receipt_path = state / "preflight-publication-receipt.json"
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        receipt["preregistration_sha256"] = "f" * 64
+        write_file(receipt_path, receipt)
+        result = self.run_wrapper({"T02_RUNTIME_STATE_DIR": str(state)})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not bind this frozen preregistration", result.stderr)
+        self.assertFalse(self.sentinel.exists())
+
+    def test_host_probe_pin_mismatch_fails_before_dispatch(self):
+        state = make_state(self.home)
+        probe_path = state / "host-probe/host-probe.json"
+        probe = json.loads(probe_path.read_text(encoding="utf-8"))
+        probe["source_sha"] = "f" * 40
+        write_file(probe_path, probe)
+        result = self.run_wrapper({"T02_RUNTIME_STATE_DIR": str(state)})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("host probe source/image pins do not match", result.stderr)
+        self.assertFalse(self.sentinel.exists())
+
     def test_equal_database_dsns_fail_before_dispatch(self):
         same = "postgresql://same:secret@127.0.0.1:5433/agent_native"
         make_state(self.home, rust_dsn=same, go_dsn=same)
