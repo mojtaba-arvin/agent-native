@@ -177,7 +177,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             'EXTERNAL_RUN_ID=',
             'uuid.uuid4().hex',
             'asset.get("size")==int(sys.argv[3])',
-            'releases/assets/$ASSET_ID',
+            'releases/assets/$asset_id',
             'VERIFIED_SHA256="$(sha256sum "$VERIFY_ARCHIVE" | awk \'{print $1}\')"',
             'download_verified":True',
             'publish_evidence_bundle "$status"',
