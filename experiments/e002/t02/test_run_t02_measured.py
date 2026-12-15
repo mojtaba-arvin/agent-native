@@ -123,10 +123,10 @@ class T02MeasuredLauncherTests(unittest.TestCase):
         stub.write_text(
             "#!/usr/bin/env bash\n"
             "set -euo pipefail\n"
-            "[[ -n \"\${T02_RUST_DSN:-}\" && -n \"\${T02_GO_DSN:-}\" ]]\n"
-            "[[ \"\${T02_RUST_DSN}\" != \"\${T02_GO_DSN}\" ]]\n"
-            "[[ \"\${T02_HOST_PROBE_DIR}\" == \"\${T02_RUNTIME_STATE_DIR}\" ]]\n"
-            "[[ \"\${T02_PREREGISTRATION}\" == \"\${T02_RUNTIME_STATE_DIR}/preregistration.json\" ]]\n"
+            "[[ -n \"${T02_RUST_DSN:-}\" && -n \"${T02_GO_DSN:-}\" ]]\n"
+            "[[ \"${T02_RUST_DSN}\" != \"${T02_GO_DSN}\" ]]\n"
+            "[[ \"${T02_HOST_PROBE_DIR}\" == \"${T02_RUNTIME_STATE_DIR}\" ]]\n"
+            "[[ \"${T02_PREREGISTRATION}\" == \"${T02_RUNTIME_STATE_DIR}/preregistration.json\" ]]\n"
             "[[ \"$1\" == \"$EXPECTED_IMAGE_REF\" ]]\n"
             "printf 'invoked\\n' > \"$RUNNER_SENTINEL\"\n",
             encoding="utf-8",
