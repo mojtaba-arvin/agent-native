@@ -205,5 +205,6 @@ printf 'No measured cohort was dispatched.\n'
 printf 'PUBLIC_RELEASE=%s\n' "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["release_url"])' "$PUBLISH_RECEIPT")"
 printf 'EVIDENCE_ASSET=%s\n' "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["asset_url"])' "$PUBLISH_RECEIPT")"
 printf 'PREREGISTRATION_SHA256=%s\n' "$PREREG_SHA256"
+printf 'export T02_RUNTIME_STATE_DIR=%q\n' "$RUNTIME_STATE_DIR"
 printf 'RUNTIME_STATE_DIR=%s (contains protected DB state; do not upload or share)\n' "$RUNTIME_STATE_DIR"
 printf 'PostgreSQL containers and volumes remain available for the later measured cohort.\n'
