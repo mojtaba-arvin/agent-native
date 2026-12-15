@@ -239,5 +239,24 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertEqual(self.workflow.count("environment:"), 0)
 
 
+    def test_evaluator_docs_match_live_environment_and_smoke_status(self):
+        readme = (EVALUATOR_DIR / "README.md").read_text(encoding="utf-8")
+        owner_setup = (EVALUATOR_DIR / "OWNER_SETUP.md").read_text(encoding="utf-8")
+        for expected in (
+            "run #46981151958",
+            "policy ID `70796353`",
+            "can_admins_bypass=false",
+            "no required reviewers",
+            "GitHub's",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, readme)
+        self.assertNotIn("integrated rerun of these probes is still pending", readme)
+        self.assertNotIn("its protection rules and real oracle secret are not configured", readme)
+        self.assertIn("The live Environment branch policy is already configured", owner_setup)
+        self.assertIn("Real hidden-oracle provisioning", owner_setup)
+
+
+
 if __name__ == "__main__":
     unittest.main()
