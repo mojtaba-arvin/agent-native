@@ -78,7 +78,7 @@ def safe_json(value, path="$"):
 
 
 def expected_paths(evidence: Path, pairs: list[dict]) -> set[str]:
-    expected = {"preregistration.json", "pairs.tsv", "attempt.json", "cohort_manifest.json", "cohort_manifest.sha256", "SHA256SUMS"}
+    expected = {"preregistration.json", "pairs.tsv", "attempt.json", "cohort_manifest.json", "cohort_manifest.sha256"}
     for pair in pairs:
         pair_id = pair.get("pair_id")
         if not isinstance(pair_id, str) or not PAIR_RE.fullmatch(pair_id):
@@ -114,11 +114,16 @@ def build_bundle(evidence: Path, source_sha: str, image_ref: str, prereg_sha: st
     if unexpected:
         raise ValueError("refusing non-allow-listed files: " + ", ".join(sorted(unexpected)))
     if status == "completed":
-        required = expected - {"preregistration.json", "pairs.tsv", "attempt.json", "SHA256SUMS"}
+        required = expected - {"preregistration.json", "pairs.tsv", "attempt.json"}
         missing = required - present
         if missing:
             raise ValueError("completed cohort is missing required evidence: " + ", ".join(sorted(missing)))
-    run_files = {}
+    for rel in sorted(p for p in present if p.endswith(".sha256")):
+        sidecar = evidence / rel
+        target_name = sidecar.read_text(encoding="ascii").strip().split()[-1]
+        target = sidecar.parent / target_name
+        if not target.is_file() or sha256_file(target) != sidecar.read_text(encoding="ascii").strip().split()[0]:
+            raise ValueError(f"checksum sidecar mismatch: {rel}")
     staged = {}
     for pair in pairs:
         pair_id = pair["pair_id"]
@@ -128,12 +133,11 @@ def build_bundle(evidence: Path, source_sha: str, image_ref: str, prereg_sha: st
             if path.is_file():
                 data = safe_json(json.loads(path.read_text(encoding="utf-8")))
                 staged[rel] = canonical_json(data)
-                run_files[(pair_id, candidate)] = data
             warm_rel = f"{pair_id}/{candidate}-warmup/phase_manifest.json"
             warm_path = evidence / warm_rel
             if warm_path.is_file():
                 staged[warm_rel] = canonical_json(safe_json(json.loads(warm_path.read_text(encoding="utf-8"))))
-    for rel in sorted(present - {"preregistration.json", "pairs.tsv", "attempt.json", "SHA256SUMS"}):
+    for rel in sorted(present - {"preregistration.json", "pairs.tsv", "attempt.json"}):
         path = evidence / rel
         if path.is_symlink() or not path.is_file():
             raise ValueError(f"non-regular evidence path: {rel}")
