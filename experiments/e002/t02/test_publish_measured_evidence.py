@@ -30,7 +30,7 @@ class MeasuredEvidenceTests(unittest.TestCase):
         rust.mkdir(parents=True)
         (rust / "run_manifest.json").write_text(json.dumps({
             "status": "pass", "candidate": "rust", "pair_id": "pair-01",
-            "host_fingerprint_sha256": "f" * 64, "token_hmac_key_sha256": "e" * 64,
+            "host_fingerprint_sha256": "f" * 64, "host_probe_sha256": "d" * 64, "token_hmac_key_sha256": "e" * 64,
             "latency_ms": {"p99": 50}, "postgres_metrics_delta": {"database_counters": {"xact_commit": 10}},
         }), encoding="utf-8")
         (rust / "candidate_cgroup.json").write_text(json.dumps({"cpu_seconds_per_5000": 10}), encoding="utf-8")
@@ -55,6 +55,7 @@ class MeasuredEvidenceTests(unittest.TestCase):
                 payload = tar.extractfile("T02/20261215T120000Z-abcdef123456/pair-01/rust/run_manifest.json").read()
             self.assertNotIn(b"host_fingerprint_sha256", payload)
             self.assertNotIn(b"token_hmac_key_sha256", payload)
+            self.assertNotIn(b"host_probe_sha256", payload)
 
     def test_rejects_unknown_file_even_if_filename_looks_harmless(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -104,6 +105,43 @@ class MeasuredEvidenceTests(unittest.TestCase):
             self.assertEqual(receipt["status"], "verified")
             self.assertEqual(receipt["asset_size"], len(uploaded["data"]))
             self.assertEqual(receipt["asset_sha256"], hashlib.sha256(uploaded["data"]).hexdigest())
+
+
+    def test_retry_reuses_run_id_and_existing_verified_asset(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "evidence"
+            root.mkdir()
+            prereg_sha = self.make_evidence(root)
+            state = {"release": None, "asset": None, "uploads": 0}
+            def fake_request(method, url, token, payload=None, content_type="application/vnd.github+json"):
+                if method == "GET" and "/releases/tags/" in url:
+                    if state["release"] is None:
+                        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+                    return json.dumps(state["release"]).encode(), {}
+                if method == "POST" and url.endswith("/releases"):
+                    state["release"] = {
+                        "upload_url": "https://uploads.github.com/x/assets{?name,label}",
+                        "html_url": "https://github.com/x/release", "assets": [],
+                    }
+                    return json.dumps(state["release"]).encode(), {}
+                if method == "POST" and "uploads.github.com" in url:
+                    state["uploads"] += 1
+                    state["data"] = payload
+                    state["asset"] = {
+                        "id": 9, "name": url.split("name=", 1)[1], "state": "uploaded",
+                        "size": len(payload), "browser_download_url": "https://github.com/x/asset",
+                    }
+                    state["release"]["assets"] = [state["asset"]]
+                    return json.dumps(state["asset"]).encode(), {}
+                if method == "GET" and url.endswith("/releases/assets/9"):
+                    return state["data"], {}
+                raise AssertionError((method, url))
+            with patch.dict(os.environ, {"GH_TOKEN": "test-token"}), patch.object(MODULE, "request", side_effect=fake_request):
+                first = MODULE.publish(root, SOURCE, IMAGE, prereg_sha, "failed", "candidate_failed")
+                second = MODULE.publish(root, SOURCE, IMAGE, prereg_sha, "failed", "candidate_failed")
+            self.assertEqual(first["run_id"], second["run_id"])
+            self.assertEqual(state["uploads"], 1)
+            self.assertEqual(first["asset_sha256"], second["asset_sha256"])
 
     def test_readback_mismatch_fails_closed(self):
         with tempfile.TemporaryDirectory() as temp:
