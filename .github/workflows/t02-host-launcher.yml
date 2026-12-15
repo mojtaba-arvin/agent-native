@@ -9,6 +9,9 @@ on:
       - "experiments/e002/t02/publish-preflight-evidence.py"
       - "experiments/e002/t02/test_publish_preflight_evidence.py"
       - "experiments/e002/t02/test_no_checkout_host_launcher.py"
+      - "experiments/e002/t02/run-t02-external.sh"
+      - "experiments/e002/t02/publish-measured-evidence.py"
+      - "experiments/e002/t02/test_publish_measured_evidence.py"
       - ".github/workflows/t02-host-launcher.yml"
   push:
     branches: [research/reboot-core]
@@ -36,9 +39,11 @@ jobs:
           set -euo pipefail
           bash -n experiments/e002/t02/run-t02-local-preflight.sh
           bash -n experiments/e002/t02/probe-t02-host.sh
-          python3 -m py_compile experiments/e002/t02/publish-preflight-evidence.py
+          bash -n experiments/e002/t02/run-t02-external.sh
+          python3 -m py_compile experiments/e002/t02/publish-preflight-evidence.py experiments/e002/t02/publish-measured-evidence.py
           python3 experiments/e002/t02/test_publish_preflight_evidence.py -v
           python3 experiments/e002/t02/test_no_checkout_host_launcher.py -v
+          python3 experiments/e002/t02/test_publish_measured_evidence.py -v
 
   publish:
     name: Publish checksum-verified host launcher bundle
@@ -66,11 +71,13 @@ jobs:
           install -m 755 experiments/e002/t02/run-t02-local-preflight.sh "$bundle_dir/run-t02-local-preflight.sh"
           install -m 755 experiments/e002/t02/probe-t02-host.sh "$bundle_dir/probe-t02-host.sh"
           install -m 644 experiments/e002/t02/publish-preflight-evidence.py "$bundle_dir/publish-preflight-evidence.py"
+          install -m 755 experiments/e002/t02/run-t02-external.sh "$bundle_dir/run-t02-external.sh"
+          install -m 644 experiments/e002/t02/publish-measured-evidence.py "$bundle_dir/publish-measured-evidence.py"
           tar --sort=name --mtime="@0" --owner=0 --group=0 --numeric-owner -czf "$archive" -C "$bundle_dir" .
           (cd "$RUNNER_TEMP" && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256")
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "$archive" "$archive.sha256" --clobber
           else
-            gh release create "$tag" --target "$SOURCE_SHA" "$archive" "$archive.sha256" --title "T02 host launcher $SOURCE_SHA" --notes "Standalone, checksum-verifiable controlled-host preflight launcher. The bundle contains only the reviewed launcher and its required helpers; it is not a source checkout and does not contain benchmark results."
+            gh release create "$tag" --target "$SOURCE_SHA" "$archive" "$archive.sha256" --title "T02 host launcher $SOURCE_SHA" --notes "Standalone, checksum-verifiable controlled-host T02 launchers. The bundle contains the preflight and measured-run launchers and their required helpers; it is not a source checkout and does not contain benchmark results."
           fi
           printf "Standalone launcher bundle: %s\\n" "t02-host-preflight-$SOURCE_SHA.tar.gz" >> "$GITHUB_STEP_SUMMARY"
