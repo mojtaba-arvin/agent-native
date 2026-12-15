@@ -83,7 +83,9 @@ Required deliverable:
 - All dependency installation occurs during image build. Runtime package installation, source checkout, compilation, and secondary image pulls are forbidden.
 - CI executes the exact final image and the real experiment path before publication.
 - Lock metadata records full source SHA, image digest, base-image digests, platform, workflow run, SBOM and provenance/attestation.
-- Commit-pinned one-command launcher validates an immutable digest, securely handles any registry/evidence credentials, preserves exit status, and cleans up credentials.
+- Standalone, checksum-verified launcher bundle validates an immutable digest, securely handles any registry/evidence credentials, preserves exit status, and cleans up credentials.
+- Launcher bundle workflow: `.github/workflows/t02-host-launcher.yml`.
+- Bundle tag: `t02-host-launcher-<reviewed-merge-commit-sha>`.
 - Mocked-Docker tests cover exact digest propagation, omitted/mutable digest rejection before side effects, empty token/no TTY, login/pull/run failures, logout/cleanup, and absence of secrets in arguments/logs.
 
 **Published CI artifact — not capacity evidence:**
