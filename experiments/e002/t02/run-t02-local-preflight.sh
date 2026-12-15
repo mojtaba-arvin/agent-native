@@ -41,16 +41,10 @@ FREE_DISK_KB="$(df -Pk "$DOCKER_ROOT" | awk 'NR==2 {print $4}')"
 if ss -ltn | grep -Eq ':(5433|5434|18080|18081)$'; then fail "one of required T02 host ports is already in use"; fi
 
 [[ ! -e "$EVIDENCE_DIR" ]] || fail "evidence directory already exists: $EVIDENCE_DIR"
-mkdir -m 700 -p "$EVIDENCE_DIR"
-EVIDENCE_DIR="$(cd "$EVIDENCE_DIR" && pwd)"
-export T02_EVIDENCE_DIR="$EVIDENCE_DIR"
-FREE_EVIDENCE_DISK_KB="$(df -Pk "$EVIDENCE_DIR" | awk 'NR==2 {print $4}')"
-(( FREE_EVIDENCE_DISK_KB >= 1048576 )) || fail "at least 1 GiB free in evidence filesystem required"
 
 TMP_DIR="$(mktemp -d)"
-DOCKER_CONFIG_DIR="$(mktemp -d)"
-chmod 700 "$TMP_DIR" "$DOCKER_CONFIG_DIR"
-export DOCKER_CONFIG="$DOCKER_CONFIG_DIR"
+DOCKER_CONFIG_DIR="$TMP_DIR/docker-config"
+RUNTIME_STATE_DIR=""
 
 cleanup() {
   local status=$?
@@ -63,14 +57,27 @@ cleanup() {
     docker volume rm "$VOL_RUST" "$VOL_GO" >/dev/null 2>&1 || true
     rm -f "$EVIDENCE_DIR/pg-credentials.env"
   fi
-  unset T02_RUST_DSN T02_GO_DSN T02_IMAGE_REF T02_TOKEN_HMAC_KEY_SHA256 GHCR_TOKEN
+  if [[ "$status" -ne 0 ]]; then
+    printf "T02 preflight failed; no measured cohort was dispatched.\\n" >&2
+    [[ ! -d "$EVIDENCE_DIR" ]] || printf "Recovery evidence retained: %s\\n" "$EVIDENCE_DIR" >&2
+    [[ -z "$RUNTIME_STATE_DIR" || ! -d "$RUNTIME_STATE_DIR" ]] || printf "Protected PostgreSQL state retained: %s\\n" "$RUNTIME_STATE_DIR" >&2
+  fi
+  unset T02_RUST_DSN T02_GO_DSN T02_IMAGE_REF T02_TOKEN_HMAC_KEY_SHA256 GHCR_TOKEN GH_TOKEN
   [[ -z "$TMP_DIR" ]] || rm -rf "$TMP_DIR"
-  [[ -z "$DOCKER_CONFIG_DIR" ]] || rm -rf "$DOCKER_CONFIG_DIR"
   exit "$status"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+mkdir -m 700 -p "$DOCKER_CONFIG_DIR"
+chmod 700 "$TMP_DIR" "$DOCKER_CONFIG_DIR"
+export DOCKER_CONFIG="$DOCKER_CONFIG_DIR"
+mkdir -m 700 -p "$EVIDENCE_DIR"
+EVIDENCE_DIR="$(cd "$EVIDENCE_DIR" && pwd)"
+export T02_EVIDENCE_DIR="$EVIDENCE_DIR"
+FREE_EVIDENCE_DISK_KB="$(df -Pk "$EVIDENCE_DIR" | awk 'NR==2 {print $4}')"
+(( FREE_EVIDENCE_DISK_KB >= 1048576 )) || fail "at least 1 GiB free in evidence filesystem required"
 
 curl -fsSL "https://api.github.com/repos/mojtaba-arvin/agent-native/releases/tags/t02-image-$SOURCE_SHA" -o "$TMP_DIR/release.json"
 LOCK_URL="$(python3 - "$TMP_DIR/release.json" "$SOURCE_SHA" <<'PY'
