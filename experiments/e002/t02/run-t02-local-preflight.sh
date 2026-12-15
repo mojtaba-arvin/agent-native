@@ -131,10 +131,59 @@ printf '%s  preregistration.json\n' "$PREREG_SHA256" > "$EVIDENCE_DIR/preregistr
 chmod 600 "$EVIDENCE_DIR/preregistration.json" "$EVIDENCE_DIR/preregistration.sha256"
 PREFLIGHT_OK=1
 
-printf '\nT02 host preflight and preregistration passed.\n'
-printf 'No measured cohort was dispatched.\n'
-printf 'EVIDENCE_DIR=%s\n' "$EVIDENCE_DIR"
-printf 'PREREGISTRATION=%s/preregistration.json\n' "$EVIDENCE_DIR"
-printf 'PREREGISTRATION_SHA256=%s\n' "$PREREG_SHA256"
-printf 'PRIVATE_CREDENTIALS=%s/pg-credentials.env (do not upload or share)\n' "$EVIDENCE_DIR"
-printf 'PostgreSQL containers and volumes are intentionally retained for the later measured cohort.\n'
+# Keep only the protected PostgreSQL state needed for the later measured cohort.
+RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$(python3 -c 'import secrets; print(secrets.token_hex(6))')"
+RUNTIME_STATE_DIR="${T02_RUNTIME_STATE_DIR:-$HOME/.local/state/agent-native/t02/$RUN_ID}"
+mkdir -m 700 -p "$RUNTIME_STATE_DIR"
+RUNTIME_STATE_DIR="$(cd "$RUNTIME_STATE_DIR" && pwd)"
+mv "$EVIDENCE_DIR/pg-credentials.env" "$RUNTIME_STATE_DIR/pg-credentials.env"
+mv "$EVIDENCE_DIR/postgres-containers.env" "$RUNTIME_STATE_DIR/postgres-containers.env"
+chmod 600 "$RUNTIME_STATE_DIR/pg-credentials.env" "$RUNTIME_STATE_DIR/postgres-containers.env"
+
+# Stage only the exact public-safe allow-list. Never archive the working evidence directory.
+PUBLISH_DIR="$TMP_DIR/publish"
+mkdir -m 700 -p "$PUBLISH_DIR/host-probe"
+install -m 600 "$EVIDENCE_DIR/image-source.json" "$PUBLISH_DIR/image-source.json"
+install -m 600 "$EVIDENCE_DIR/host-probe/host-probe.json" "$PUBLISH_DIR/host-probe/host-probe.json"
+install -m 600 "$EVIDENCE_DIR/preregistration.json" "$PUBLISH_DIR/preregistration.json"
+install -m 600 "$EVIDENCE_DIR/preregistration.sha256" "$PUBLISH_DIR/preregistration.sha256"
+
+if [[ -z "${GH_TOKEN:-}" ]]; then
+  if command -v gh >/dev/null 2>&1; then GH_TOKEN="$(gh auth token --hostname github.com 2>/dev/null || true)"; fi
+fi
+if [[ -z "${GH_TOKEN:-}" ]]; then
+  printf 'GitHub token with repository Contents: write permission (input hidden): ' >/dev/tty
+  IFS= read -r -s GH_TOKEN </dev/tty || fail "GitHub token input unavailable"
+  printf '\\n' >/dev/tty
+fi
+[[ -n "$GH_TOKEN" ]] || fail "GitHub Release upload token is required"
+export GH_TOKEN
+
+PUBLISH_RECEIPT="$TMP_DIR/t02-publication-receipt.json"
+python3 experiments/e002/t02/publish-preflight-evidence.py \\
+  --evidence-dir "$PUBLISH_DIR" \\
+  --source-sha "$SOURCE_SHA" \\
+  --image-ref "$IMAGE_REF" \\
+  --prereg-sha256 "$PREREG_SHA256" | tee "$PUBLISH_RECEIPT"
+
+# Publication helper exits zero only after authenticated download and exact byte/SHA-256 verification.
+python3 - "$PUBLISH_RECEIPT" "$PREREG_SHA256" <<'PY'
+import json,sys
+receipt=json.load(open(sys.argv[1],encoding="utf-8"))
+assert receipt.get("status") == "verified"
+assert receipt.get("preregistration_sha256") == sys.argv[2]
+assert receipt.get("asset_sha256") and receipt.get("asset_size",0) > 0
+print("Verified public evidence asset:", receipt["asset_url"])
+print("Verified archive SHA-256:", receipt["asset_sha256"])
+PY
+
+# Remove all preflight evidence and temporary staging after verified publication.
+rm -rf "$EVIDENCE_DIR"
+unset GH_TOKEN
+printf '\\nT02 host preflight evidence was published and read-back SHA-256 verified.\\n'
+printf 'No measured cohort was dispatched.\\n'
+printf 'PUBLIC_RELEASE=%s\\n' "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["release_url"])' "$PUBLISH_RECEIPT")"
+printf 'EVIDENCE_ASSET=%s\\n' "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["asset_url"])' "$PUBLISH_RECEIPT")"
+printf 'PREREGISTRATION_SHA256=%s\\n' "$PREREG_SHA256"
+printf 'RUNTIME_STATE_DIR=%s (contains protected DB state; do not upload or share)\\n' "$RUNTIME_STATE_DIR"
+printf 'PostgreSQL containers and volumes remain available for the later measured cohort.\\n'
