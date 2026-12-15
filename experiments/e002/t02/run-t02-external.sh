@@ -45,7 +45,7 @@ for line in open(sys.argv[1],encoding="ascii"):
     values[key]=value
 if set(values)!=required or values["PG_RUST"]!=values["VOL_RUST"] or values["PG_GO"]!=values["VOL_GO"] or values["PG_RUST"]==values["PG_GO"]:
     raise SystemExit("postgres_runtime_state_identity_mismatch")
-print("\\n".join(values[key] for key in ("PG_RUST","PG_GO","VOL_RUST","VOL_GO")))
+print("\n".join(values[key] for key in ("PG_RUST","PG_GO","VOL_RUST","VOL_GO")))
 PY
 )" || return 1
   local -a resources
