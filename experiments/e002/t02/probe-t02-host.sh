@@ -176,10 +176,20 @@ volume_mount() {
 }
 RUST_MOUNT="$(volume_mount "$VOL_RUST")"
 GO_MOUNT="$(volume_mount "$VOL_GO")"
-RUST_FS="$(findmnt -n -o SOURCE,FSTYPE,OPTIONS -T "$RUST_MOUNT")"
-GO_FS="$(findmnt -n -o SOURCE,FSTYPE,OPTIONS -T "$GO_MOUNT")"
-[[ "$RUST_FS" == "$GO_FS" ]] || fail "PostgreSQL storage filesystem/source/options differ"
-printf 'storage_profile=%s\n' "$RUST_FS" >> "$EVIDENCE_DIR/postgres-storage-profile.txt"
+# Docker volume mount sources can include different per-volume bind subpaths
+# even when both volumes reside on the same underlying filesystem. Compare the
+# stable mount identity and effective options, while retaining source details
+# for diagnosis instead of treating differing source path strings as a mismatch.
+RUST_FS_ID="$(findmnt -n -o MAJ:MIN,FSTYPE,OPTIONS -T "$RUST_MOUNT")"
+GO_FS_ID="$(findmnt -n -o MAJ:MIN,FSTYPE,OPTIONS -T "$GO_MOUNT")"
+RUST_FS_SOURCE="$(findmnt -n -o SOURCE -T "$RUST_MOUNT")"
+GO_FS_SOURCE="$(findmnt -n -o SOURCE -T "$GO_MOUNT")"
+{
+  printf 'rust_mount=%s\nrust_source=%s\nrust_filesystem=%s\n' "$RUST_MOUNT" "$RUST_FS_SOURCE" "$RUST_FS_ID"
+  printf 'go_mount=%s\ngo_source=%s\ngo_filesystem=%s\n' "$GO_MOUNT" "$GO_FS_SOURCE" "$GO_FS_ID"
+} >> "$EVIDENCE_DIR/postgres-storage-profile.txt"
+[[ "$RUST_FS_ID" == "$GO_FS_ID" ]] || fail "PostgreSQL storage filesystem/device/options differ; see postgres-storage-profile.txt"
+printf 'storage_profile=%s\n' "$RUST_FS_ID" >> "$EVIDENCE_DIR/postgres-storage-profile.txt"
 
 probe_candidate() {
   local candidate="$1" dsn="$2" schema="$3" binary="$4" port="$5"
