@@ -213,6 +213,6 @@ printf 'PREREGISTRATION_SHA256=%s\n' "$PREREG_SHA256"
 printf 'export T02_RUNTIME_STATE_DIR=%q\n' "$RUNTIME_STATE_DIR"
 printf 'export T02_HOST_PROBE_DIR=%q\n' "$RUNTIME_STATE_DIR"
 printf 'export T02_PREREGISTRATION=%q\n' "$RUNTIME_STATE_DIR/preregistration.json"
-printf 'IMAGE_REF=%q\n' "$IMAGE_REF"
+printf 'export IMAGE_REF=%q\n' "$IMAGE_REF"
 printf 'RUNTIME_STATE_DIR=%s (contains protected DB credentials, container metadata, and raw host evidence; do not upload or share)\n' "$RUNTIME_STATE_DIR"
 printf 'PostgreSQL containers and volumes remain available for the later measured cohort.\n'
