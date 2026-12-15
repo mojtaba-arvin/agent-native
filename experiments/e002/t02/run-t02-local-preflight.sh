@@ -154,16 +154,16 @@ fi
 if [[ -z "${GH_TOKEN:-}" ]]; then
   printf 'GitHub token with repository Contents: write permission (input hidden): ' >/dev/tty
   IFS= read -r -s GH_TOKEN </dev/tty || fail "GitHub token input unavailable"
-  printf '\\n' >/dev/tty
+  printf '\n' >/dev/tty
 fi
 [[ -n "$GH_TOKEN" ]] || fail "GitHub Release upload token is required"
 export GH_TOKEN
 
 PUBLISH_RECEIPT="$TMP_DIR/t02-publication-receipt.json"
-python3 experiments/e002/t02/publish-preflight-evidence.py \\
-  --evidence-dir "$PUBLISH_DIR" \\
-  --source-sha "$SOURCE_SHA" \\
-  --image-ref "$IMAGE_REF" \\
+python3 experiments/e002/t02/publish-preflight-evidence.py \
+  --evidence-dir "$PUBLISH_DIR" \
+  --source-sha "$SOURCE_SHA" \
+  --image-ref "$IMAGE_REF" \
   --prereg-sha256 "$PREREG_SHA256" | tee "$PUBLISH_RECEIPT"
 
 # Publication helper exits zero only after authenticated download and exact byte/SHA-256 verification.
@@ -180,10 +180,10 @@ PY
 # Remove all preflight evidence and temporary staging after verified publication.
 rm -rf "$EVIDENCE_DIR"
 unset GH_TOKEN
-printf '\\nT02 host preflight evidence was published and read-back SHA-256 verified.\\n'
-printf 'No measured cohort was dispatched.\\n'
-printf 'PUBLIC_RELEASE=%s\\n' "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["release_url"])' "$PUBLISH_RECEIPT")"
-printf 'EVIDENCE_ASSET=%s\\n' "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["asset_url"])' "$PUBLISH_RECEIPT")"
-printf 'PREREGISTRATION_SHA256=%s\\n' "$PREREG_SHA256"
-printf 'RUNTIME_STATE_DIR=%s (contains protected DB state; do not upload or share)\\n' "$RUNTIME_STATE_DIR"
-printf 'PostgreSQL containers and volumes remain available for the later measured cohort.\\n'
+printf '\nT02 host preflight evidence was published and read-back SHA-256 verified.\n'
+printf 'No measured cohort was dispatched.\n'
+printf 'PUBLIC_RELEASE=%s\n' "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["release_url"])' "$PUBLISH_RECEIPT")"
+printf 'EVIDENCE_ASSET=%s\n' "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["asset_url"])' "$PUBLISH_RECEIPT")"
+printf 'PREREGISTRATION_SHA256=%s\n' "$PREREG_SHA256"
+printf 'RUNTIME_STATE_DIR=%s (contains protected DB state; do not upload or share)\n' "$RUNTIME_STATE_DIR"
+printf 'PostgreSQL containers and volumes remain available for the later measured cohort.\n'
