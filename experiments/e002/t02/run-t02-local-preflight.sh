@@ -152,9 +152,10 @@ PREFLIGHT_OK=1
 
 # Keep only the protected PostgreSQL state needed for the later measured cohort.
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$(python3 -c 'import secrets; print(secrets.token_hex(6))')"
-RUNTIME_STATE_DIR="${T02_RUNTIME_STATE_DIR:-$HOME/.local/state/agent-native/t02/$RUN_ID}"
+STATE_ROOT="$HOME/.local/state/agent-native/t02"
+RUNTIME_STATE_DIR="${T02_RUNTIME_STATE_DIR:-$STATE_ROOT/$RUN_ID}"
+[[ "$(dirname "$RUNTIME_STATE_DIR")" == "$STATE_ROOT" ]] || fail "T02_RUNTIME_STATE_DIR must be a direct child of $STATE_ROOT"
 [[ "$(basename "$RUNTIME_STATE_DIR")" == "$RUN_ID" ]] || fail "T02_RUNTIME_STATE_DIR must end in this preflight run ID"
-STATE_ROOT="$(dirname "$RUNTIME_STATE_DIR")"
 [[ ! -L "$STATE_ROOT" ]] || fail "T02 state root must not be a symlink"
 mkdir -m 700 -p "$STATE_ROOT"
 [[ -d "$STATE_ROOT" && -O "$STATE_ROOT" ]] || fail "T02 state root must be owned by the current user"
