@@ -82,7 +82,7 @@ class StandaloneLauncherTests(unittest.TestCase):
         self.assertIn('install -m 644 experiments/e002/t02/publish-measured-evidence.py', step)
 
     def test_publisher_and_cleanup_contract_suites(self):
-        for name in ("test_publish_preflight_evidence.py", "test_publish_measured_evidence.py", "test_run_t02_measured.py"):
+        for name in ("test_publish_preflight_evidence.py", "test_publish_measured_evidence.py", "test_run_t02_measured.py", "test_launcher_mock.py"):
             result = subprocess.run([sys.executable, str(ROOT / name)], capture_output=True, text=True, check=False)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
