@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Static contract tests for the standalone T02 host launcher."""
 from pathlib import Path
+import os
 import re
+import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).parent
@@ -12,19 +15,37 @@ WORKFLOW = (ROOT.parents[2] / ".github/workflows/t02-image.yml").read_text(encod
 class StandaloneLauncherTests(unittest.TestCase):
     def test_launcher_has_no_repository_checkout_dependency(self):
         self.assertIn('SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"', LAUNCHER)
-        self.assertNotRegex(LAUNCHER, re.compile(r"\bgit\s+(?:clone|checkout|pull|worktree)\b"))
+        self.assertNotRegex(LAUNCHER, re.compile(r"\\bgit\\s+(?:clone|checkout|pull|worktree)\\b"))
         self.assertNotIn("$PWD/experiments/", LAUNCHER)
         self.assertIn('"$SCRIPT_DIR/probe-t02-host.sh"', LAUNCHER)
         self.assertIn('"$SCRIPT_DIR/publish-preflight-evidence.py"', LAUNCHER)
         self.assertIn('${TMPDIR:-/tmp}/t02-host-preflight-', LAUNCHER)
 
+    def test_mocked_git_is_never_invoked_and_no_worktree_is_created(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            fakebin = root / "bin"
+            fakebin.mkdir()
+            sentinel = root / "git-was-called"
+            git = fakebin / "git"
+            git.write_text("#!/bin/sh\\nprintf invoked > \"$GIT_SENTINEL\"\\nexit 99\\n", encoding="utf-8")
+            git.chmod(0o755)
+            uname = fakebin / "uname"
+            uname.write_text("#!/bin/sh\\nprintf \"Darwin\\n\"\\n", encoding="utf-8")
+            uname.chmod(0o755)
+            env = os.environ.copy()
+            env["PATH"] = str(fakebin) + os.pathsep + os.defpath
+            env["GIT_SENTINEL"] = str(sentinel)
+            result = subprocess.run(["bash", str(ROOT / "run-t02-local-preflight.sh")], cwd=root, env=env, capture_output=True, text=True, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Linux amd64 required", result.stderr)
+            self.assertFalse(sentinel.exists(), "launcher unexpectedly invoked git")
+            self.assertFalse((root / ".git").exists())
+            self.assertFalse((root / ".git-worktrees").exists())
+
     def test_release_contains_complete_checksum_verified_payload(self):
         step = WORKFLOW.split("Package standalone controlled-host launcher bundle", 1)[1]
-        for name in (
-            "run-t02-local-preflight.sh",
-            "probe-t02-host.sh",
-            "publish-preflight-evidence.py",
-        ):
+        for name in ("run-t02-local-preflight.sh", "probe-t02-host.sh", "publish-preflight-evidence.py"):
             self.assertIn(name, step)
         self.assertIn("sha256sum", step)
         self.assertIn("t02-host-launcher-$SOURCE_SHA", step)
