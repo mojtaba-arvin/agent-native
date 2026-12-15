@@ -28,8 +28,8 @@ EXPECTED_FILES = {
     "host-probe/host-probe.json",
     "host-probe/loadgen-calibration/calibration.json",
 }
-RUN_ID = re.compile(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}\\Z")
-IMAGE_REF = re.compile(r"ghcr\\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}\\Z")
+RUN_ID = re.compile(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}\Z")
+IMAGE_REF = re.compile(r"ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}\Z")
 
 
 def sha256(path: Path) -> str:
