@@ -101,13 +101,14 @@ def cleanup(runtime_dir: Path, preregistration: Path, host_probe_dir: Path, imag
         raise ValueError("candidate_source_pin_mismatch")
     if probe.get("postgres", {}).get("distinct_clusters") is not True or probe.get("postgres", {}).get("equivalent_build_and_settings") is not True:
         raise ValueError("postgres_cluster_preflight_mismatch")
-    if sha256(preregistration) != (runtime_dir / "preregistration.sha256").read_text(encoding="ascii").split()[0]:
+    prereg_sidecar = (runtime_dir / "preregistration.sha256").read_text(encoding="ascii").strip().split()
+    if len(prereg_sidecar) != 2 or Path(prereg_sidecar[1]).name != "preregistration.json" or sha256(preregistration) != prereg_sidecar[0]:
         raise ValueError("frozen_preregistration_checksum_mismatch")
     if sha256(host_probe / "host-probe.json") != prereg.get("host_probe_sha256"):
         raise ValueError("host_probe_checksum_mismatch")
     fingerprint = runtime_dir / "host-fingerprint.txt"
     fingerprint_sidecar = (runtime_dir / "host-fingerprint.sha256").read_text(encoding="ascii").strip().split()
-    if len(fingerprint_sidecar) != 2 or fingerprint_sidecar[1] != "host-fingerprint.txt" or fingerprint_sidecar[0] != sha256(fingerprint) or sha256(fingerprint) != prereg.get("host_fingerprint_sha256"):
+    if len(fingerprint_sidecar) != 2 or Path(fingerprint_sidecar[1]).name != "host-fingerprint.txt" or fingerprint_sidecar[0] != sha256(fingerprint) or sha256(fingerprint) != prereg.get("host_fingerprint_sha256"):
         raise ValueError("host_fingerprint_checksum_mismatch")
     image_source = json.loads((runtime_dir / "image-source.json").read_text(encoding="utf-8"))
     if image_source.get("source_sha") != prereg.get("source_sha") or image_source.get("image_ref") != image_ref:
