@@ -148,13 +148,20 @@ cleanup rules before any measured cohort is authorized.
 The dedicated Linux amd64 host is an execution boundary, not a repository workspace.
 Do not clone, checkout, pull, or create a worktree on it. The launcher and every
 host-side helper are distributed as a versioned, checksum-verified bundle built
-by GitHub Actions and attached to a GitHub Release. The bundle contains only the
-reviewed launcher, host probe, and evidence publisher; it is not a source archive.
+by GitHub Actions and attached to a GitHub Release. The complete bundle contains
+the preflight launcher, measured-run launcher, host probe, and both evidence
+publishers; it is not a source archive.
 
-After the launcher-bundle release for the reviewed merge commit is published,
-run the following from any directory on the dedicated host. Replace the value
-with the exact merge commit SHA shown in the PR and matching
-`t02-host-launcher-<SHA>` Release:
+### Published complete two-phase launcher — verified
+
+- Merged source SHA: `604a5146bce484f5d0a9ff700d09067d1c0d91a7`
+- Release: https://github.com/mojtaba-arvin/agent-native/releases/tag/t02-host-launcher-604a5146bce484f5d0a9ff700d09067d1c0d91a7
+- Archive: https://github.com/mojtaba-arvin/agent-native/releases/download/t02-host-launcher-604a5146bce484f5d0a9ff700d09067d1c0d91a7/t02-host-launcher-604a5146bce484f5d0a9ff700d09067d1c0d91a7.tar.gz
+- Archive SHA-256 (GitHub asset digest): `bedd4160f05f265a2adac824c5e5dc75275f065c20c2d6544e09bbe97fb91193`
+- SHA-256 sidecar: https://github.com/mojtaba-arvin/agent-native/releases/download/t02-host-launcher-604a5146bce484f5d0a9ff700d09067d1c0d91a7/t02-host-launcher-604a5146bce484f5d0a9ff700d09067d1c0d91a7.tar.gz.sha256
+- The five runtime files are `run-t02-local-preflight.sh`, `probe-t02-host.sh`, `publish-preflight-evidence.py`, `run-t02-external.sh`, and `publish-measured-evidence.py`.
+
+Use this exact merged source SHA for both host commands below:
 
 ```bash
 (
