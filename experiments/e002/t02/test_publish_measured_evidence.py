@@ -166,6 +166,14 @@ class MeasuredEvidenceTests(unittest.TestCase):
                 Path(__file__).resolve().parents[3] / "schemas/t02-measured-evidence-receipt-v1.schema.json",
                 receipt_document,
             )
+            cleanup = RuntimeCleanupTests()
+            runtime_root, resources = cleanup.make_state(temp)
+            calls, fake_run = cleanup.fake_docker(resources)
+            with patch.object(MODULE.subprocess, "run", side_effect=fake_run):
+                MODULE.cleanup_host_state(runtime_root, runtime_root / "preregistration.json", runtime_root, IMAGE)
+            self.assertFalse(runtime_root.exists())
+            self.assertEqual(calls[-2][1:3], ["rm", "-f"])
+            self.assertEqual(calls[-1][1:3], ["volume", "rm"])
 
     def test_retry_reuses_run_id_and_existing_verified_asset(self):
         with tempfile.TemporaryDirectory() as temp:
