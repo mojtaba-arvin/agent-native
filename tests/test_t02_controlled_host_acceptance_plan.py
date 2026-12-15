@@ -89,7 +89,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             "t02-sbom.spdx.json",
             "sha256sum -c -",
             "probe-t02-host.sh",
-            'bash "$TMP_DIR/probe-t02-host.sh" "$IMAGE_REF"',
+            'bash "$SCRIPT_DIR/probe-t02-host.sh" "$IMAGE_REF"',
             "prepare-preregistration",
             "preregistration.sha256",
             "No measured cohort was dispatched",
@@ -98,7 +98,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             with self.subTest(expected=expected):
                 self.assertIn(expected, launcher)
         self.assertIn("run-t02-local-preflight.sh", self.text)
-        self.assertIn('bash "$launcher" "$IMAGE_REF"', self.text)
+        self.assertIn('bash "$work/payload/run-t02-local-preflight.sh"', self.text)
         self.assertNotIn("Settings → Actions → Runners", self.text)
         self.assertFalse((ROOT / ".github/workflows/t02-controlled-host.yml").exists())
 
@@ -107,7 +107,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
         launcher = (ROOT / "experiments/e002/t02/run-t02-local-preflight.sh").read_text(encoding="utf-8")
         for expected in (
             'SOURCE_SHA="c29572fc6e9588feed6fb6085d39a548a88e5938"',
-            'PROBE_COMMIT="c29572fc6e9588feed6fb6085d39a548a88e5938"',
+            'SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"',
             'LOCK_SHA256="8209df2a5a5e997e53f50253d87d23fc35d6a31b798570718b847c11dde6c3aa"',
             'SBOM_SHA256="646ca41fcca791dc3bc789c81634d95ba40bb5cdc735c3fe287fe133ec6e994d"',
             'IMAGE_REF="' + "$" + '{1:-}"',
@@ -118,19 +118,17 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
                 self.assertIn(expected, launcher)
         for expected in (
             "Source commit: `c29572fc6e9588feed6fb6085d39a548a88e5938`",
-            "Host probe commit: `c29572fc6e9588feed6fb6085d39a548a88e5938`",
+            "Launcher bundle workflow: `.github/workflows/t02-host-launcher.yml`",
+            "Bundle tag: `t02-host-launcher-<reviewed-merge-commit-sha>`",
             "Immutable image: `ghcr.io/mojtaba-arvin/agent-native-t02@sha256:f7ebf3a20221f53cc931a38dd243b7a8d4be52482d740b8e6bc12fdb451b0a45`",
             "Release lock asset SHA-256: `8209df2a5a5e997e53f50253d87d23fc35d6a31b798570718b847c11dde6c3aa`",
             "SBOM asset SHA-256: `646ca41fcca791dc3bc789c81634d95ba40bb5cdc735c3fe287fe133ec6e994d`",
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, self.text)
-        launcher_commit = "1b9fc9a6169712f5ddedce61a0ab4f44e5717959"
-        self.assertIn(f"pinned to reviewed commit `{launcher_commit}`", self.text)
-        self.assertIn(
-            f"https://raw.githubusercontent.com/mojtaba-arvin/agent-native/{launcher_commit}/experiments/e002/t02/run-t02-local-preflight.sh",
-            self.text,
-        )
+        self.assertIn(".github/workflows/t02-host-launcher.yml", self.text)
+        self.assertIn("checksum-verified bundle", self.text)
+        self.assertNotIn("raw.githubusercontent.com", self.text)
     def test_t02_image_workflow_only_rebuilds_for_image_inputs(self):
         workflow = (ROOT / ".github/workflows/t02-image.yml").read_text(encoding="utf-8")
         for required in (
