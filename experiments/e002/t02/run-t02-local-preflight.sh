@@ -89,6 +89,14 @@ PY
 )"
 curl -fsSL "$LOCK_URL" -o "$TMP_DIR/t02-image-lock.json"
 curl -fsSL "$SBOM_URL" -o "$TMP_DIR/t02-sbom.spdx.json"
+if [[ -z "$IMAGE_REF" ]]; then
+  IMAGE_REF="$(python3 - "$TMP_DIR/t02-image-lock.json" <<'PY'
+import json,sys
+print(json.load(open(sys.argv[1],encoding="utf-8"))["image_ref"])
+PY
+)"
+fi
+[[ "$IMAGE_REF" =~ ^ghcr\\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$ ]] || fail "immutable GHCR image digest required"
 printf '%s  %s\n' "$LOCK_SHA256" "$TMP_DIR/t02-image-lock.json" | sha256sum -c -
 printf '%s  %s\n' "$SBOM_SHA256" "$TMP_DIR/t02-sbom.spdx.json" | sha256sum -c -
 python3 - "$TMP_DIR/t02-image-lock.json" "$IMAGE_REF" "$SOURCE_SHA" <<'PY'
