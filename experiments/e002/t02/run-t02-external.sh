@@ -45,7 +45,7 @@ PY
     cd "$EVIDENCE_DIR"
     find . -type f ! -name SHA256SUMS ! -name pg-credentials.env ! -name '*.env' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
   ) || return 1
-  asset_name="t02-evidence-$SOURCE_SHA-${HOST_FINGERPRINT_SHA256:0:12}-$EXTERNAL_RUN_ID.tar.gz"
+  asset_name="t02-evidence-$SOURCE_SHA-${HOST_FINGERPRINT_SHA256:-unknown}-$EXTERNAL_RUN_ID.tar.gz"
   archive_path="$EVIDENCE_DIR/../$asset_name"
   tar --exclude=pg-credentials.env --exclude=\*.env -czf "$archive_path" -C "$(dirname "$EVIDENCE_DIR")" "$(basename "$EVIDENCE_DIR")" || return 1
   archive_sha256="$(sha256sum "$archive_path" | awk '{print $1}')" || return 1
@@ -103,7 +103,7 @@ cleanup() {
   if [[ "$LOGIN_DONE" == "1" ]] && ! docker logout ghcr.io >/dev/null 2>&1; then
     printf 'WARNING: Docker registry logout did not complete\n' >&2
   fi
-  if [[ "$T02_TEST_MODE" != "1" && -d "$EVIDENCE_DIR" && -n "$RELEASE_UPLOAD_URL" && -n "$GH_TOKEN" ]]; then
+  if [[ "$T02_TEST_MODE" != "1" && -d "$EVIDENCE_DIR" && -n "$RELEASE_UPLOAD_URL" && -n "${GH_TOKEN:-}" ]]; then
     if ! publish_evidence_bundle "$status"; then
       printf 'ERROR: durable evidence publication failed; local evidence retained at %s\\n' "$EVIDENCE_DIR" >&2
       [[ "$status" -ne 0 ]] || status=3
