@@ -28,10 +28,10 @@ class StandaloneLauncherTests(unittest.TestCase):
             fakebin.mkdir()
             sentinel = root / "git-was-called"
             git = fakebin / "git"
-            git.write_text("#!/bin/sh\\nprintf invoked > \"$GIT_SENTINEL\"\\nexit 99\\n", encoding="utf-8")
+            git.write_text("#!/bin/sh\nprintf invoked > \"$GIT_SENTINEL\"\nexit 99\n", encoding="utf-8")
             git.chmod(0o755)
             uname = fakebin / "uname"
-            uname.write_text("#!/bin/sh\\nprintf \"Darwin\\n\"\\n", encoding="utf-8")
+            uname.write_text("#!/bin/sh\nprintf \"Darwin\n\"\n", encoding="utf-8")
             uname.chmod(0o755)
             env = os.environ.copy()
             env["PATH"] = str(fakebin) + os.pathsep + os.defpath
