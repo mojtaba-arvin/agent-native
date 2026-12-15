@@ -198,8 +198,9 @@ print("Verified archive SHA-256:", receipt["asset_sha256"])
 PY
 
 # Remove all preflight evidence and temporary staging after verified publication.
-mkdir -m 700 -p "$RUNTIME_STATE_DIR/host-probe"
+mkdir -m 700 -p "$RUNTIME_STATE_DIR/host-probe/loadgen-calibration"
 install -m 600 "$EVIDENCE_DIR/host-probe/host-probe.json" "$RUNTIME_STATE_DIR/host-probe/host-probe.json"
+install -m 600 "$EVIDENCE_DIR/host-probe/loadgen-calibration/calibration.json" "$RUNTIME_STATE_DIR/host-probe/loadgen-calibration/calibration.json"
 for file in host-fingerprint.txt host-fingerprint.sha256 image-source.json cgroup-candidate-rust.txt cgroup-candidate-go.txt cgroup-postgres-rust.txt cgroup-postgres-go.txt postgres-storage-profile.txt preregistration.json preregistration.sha256; do
   install -m 600 "$EVIDENCE_DIR/$file" "$RUNTIME_STATE_DIR/$file"
 done
