@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Agent Native T02 measured-run publication receipt",
+  "description": "Public, independently verifiable receipt for one sanitized T02 measured-run evidence archive.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "task",
+    "status",
+    "run_id",
+    "attempt_status",
+    "diagnostic_code",
+    "release_url",
+    "asset_url",
+    "asset_name",
+    "asset_size",
+    "asset_sha256",
+    "source_sha",
+    "image_ref",
+    "preregistration_sha256",
+    "evidence_manifest_sha256",
+    "receipt_name"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "task": {
+      "const": "T02-measured-cohort"
+    },
+    "status": {
+      "const": "verified"
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$"
+    },
+    "attempt_status": {
+      "type": "string",
+      "enum": [
+        "completed",
+        "failed",
+        "interrupted"
+      ]
+    },
+    "diagnostic_code": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
+    "release_url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "asset_url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "asset_name": {
+      "type": "string",
+      "pattern": "^t02-measured-evidence-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}\\.tar\\.gz$"
+    },
+    "asset_size": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "asset_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "source_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "image_ref": {
+      "type": "string",
+      "pattern": "^ghcr\\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$"
+    },
+    "preregistration_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "evidence_manifest_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "receipt_name": {
+      "type": "string",
+      "pattern": "^t02-measured-receipt-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}\\.json$"
+    }
+  }
+}
