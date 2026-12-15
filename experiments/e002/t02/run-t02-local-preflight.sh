@@ -5,6 +5,7 @@ set -Eeuo pipefail
 umask 077
 
 IMAGE_REF="${1:-}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_SHA="c29572fc6e9588feed6fb6085d39a548a88e5938"
 PROBE_COMMIT="c29572fc6e9588feed6fb6085d39a548a88e5938"
 LOCK_SHA256="8209df2a5a5e997e53f50253d87d23fc35d6a31b798570718b847c11dde6c3aa"
@@ -12,7 +13,7 @@ SBOM_SHA256="646ca41fcca791dc3bc789c81634d95ba40bb5cdc735c3fe287fe133ec6e994d"
 PREFLIGHT_OK=0
 TMP_DIR=""
 DOCKER_CONFIG_DIR=""
-EVIDENCE_DIR="${T02_EVIDENCE_DIR:-$PWD/t02-host-preflight-$(date -u +%Y%m%dT%H%M%SZ)}"
+EVIDENCE_DIR="${T02_EVIDENCE_DIR:-${TMPDIR:-/tmp}/t02-host-preflight-$(date -u +%Y%m%dT%H%M%SZ)-$}"
 
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 2; }
 
@@ -112,8 +113,8 @@ assert lock["provenance"]=="GitHub artifact attestation"
 print("Verified immutable T02 image lock:",lock["image_ref"])
 PY
 
-curl -fsSL "https://raw.githubusercontent.com/mojtaba-arvin/agent-native/$PROBE_COMMIT/experiments/e002/t02/probe-t02-host.sh" -o "$TMP_DIR/probe-t02-host.sh"
-bash "$TMP_DIR/probe-t02-host.sh" "$IMAGE_REF"
+[[ -s "$SCRIPT_DIR/probe-t02-host.sh" ]] || fail "bundled host-probe helper is missing"
+bash "$SCRIPT_DIR/probe-t02-host.sh" "$IMAGE_REF"
 
 [[ -s "$EVIDENCE_DIR/pg-credentials.env" && -s "$EVIDENCE_DIR/postgres-containers.env" ]] || fail "host probe did not retain the private PostgreSQL state files"
 [[ -s "$EVIDENCE_DIR/image-source.json" && -s "$EVIDENCE_DIR/host-probe/host-probe.json" ]] || fail "host probe evidence is incomplete"
@@ -173,7 +174,7 @@ fi
 export GH_TOKEN
 
 PUBLISH_RECEIPT="$TMP_DIR/t02-publication-receipt.json"
-python3 experiments/e002/t02/publish-preflight-evidence.py \
+python3 "$SCRIPT_DIR/publish-preflight-evidence.py" \
   --evidence-dir "$PUBLISH_DIR" \
   --source-sha "$SOURCE_SHA" \
   --image-ref "$IMAGE_REF" \
