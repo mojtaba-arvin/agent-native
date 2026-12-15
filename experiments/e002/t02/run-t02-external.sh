@@ -24,6 +24,67 @@ VERIFY_ARCHIVE=""
 EXTERNAL_RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
 RUN_STARTED_AT_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
+publish_evidence_bundle() {
+  local exit_code="$1" archive_path archive_sha256 archive_size asset_id asset_name verified_size verified_sha256
+  python3 - "$EVIDENCE_DIR" "$SOURCE_SHA" "$IMAGE_REF" "$EXTERNAL_RUN_ID" "$RUN_STARTED_AT_UTC" "$exit_code" <<'PY' || return 1
+import datetime,json,pathlib,sys
+root=pathlib.Path(sys.argv[1])
+record={
+    "schema_version":1,
+    "status":"completed" if int(sys.argv[6])==0 else "failed",
+    "exit_code":int(sys.argv[6]),
+    "external_run_id":sys.argv[4],
+    "started_at_utc":sys.argv[5],
+    "finished_at_utc":datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00","Z"),
+    "source_sha":sys.argv[2],
+    "image_ref":sys.argv[3]
+}
+(root/"external_run_status.json").write_text(json.dumps(record,indent=2,sort_keys=True)+"\n",encoding="utf-8")
+PY
+  (
+    cd "$EVIDENCE_DIR"
+    find . -type f ! -name SHA256SUMS ! -name pg-credentials.env ! -name '*.env' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+  ) || return 1
+  asset_name="t02-evidence-$SOURCE_SHA-${HOST_FINGERPRINT_SHA256:0:12}-$EXTERNAL_RUN_ID.tar.gz"
+  archive_path="$EVIDENCE_DIR/../$asset_name"
+  tar --exclude=pg-credentials.env --exclude=\*.env -czf "$archive_path" -C "$(dirname "$EVIDENCE_DIR")" "$(basename "$EVIDENCE_DIR")" || return 1
+  archive_sha256="$(sha256sum "$archive_path" | awk '{print $1}')" || return 1
+  archive_size="$(wc -c < "$archive_path" | tr -d '[:space:]')" || return 1
+  UPLOAD_RESPONSE="$(mktemp)"
+  curl --fail --silent --show-error --retry 5 --retry-delay 2 \
+    -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+    -H "Content-Type: application/gzip" --data-binary "@$archive_path" \
+    "$RELEASE_UPLOAD_URL?name=$asset_name" -o "$UPLOAD_RESPONSE" \
+    || { printf 'ERROR: evidence archive upload failed; local archive retained at %s\n' "$archive_path" >&2; return 1; }
+  asset_id="$(python3 - "$UPLOAD_RESPONSE" "$asset_name" "$archive_size" <<'PY'
+import json,re,sys
+asset=json.load(open(sys.argv[1],encoding="utf-8"))
+assert asset.get("name")==sys.argv[2] and asset.get("state")=="uploaded"
+assert asset.get("size")==int(sys.argv[3]) and re.fullmatch(r"[1-9][0-9]*",str(asset.get("id","")))
+print(asset["id"])
+PY
+)" || { printf 'ERROR: GitHub did not confirm the uploaded asset and byte size; local archive retained at %s\n' "$archive_path" >&2; return 1; }
+  VERIFY_ARCHIVE="$(mktemp)"
+  curl --location --fail --silent --show-error --retry 3 --retry-delay 2 \
+    -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
+    "https://api.github.com/repos/mojtaba-arvin/agent-native/releases/assets/$asset_id" \
+    -o "$VERIFY_ARCHIVE" || { printf 'ERROR: uploaded asset read-back failed; local archive retained at %s\n' "$archive_path" >&2; return 1; }
+  verified_size="$(wc -c < "$VERIFY_ARCHIVE" | tr -d '[:space:]')"
+  verified_sha256="$(sha256sum "$VERIFY_ARCHIVE" | awk '{print $1}')"
+  [[ "$verified_size" == "$archive_size" && "$verified_sha256" == "$archive_sha256" ]] || {
+    printf 'ERROR: uploaded evidence asset failed size/SHA-256 verification; local archive retained at %s\n' "$archive_path" >&2
+    return 1
+  }
+  python3 - "$UPLOAD_RESPONSE" "$archive_sha256" "$archive_size" "$EXTERNAL_RUN_ID" <<'PY'
+import json,sys
+asset=json.load(open(sys.argv[1],encoding="utf-8"))
+print(json.dumps({"external_run_id":sys.argv[4],"asset":asset["name"],"size":int(sys.argv[3]),"url":asset.get("browser_download_url"),"archive_sha256":sys.argv[2],"download_verified":True},indent=2))
+PY
+  rm -f "$archive_path" "$VERIFY_ARCHIVE"
+  VERIFY_ARCHIVE=""
+  printf 'PASS: external evidence bundle uploaded and independently downloaded/verified. SHA-256: %s\n' "$archive_sha256"
+}
+
 cleanup() {
   local status=$?
   if [[ -n "$ACTIVE_CONTAINER" ]]; then
