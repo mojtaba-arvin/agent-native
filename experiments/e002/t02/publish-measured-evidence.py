@@ -304,12 +304,47 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
         downloaded, _ = request("GET", f"{API}/repos/{REPO}/releases/assets/{int(asset['id'])}", token, None, "application/octet-stream")
         if len(downloaded) != len(data) or sha256_bytes(downloaded) != archive_sha:
             raise RuntimeError("GitHub read-back size/SHA-256 verification failed")
-    receipt = {
-        "status": "verified", "run_id": run_id, "attempt_status": status,
+    manifest_sha = sha256_bytes(canonical_json(built["manifest"]))
+    receipt_name = "t02-measured-receipt-" + run_id + ".json"
+    receipt_document = {
+        "schema_version": 1, "task": "T02-measured-cohort", "status": "verified",
+        "run_id": run_id, "attempt_status": status,
+        "diagnostic_code": diagnostic_code if status != "completed" else None,
         "release_url": release["html_url"], "asset_url": asset.get("browser_download_url"),
         "asset_name": asset_name, "asset_size": len(data), "asset_sha256": archive_sha,
         "source_sha": source_sha, "image_ref": image_ref,
-        "preregistration_sha256": prereg_sha, "manifest": built["manifest"],
+        "preregistration_sha256": prereg_sha, "evidence_manifest_sha256": manifest_sha,
+        "receipt_name": receipt_name,
+    }
+    receipt_bytes = canonical_json(receipt_document)
+    receipt_sha = sha256_bytes(receipt_bytes)
+    receipt_asset = next((item for item in release.get("assets", []) if item.get("name") == receipt_name), None)
+    if receipt_asset is not None:
+        receipt_downloaded, _ = request("GET", f"{API}/repos/{REPO}/releases/assets/{int(receipt_asset['id'])}", token, None, "application/octet-stream")
+        if int(receipt_asset.get("size", -1)) != len(receipt_bytes) or len(receipt_downloaded) != len(receipt_bytes) or sha256_bytes(receipt_downloaded) != receipt_sha:
+            raise RuntimeError("existing receipt asset differs from the retry payload")
+    else:
+        receipt_upload_url = release["upload_url"].split("{", 1)[0] + "?name=" + urllib.parse.quote(receipt_name)
+        receipt_raw, _ = request("POST", receipt_upload_url, token, receipt_bytes, "application/octet-stream")
+        receipt_asset = json.loads(receipt_raw)
+        if receipt_asset.get("name") != receipt_name or receipt_asset.get("state") != "uploaded" or int(receipt_asset.get("size", -1)) != len(receipt_bytes):
+            raise RuntimeError("GitHub receipt upload metadata mismatch")
+        receipt_downloaded, _ = request("GET", f"{API}/repos/{REPO}/releases/assets/{int(receipt_asset['id'])}", token, None, "application/octet-stream")
+        if len(receipt_downloaded) != len(receipt_bytes) or sha256_bytes(receipt_downloaded) != receipt_sha:
+            raise RuntimeError("GitHub receipt read-back size/SHA-256 verification failed")
+    release_body = (
+        f"Public, sanitized T02 measured-run attempt evidence.\nStatus: {status}\n"
+        f"Source SHA: {source_sha}\nImage: {image_ref}\nPreregistration SHA-256: {prereg_sha}\n"
+        f"Evidence asset: {asset_name}\nEvidence SHA-256: {archive_sha}\n"
+        f"Receipt asset: {receipt_name}\nReceipt SHA-256: {receipt_sha}\n"
+        "This is an evidence publication, not a runtime selection or capacity approval."
+    )
+    api_json("PATCH", f"/repos/{REPO}/releases/{int(release['id'])}", token, {"body": release_body})
+    receipt = {
+        **receipt_document,
+        "receipt_url": receipt_asset.get("browser_download_url"),
+        "receipt_sha256": receipt_sha,
+        "manifest": built["manifest"],
     }
     archive.unlink(missing_ok=True)
     print(json.dumps(receipt, sort_keys=True))
