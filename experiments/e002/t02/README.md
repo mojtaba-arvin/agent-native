@@ -133,3 +133,16 @@ exists.
 The measured-run publisher must follow the same public-safe allow-list,
 per-run Release naming, authenticated read-back verification, and post-verification
 cleanup rules before any measured cohort is authorized.
+
+
+## One-command controlled-host preflight
+
+After the preflight publication change is merged into `research/reboot-core`, run this from the repository checkout on the dedicated Linux amd64 host:
+
+```bash
+bash experiments/e002/t02/run-t02-local-preflight.sh
+```
+
+The script downloads and verifies the versioned T02 image lock and SBOM, resolves the immutable image digest from that lock, probes the host, creates the frozen preregistration, and publishes the allow-listed evidence automatically. It uses an existing `gh auth` session when available; otherwise it prompts for `GH_TOKEN` without echoing it. The token must have repository Contents: write permission. Do not pass the token as a command argument or export it in a shell command that will be saved in history.
+
+The script exits successfully only after GitHub asset read-back and SHA-256/size verification. It prints the public Release URL, asset URL, preregistration digest, and the protected runtime-state directory. It does not start the measured cohort.
