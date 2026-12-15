@@ -105,6 +105,7 @@ Release and attached asset is public. These assets are **not private storage**.
 
 The publisher accepts only the following files:
 - `image-source.json`
+- `image-lock.json` (immutable image digest, build run ID, SBOM digest, and attestation type)
 - `host-probe/host-probe.json`
 - `preregistration.json`
 - `preregistration.sha256`
