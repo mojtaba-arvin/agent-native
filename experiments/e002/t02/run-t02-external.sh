@@ -105,11 +105,11 @@ cleanup() {
   fi
   if [[ "$T02_TEST_MODE" != "1" && -d "$EVIDENCE_DIR" && -n "$RELEASE_UPLOAD_URL" && -n "${GH_TOKEN:-}" ]]; then
     if ! publish_evidence_bundle "$status"; then
-      printf 'ERROR: durable evidence publication failed; local evidence retained at %s\\n' "$EVIDENCE_DIR" >&2
+      printf 'ERROR: durable evidence publication failed; local evidence retained at %s\n' "$EVIDENCE_DIR" >&2
       [[ "$status" -ne 0 ]] || status=3
     fi
   elif [[ "$T02_TEST_MODE" != "1" && "$status" -ne 0 && -d "$EVIDENCE_DIR" ]]; then
-    printf 'WARNING: run failed before release upload was initialized; local evidence retained at %s\\n' "$EVIDENCE_DIR" >&2
+    printf 'WARNING: run failed before release upload was initialized; local evidence retained at %s\n' "$EVIDENCE_DIR" >&2
   fi
   [[ -z "$RELEASE_META" ]] || rm -f "$RELEASE_META"
   [[ -z "$IMAGE_LOCK_META" ]] || rm -f "$IMAGE_LOCK_META"
