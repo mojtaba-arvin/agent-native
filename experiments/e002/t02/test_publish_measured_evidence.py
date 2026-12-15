@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest.mock import patch
 
@@ -88,8 +89,10 @@ class MeasuredEvidenceTests(unittest.TestCase):
             prereg_sha = self.make_evidence(root)
             uploaded = {}
             def fake_request(method, url, token, payload=None, content_type="application/vnd.github+json"):
+                if method == "GET" and "/releases/tags/" in url:
+                    raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
                 if method == "POST" and url.endswith("/releases"):
-                    return json.dumps({"upload_url": "https://uploads.github.com/x/assets{?name,label}", "html_url": "https://github.com/x/release"}).encode(), {}
+                    return json.dumps({"upload_url": "https://uploads.github.com/x/assets{?name,label}", "html_url": "https://github.com/x/release", "assets": []}).encode(), {}
                 if method == "POST" and "uploads.github.com" in url:
                     uploaded["data"] = payload
                     return json.dumps({"id": 7, "name": url.split("name=", 1)[1], "state": "uploaded", "size": len(payload), "browser_download_url": "https://github.com/x/asset"}).encode(), {}
