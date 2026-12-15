@@ -49,8 +49,9 @@ This is a topology smoke, not an LLM run, hidden-oracle evaluation, or M3
 acceptance evidence. The updated workflow now performs fail-closed runtime
 probes for non-root UID, read-only root, noexec tmpfs, no-new-privileges, zero
 effective capabilities, blocked outbound networking, and cgroup limits. The
-integrated runtime-probe rerun passed in [run #46981151958](https://github.com/mojtaba-arvin/agent-native/actions/runs/46981151958); even a successful synthetic
-attestation does not replace independent review or prove a production-grade
+integrated runtime-probe rerun passed in
+[run #46981151958](https://github.com/mojtaba-arvin/agent-native/actions/runs/46981151958).
+Even a successful synthetic attestation does not replace independent review or prove a production-grade
 VM/tenant boundary. The `m3-evaluator` Environment is now configured through
 Gateway and independently read back with exactly one branch-policy rule for
 `research/reboot-core`, `can_admins_bypass=false`, no required reviewers, and
