@@ -25,6 +25,57 @@ RELEASE_ID=""
 T02_TEST_MODE="${T02_TEST_MODE:-0}"
 PROC_ROOT="${T02_PROC_ROOT:-/proc}"
 CGROUP_ROOT="${T02_CGROUP_ROOT:-/sys/fs/cgroup}"
+T02_RUNTIME_STATE_DIR="${T02_RUNTIME_STATE_DIR:-}"
+
+cleanup_runtime_state() {
+  [[ -n "$T02_RUNTIME_STATE_DIR" && -d "$T02_RUNTIME_STATE_DIR" ]] || return 1
+  local state_file="$T02_RUNTIME_STATE_DIR/postgres-containers.env"
+  [[ -f "$state_file" && -f "$T02_RUNTIME_STATE_DIR/pg-credentials.env" ]] || return 1
+  local identities
+  identities="$(python3 - "$state_file" <<'PY'
+import re,sys
+required={"PG_RUST","PG_GO","VOL_RUST","VOL_GO"}
+values={}
+for line in open(sys.argv[1],encoding="ascii"):
+    key,sep,value=line.strip().partition("=")
+    if not sep or key not in required or key in values:
+        raise SystemExit("invalid_postgres_runtime_state")
+    if not re.fullmatch(r"t02-pg-(?:rust|go)-[A-Za-z0-9-]{8,80}",value):
+        raise SystemExit("unsafe_postgres_resource_name")
+    values[key]=value
+if set(values)!=required or values["PG_RUST"]!=values["VOL_RUST"] or values["PG_GO"]!=values["VOL_GO"] or values["PG_RUST"]==values["PG_GO"]:
+    raise SystemExit("postgres_runtime_state_identity_mismatch")
+print("\\n".join(values[key] for key in ("PG_RUST","PG_GO","VOL_RUST","VOL_GO")))
+PY
+)" || return 1
+  local -a resources
+  mapfile -t resources <<< "$identities"
+  [[ "${#resources[@]}" -eq 4 ]] || return 1
+  local pg_rust="${resources[0]}" pg_go="${resources[1]}" vol_rust="${resources[2]}" vol_go="${resources[3]}"
+  for pair in "$pg_rust:$vol_rust" "$pg_go:$vol_go"; do
+    local container="${pair%%:*}" volume="${pair##*:}" actual_image actual_volume
+    actual_image="$(docker inspect --format '{{.Config.Image}}' "$container" 2>/dev/null)" || return 1
+    actual_volume="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' "$container" 2>/dev/null)" || return 1
+    [[ "$actual_image" == "$IMAGE_REF" && "$actual_volume" == "$volume" ]] || return 1
+  done
+  docker rm -f "$pg_rust" "$pg_go" >/dev/null || return 1
+  docker volume rm "$vol_rust" "$vol_go" >/dev/null || return 1
+  rm -f "$T02_RUNTIME_STATE_DIR/pg-credentials.env" "$state_file" || return 1
+  rmdir "$T02_RUNTIME_STATE_DIR" || return 1
+}
+
+cleanup_preflight_inputs() {
+  [[ -z "${T02_PREREGISTRATION:-}" ]] || rm -f "$T02_PREREGISTRATION"
+  local file
+  for file in host-fingerprint.txt host-fingerprint.sha256 image-source.json cgroup-candidate-rust.txt cgroup-candidate-go.txt cgroup-postgres-rust.txt cgroup-postgres-go.txt postgres-storage-profile.txt preregistration.sha256 pg-credentials.env postgres-containers.env; do
+    [[ -z "${T02_HOST_PROBE_DIR:-}" ]] || rm -f "$T02_HOST_PROBE_DIR/$file"
+  done
+  if [[ -n "${T02_HOST_PROBE_DIR:-}" ]]; then
+    rm -f "$T02_HOST_PROBE_DIR/host-probe/host-probe.json"
+    rmdir "$T02_HOST_PROBE_DIR/host-probe" 2>/dev/null || true
+    rmdir "$T02_HOST_PROBE_DIR" 2>/dev/null || true
+  fi
+}
 
 cleanup() {
   local status=$?
@@ -47,6 +98,12 @@ cleanup() {
     if [[ "$status" -eq 130 || "$status" -eq 143 ]]; then attempt_status="interrupted"; fi
     if python3 "$SCRIPT_DIR/publish-measured-evidence.py" --evidence-dir "$EVIDENCE_DIR" --source-sha "$SOURCE_SHA" --image-ref "$IMAGE_REF" --prereg-sha256 "$PREREG_SHA256" --status "$attempt_status" --diagnostic-code "$DIAGNOSTIC_CODE"; then
       rm -rf "$EVIDENCE_DIR"
+      if cleanup_runtime_state; then
+        cleanup_preflight_inputs
+      else
+        printf 'WARNING: publication verified, but protected PostgreSQL runtime cleanup failed; state retained at %s\\n' "$T02_RUNTIME_STATE_DIR" >&2
+        if [[ "$status" -eq 0 ]]; then status=2; fi
+      fi
     else
       printf 'ERROR: measured evidence publication failed; recovery evidence retained at %s\n' "$EVIDENCE_DIR" >&2
       if [[ "$status" -eq 0 ]]; then status=2; fi
@@ -78,6 +135,11 @@ if [[ "$T02_TEST_MODE" != "1" && ( -n "${T02_PROC_ROOT:-}" || -n "${T02_CGROUP_R
 docker info >/dev/null 2>&1 || fail "Docker daemon is not reachable"
 [[ -n "${T02_RUST_DSN:-}" && -n "${T02_GO_DSN:-}" ]] || fail "set T02_RUST_DSN and T02_GO_DSN to two separately provisioned PostgreSQL instances"
 [[ -n "${T02_PREREGISTRATION:-}" && -f "$T02_PREREGISTRATION" ]] || fail "T02_PREREGISTRATION must point to a frozen preregistration JSON"
+if [[ "$T02_TEST_MODE" != "1" ]]; then
+  [[ -n "$T02_RUNTIME_STATE_DIR" && -d "$T02_RUNTIME_STATE_DIR" ]] || fail "T02_RUNTIME_STATE_DIR must point to the protected PostgreSQL state directory printed by preflight"
+  T02_RUNTIME_STATE_DIR="$(cd "$T02_RUNTIME_STATE_DIR" && pwd)"
+  [[ -f "$T02_RUNTIME_STATE_DIR/pg-credentials.env" && -f "$T02_RUNTIME_STATE_DIR/postgres-containers.env" ]] || fail "protected PostgreSQL runtime state files are missing"
+fi
 [[ -n "${T02_HOST_PROBE_DIR:-}" && -f "$T02_HOST_PROBE_DIR/host-probe/host-probe.json" ]] || fail "T02_HOST_PROBE_DIR must point to a successful host preflight evidence directory"
 [[ "$T02_RUST_DSN" != "$T02_GO_DSN" ]] || fail "Rust and Go must use distinct PostgreSQL DSNs"
 if ss -ltn | grep -Eq ":8080$"; then fail "candidate port 8080 is already in use"; fi
