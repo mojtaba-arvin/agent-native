@@ -201,7 +201,7 @@ After the preflight command succeeds, copy the four exported assignments it prin
 source "$T02_RUNTIME_STATE_DIR/pg-credentials.env"
 ```
 
-The measured launcher is included in the same full-SHA, checksum-verified no-checkout bundle. Use the same reviewed merge SHA from the published `t02-host-launcher-<SHA>` Release:
+The measured launcher and publisher are implemented and tested in this change. Packaging them into the existing no-checkout Release is deliberately separated into process issue #894 because the repository's code-task acceptance policy forbids workflow edits in a `kind:code` PR. **Do not run the measured command until #894 is merged and a new full-SHA launcher Release containing both entry points is published.** After that release, use its reviewed merge SHA:
 
 ```bash
 (
