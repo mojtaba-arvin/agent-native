@@ -45,6 +45,9 @@ class StandaloneLauncherTests(unittest.TestCase):
         self.assertLess(LAUNCHER.index("trap cleanup EXIT"), LAUNCHER.index('mkdir -m 700 -p "$EVIDENCE_DIR"'))
         self.assertIn('rm -rf "$TMP_DIR"', LAUNCHER)
         self.assertIn("Recovery evidence retained", LAUNCHER)
+        self.assertIn('install -m 600 "$TMP_DIR/t02-image-lock.json" "$RUNTIME_STATE_DIR/image-lock.json"', LAUNCHER)
+        self.assertIn('install -m 600 "$PUBLISH_RECEIPT" "$RUNTIME_STATE_DIR/preflight-publication-receipt.json"', LAUNCHER)
+        self.assertIn('chmod 700 "$STATE_ROOT"', LAUNCHER)
 
     def test_mocked_git_is_never_invoked_and_no_worktree_is_created(self):
         with tempfile.TemporaryDirectory() as temp:
