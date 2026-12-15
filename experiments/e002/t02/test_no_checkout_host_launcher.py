@@ -49,7 +49,7 @@ class StandaloneLauncherTests(unittest.TestCase):
             self.assertFalse((root / ".git-worktrees").exists())
 
     def test_release_contains_complete_checksum_verified_payload(self):
-        step = WORKFLOW.split("Package standalone controlled-host launcher bundle", 1)[1]
+        step = WORKFLOW.split("Package and publish standalone launcher", 1)[1]
         for name in ("run-t02-local-preflight.sh", "probe-t02-host.sh", "publish-preflight-evidence.py"):
             self.assertIn(name, step)
         self.assertIn("sha256sum", step)
