@@ -21,6 +21,9 @@ on:
       - "experiments/e002/t02/publish-preflight-evidence.py"
       - "experiments/e002/t02/test_publish_preflight_evidence.py"
       - "experiments/e002/t02/test_no_checkout_host_launcher.py"
+      - "experiments/e002/t02/run-t02-external.sh"
+      - "experiments/e002/t02/publish-measured-evidence.py"
+      - "experiments/e002/t02/test_publish_measured_evidence.py"
       - ".github/workflows/t02-host-launcher.yml"
 
 permissions:
