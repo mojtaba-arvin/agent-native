@@ -157,11 +157,12 @@ with the exact merge commit SHA shown in the PR and matching
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
   base="https://github.com/mojtaba-arvin/agent-native/releases/download/t02-host-launcher-$LAUNCHER_SHA"
-  curl -fsSL "$base/t02-host-preflight-$LAUNCHER_SHA.tar.gz" -o "$work/launcher.tar.gz"
-  curl -fsSL "$base/t02-host-preflight-$LAUNCHER_SHA.tar.gz.sha256" -o "$work/launcher.tar.gz.sha256"
-  (cd "$work" && sha256sum -c launcher.tar.gz.sha256)
+  archive="t02-host-preflight-$LAUNCHER_SHA.tar.gz"
+  curl -fsSL "$base/$archive" -o "$work/$archive"
+  curl -fsSL "$base/$archive.sha256" -o "$work/$archive.sha256"
+  (cd "$work" && sha256sum -c "$archive.sha256")
   mkdir "$work/payload"
-  tar -xzf "$work/launcher.tar.gz" -C "$work/payload"
+  tar -xzf "$work/$archive" -C "$work/payload"
   bash "$work/payload/run-t02-local-preflight.sh"
 )
 ```
