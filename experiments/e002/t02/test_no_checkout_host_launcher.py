@@ -54,6 +54,14 @@ class StandaloneLauncherTests(unittest.TestCase):
         self.assertIn('install -m 600 "$PUBLISH_RECEIPT" "$RUNTIME_STATE_DIR/preflight-publication-receipt.json"', LAUNCHER)
         self.assertIn('chmod 700 "$STATE_ROOT"', LAUNCHER)
 
+    def test_storage_comparison_uses_stable_mount_identity(self):
+        self.assertIn('findmnt -n -o MAJ:MIN,FSTYPE,OPTIONS -T "$RUST_MOUNT"', PROBE)
+        self.assertIn('findmnt -n -o MAJ:MIN,FSTYPE,OPTIONS -T "$GO_MOUNT"', PROBE)
+        self.assertIn('rust_source=%s', PROBE)
+        self.assertIn('go_source=%s', PROBE)
+        self.assertIn('storage filesystem/device/options differ', PROBE)
+        self.assertNotIn('findmnt -n -o SOURCE,FSTYPE,OPTIONS', PROBE)
+
     def test_mocked_git_is_never_invoked_and_no_worktree_is_created(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
