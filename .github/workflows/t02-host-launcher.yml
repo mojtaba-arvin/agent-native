@@ -26,6 +26,8 @@ on:
       - "experiments/e002/t02/run-t02-external.sh"
       - "experiments/e002/t02/publish-measured-evidence.py"
       - "experiments/e002/t02/test_publish_measured_evidence.py"
+      - "experiments/e002/t02/cleanup-t02-host-state.py"
+      - "experiments/e002/t02/test_cleanup_t02_host_state.py"
       - ".github/workflows/t02-host-launcher.yml"
 
 permissions:
