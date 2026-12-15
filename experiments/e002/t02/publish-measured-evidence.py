@@ -11,6 +11,7 @@ import secrets
 import shutil
 import stat
 import subprocess
+import sys
 import tarfile
 import time
 import urllib.error
@@ -362,7 +363,7 @@ HOST_STATE_FILES = {
     "postgres-storage-profile.txt", "preregistration.json", "preregistration.sha256",
     "host-probe/host-probe.json", "host-probe/loadgen-calibration/calibration.json",
 }
-HOST_STATE_RUN_ID_RE = re.compile(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}\\Z")
+HOST_STATE_RUN_ID_RE = re.compile(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}\Z")
 
 
 def read_postgres_resources(path: Path) -> dict[str, str]:
