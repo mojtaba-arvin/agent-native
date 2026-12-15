@@ -65,12 +65,15 @@ class StandaloneLauncherTests(unittest.TestCase):
 
     def test_release_contains_complete_checksum_verified_payload(self):
         step = WORKFLOW.split("Package and publish standalone launcher", 1)[1]
-        for name in ("run-t02-local-preflight.sh", "probe-t02-host.sh", "publish-preflight-evidence.py"):
+        for name in ("run-t02-local-preflight.sh", "probe-t02-host.sh", "publish-preflight-evidence.py", "run-t02-external.sh", "publish-measured-evidence.py"):
             self.assertIn(name, step)
         self.assertIn("sha256sum", step)
         self.assertIn("t02-host-launcher-$SOURCE_SHA", step)
         self.assertIn("gh release upload", step)
         self.assertIn("gh release create", step)
+        self.assertIn("t02-host-launcher-$SOURCE_SHA.tar.gz", step)
+        self.assertIn('install -m 755 experiments/e002/t02/run-t02-external.sh', step)
+        self.assertIn('install -m 644 experiments/e002/t02/publish-measured-evidence.py', step)
 
     def test_publisher_and_cleanup_contract_suites(self):
         for name in ("test_publish_preflight_evidence.py", "test_publish_measured_evidence.py"):
