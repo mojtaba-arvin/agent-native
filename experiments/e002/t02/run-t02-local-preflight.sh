@@ -107,6 +107,8 @@ lock=json.load(open(sys.argv[1],encoding="utf-8"))
 assert lock["image_ref"]==sys.argv[2]
 assert lock["source_sha"]==sys.argv[3]
 assert lock["platform"]=="linux/amd64"
+assert lock["sbom_sha256"]=="646ca41fcca791dc3bc789c81634d95ba40bb5cdc735c3fe287fe133ec6e994d"
+assert lock["provenance"]=="GitHub artifact attestation"
 print("Verified immutable T02 image lock:",lock["image_ref"])
 PY
 
@@ -154,6 +156,7 @@ chmod 600 "$RUNTIME_STATE_DIR/pg-credentials.env" "$RUNTIME_STATE_DIR/postgres-c
 PUBLISH_DIR="$TMP_DIR/publish"
 mkdir -m 700 -p "$PUBLISH_DIR/host-probe"
 install -m 600 "$EVIDENCE_DIR/image-source.json" "$PUBLISH_DIR/image-source.json"
+install -m 600 "$TMP_DIR/t02-image-lock.json" "$PUBLISH_DIR/image-lock.json"
 install -m 600 "$EVIDENCE_DIR/host-probe/host-probe.json" "$PUBLISH_DIR/host-probe/host-probe.json"
 install -m 600 "$EVIDENCE_DIR/preregistration.json" "$PUBLISH_DIR/preregistration.json"
 install -m 600 "$EVIDENCE_DIR/preregistration.sha256" "$PUBLISH_DIR/preregistration.sha256"
