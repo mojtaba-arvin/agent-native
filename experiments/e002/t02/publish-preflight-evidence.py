@@ -226,7 +226,7 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str):
         if len(downloaded) != len(data) or hashlib.sha256(downloaded).hexdigest() != archive_sha:
             raise RuntimeError("GitHub read-back size/SHA-256 verification failed")
         receipt_name = "t02-preflight-receipt-" + run_id + ".json"
-        manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\\n").encode("utf-8")
+        manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
         receipt_document = {
             "schema_version": 1,
             "task": "T02-preflight",
@@ -244,7 +244,7 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str):
             "evidence_manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
             "receipt_name": receipt_name,
         }
-        receipt_bytes = (json.dumps(receipt_document, indent=2, sort_keys=True) + "\\n").encode("utf-8")
+        receipt_bytes = (json.dumps(receipt_document, indent=2, sort_keys=True) + "\n").encode("utf-8")
         receipt_sha = hashlib.sha256(receipt_bytes).hexdigest()
         receipt_upload_url = release["upload_url"].split("{", 1)[0] + "?name=" + urllib.parse.quote(receipt_name)
         receipt_raw, _ = request("POST", receipt_upload_url, token, receipt_bytes, "application/octet-stream")
@@ -258,10 +258,10 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str):
         if len(receipt_downloaded) != len(receipt_bytes) or hashlib.sha256(receipt_downloaded).hexdigest() != receipt_sha:
             raise RuntimeError("GitHub receipt read-back size/SHA-256 verification failed")
         release_body = (
-            f"Public T02 preflight evidence.\\nSource SHA: {source_sha}\\nImage: {image_ref}\\n"
-            f"Private preregistration SHA-256: {prereg_sha}\\n"
-            f"Evidence asset: {asset_name}\\nEvidence SHA-256: {archive_sha}\\n"
-            f"Receipt asset: {receipt_name}\\nReceipt SHA-256: {receipt_sha}\\n"
+            f"Public T02 preflight evidence.\nSource SHA: {source_sha}\nImage: {image_ref}\n"
+            f"Private preregistration SHA-256: {prereg_sha}\n"
+            f"Evidence asset: {asset_name}\nEvidence SHA-256: {archive_sha}\n"
+            f"Receipt asset: {receipt_name}\nReceipt SHA-256: {receipt_sha}\n"
             "The public preregistration is redacted; the raw preregistration remains in protected host state."
         )
         api_json("PATCH", f"/repos/{REPO}/releases/{int(release['id'])}", token, {"body": release_body})
