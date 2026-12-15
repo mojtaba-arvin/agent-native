@@ -25,7 +25,9 @@ IMAGE_RE = re.compile(r"ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{
 REJECT_KEY = re.compile(r"(?:dsn|password|passwd|secret|credential|private.?key|token(?!_hmac_key_sha256)|docker.?config|username)", re.I)
 SENSITIVE_KEY = re.compile(
     r"(?:host.?fingerprint|host.?probe.?sha|token.?hmac.?key|system.?identifier|server.?addr|server.?port|postmaster|^host$|"
-    r"hostname|machine.?id|mac.?address|ip.?address|database$)", re.I
+    r"data.?directory|config.?file|hba.?file|ident.?file|ssl.?cert.?file|ssl.?key.?file|"
+    r"unix.?socket|log.?directory|temp.?directory|archive.?command|hostname|machine.?id|"
+    r"mac.?address|ip.?address|database$)", re.I
 )
 SECRET_VALUE = re.compile(
     r"(?:postgres(?:ql)?://|Bearer\s+[A-Za-z0-9._~-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|"
@@ -71,7 +73,7 @@ def safe_json(value, path="$"):
     if isinstance(value, list):
         return [safe_json(child, f"{path}[{i}]") for i, child in enumerate(value)]
     if isinstance(value, str):
-        if SECRET_VALUE.search(value) or re.search(r"(?:^|\s)(?:/home/|/root/|/Users/|/var/lib/|/etc/|/tmp/|/opt/)", value) or re.search(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", value):
+        if SECRET_VALUE.search(value) or re.search(r"(?:^|\s)(?:/home/|/root/|/Users/|/var/|/etc/|/tmp/|/opt/|/mnt/|/srv/|/run/|/data/|/workspace/)", value) or re.search(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", value):
             raise ValueError(f"credential or private host path detected in {path}")
         return value
     return value
