@@ -250,7 +250,7 @@ esac
             self.assertEqual(cohort["candidate_run_count"], 20)
             self.assertFalse(cohort["controlled_host"])
             self.assertFalse(cohort["selection_authorized"])
-            self.assertTrue((evidence / "checksums.sha256").is_file())
+            self.assertTrue((evidence / "cohort_manifest.sha256").is_file())
 
 
     @unittest.skipUnless(
