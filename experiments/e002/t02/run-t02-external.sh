@@ -99,6 +99,10 @@ if ss -ltn | grep -Eq ":8080$"; then fail "candidate port 8080 is already in use
 mkdir -p "$EVIDENCE_DIR"
 EVIDENCE_DIR="$(cd "$EVIDENCE_DIR" && pwd)"
 chmod 700 "$EVIDENCE_DIR"
+if [[ "$T02_TEST_MODE" != "1" ]]; then
+  case "$EVIDENCE_DIR/" in "$T02_RUNTIME_STATE_DIR/"*) fail "measured evidence directory must not be inside protected runtime state" ;; esac
+  case "$T02_RUNTIME_STATE_DIR/" in "$EVIDENCE_DIR/"*) fail "measured evidence directory must not contain protected runtime state" ;; esac
+fi
 
 if ! docker image inspect "$IMAGE_REF" >/dev/null 2>&1 && ! docker pull "$IMAGE_REF"; then
   if [[ -z "${GHCR_USER:-}" ]]; then read -r -p "GHCR username: " GHCR_USER </dev/tty || fail "GHCR username input unavailable"; fi
