@@ -35,7 +35,7 @@ class EvidencePublisherTests(unittest.TestCase):
             "host_fingerprint_sha256": "d" * 64, "token_hmac_key_sha256": "b" * 64, "status": "pass",
             "postgres": {"rust": {"system_identifier": "123456", "server_addr": "10.1.2.3",
                 "server_port": 5433, "database": "agent_native", "postmaster_start_time": "private",
-                "version": "PostgreSQL 16", "settings": {"fsync": "on"}}}
+                "version": "PostgreSQL 16", "settings": {"fsync": "on", "data_directory": "/var/lib/postgresql/16/main", "unix_socket_directories": "/var/run/postgresql"}}}
         }))
         prereg = root / "preregistration.json"
         prereg.write_text(json.dumps({
@@ -44,7 +44,7 @@ class EvidencePublisherTests(unittest.TestCase):
             "host_fingerprint_sha256": "d" * 64, "token_hmac_key_sha256": "b" * 64,
             "postgres_by_candidate": {"rust": {"system_identifier": "123456", "server_addr": "10.1.2.3",
                 "server_port": 5433, "database": "agent_native", "postmaster_start_time": "private",
-                "version": "PostgreSQL 16", "settings": {"fsync": "on"}}},
+                "version": "PostgreSQL 16", "settings": {"fsync": "on", "data_directory": "/var/lib/postgresql/16/main", "unix_socket_directories": "/var/run/postgresql"}}},
             "selection_authorized": False
         }))
         sha = hashlib.sha256(prereg.read_bytes()).hexdigest()
@@ -66,6 +66,7 @@ class EvidencePublisherTests(unittest.TestCase):
                 public_prereg = tar.extractfile(names["T02/run-1/preregistration.json"]).read()
             for forbidden in (b"system_identifier", b"server_addr", b"server_port", b"postmaster_start_time",
                               b"host_fingerprint_sha256", b"host_probe_sha256", b"token_hmac_key_sha256",
+                              b"data_directory", b"unix_socket_directories", b"/var/lib/", b"/var/run/",
                               b"10.1.2.3", b"agent_native"):
                 self.assertNotIn(forbidden, public_probe + public_prereg)
             self.assertEqual(manifest["preregistration_sha256"], prereg_sha)
