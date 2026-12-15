@@ -115,9 +115,11 @@ archive, uploads it under a unique `t02-preflight-<run-id>` Release, downloads t
 asset again, and verifies its exact byte size and SHA-256 before reporting success.
 The public preregistration is a redacted projection: host/database identifiers,
 instance addresses, stable host fingerprints, and token-key fingerprints are
-removed before archiving. The receipt and evidence manifest retain the SHA-256
-of the exact private frozen preregistration, and separately record the SHA-256
-of the published redacted projection. The original preregistration and raw host
+removed before archiving. Each preflight Release publishes both the evidence
+archive and a separate receipt JSON asset. The receipt and evidence manifest
+retain the SHA-256 of the exact private frozen preregistration, and separately
+record the SHA-256 of the published redacted projection. The Release body also
+records the archive and receipt SHA-256 values. The original preregistration and raw host
 probe remain only in the protected runtime-state directory for the measured
 launcher. The measured ten-pair cohort is never dispatched by preflight.
 
@@ -220,6 +222,6 @@ The measured launcher is included in the same full-SHA, checksum-verified no-che
 )
 ```
 
-The measured launcher verifies the exact frozen preregistration and host evidence, runs only the preregistered ten matched pairs, and publishes completed, failed, or interrupted attempt evidence to a unique public Release. It does not publish raw host identifiers, credentials, Docker logs, or unknown files. A successful upload is not reported until GitHub's asset is downloaded again and its exact size and SHA-256 match. If publication fails, the local recovery workspace and protected runtime state remain for retry.
+The measured launcher verifies the exact frozen preregistration and host evidence, runs only the preregistered ten matched pairs, and publishes both a sanitized attempt-evidence archive and a separate receipt JSON asset to a unique public Release. The receipt binds attempt status, source SHA, immutable image digest, exact preregistration SHA-256, evidence-manifest SHA-256, and the archive URL/size/SHA-256; the Release body records the archive and receipt SHA-256 values. It does not publish raw host identifiers, credentials, Docker logs, or unknown files. A successful upload is not reported until GitHub's asset is downloaded again and its exact size and SHA-256 match. If publication fails, the local recovery workspace and protected runtime state remain for retry.
 
 Only after verified publication does the launcher remove the evidence workspace, the private preflight evidence/preregistration copy, the two T02 PostgreSQL containers and their dedicated volumes, and the protected credential/state files. If the exact container/volume identity cannot be verified or cleanup fails, the remaining state is retained and the command exits nonzero. No candidate is selected and D-0016 remains **No Selection**.
