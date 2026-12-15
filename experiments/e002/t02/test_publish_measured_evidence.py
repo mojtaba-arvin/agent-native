@@ -16,6 +16,35 @@ SPEC.loader.exec_module(MODULE)
 
 SOURCE = "a" * 40
 IMAGE = "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:" + "b" * 64
+def assert_receipt_schema(testcase, schema_path, document):
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    properties = schema["properties"]
+    testcase.assertTrue(set(schema["required"]).issubset(document))
+    if schema.get("additionalProperties") is False:
+        testcase.assertLessEqual(set(document), set(properties))
+    for key, rule in properties.items():
+        if key not in document:
+            continue
+        value = document[key]
+        if "const" in rule:
+            testcase.assertEqual(value, rule["const"], key)
+        if "enum" in rule:
+            testcase.assertIn(value, rule["enum"], key)
+        allowed_types = rule.get("type")
+        if allowed_types is not None:
+            allowed_types = allowed_types if isinstance(allowed_types, list) else [allowed_types]
+            valid = (
+                ("string" in allowed_types and isinstance(value, str))
+                or ("integer" in allowed_types and isinstance(value, int) and not isinstance(value, bool))
+                or ("null" in allowed_types and value is None)
+            )
+            testcase.assertTrue(valid, f"{key} has invalid type")
+        if "pattern" in rule and isinstance(value, str):
+            testcase.assertRegex(value, rule["pattern"], key)
+        if "minimum" in rule:
+            testcase.assertGreaterEqual(value, rule["minimum"], key)
+
+
 RUN_ID = "20261215T120000Z-abcdef123456"
 PREREG = {
     "status": "frozen", "source_sha": SOURCE, "image_ref": IMAGE,
@@ -132,6 +161,11 @@ class MeasuredEvidenceTests(unittest.TestCase):
             self.assertIn(receipt["receipt_sha256"], state["release"]["body"])
             receipt_document = json.loads(receipt_data)
             self.assertEqual(receipt_document["preregistration_sha256"], prereg_sha)
+            assert_receipt_schema(
+                self,
+                Path(__file__).resolve().parents[3] / "schemas/t02-measured-evidence-receipt-v1.schema.json",
+                receipt_document,
+            )
 
     def test_retry_reuses_run_id_and_existing_verified_asset(self):
         with tempfile.TemporaryDirectory() as temp:
