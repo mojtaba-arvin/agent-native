@@ -1,0 +1,141 @@
+{
+  "contract_version": 1,
+  "operation": "items.rebuild",
+  "admission": {
+    "method": "POST",
+    "path": "/items/rebuild",
+    "capability": "jobs.submit",
+    "idempotency_operation": "jobs.submit",
+    "request_body": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "server_authored_job_payload": {
+      "operation": "items.rebuild"
+    },
+    "tenant_source": "authenticated principal copied into durable job row",
+    "job_identity_source": "durable job row and outbox relation; never from request payload"
+  },
+  "effect": {
+    "kind": "tenant-scoped materialized item-catalog projection",
+    "source_table": "e002_v01_items",
+    "projection_table": "e002_v01_item_catalog_projection",
+    "active_pointer_table": "e002_v01_item_catalog_state",
+    "run_table": "e002_v01_item_catalog_rebuild_runs",
+    "projection_fields": [
+      "tenant_id",
+      "revision",
+      "item_id",
+      "name",
+      "name_key",
+      "source_created_at"
+    ],
+    "name_key_expression": "lower(btrim(name) COLLATE \"C\")",
+    "ordering": [
+      "item_id ASC"
+    ],
+    "page_size_max": 100,
+    "page_cursor": "last successfully committed item_id; UUID ordering",
+    "source_mutability": "items are immutable after creation in v0.1; there is no update/delete operation"
+  },
+  "revision": {
+    "allocation": "transactionally increment per-tenant next_revision under row lock when a job first starts",
+    "retry": "reuse the revision already stored for the same tenant_id/job_id",
+    "publication": "atomically move active_revision only when the completing revision is newer than active_revision",
+    "concurrent_rebuilds": "an older revision that finishes after a newer published revision is completed as superseded and cannot roll back the active pointer"
+  },
+  "batch": {
+    "transaction": "one bounded PostgreSQL transaction per page",
+    "atomic_fields": [
+      "projection upserts",
+      "run cursor",
+      "processed item count"
+    ],
+    "empty_page": "transition to finalization",
+    "no_open_transaction_during_wait_or_execution": "true"
+  },
+  "cancellation": {
+    "checkpoints": [
+      "before each page transaction",
+      "before publication transaction"
+    ],
+    "confirmation": "executor returns only after no further page or publication can commit for that generation",
+    "partial_projection": "remains unpublished and is not visible through the active pointer; cleanup is a separate bounded maintenance concern",
+    "durable_state": "cancellation_requested remains until exact-generation termination is confirmed and worker-stop acknowledgement commits"
+  },
+  "idempotency": {
+    "scope": [
+      "tenant_id",
+      "job_id"
+    ],
+    "retry_semantics": "replay the same run revision and resume after the last committed page",
+    "duplicate_page": "UPSERT on tenant_id,revision,item_id; cursor and count commit in the same transaction",
+    "crash_before_page_commit": "page effects and cursor both roll back",
+    "crash_after_page_commit": "restart resumes after the committed cursor",
+    "external_side_effects": "none; this contract does not claim exactly-once behavior for external systems"
+  },
+  "result": {
+    "storage": "e002_worker_job_results, committed atomically with terminal job state and outbox delivery",
+    "success_fields": {
+      "operation": "items.rebuild",
+      "status": "completed",
+      "revision": "integer",
+      "processed_items": "integer",
+      "published": "boolean"
+    },
+    "superseded": "published=false when a newer revision is already active",
+    "failure_fields": {
+      "operation": "items.rebuild",
+      "status": "failed",
+      "error_code": "stable allowlisted code"
+    },
+    "error_codes": [
+      "INVALID_JOB_PAYLOAD",
+      "ITEM_CATALOG_REBUILD_FAILED",
+      "LEASE_LOST",
+      "CANCELLED"
+    ]
+  },
+  "security": {
+    "allowlist": [
+      "items.rebuild"
+    ],
+    "payload_is_data": true,
+    "arbitrary_shell": false,
+    "network": false,
+    "plugins": false,
+    "cross_tenant_reads": false,
+    "metric_labels": [
+      "operation",
+      "outcome",
+      "runtime"
+    ],
+    "forbidden_metric_or_log_fields": [
+      "tenant_id",
+      "job_id",
+      "item_id",
+      "payload",
+      "name",
+      "credentials",
+      "raw_error"
+    ]
+  },
+  "fixtures": {
+    "shared_path": "experiments/e002/fixtures/items-rebuild/",
+    "scenarios": [
+      "empty_tenant",
+      "single_page",
+      "multiple_pages_and_resume",
+      "crash_before_page_commit",
+      "crash_after_page_commit",
+      "same_job_replay",
+      "stale_execution_generation",
+      "cancellation_before_page",
+      "cancellation_before_publish",
+      "newer_revision_publishes_first",
+      "tenant_isolation",
+      "malformed_or_unknown_payload"
+    ]
+  }
+}

@@ -1,0 +1,256 @@
+package storage
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// ClaimJobEvents leases durable jobs.submit events without allowing a worker
+// to reclaim a job whose cancellation has already won the state transition.
+func (adapter *PostgresAdapter) ClaimJobEvents(
+	ctx context.Context,
+	tenantID string,
+	workerID string,
+	limit int,
+	leaseMillis int64,
+) ([]OutboxEvent, error) {
+	if err := validateText(tenantID, "tenant_id"); err != nil {
+		return nil, err
+	}
+	if err := validateText(workerID, "worker_id"); err != nil {
+		return nil, err
+	}
+	if limit < 1 || limit > 64 || leaseMillis < 300 {
+		return nil, invalid("invalid_job_claim")
+	}
+	tx, err := adapter.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := setDurableCommit(ctx, tx); err != nil {
+		return nil, err
+	}
+	var now int64
+	if err := tx.QueryRowContext(ctx, "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint").Scan(&now); err != nil {
+		return nil, err
+	}
+
+	rows, err := tx.QueryContext(ctx, fmt.Sprintf(`SELECT o.event_id::text
+		FROM %s o
+		JOIN %s j ON j.job_id=o.job_id AND j.tenant_id=o.tenant_id
+		WHERE o.tenant_id=$1
+		  AND o.operation_id='jobs.submit'
+		  AND o.delivered_at IS NULL
+		  AND (o.lease_until IS NULL OR o.lease_until <= $2)
+		  AND j.state IN ('queued','running')
+		ORDER BY o.created_at,o.event_id
+		LIMIT $3
+		FOR UPDATE OF j,o SKIP LOCKED`,
+		adapter.table("e002_outbox"), adapter.table("e002_jobs")),
+		tenantID, now, limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	var eventIDs []string
+	for rows.Next() {
+		var eventID string
+		if err := rows.Scan(&eventID); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		eventIDs = append(eventIDs, eventID)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	_ = rows.Close()
+
+	claimed := make([]OutboxEvent, 0, len(eventIDs))
+	for _, eventID := range eventIDs {
+		result, err := tx.ExecContext(ctx, fmt.Sprintf(`UPDATE %s
+			SET lease_owner=$1,lease_token=lease_token+1,lease_until=$2
+			WHERE event_id=$3 AND tenant_id=$4 AND operation_id='jobs.submit' AND delivered_at IS NULL`,
+			adapter.table("e002_outbox")),
+			workerID, now+leaseMillis, eventID, tenantID,
+		)
+		if err != nil {
+			return nil, err
+		}
+		if affected, err := result.RowsAffected(); err != nil || affected != 1 {
+			if err != nil {
+				return nil, err
+			}
+			return nil, invalid("job_claim_lost")
+		}
+		var executionGeneration int64
+		if err := tx.QueryRowContext(ctx, fmt.Sprintf(`UPDATE %s
+			SET state='running',execution_generation=execution_generation+1,attempt_count=attempt_count+1
+			WHERE job_id=(SELECT job_id FROM %s WHERE event_id=$1 AND tenant_id=$2)
+			  AND tenant_id=$2 AND state IN ('queued','running')
+			RETURNING execution_generation`,
+			adapter.table("e002_jobs"), adapter.table("e002_outbox")),
+			eventID, tenantID,
+		).Scan(&executionGeneration); err != nil {
+			return nil, err
+		}
+		event, err := scanOutbox(tx.QueryRowContext(ctx,
+			fmt.Sprintf("SELECT %s FROM %s WHERE event_id=$1 AND tenant_id=$2", outboxColumns, adapter.table("e002_outbox")),
+			eventID, tenantID,
+		))
+		if err != nil {
+			return nil, err
+		}
+		event.ExecutionGeneration = executionGeneration
+		claimed = append(claimed, *event)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return claimed, nil
+}
+
+// RenewJobLease extends only a still-live lease owned by the same tenant and
+// worker while the durable job remains running.
+func (adapter *PostgresAdapter) RenewJobLease(
+	ctx context.Context,
+	eventID, tenantID, workerID string,
+	leaseToken, executionGeneration, leaseMillis int64,
+) (bool, error) {
+	if !uuidPattern.MatchString(eventID) || validateText(tenantID, "tenant_id") != nil ||
+		validateText(workerID, "worker_id") != nil || leaseToken < 1 || executionGeneration < 1 ||
+		leaseMillis < 300 {
+		return false, invalid("invalid_job_lease_renewal")
+	}
+	tx, err := adapter.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := setDurableCommit(ctx, tx); err != nil {
+		return false, err
+	}
+	var now int64
+	if err := tx.QueryRowContext(ctx, "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint").Scan(&now); err != nil {
+		return false, err
+	}
+	result, err := tx.ExecContext(ctx, fmt.Sprintf(`UPDATE %s o
+		SET lease_until=$1
+		FROM %s j
+		WHERE o.event_id=$2 AND o.tenant_id=$3 AND o.lease_owner=$4
+		  AND o.lease_token=$5 AND o.lease_until>$6 AND o.delivered_at IS NULL
+		  AND o.operation_id='jobs.submit'
+		  AND j.job_id=o.job_id AND j.tenant_id=o.tenant_id AND j.state='running' AND j.execution_generation=$7`,
+		adapter.table("e002_outbox"), adapter.table("e002_jobs")),
+		now+leaseMillis, eventID, tenantID, workerID, leaseToken, now, executionGeneration,
+	)
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return affected == 1, nil
+}
+
+// FinishJob atomically commits the terminal state, outbox acknowledgement,
+// and audit record. A stale worker or a cancellation transition cannot win.
+func (adapter *PostgresAdapter) FinishJob(
+	ctx context.Context,
+	eventID, tenantID, workerID string,
+	leaseToken, executionGeneration int64,
+	outcome string,
+) (bool, error) {
+	if !uuidPattern.MatchString(eventID) || validateText(tenantID, "tenant_id") != nil ||
+		validateText(workerID, "worker_id") != nil || leaseToken < 1 || executionGeneration < 1 ||
+		(outcome != "completed" && outcome != "failed") {
+		return false, invalid("invalid_job_terminal_outcome")
+	}
+	tx, err := adapter.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := setDurableCommit(ctx, tx); err != nil {
+		return false, err
+	}
+	var now int64
+	if err := tx.QueryRowContext(ctx, "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint").Scan(&now); err != nil {
+		return false, err
+	}
+	var jobID string
+	err = tx.QueryRowContext(ctx, fmt.Sprintf(`SELECT o.job_id::text FROM %s o
+		JOIN %s j ON j.job_id=o.job_id AND j.tenant_id=o.tenant_id
+		WHERE o.event_id=$1 AND o.tenant_id=$2 AND o.operation_id='jobs.submit'
+		  AND o.lease_owner=$3 AND o.lease_token=$4 AND o.lease_until>$5
+		  AND o.delivered_at IS NULL AND j.execution_generation=$6 AND j.state='running'
+		FOR UPDATE OF o,j`, adapter.table("e002_outbox"), adapter.table("e002_jobs")),
+		eventID, tenantID, workerID, leaseToken, now, executionGeneration,
+	).Scan(&jobID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	result, err := tx.ExecContext(ctx, fmt.Sprintf(`UPDATE %s
+		SET state=$1
+		WHERE job_id=$2 AND tenant_id=$3 AND execution_generation=$4 AND state='running'`,
+		adapter.table("e002_jobs")),
+		outcome, jobID, tenantID, executionGeneration,
+	)
+	if err != nil {
+		return false, err
+	}
+	if affected, err := result.RowsAffected(); err != nil || affected != 1 {
+		if err != nil {
+			return false, err
+		}
+		return false, nil
+	}
+	result, err = tx.ExecContext(ctx, fmt.Sprintf(`UPDATE %s
+		SET delivered_at=$1,lease_owner=NULL,lease_until=NULL
+		WHERE event_id=$2 AND tenant_id=$3 AND lease_owner=$4
+		  AND lease_token=$5 AND lease_until>$1 AND delivered_at IS NULL`,
+		adapter.table("e002_outbox")),
+		now, eventID, tenantID, workerID, leaseToken,
+	)
+	if err != nil {
+		return false, err
+	}
+	if affected, err := result.RowsAffected(); err != nil || affected != 1 {
+		if err != nil {
+			return false, err
+		}
+		return false, nil
+	}
+	reason := "JOB_" + strings.ToUpper(outcome)
+	if _, err := adapter.insertAuditTx(ctx, tx, AuditEvent{
+		RequestID: "worker-" + eventID,
+		TenantID: tenantID,
+		OperationID: "jobs.submit",
+		Decision: "allow",
+		ReasonCode: reason,
+		Outcome: map[string]any{
+			"job_id": jobID, "event_id": eventID, "worker_id": workerID,
+			"outcome": outcome, "lease_token": leaseToken,
+			"execution_generation": executionGeneration,
+		},
+		CreatedAt: now,
+	}); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
+}

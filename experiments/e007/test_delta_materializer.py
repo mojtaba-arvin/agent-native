@@ -137,12 +137,38 @@ class DeltaMaterializerTests(unittest.TestCase):
         request = self.request(changes=[{"kind": "add_operation", "operation": operation}])
         self.assert_code("untrusted_capability", request)
 
+    def test_capability_cannot_borrow_another_trusted_effect(self):
+        operation = deepcopy(self.operation)
+        operation["effects"] = ["queue.submit"]
+        request = self.request(changes=[{"kind": "add_operation", "operation": operation}])
+        self.assert_code("capability_effect_mismatch", request)
+
+    def test_capability_cannot_escape_its_trusted_resource_scope(self):
+        operation = deepcopy(self.operation)
+        operation["path"] = "/admin/secrets/{name}"
+        request = self.request(changes=[{"kind": "add_operation", "operation": operation}])
+        self.assert_code("capability_scope_mismatch", request)
+
+    def test_caller_cannot_expand_the_code_owned_capability_registry(self):
+        operation = deepcopy(self.operation)
+        operation["capability"] = "admin.root"
+        request = self.request(changes=[{"kind": "add_operation", "operation": operation}])
+        with self.assertRaises(DeltaMaterializationError) as caught:
+            materialize_add_operation(
+                json.dumps(request, separators=(",", ":")),
+                service_id="catalog",
+                current_service=self.base,
+                trusted_effects=self.trusted_effects | {"production.deploy"},
+                trusted_capabilities=self.trusted_capabilities | {"admin.root"},
+            )
+        self.assertEqual(caught.exception.code, "untrusted_capability")
+
     def test_service_id_mismatch_is_rejected(self):
         self.assert_code("service_id_mismatch", self.request(service_id="other"))
 
     def test_non_canonical_operation_is_rejected_by_kernel_validator(self):
         operation = deepcopy(self.operation)
-        operation["method"] = "NOT-A-METHOD"
+        operation["output"] = "MissingType"
         request = self.request(changes=[{"kind": "add_operation", "operation": operation}])
         self.assert_code("materialized_ir_invalid", request)
 
@@ -160,7 +186,7 @@ class DeltaMaterializerTests(unittest.TestCase):
                 rng.shuffle(generated_base["operations"])
                 new_operation = deepcopy(self.operation)
                 new_operation["name"] = "generated_delta_operation"
-                new_operation["path"] = f"/generated/new/{base_size}/{{name}}"
+                new_operation["path"] = f"/items/generated/new/{base_size}/{{name}}"
                 revision = digest(generated_base)
                 request = {
                     "service_id": "catalog",

@@ -16,14 +16,21 @@ jobs:
   acceptance:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout PR head (for acceptance script)
+      - name: Checkout PR head (code and tests under evaluation)
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           path: pr
           persist-credentials: false
 
-      - name: Extract Task ID
+      - name: Checkout trusted base helpers and acceptance oracle
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+
+      - name: Extract task or research issue reference
         id: task
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
@@ -31,23 +38,39 @@ jobs:
         run: |
           set -euo pipefail
           TASK="$(printf '%s\n' "$PR_BODY" | sed -nE 's/^Task:[[:space:]]*(T[0-9]{2})[[:space:]]*$/\1/p' | head -n 1)"
-          if [[ -z "$TASK" ]]; then
-            echo "No Task: line in PR body"
+          RESEARCH_ISSUE="$(printf '%s\n' "$PR_BODY" | sed -nE 's/^Research issue:[[:space:]]*#([1-9][0-9]*)[[:space:]]*$/\1/p' | head -n 1)"
+          PROCESS_ISSUE="$(printf '%s\n' "$PR_BODY" | sed -nE 's/^Process issue:[[:space:]]*#([1-9][0-9]*)[[:space:]]*$/\1/p' | head -n 1)"
+          CODE_ISSUE="$(printf '%s\n' "$PR_BODY" | sed -nE 's/^Issue:[[:space:]]*#([1-9][0-9]*)[[:space:]]*$/\1/p' | head -n 1)"
+          if [[ -n "$TASK" ]]; then
+            echo "type=task" >> "$GITHUB_OUTPUT"
+            echo "id=$TASK" >> "$GITHUB_OUTPUT"
+          elif [[ -n "$RESEARCH_ISSUE" ]]; then
+            echo "type=research" >> "$GITHUB_OUTPUT"
+            echo "id=$RESEARCH_ISSUE" >> "$GITHUB_OUTPUT"
+          elif [[ -n "$PROCESS_ISSUE" ]]; then
+            echo "type=process" >> "$GITHUB_OUTPUT"
+            echo "id=$PROCESS_ISSUE" >> "$GITHUB_OUTPUT"
+          elif [[ -n "$CODE_ISSUE" ]]; then
+            echo "type=code" >> "$GITHUB_OUTPUT"
+            echo "id=$CODE_ISSUE" >> "$GITHUB_OUTPUT"
+          else
+            echo "PR body needs Task: Txx, Research issue: #N, Process issue: #N, or Issue: #N"
             exit 1
           fi
-          echo "id=$TASK" >> "$GITHUB_OUTPUT"
 
       - name: Build task acceptance context
         id: context
         uses: actions/github-script@v7
         env:
           TASK_ID: ${{ steps.task.outputs.id }}
+          TASK_TYPE: ${{ steps.task.outputs.type }}
         with:
           script: |
             const fs = require('fs');
             const path = require('path');
             const pr = context.payload.pull_request;
             const taskId = process.env.TASK_ID;
+            const taskType = process.env.TASK_TYPE;
             const expectedPath = 'acceptance/' + taskId + '.sh';
 
             const files = await github.paginate(github.rest.pulls.listFiles, {
@@ -56,44 +79,149 @@ jobs:
               pull_number: pr.number,
               per_page: 100
             });
+            const changedPaths = files.map(file => file.filename);
+            let acceptanceContext;
 
-            const issues = await github.paginate(github.rest.issues.listForRepo, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              labels: 'v1',
-              state: 'all',
-              per_page: 100
-            });
-            const issue = issues.find(item =>
-              !item.pull_request && item.title.startsWith('[' + taskId + ']')
-            );
-            if (!issue) {
-              core.setFailed('No v1 issue titled [' + taskId + '] ... was found.');
-              return;
-            }
-
-            const labels = issue.labels.map(label =>
-              typeof label === 'string' ? label : label.name
-            );
-            let hasAcceptance = false;
-            try {
-              await github.rest.repos.getContent({
+            if (taskType === 'task') {
+              const issues = await github.paginate(github.rest.issues.listForRepo, {
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                path: expectedPath,
-                ref: pr.head.sha
+                labels: 'v1',
+                state: 'all',
+                per_page: 100
               });
-              hasAcceptance = true;
-            } catch (error) {
-              if (error.status !== 404) throw error;
+              const issue = issues.find(item =>
+                !item.pull_request && item.title.startsWith('[' + taskId + ']')
+              );
+              if (!issue) {
+                core.setFailed('No v1 issue titled [' + taskId + '] ... was found.');
+                return;
+              }
+              const labels = issue.labels.map(label =>
+                typeof label === 'string' ? label : label.name
+              );
+              let hasAcceptance = false;
+              try {
+                await github.rest.repos.getContent({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  path: expectedPath,
+                  ref: pr.base.sha
+                });
+                hasAcceptance = true;
+              } catch (error) {
+                if (error.status !== 404) throw error;
+              }
+              acceptanceContext = {
+                task_id: taskId,
+                issue_labels: labels,
+                changed_paths: changedPaths,
+                has_acceptance: hasAcceptance
+              };
+            } else if (taskType === 'research') {
+              const issueNumber = Number(taskId);
+              const { resolveResearchIssue } = require(
+                path.join(process.env.GITHUB_WORKSPACE, 'base', 'scripts', 'research_issue_lookup.js')
+              );
+              let issue;
+              try {
+                issue = await resolveResearchIssue({
+                  github,
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issueNumber
+                });
+              } catch (error) {
+                core.setFailed(error.message);
+                return;
+              }
+              const labels = issue.labels.map(label =>
+                typeof label === 'string' ? label : label.name
+              );
+              const issueBody = issue.body || '';
+              acceptanceContext = {
+                task_id: null,
+                research_issue: {
+                  number: issue.number,
+                  title: issue.title,
+                  state: issue.state,
+                  labels,
+                  has_goal: /^## Goal\s*$/m.test(issueBody),
+                  has_acceptance: /^## Acceptance\s*$/m.test(issueBody)
+                },
+                changed_paths: changedPaths
+              };
+            } else if (taskType === 'code') {
+              const issueNumber = Number(taskId);
+              const { resolveCodeIssue } = require(
+                path.join(process.env.GITHUB_WORKSPACE, 'base', 'scripts', 'research_issue_lookup.js')
+              );
+              let issue;
+              try {
+                issue = await resolveCodeIssue({
+                  github,
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issueNumber
+                });
+              } catch (error) {
+                core.setFailed(error.message);
+                return;
+              }
+              const labels = issue.labels.map(label =>
+                typeof label === 'string' ? label : label.name
+              );
+              const issueBody = issue.body || '';
+              acceptanceContext = {
+                task_id: null,
+                code_issue: {
+                  number: issue.number,
+                  title: issue.title,
+                  state: issue.state,
+                  labels,
+                  has_scope: /^## Scope\s*$/m.test(issueBody),
+                  has_acceptance: /^## Acceptance\s*$/m.test(issueBody)
+                },
+                changed_paths: changedPaths
+              };
+            } else if (taskType === 'process') {
+              const issueNumber = Number(taskId);
+              const { resolveProcessIssue } = require(
+                path.join(process.env.GITHUB_WORKSPACE, 'base', 'scripts', 'research_issue_lookup.js')
+              );
+              let issue;
+              try {
+                issue = await resolveProcessIssue({
+                  github,
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issueNumber
+                });
+              } catch (error) {
+                core.setFailed(error.message);
+                return;
+              }
+              const labels = issue.labels.map(label =>
+                typeof label === 'string' ? label : label.name
+              );
+              const issueBody = issue.body || '';
+              acceptanceContext = {
+                task_id: null,
+                process_issue: {
+                  number: issue.number,
+                  title: issue.title,
+                  state: issue.state,
+                  labels,
+                  has_goal: /^## Goal\s*$/m.test(issueBody),
+                  has_acceptance: /^## Acceptance\s*$/m.test(issueBody),
+                  has_acceptance_script: false
+                },
+                changed_paths: changedPaths
+              };
+            } else {
+              core.setFailed('Unsupported task acceptance reference type.');
+              return;
             }
-
-            const acceptanceContext = {
-              task_id: taskId,
-              issue_labels: labels,
-              changed_paths: files.map(file => file.filename),
-              has_acceptance: hasAcceptance
-            };
             const contextPath = path.join(process.env.RUNNER_TEMP, 'task-acceptance-context.json');
             fs.writeFileSync(contextPath, JSON.stringify(acceptanceContext));
             core.setOutput('context_path', contextPath);
@@ -106,22 +234,32 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mode="$(python3 scripts/task_acceptance.py --context-file "$CONTEXT_FILE")"
+          mode="$(python3 ../base/scripts/task_acceptance.py --context-file "$CONTEXT_FILE")"
           echo "Selected acceptance mode: $mode"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
 
-      - name: Run and evaluate acceptance script
+      - name: Run and evaluate acceptance script or research test suites
         working-directory: pr
         env:
           TASK_ID: ${{ steps.task.outputs.id }}
           ACCEPTANCE_MODE: ${{ steps.mode.outputs.mode }}
+          CONTEXT_FILE: ${{ steps.context.outputs.context_path }}
         shell: bash
         run: |
           set -euo pipefail
-          SCRIPT="acceptance/$TASK_ID.sh"
+          SCRIPT="../base/acceptance/$TASK_ID.sh"
 
-          if [[ "$ACCEPTANCE_MODE" == "skip-process" ]]; then
-            python3 scripts/task_acceptance.py --mode "$ACCEPTANCE_MODE" --exit-code 0
+          if [[ "$ACCEPTANCE_MODE" == "skip-process" || "$ACCEPTANCE_MODE" == "skip-code" ]]; then
+            python3 ../base/scripts/task_acceptance.py --mode "$ACCEPTANCE_MODE" --exit-code 0
+            exit 0
+          fi
+
+          if [[ "$ACCEPTANCE_MODE" == "research-ci" ]]; then
+            set +e
+            python3 ../base/scripts/run_research_test_suites.py "$CONTEXT_FILE"
+            script_status=$?
+            set -e
+            python3 ../base/scripts/task_acceptance.py --mode "$ACCEPTANCE_MODE" --exit-code "$script_status"
             exit 0
           fi
 
@@ -135,6 +273,6 @@ jobs:
           script_status=$?
           set -e
 
-          python3 scripts/task_acceptance.py \
+          python3 ../base/scripts/task_acceptance.py \
             --mode "$ACCEPTANCE_MODE" \
             --exit-code "$script_status"

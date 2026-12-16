@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# End-to-end T02 host run with an explicit preregistration approval gate.
+# Preflight remains preparation-only; this orchestrator dispatches only after approval.
+set -Eeuo pipefail
+umask 077
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+TMP_DIR=""
+GH_TOKEN="${GH_TOKEN:-}"
+
+fail() {
+  printf 'ERROR: %s\n' "$*" >&2
+  exit 2
+}
+
+cleanup() {
+  local status=$?
+  trap - EXIT
+  unset GH_TOKEN GHCR_TOKEN GHCR_USER T02_RUST_DSN T02_GO_DSN
+  [[ -z "$TMP_DIR" ]] || rm -rf "$TMP_DIR"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+for utility in bash curl sha256sum python3 tee; do
+  command -v "$utility" >/dev/null 2>&1 || fail "required utility missing: $utility"
+done
+[[ -s "$SCRIPT_DIR/run-t02-local-preflight.sh" ]] || fail "bundled T02 preflight launcher is missing"
+[[ -s "$SCRIPT_DIR/run-t02-measured.sh" ]] || fail "bundled T02 measured launcher is missing"
+
+# Do not inherit stale phase-specific values from an earlier shell attempt.
+unset T02_RUNTIME_STATE_DIR T02_HOST_PROBE_DIR T02_PREREGISTRATION IMAGE_REF T02_EVIDENCE_DIR
+unset T02_RUST_DSN T02_GO_DSN T02_TEST_MODE T02_TEST_BIN T02_PROC_ROOT T02_CGROUP_ROOT
+
+if [[ -z "$GH_TOKEN" ]] && command -v gh >/dev/null 2>&1; then
+  GH_TOKEN="$(gh auth token --hostname github.com 2>/dev/null || true)"
+fi
+if [[ -z "$GH_TOKEN" ]]; then
+  printf 'GitHub token with repository Contents: write permission (input hidden): ' >/dev/tty
+  IFS= read -r -s GH_TOKEN </dev/tty || fail "GitHub token input unavailable"
+  printf '\n' >/dev/tty
+fi
+[[ -n "$GH_TOKEN" ]] || fail "GitHub Release upload token is required"
+export GH_TOKEN
+
+TMP_DIR="$(mktemp -d)"
+chmod 700 "$TMP_DIR"
+PREFLIGHT_LOG="$TMP_DIR/preflight.log"
+
+printf 'Starting T02 preparation-only preflight. No measured cohort is dispatched by this phase.\n'
+bash "$SCRIPT_DIR/run-t02-local-preflight.sh" 2>&1 | tee "$PREFLIGHT_LOG"
+
+PARSED="$(python3 - "$PREFLIGHT_LOG" "$HOME/.local/state/agent-native/t02" <<'PY'
+import hashlib
+import json
+import os
+import re
+import shlex
+import stat
+import sys
+from pathlib import Path
+
+log = Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
+root = Path(sys.argv[2]).resolve(strict=True)
+state_lines = [line for line in log if line.startswith("export T02_RUNTIME_STATE_DIR=")]
+sha_lines = [line for line in log if line.startswith("PREREGISTRATION_SHA256=")]
+if len(state_lines) != 1 or len(sha_lines) != 1:
+    raise SystemExit("preflight output did not contain exactly one runtime-state path and preregistration digest")
+
+values = shlex.split(state_lines[0].split("=", 1)[1])
+if len(values) != 1:
+    raise SystemExit("preflight runtime-state path is ambiguous")
+state = Path(values[0])
+if not state.is_absolute():
+    raise SystemExit("preflight runtime-state path must be absolute")
+if state.parent.resolve(strict=True) != root:
+    raise SystemExit("preflight runtime-state path is outside the documented T02 state root")
+if not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}", state.name):
+    raise SystemExit("preflight runtime-state run ID is malformed")
+info = state.lstat()
+if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+    raise SystemExit("preflight runtime-state directory ownership or permissions are invalid")
+
+prereg_path = state / "preregistration.json"
+receipt_path = state / "preflight-publication-receipt.json"
+for path in (prereg_path, receipt_path):
+    if path.is_symlink():
+        raise SystemExit(f"preflight state contains an unexpected symlink: {path.name}")
+    item = path.lstat()
+    if not stat.S_ISREG(item.st_mode) or item.st_uid != os.getuid() or stat.S_IMODE(item.st_mode) != 0o600:
+        raise SystemExit(f"preflight state file ownership or permissions are invalid: {path.name}")
+
+prereg_bytes = prereg_path.read_bytes()
+prereg_sha = hashlib.sha256(prereg_bytes).hexdigest()
+reported_sha = sha_lines[0].split("=", 1)[1]
+if not re.fullmatch(r"[0-9a-f]{64}", reported_sha) or reported_sha != prereg_sha:
+    raise SystemExit("preflight-reported preregistration SHA-256 does not match the protected file")
+checksum = (state / "preregistration.sha256").read_text(encoding="utf-8").strip()
+if checksum != f"{prereg_sha}  preregistration.json":
+    raise SystemExit("protected preregistration checksum file does not match")
+prereg = json.loads(prereg_bytes)
+if prereg.get("status") != "frozen":
+    raise SystemExit("preflight did not create a frozen preregistration")
+image_ref = prereg.get("image_ref")
+if not isinstance(image_ref, str) or not re.fullmatch(
+    r"ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}", image_ref
+):
+    raise SystemExit("frozen preregistration does not pin an immutable T02 image digest")
+receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+if receipt.get("status") != "verified" or receipt.get("preregistration_sha256") != prereg_sha:
+    raise SystemExit("preflight publication receipt does not verify this frozen preregistration")
+print(state)
+print(prereg_sha)
+PY
+)" || fail "could not validate the frozen T02 preflight state"
+
+STATE_PATH="${PARSED%%$'\n'*}"
+PREREG_SHA="${PARSED#*$'\n'}"
+[[ -n "$STATE_PATH" && -n "$PREREG_SHA" && "$STATE_PATH" != "$PARSED" ]] || fail "preflight state path/digest output is malformed"
+
+printf '\nPreflight publication and read-back are verified.\n'
+printf 'Protected runtime state: %s\n' "$(basename "$STATE_PATH")"
+printf 'Frozen preregistration SHA-256: %s\n' "$PREREG_SHA"
+printf 'The measured ten-pair cohort has not started.\n'
+printf 'To approve this exact preregistration and start the measured cohort, type RUN-T02:%s\n' "$PREREG_SHA"
+printf 'Approval: '
+IFS= read -r APPROVAL || fail "approval input unavailable; no measured cohort was dispatched"
+[[ "$APPROVAL" == "RUN-T02:$PREREG_SHA" ]] || fail "approval did not match the exact preregistration SHA; no measured cohort was dispatched and protected state was retained"
+
+export T02_RUNTIME_STATE_DIR="$STATE_PATH"
+printf 'Approval matched. Starting the measured launcher.\n'
+bash "$SCRIPT_DIR/run-t02-measured.sh"

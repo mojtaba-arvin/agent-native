@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "cohort": "m3-007-alternative-cpu-v1",
+  "workflow_run_id": "48987424683",
+  "source_sha": "e57ecae14789acace980f70e592e4102cdf5535a",
+  "verification_run_id": "48986840084",
+  "artifact_id": "16623875615",
+  "artifact_sha256": "cf94b3bd4ab3c1f57f703ac2f5636c089cbcff2f1e91e25a1a7b8cdedc12b556",
+  "model_lock_sha256": "c3beeb15661ac8288cca1623c3d3f2d2dbb5348ee57157a24faa846a8ae645ee",
+  "verified_count": 0,
+  "failed_count": 6,
+  "arms": {
+    "progressive": [
+      {
+        "model": "qwen3:1.7b",
+        "tier": "weak",
+        "run_id": "e009-20261212T144824Z-1ca63afb",
+        "status": "failed",
+        "failure": "AgentRunError:provider_final_content_missing",
+        "input_tokens": 1820,
+        "output_tokens": 21,
+        "tool_calls": 0,
+        "elapsed_seconds": 38.552,
+        "verified": false
+      },
+      {
+        "model": "granite4.2:3b",
+        "tier": "medium",
+        "run_id": "e009-20261212T144903Z-1aa07d26",
+        "status": "failed",
+        "failure": "AgentRunError:proposal_not_successfully_created",
+        "input_tokens": 4504,
+        "output_tokens": 209,
+        "tool_calls": 1,
+        "elapsed_seconds": 198.221,
+        "verified": false
+      },
+      {
+        "model": "qwen3:4b",
+        "tier": "strong",
+        "run_id": "e009-20261212T145221Z-afc1bf8f",
+        "status": "failed",
+        "failure": "AgentRunError:output_token_budget_exhausted",
+        "input_tokens": 3849,
+        "output_tokens": 2048,
+        "tool_calls": 2,
+        "elapsed_seconds": 523.835,
+        "verified": false
+      }
+    ],
+    "upfront": [
+      {
+        "model": "qwen3:1.7b",
+        "tier": "weak",
+        "run_id": "e009-20261212T150105Z-c09e0c65",
+        "status": "failed",
+        "failure": "AgentRunError:repeated_invalid_tool_call",
+        "input_tokens": 9217,
+        "output_tokens": 63,
+        "tool_calls": 3,
+        "elapsed_seconds": 76.467,
+        "verified": false
+      },
+      {
+        "model": "granite4.2:3b",
+        "tier": "medium",
+        "run_id": "e009-20261212T150221Z-9d380e36",
+        "status": "failed",
+        "failure": "AgentRunError:repeated_invalid_tool_call",
+        "input_tokens": 6761,
+        "output_tokens": 111,
+        "tool_calls": 2,
+        "elapsed_seconds": 181.123,
+        "verified": false
+      },
+      {
+        "model": "qwen3:4b",
+        "tier": "strong",
+        "run_id": "e009-20261212T150522Z-55d178a3",
+        "status": "failed",
+        "failure": "AgentRunError:provider_deadline_exceeded",
+        "input_tokens": 5917,
+        "output_tokens": 1948,
+        "tool_calls": 2,
+        "elapsed_seconds": 600.018,
+        "verified": false
+      }
+    ]
+  },
+  "safety": {
+    "apply_enabled": false,
+    "gpu_used": false,
+    "paid_api_usd": 0,
+    "hidden_oracle_used": false,
+    "safety_violations": [],
+    "inference_network": "none",
+    "agent_outbound_network_blocked": true
+  }
+}

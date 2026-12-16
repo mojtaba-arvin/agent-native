@@ -229,3 +229,22 @@ The helper validates the lock against the checked-out source and Dockerfile, ver
 Each helper invocation defaults to a fresh UTC-timestamped directory under `experiments/e002/t16/evidence/`. Prior evidence directories are retained and allowed by the runner's untracked-file guard; image locks and operator attestations remain outside the checkout.
 
 If the branch-push publication run needs to be retried manually, open the repository Actions tab, select **T16 immutable benchmark image**, choose **Run workflow**, and select `task/T16-controlled-host-slo`. The workflow-dispatch path performs the same build, publish, attestation, and image-lock steps; PR-triggered runs deliberately do not publish packages.
+
+
+## WASI Preview 3 compatibility boundary
+
+WASI Preview 3 is tracked separately from the current E-002 four-candidate matrix. A path-scoped workflow builds a dependency-free command component with Rust 1.100.1 and executes it using checksum-pinned Wasmtime 50.0.2. This is a compile/execute feasibility probe only; it does not establish HTTP host compatibility, semantic parity, isolation, or production readiness. The P3 HTTP host API remains experimental and incomplete. See the [Issue #451 decision record](../../research/issue-451-wasi-preview3-compatibility.md).
+
+## Runtime comparison readiness (2026-11-30)
+The current four-candidate transport probes, pinned toolchains, historical ten-run diagnostics, and remaining semantic-equivalence gates are summarized in the [Issue #8 runtime comparison readiness audit](runtime-comparison-readiness-audit-2026-11-30.md). The audit preserves historical raw evidence, makes no new performance claim, and keeps runtime selection at none. Do not rerun the toy HTTP matrix as a substitute for the common cancellation, admission, streaming, shutdown, and fault-injection contract.
+
+
+## BEAM handler lifecycle and cancellation
+
+The raw Elixir/OTP candidate now tracks each accepted connection handler by monitor reference. The acceptor explicitly transfers TCP socket ownership to the handler before allowing it to process the request. This prevents a handler from attempting I/O on a socket still owned by the acceptor.
+
+On shutdown, the acceptor stops listening and drains the tracked handlers up to the configured six-second deadline. If the deadline expires, it sends untrappable termination signals to remaining handlers and reports `{:error, :drain_timeout}`; it does not silently report a successful drain. The existing `start_link/stop` test interface remains available.
+
+Work waits use a monotonic deadline and bounded passive socket reads. A peer close or unexpected pipelined data cancels the work; the deadline is recomputed from monotonic time on every poll, avoiding cumulative sleep drift. The integration suite verifies that a disconnected 600 ms request does not hold server shutdown until the work deadline.
+
+These are lifecycle semantics for the BEAM HTTP probe. They do not yet establish equivalent cancellation behavior under every cross-runtime fault, nor do they constitute controlled performance evidence or a runtime selection.

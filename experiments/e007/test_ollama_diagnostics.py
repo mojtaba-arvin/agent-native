@@ -177,6 +177,67 @@ class OllamaDiagnosticsTests(unittest.TestCase):
             stdout.close()
             os.close(write_fd)
 
+
+    def test_gateway_surface_read_uses_the_shared_absolute_deadline(self):
+        read_fd, write_fd = os.pipe()
+        stdout = os.fdopen(read_fd, "rb", buffering=0)
+
+        class FakeProcess:
+            def __init__(self):
+                self.stdout = stdout
+                self.stdin = None
+                self.stderr = None
+                self.killed = False
+            def kill(self):
+                self.killed = True
+            def wait(self, timeout=None):
+                return 0
+
+        process = FakeProcess()
+        try:
+            deadline = time.monotonic() + 0.02
+            with patch.object(ollama_diagnostics.subprocess, "Popen", return_value=process):
+                started = time.monotonic()
+                with self.assertRaisesRegex(TimeoutError, "benchmark_deadline_exhausted"):
+                    ollama_diagnostics.read_gateway_surface(timeout=5.0, deadline=deadline)
+                self.assertLess(time.monotonic() - started, 0.5)
+            self.assertTrue(process.killed)
+        finally:
+            stdout.close()
+            os.close(write_fd)
+
+    def test_schema_probe_does_not_restart_gateway_after_deadline(self):
+        with patch.object(ollama_diagnostics, "read_gateway_surface") as read_surface:
+            with self.assertRaisesRegex(TimeoutError, "benchmark_deadline_exhausted"):
+                ollama_diagnostics.schema_probe(
+                    "http://127.0.0.1:11434", "qwen3:8b", 2,
+                    deadline=time.monotonic() - 0.01,
+                )
+        read_surface.assert_not_called()
+
+    def test_schema_probe_cancels_gateway_after_request_timeout(self):
+        class FakeGateway:
+            def __init__(self):
+                self.terminated = False
+                self.wait_calls = 0
+            def terminate(self):
+                self.terminated = True
+            def wait(self, timeout=None):
+                self.wait_calls += 1
+                return 0
+
+        gateway = FakeGateway()
+        surface = {"dispatch": {"name": "agent.invoke", "input_schema": {"type": "object"}}}
+        with patch.object(ollama_diagnostics, "read_gateway_surface", return_value=(gateway, {"surface": surface})):
+            with patch.object(ollama_diagnostics, "post_json", side_effect=TimeoutError("benchmark_request_deadline_exhausted")):
+                with self.assertRaisesRegex(TimeoutError, "benchmark_request_deadline_exhausted"):
+                    ollama_diagnostics.schema_probe(
+                        "http://127.0.0.1:11434", "qwen3:8b", 2,
+                        deadline=time.monotonic() + 1.0,
+                    )
+        self.assertTrue(gateway.terminated)
+        self.assertEqual(gateway.wait_calls, 1)
+
     def test_gateway_surface_read_returns_one_complete_session_line(self):
         read_fd, write_fd = os.pipe()
         os.write(write_fd, b'{"type":"session","surface":{}}\n')

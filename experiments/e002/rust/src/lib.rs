@@ -3,9 +3,19 @@
 //! This is a runtime spike, not a selected Agent Native production runtime.
 //! The executable listener is provided by the crate binary.
 
+pub mod job_execution;
 pub mod product;
 pub mod storage;
 pub mod t16_auth;
+pub mod v01;
+pub mod v01_http;
+pub mod v01_identity;
+pub mod v01_product;
+pub mod worker;
+pub mod worker_observability;
+
+#[cfg(test)]
+pub(crate) mod lifecycle_evidence;
 
 use std::{convert::Infallible, sync::Arc, time::Duration};
 

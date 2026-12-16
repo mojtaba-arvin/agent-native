@@ -1,13 +1,24 @@
 from __future__ import annotations
 
+import multiprocessing
 import tempfile
 import unittest
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from http.client import RemoteDisconnected
 from urllib.error import URLError
 
 from multiprocess import effect_count, invoke, start_receiver
+
+
+def _invoke_duplicate_from_client_process(base_url: str):
+    return invoke(
+        base_url,
+        tenant="tenant-a",
+        operation="ledger.post",
+        key="request-1",
+        payload={"amount": 7},
+    )
 
 
 class MultiProcessFailureModelTests(unittest.TestCase):
@@ -39,10 +50,13 @@ class MultiProcessFailureModelTests(unittest.TestCase):
         )
 
     def test_concurrent_duplicate_requests_from_independent_clients_apply_once(self):
-        with ThreadPoolExecutor(max_workers=12) as pool:
+        # Each worker is a separately spawned client process; the receiver is
+        # another process. Threads would not prove cross-process contention.
+        context = multiprocessing.get_context("spawn")
+        with ProcessPoolExecutor(max_workers=12, mp_context=context) as pool:
             responses = list(pool.map(
-                lambda _: self.call(),
-                range(24),
+                _invoke_duplicate_from_client_process,
+                [self.url] * 24,
             ))
         self.assertEqual({status for status, _ in responses}, {200})
         self.assertEqual(len({body["effect_id"] for _, body in responses}), 1)

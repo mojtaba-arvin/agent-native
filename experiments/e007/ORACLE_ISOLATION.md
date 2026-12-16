@@ -34,3 +34,10 @@ This document defines a security boundary for future benchmark runners. It does 
 ## Current implementation status
 
 `prepare_workspace.py` implements only public-workspace materialization and tests that it exposes one task without oracle metadata. It does not execute agents, isolate processes, mount hidden oracles, or provide a sandbox. Those capabilities remain open work.
+
+
+## Issue #15 operational implementation
+
+The separate evaluator adapter, immutable run-lock schema, provider-neutral telemetry normalizers, repeated-trial confidence intervals, and sandbox contract are maintained under experiments/e007/evaluator/. The adapter is preparation infrastructure; it does not provision hidden oracles or authorize a cohort. No agent productivity cohort may run until protected oracle custody and the separate disposable execution boundary are independently verified.
+
+prepare_workspace.py remains a workspace materializer only. It is not a process, filesystem, network, OS, container, or VM sandbox.

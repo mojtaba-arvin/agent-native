@@ -1,0 +1,95 @@
+name: Monitor Go E-002 push evidence after merged workflow changes
+
+on:
+  pull_request:
+    types: [closed]
+    branches:
+      - research/reboot-core
+    paths:
+      - ".github/workflows/e002-go-gate5.yml"
+      - ".github/workflows/e002-go-gate6.yml"
+      - ".github/workflows/e002-go-gate7.yml"
+      - ".github/workflows/dispatch-e002-go-gates.yml"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  verify:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact-source push Gate 7 started after merge
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const branch = "research/reboot-core";
+            const sourceSha = context.payload.pull_request.merge_commit_sha;
+            if (!sourceSha || context.payload.pull_request.base.ref !== branch) {
+              throw new Error("Merged PR does not provide the expected integration branch and merge SHA");
+            }
+
+            async function assertBranchHead() {
+              const current = await github.rest.repos.getBranch({ owner, repo, branch });
+              if (current.data.commit.sha !== sourceSha) {
+                throw new Error("Integration branch advanced from " + sourceSha + " to " + current.data.commit.sha + "; refusing mixed-source verification");
+              }
+            }
+
+            const deadline = Date.now() + 5 * 60 * 1000;
+            let gate7Run = null;
+            let evidenceStepStarted = false;
+
+            while (Date.now() < deadline && !evidenceStepStarted) {
+              await assertBranchHead();
+              const response = await github.rest.actions.listWorkflowRunsForRepo({
+                owner,
+                repo,
+                workflow_id: "e002-go-gate7.yml",
+                branch,
+                event: "push",
+                per_page: 100,
+              });
+              gate7Run = response.data.workflow_runs.find((run) =>
+                run.head_sha === sourceSha &&
+                run.head_branch === branch &&
+                run.event === "push" &&
+                run.name === "E-002 Go Gate 7 same-source provenance"
+              );
+
+              if (gate7Run?.status === "in_progress") {
+                const jobs = await github.rest.actions.listJobsForWorkflowRun({
+                  owner,
+                  repo,
+                  run_id: gate7Run.id,
+                });
+                const job = jobs.data.jobs.find((candidate) =>
+                  candidate.name === "Go Attempt 2 same-source Gate 7"
+                );
+                const step = job?.steps?.find((candidate) =>
+                  candidate.name === "Wait for successful same-source Gate 5/6 runs and resolve exact artifacts"
+                );
+                evidenceStepStarted = step?.status === "in_progress";
+              }
+
+              if (gate7Run?.status === "completed") {
+                if (gate7Run.conclusion === "success") {
+                  core.info("Exact-source push Gate 7 already completed successfully");
+                  return;
+                }
+                throw new Error("Exact-source push Gate 7 completed with " + gate7Run.conclusion);
+              }
+
+              if (!evidenceStepStarted) {
+                await new Promise((resolve) => setTimeout(resolve, 5000));
+              }
+            }
+
+            if (!evidenceStepStarted || !gate7Run) {
+              throw new Error("No exact-source push Gate 7 evidence wait step appeared within five minutes");
+            }
+            core.info("Exact-source push Gate 7 evidence wait is active; Gate 7 owns Gate 5/6 artifact validation.");

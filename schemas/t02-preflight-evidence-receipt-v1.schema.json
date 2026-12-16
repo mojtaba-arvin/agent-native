@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Agent Native T02 preflight publication receipt",
+  "description": "Public, independently verifiable receipt for one redacted T02 preflight evidence archive.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "task",
+    "status",
+    "run_id",
+    "release_url",
+    "asset_url",
+    "asset_name",
+    "asset_size",
+    "asset_sha256",
+    "source_sha",
+    "image_ref",
+    "preregistration_sha256",
+    "published_preregistration_sha256",
+    "evidence_manifest_sha256",
+    "receipt_name"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "task": {
+      "const": "T02-preflight"
+    },
+    "status": {
+      "const": "verified"
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$"
+    },
+    "release_url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "asset_url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "asset_name": {
+      "type": "string",
+      "pattern": "^t02-preflight-evidence-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}\\.tar\\.gz$"
+    },
+    "asset_size": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "asset_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "source_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "image_ref": {
+      "type": "string",
+      "pattern": "^ghcr\\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$"
+    },
+    "preregistration_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "published_preregistration_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "evidence_manifest_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "receipt_name": {
+      "type": "string",
+      "pattern": "^t02-preflight-receipt-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}\\.json$"
+    }
+  }
+}

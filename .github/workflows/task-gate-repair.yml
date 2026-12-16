@@ -1,0 +1,122 @@
+name: task-gate-repair
+
+# One-time recovery for PR #421 only. The normal trusted pull_request_target
+# workflow is repaired in the same PR and remains the gate for future PRs.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+    branches: [research/reboot-core]
+    paths:
+      - .github/workflows/task-gate-repair.yml
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  gate:
+    if: github.event.pull_request.number == 423
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout trusted base revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+
+      - name: Validate PR title and every commit subject
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const pr = context.payload.pull_request;
+            const { owner, repo } = context.repo;
+            const { data: current } = await github.rest.pulls.get({
+              owner, repo, pull_number: pr.number
+            });
+            if (current.head.sha !== pr.head.sha) {
+              core.setFailed('PR head changed after this event; refusing stale commit-message validation.');
+              return;
+            }
+            const commits = await github.paginate(github.rest.pulls.listCommits, {
+              owner, repo, pull_number: pr.number, per_page: 100
+            });
+            if (!Array.isArray(commits) || commits.length === 0 ||
+                commits[commits.length - 1].sha !== pr.head.sha) {
+              core.setFailed('Complete PR commit enumeration does not end at the event head SHA.');
+              return;
+            }
+            fs.writeFileSync('commit-message-payload.json', JSON.stringify({
+              complete: true,
+              title: current.title,
+              head_sha: current.head.sha,
+              commits: commits.map(commit => ({
+                sha: commit.sha,
+                message: commit.commit && commit.commit.message,
+                authored_at: commit.commit && commit.commit.author && commit.commit.author.date,
+                author_login: commit.author && commit.author.login,
+                author_type: commit.author && commit.author.type
+              }))
+            }));
+
+      - name: Check commit messages
+        run: python3 scripts/check_commit_message.py --payload-file commit-message-payload.json
+
+      - name: Build research issue context
+        uses: actions/github-script@v7
+        env:
+          PAUSED: ${{ vars.NEW_WORK_PAUSED }}
+        with:
+          script: |
+            const fs = require('fs');
+            const pr = context.payload.pull_request;
+            const { owner, repo } = context.repo;
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner, repo, pull_number: pr.number, per_page: 100
+            });
+            const body = pr.body || '';
+            const match = body.match(/^Research issue:[ \t]*#([1-9]\d*)[ \t]*$/m);
+            if (!match) {
+              core.setFailed('Repair PR must reference exactly one Research issue.');
+              return;
+            }
+            const { data: issue } = await github.rest.issues.get({
+              owner, repo, issue_number: Number(match[1])
+            });
+            if (issue.pull_request) {
+              core.setFailed('Research issue reference points to a pull request, not an issue.');
+              return;
+            }
+            const labels = issue.labels.map(label =>
+              (typeof label === 'string' ? label : label.name)
+            );
+            const issueBody = issue.body || '';
+            const researchIssue = {
+              number: issue.number,
+              title: issue.title,
+              state: issue.state,
+              labels,
+              has_goal: /^## Goal\s*$/m.test(issueBody),
+              has_acceptance: /^## Acceptance\s*$/m.test(issueBody)
+            };
+            fs.writeFileSync('context.json', JSON.stringify({
+              files: files.flatMap(file =>
+                [file.filename, file.previous_filename].filter(Boolean)
+              ),
+              body,
+              task: null,
+              issues: [],
+              attempts: 0,
+              research_issue: researchIssue,
+              acceptance_exists: false,
+              paused: process.env.PAUSED === 'true'
+            }));
+
+      - name: Run trusted task gate
+        run: python3 scripts/task_gate.py --context context.json

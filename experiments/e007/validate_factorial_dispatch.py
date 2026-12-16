@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 from pathlib import Path
 from typing import Any
 
 
+AGENT_PROTOCOL_VERSION = "e009-next-actions-advisory-v1"
 EXPECTED_SETTINGS = {
     "arm": "upfront",
     "temperature": 0,
@@ -30,9 +32,9 @@ EXPECTED_CELLS = {
 }
 MANIFEST_FIELDS = {
     "schema_version", "dispatch_id", "status", "model_id", "repetitions",
-    "arm", "model_settings", "cases", "randomization_seed", "randomization_method", "execution_order", "no_apply", "purpose",
+    "arm", "model_settings", "cases", "randomization_seed", "randomization_method", "execution_order", "no_apply", "purpose", "agent_protocol_version",
 }
-CASE_ENTRY_FIELDS = {"case_path", "eval_id", "proposal_mode", "base_disclosure"}
+CASE_ENTRY_FIELDS = {"case_path", "case_git_blob_sha", "eval_id", "proposal_mode", "base_disclosure"}
 
 
 class DispatchValidationError(ValueError):
@@ -76,6 +78,8 @@ def validate_dispatch(root: Path, manifest_path: Path) -> tuple[dict, list[dict]
         raise DispatchValidationError("dispatch_manifest_not_ready")
     if manifest.get("no_apply") is not True:
         raise DispatchValidationError("dispatch_no_apply_policy_required")
+    if manifest.get("agent_protocol_version") != AGENT_PROTOCOL_VERSION:
+        raise DispatchValidationError("dispatch_agent_protocol_version_mismatch")
     if (
         manifest.get("model_id") != "qwen3:8b"
         or manifest.get("repetitions") != 1
@@ -121,6 +125,11 @@ def validate_dispatch(root: Path, manifest_path: Path) -> tuple[dict, list[dict]
         case_path = (root / relative).resolve()
         if root not in case_path.parents or not case_path.is_file():
             raise DispatchValidationError("dispatch_case_file_missing_or_outside_repository")
+        case_bytes = case_path.read_bytes()
+        blob_header = f"blob {len(case_bytes)}\0".encode("ascii")
+        actual_blob_sha = hashlib.sha1(blob_header + case_bytes).hexdigest()
+        if item["case_git_blob_sha"] != actual_blob_sha:
+            raise DispatchValidationError("dispatch_case_blob_sha_mismatch")
         case = _read_json(case_path)
         expected_task_file = (
             "experiments/e009/AGENT_TASK_DELTA.md"
@@ -171,7 +180,7 @@ def main() -> None:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument(
         "--manifest", type=Path,
-        default=Path(__file__).resolve().parent / "dispatch.json",
+        default=Path(__file__).resolve().parent / "dispatch-v2.json",
     )
     parser.add_argument("--format", choices=("json", "tsv"), default="json")
     args = parser.parse_args()
@@ -191,6 +200,7 @@ def main() -> None:
     else:
         print(json.dumps({
             "dispatch_id": manifest["dispatch_id"],
+            "agent_protocol_version": manifest["agent_protocol_version"],
             "status": manifest["status"],
             "validated_cells": rows,
             "model_id": manifest["model_id"],

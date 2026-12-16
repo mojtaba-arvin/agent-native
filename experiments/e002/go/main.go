@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"os/signal"
+	"syscall"
 	"errors"
 	"io"
 	"log"
+	"os"
 	"net/http"
 	"strconv"
 	"strings"
@@ -23,6 +26,9 @@ type application struct {
 	slots    chan struct{}
 	deadline time.Duration
 	product  *productService
+	v01      *v01Service
+	worker   *goJobExecutionSupervisor
+	observability *workerObservability
 }
 
 func newHandler(maxActive int, deadline time.Duration) http.Handler {
@@ -32,7 +38,7 @@ func newHandler(maxActive int, deadline time.Duration) http.Handler {
 	if deadline <= 0 {
 		panic("deadline must be positive")
 	}
-	return &application{slots: make(chan struct{}, maxActive), deadline: deadline}
+	return &application{slots: make(chan struct{}, maxActive), deadline: deadline, observability: newWorkerObservability()}
 }
 
 // parseWorkMS accepts only the exact raw query shape ms=<ASCII decimal digits>.
@@ -57,6 +63,12 @@ func parseWorkMS(rawQuery string) (uint64, error) {
 }
 
 func (app *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if app.serveWorkerObservability(w, r) {
+		return
+	}
+	if app.serveV01(w, r) {
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, "/v1/") {
 		app.serveProduct(w, r)
 		return
@@ -135,6 +147,9 @@ func (app *application) serveStream(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	handler := newHandler(maxConcurrent, workDeadline)
 	product, err := newProductServiceFromEnv()
 	if err != nil {
@@ -144,11 +159,73 @@ func main() {
 		handler.(*application).product = product
 		defer product.pool.close()
 	}
+	var v01 *v01Service
+	var workerDone chan error
+	if os.Getenv("AGENT_NATIVE_TOKEN_HMAC_KEY_HEX") != "" && os.Getenv("AGENT_NATIVE_E002_POSTGRES_DSN") != "" {
+		v01, err = newV01ServiceFromEnv()
+		if err != nil {
+			log.Fatal(err)
+		}
+		handler.(*application).v01 = v01
+	}
+	if v01 != nil {
+		if token := os.Getenv("AGENT_NATIVE_WORKER_BEARER_TOKEN"); token != "" {
+			supervisor, supervisorErr := newGoJobExecutionSupervisor(v01.store, v01.signingKey, token)
+			if supervisorErr != nil {
+				log.Fatal(supervisorErr)
+			}
+			handler.(*application).worker = supervisor
+			supervisor.observability = handler.(*application).observability
+			workerDone = make(chan error, 1)
+			go func() {
+				workerDone <- supervisor.run(ctx)
+			}()
+		} else {
+			log.Printf("v0.1 Go job supervisor disabled: worker bearer token is not configured")
+		}
+	}
+
+	bindAddress := os.Getenv("AGENT_NATIVE_BIND_ADDR")
+	if bindAddress == "" {
+		bindAddress = "127.0.0.1:8080"
+	}
 	server := &http.Server{
-		Addr:              "127.0.0.1:8080",
+		Addr:              bindAddress,
 		Handler:           handler,
 		ReadHeaderTimeout: 2 * time.Second,
 		IdleTimeout:       30 * time.Second,
 	}
-	log.Fatal(server.ListenAndServe())
+	serverErrors := make(chan error, 1)
+	go func() { serverErrors <- server.ListenAndServe() }()
+
+	shutdown := func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			log.Printf("HTTP graceful shutdown failed: %v", err)
+		}
+		if workerDone != nil {
+			select {
+			case runErr := <-workerDone:
+				if runErr != nil {
+					log.Printf("v0.1 Go worker shutdown reported an error: %v", runErr)
+				}
+			case <-shutdownCtx.Done():
+				// Process exit is bounded; unresolved jobs remain non-terminal
+				// and become reclaimable after their durable lease expires.
+				log.Printf("v0.1 Go worker drain timed out; unresolved jobs remain reclaimable")
+			}
+		}
+	}
+
+	select {
+	case serveErr := <-serverErrors:
+		if serveErr != nil && serveErr != http.ErrServerClosed {
+			stop()
+			shutdown()
+			log.Fatal(serveErr)
+		}
+	case <-ctx.Done():
+		shutdown()
+	}
 }

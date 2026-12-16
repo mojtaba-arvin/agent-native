@@ -99,8 +99,6 @@ jobs:
     needs: agent
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment:
-      name: m3-evaluator
     permissions:
       contents: read
       actions: read

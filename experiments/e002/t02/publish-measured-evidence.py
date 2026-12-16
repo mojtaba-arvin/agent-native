@@ -1,0 +1,512 @@
+#!/usr/bin/env python3
+"""Publish sanitized T02 measured-run evidence to a unique public GitHub Release."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import secrets
+import shutil
+import stat
+import subprocess
+import sys
+import tarfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+API = "https://api.github.com"
+REPO = "mojtaba-arvin/agent-native"
+CANDIDATES = ("rust", "go")
+PAIR_RE = re.compile(r"pair-[0-9]{2}\Z")
+SOURCE_RE = re.compile(r"[0-9a-f]{40}\Z")
+IMAGE_RE = re.compile(r"ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}\Z")
+REJECT_KEY = re.compile(r"(?:dsn|password|passwd|secret|credential|private.?key|token(?!_hmac_key_sha256)|docker.?config|username)", re.I)
+SENSITIVE_KEY = re.compile(
+    r"(?:host.?fingerprint|host.?probe.?sha|token.?hmac.?key|system.?identifier|server.?addr|server.?port|postmaster|^host$|"
+    r"data.?directory|config.?file|hba.?file|ident.?file|ssl.*file|primary.?conninfo|restore.?command|"
+    r"unix.?socket|log.?directory|temp.?directory|archive.?command|hostname|machine.?id|"
+    r"mac.?address|ip.?address|database$)", re.I
+)
+SECRET_VALUE = re.compile(
+    r"(?:postgres(?:ql)?://|Bearer\s+[A-Za-z0-9._~-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|"
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----)", re.I
+)
+BASE_FILES = {
+    "run_manifest.json", "candidate_cgroup.json", "postgres_cgroup.json",
+    "request_schedule.json", "fixtures.json", "run_manifest.sha256",
+}
+LOAD_FILES = {"load/summary.json", "load/raw_trace.jsonl"}
+WARM_FILES = {
+    "phase_manifest.json", "request_schedule.json", "fixtures.json",
+    "load/summary.json", "load/raw_trace.jsonl", "phase_manifest.sha256",
+}
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def canonical_json(value) -> bytes:
+    return (json.dumps(value, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def safe_json(value, path="$"):
+    if isinstance(value, dict):
+        clean = {}
+        for key, child in value.items():
+            if REJECT_KEY.search(str(key)):
+                raise ValueError(f"disallowed credential field: {key}")
+            if SENSITIVE_KEY.search(str(key)):
+                continue
+            clean[key] = safe_json(child, f"{path}.{key}")
+        return clean
+    if isinstance(value, list):
+        return [safe_json(child, f"{path}[{i}]") for i, child in enumerate(value)]
+    if isinstance(value, str):
+        if SECRET_VALUE.search(value) or re.search(r"(?:^|\s)(?:/home/|/root/|/Users/|/var/|/etc/|/tmp/|/opt/|/mnt/|/srv/|/run/|/data/|/workspace/)", value) or re.search(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", value):
+            raise ValueError(f"credential or private host path detected in {path}")
+        return value
+    return value
+
+
+def expected_paths(evidence: Path, pairs: list[dict]) -> set[str]:
+    expected = {"preregistration.json", "pairs.tsv", "attempt.json", "cohort_manifest.json", "cohort_manifest.sha256"}
+    for pair in pairs:
+        pair_id = pair.get("pair_id")
+        if not isinstance(pair_id, str) or not PAIR_RE.fullmatch(pair_id):
+            raise ValueError("invalid preregistered pair identifier")
+        for candidate in CANDIDATES:
+            for suffix in BASE_FILES:
+                expected.add(f"{pair_id}/{candidate}/{suffix}")
+            for suffix in LOAD_FILES:
+                expected.add(f"{pair_id}/{candidate}/{suffix}")
+            for suffix in WARM_FILES:
+                expected.add(f"{pair_id}/{candidate}-warmup/{suffix}")
+    return expected
+
+
+def build_bundle(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
+                 status: str, diagnostic_code: str, run_id: str, archive: Path) -> dict:
+    if status not in {"completed", "failed", "interrupted"}:
+        raise ValueError("invalid attempt status")
+    if not SOURCE_RE.fullmatch(source_sha) or not IMAGE_RE.fullmatch(image_ref):
+        raise ValueError("invalid immutable source/image identity")
+    prereg_path = evidence / "preregistration.json"
+    if not prereg_path.is_file() or sha256_file(prereg_path) != prereg_sha:
+        raise ValueError("preregistration is missing or its SHA-256 changed")
+    prereg = json.loads(prereg_path.read_text(encoding="utf-8"))
+    if prereg.get("status") != "frozen" or prereg.get("source_sha") != source_sha or prereg.get("image_ref") != image_ref:
+        raise ValueError("preregistration identity/status mismatch")
+    pairs = prereg.get("pairs")
+    if not isinstance(pairs, list) or len(pairs) != 10:
+        raise ValueError("preregistration must contain exactly ten matched pairs")
+    expected = expected_paths(evidence, pairs)
+    present = {p.relative_to(evidence).as_posix() for p in evidence.rglob("*") if p.is_file()}
+    unexpected = present - expected
+    if unexpected:
+        raise ValueError("refusing non-allow-listed files: " + ", ".join(sorted(unexpected)))
+    if status == "completed":
+        required = expected - {"preregistration.json", "pairs.tsv", "attempt.json"}
+        missing = required - present
+        if missing:
+            raise ValueError("completed cohort is missing required evidence: " + ", ".join(sorted(missing)))
+    for rel in sorted(p for p in present if p.endswith(".sha256")):
+        sidecar = evidence / rel
+        target_name = sidecar.read_text(encoding="ascii").strip().split()[-1]
+        target = sidecar.parent / target_name
+        if not target.is_file() or sha256_file(target) != sidecar.read_text(encoding="ascii").strip().split()[0]:
+            raise ValueError(f"checksum sidecar mismatch: {rel}")
+    staged = {}
+    for pair in pairs:
+        pair_id = pair["pair_id"]
+        for candidate in CANDIDATES:
+            rel = f"{pair_id}/{candidate}/run_manifest.json"
+            path = evidence / rel
+            if path.is_file():
+                data = safe_json(json.loads(path.read_text(encoding="utf-8")))
+                staged[rel] = canonical_json(data)
+            warm_rel = f"{pair_id}/{candidate}-warmup/phase_manifest.json"
+            warm_path = evidence / warm_rel
+            if warm_path.is_file():
+                staged[warm_rel] = canonical_json(safe_json(json.loads(warm_path.read_text(encoding="utf-8"))))
+    for rel in sorted(present - {"preregistration.json", "pairs.tsv", "attempt.json"}):
+        path = evidence / rel
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"non-regular evidence path: {rel}")
+        if rel.endswith(".sha256"):
+            continue
+        if rel.endswith(".json") and rel not in staged:
+            staged[rel] = canonical_json(safe_json(json.loads(path.read_text(encoding="utf-8"))))
+        elif rel.endswith(".jsonl"):
+            raw = path.read_bytes()
+            for line_number, line in enumerate(raw.splitlines(), 1):
+                safe_json(json.loads(line), f"{rel}:{line_number}")
+            staged[rel] = raw
+    # Rebuild the cohort manifest against the sanitized run-manifest bytes.
+    cohort_path = evidence / "cohort_manifest.json"
+    if cohort_path.is_file():
+        cohort = safe_json(json.loads(cohort_path.read_text(encoding="utf-8")))
+        for pair in cohort.get("pairs", []):
+            pair_id = pair.get("pair_id")
+            for candidate in CANDIDATES:
+                run = (pair.get("runs") or {}).get(candidate)
+                rel = f"{pair_id}/{candidate}/run_manifest.json"
+                if isinstance(run, dict) and rel in staged:
+                    run["run_manifest_sha256"] = sha256_bytes(staged[rel])
+        staged["cohort_manifest.json"] = canonical_json(cohort)
+    elif status == "completed":
+        raise ValueError("completed cohort is missing cohort_manifest.json")
+    attempt_path = evidence / "attempt.json"
+    if attempt_path.is_file():
+        attempt = json.loads(attempt_path.read_text(encoding="utf-8"))
+        if attempt.get("run_id") != run_id or attempt.get("source_sha") != source_sha or attempt.get("image_ref") != image_ref or attempt.get("preregistration_sha256") != prereg_sha or attempt.get("status") != status:
+            raise ValueError("persisted attempt identity does not match publication")
+        attempt = safe_json(attempt)
+        attempt["diagnostic_code"] = diagnostic_code if status != "completed" else None
+    else:
+        attempt = {
+            "schema_version": 1, "task": "T02-measured-cohort", "run_id": run_id,
+            "status": status, "diagnostic_code": diagnostic_code if status != "completed" else None,
+            "source_sha": source_sha, "image_ref": image_ref,
+            "preregistration_sha256": prereg_sha,
+            "started_at": datetime.now(timezone.utc).isoformat(),
+            "capacity_evidence_authorized": False, "selection_authorized": False,
+            "decision": "not_selected",
+        }
+    staged["attempt.json"] = canonical_json(attempt)
+    manifest = {
+        "schema_version": 1, "run_id": run_id, "task": "T02-measured-cohort",
+        "status": status, "source_sha": source_sha, "image_ref": image_ref,
+        "preregistration_sha256": prereg_sha,
+        "files": {name: sha256_bytes(data) for name, data in sorted(staged.items())},
+    }
+    staged["evidence-manifest.json"] = canonical_json(manifest)
+    checksums = "".join(f"{manifest['files'][name]}  {name}\n" for name in sorted(manifest["files"]))
+    checksums += f"{sha256_bytes(staged['evidence-manifest.json'])}  evidence-manifest.json\n"
+    staged["checksums.sha256"] = checksums.encode("ascii")
+    import gzip
+    import io
+    with archive.open("wb") as raw_archive:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=raw_archive, mtime=0) as compressed:
+            with tarfile.open(fileobj=compressed, mode="w") as tar:
+                for name, data in sorted(staged.items()):
+                    info = tarfile.TarInfo(f"T02/{run_id}/{name}")
+                    info.size = len(data)
+                    info.mode = 0o644
+                    info.uid = info.gid = 0
+                    info.uname = info.gname = ""
+                    info.mtime = 0
+                    tar.addfile(info, io.BytesIO(data))
+    with tarfile.open(archive, "r:gz") as tar:
+        names = {m.name for m in tar.getmembers()}
+        expected_names = {f"T02/{run_id}/{name}" for name in staged}
+        if names != expected_names or any(not m.isfile() for m in tar.getmembers()):
+            raise ValueError("archive failed exact allow-list verification")
+    return {"attempt": attempt, "manifest": manifest}
+
+
+def request(method: str, url: str, token: str, payload=None, content_type="application/vnd.github+json"):
+    body = payload if content_type == "application/octet-stream" else (json.dumps(payload).encode() if payload is not None else None)
+    headers = {
+        "Authorization": "Bearer " + token,
+        "Accept": "application/octet-stream" if method == "GET" and content_type == "application/octet-stream" else "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "agent-native-t02-measured-publisher",
+        "Content-Type": content_type,
+    }
+    req = urllib.request.Request(url, data=body, method=method, headers=headers)
+    for attempt in range(1, 6):
+        try:
+            with urllib.request.urlopen(req, timeout=300) as response:
+                return response.read(), dict(response.headers)
+        except urllib.error.HTTPError as error:
+            retryable = error.code in {408, 425, 429, 500, 502, 503, 504} or (
+                error.code == 403 and error.headers.get("X-RateLimit-Remaining") == "0"
+            )
+            if not retryable or attempt == 5:
+                raise
+            delay = min(60, int(error.headers.get("Retry-After", "0") or 0) or attempt * 5)
+            time.sleep(delay)
+        except urllib.error.URLError:
+            if attempt == 5:
+                raise
+            time.sleep(min(60, attempt * 5))
+    raise RuntimeError("GitHub API retry loop exhausted")
+
+
+def api_json(method, path, token, payload=None):
+    raw, _ = request(method, API + path, token, payload)
+    return json.loads(raw) if raw else {}
+
+
+def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
+            status: str, diagnostic_code: str = "none") -> dict:
+    token = os.environ.get("GH_TOKEN", "")
+    if not token:
+        raise RuntimeError("GH_TOKEN is required through a protected environment")
+    attempt_path = evidence / "attempt.json"
+    if attempt_path.is_file():
+        prior = json.loads(attempt_path.read_text(encoding="utf-8"))
+        run_id = prior.get("run_id")
+        if not isinstance(run_id, str) or not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}", run_id):
+            raise ValueError("invalid persisted T02 run ID")
+        if prior.get("source_sha") != source_sha or prior.get("image_ref") != image_ref or prior.get("preregistration_sha256") != prereg_sha or prior.get("status") != status:
+            raise ValueError("persisted attempt differs from retry inputs")
+    else:
+        run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(6)
+        attempt_path.write_bytes(canonical_json({
+            "schema_version": 1, "task": "T02-measured-cohort", "run_id": run_id,
+            "status": status, "diagnostic_code": diagnostic_code if status != "completed" else None,
+            "source_sha": source_sha, "image_ref": image_ref, "preregistration_sha256": prereg_sha,
+            "started_at": datetime.now(timezone.utc).isoformat(),
+            "capacity_evidence_authorized": False, "selection_authorized": False, "decision": "not_selected",
+        }))
+    tag = "t02-measured-" + run_id
+    asset_name = "t02-measured-evidence-" + run_id + ".tar.gz"
+    archive = evidence.parent / asset_name
+    built = build_bundle(evidence, source_sha, image_ref, prereg_sha, status, diagnostic_code, run_id, archive)
+    data = archive.read_bytes()
+    archive_sha = sha256_bytes(data)
+    try:
+        release = api_json("GET", f"/repos/{REPO}/releases/tags/{tag}", token)
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+        release = api_json("POST", f"/repos/{REPO}/releases", token, {
+            "tag_name": tag, "target_commitish": source_sha, "name": "T02 measured attempt " + run_id,
+            "body": (
+                "PUBLIC, sanitized T02 measured-run attempt evidence.\n\n"
+                f"Status: {status}\nSource SHA: {source_sha}\nImage: {image_ref}\n"
+                f"Preregistration SHA-256: {prereg_sha}\n"
+                "This is an evidence publication, not a runtime selection or capacity approval."
+            ), "draft": False, "prerelease": False,
+        })
+    asset = next((item for item in release.get("assets", []) if item.get("name") == asset_name), None)
+    if asset is not None:
+        downloaded, _ = request("GET", f"{API}/repos/{REPO}/releases/assets/{int(asset['id'])}", token, None, "application/octet-stream")
+        if int(asset.get("size", -1)) != len(data) or len(downloaded) != len(data) or sha256_bytes(downloaded) != archive_sha:
+            raise RuntimeError("existing run asset differs from the retry payload")
+    else:
+        upload_url = release["upload_url"].split("{", 1)[0] + "?name=" + urllib.parse.quote(asset_name)
+        raw, _ = request("POST", upload_url, token, data, "application/octet-stream")
+        asset = json.loads(raw)
+        if asset.get("name") != asset_name or asset.get("state") != "uploaded" or int(asset.get("size", -1)) != len(data):
+            raise RuntimeError("GitHub upload metadata mismatch")
+        downloaded, _ = request("GET", f"{API}/repos/{REPO}/releases/assets/{int(asset['id'])}", token, None, "application/octet-stream")
+        if len(downloaded) != len(data) or sha256_bytes(downloaded) != archive_sha:
+            raise RuntimeError("GitHub read-back size/SHA-256 verification failed")
+    manifest_sha = sha256_bytes(canonical_json(built["manifest"]))
+    receipt_name = "t02-measured-receipt-" + run_id + ".json"
+    receipt_document = {
+        "schema_version": 1, "task": "T02-measured-cohort", "status": "verified",
+        "run_id": run_id, "attempt_status": status,
+        "diagnostic_code": diagnostic_code if status != "completed" else None,
+        "release_url": release["html_url"], "asset_url": asset.get("browser_download_url"),
+        "asset_name": asset_name, "asset_size": len(data), "asset_sha256": archive_sha,
+        "source_sha": source_sha, "image_ref": image_ref,
+        "preregistration_sha256": prereg_sha, "evidence_manifest_sha256": manifest_sha,
+        "receipt_name": receipt_name,
+    }
+    receipt_bytes = canonical_json(receipt_document)
+    receipt_sha = sha256_bytes(receipt_bytes)
+    receipt_asset = next((item for item in release.get("assets", []) if item.get("name") == receipt_name), None)
+    if receipt_asset is not None:
+        receipt_downloaded, _ = request("GET", f"{API}/repos/{REPO}/releases/assets/{int(receipt_asset['id'])}", token, None, "application/octet-stream")
+        if int(receipt_asset.get("size", -1)) != len(receipt_bytes) or len(receipt_downloaded) != len(receipt_bytes) or sha256_bytes(receipt_downloaded) != receipt_sha:
+            raise RuntimeError("existing receipt asset differs from the retry payload")
+    else:
+        receipt_upload_url = release["upload_url"].split("{", 1)[0] + "?name=" + urllib.parse.quote(receipt_name)
+        receipt_raw, _ = request("POST", receipt_upload_url, token, receipt_bytes, "application/octet-stream")
+        receipt_asset = json.loads(receipt_raw)
+        if receipt_asset.get("name") != receipt_name or receipt_asset.get("state") != "uploaded" or int(receipt_asset.get("size", -1)) != len(receipt_bytes):
+            raise RuntimeError("GitHub receipt upload metadata mismatch")
+        receipt_downloaded, _ = request("GET", f"{API}/repos/{REPO}/releases/assets/{int(receipt_asset['id'])}", token, None, "application/octet-stream")
+        if len(receipt_downloaded) != len(receipt_bytes) or sha256_bytes(receipt_downloaded) != receipt_sha:
+            raise RuntimeError("GitHub receipt read-back size/SHA-256 verification failed")
+    release_body = (
+        f"Public, sanitized T02 measured-run attempt evidence.\nStatus: {status}\n"
+        f"Source SHA: {source_sha}\nImage: {image_ref}\nPreregistration SHA-256: {prereg_sha}\n"
+        f"Evidence asset: {asset_name}\nEvidence SHA-256: {archive_sha}\n"
+        f"Receipt asset: {receipt_name}\nReceipt SHA-256: {receipt_sha}\n"
+        "This is an evidence publication, not a runtime selection or capacity approval."
+    )
+    api_json("PATCH", f"/repos/{REPO}/releases/{int(release['id'])}", token, {"body": release_body})
+    receipt = {
+        **receipt_document,
+        "receipt_url": receipt_asset.get("browser_download_url"),
+        "receipt_sha256": receipt_sha,
+        "manifest": built["manifest"],
+    }
+    archive.unlink(missing_ok=True)
+    print(json.dumps(receipt, sort_keys=True))
+    return receipt
+
+
+
+HOST_STATE_FILES = {
+    "pg-credentials.env", "postgres-containers.env", "host-fingerprint.txt",
+    "host-fingerprint.sha256", "image-source.json", "cgroup-candidate-rust.txt",
+    "cgroup-candidate-go.txt", "cgroup-postgres-rust.txt", "cgroup-postgres-go.txt",
+    "postgres-storage-profile.txt", "preregistration.json", "preregistration.sha256",
+    "host-probe/host-probe.json", "host-probe/loadgen-calibration/calibration.json",
+}
+HOST_STATE_RUN_ID_RE = re.compile(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}\Z")
+
+
+def read_postgres_resources(path: Path) -> dict[str, str]:
+    required = {"PG_RUST", "PG_GO", "VOL_RUST", "VOL_GO"}
+    values = {}
+    for line in path.read_text(encoding="ascii").splitlines():
+        key, sep, value = line.partition("=")
+        if not sep or key not in required or key in values:
+            raise ValueError("invalid_postgres_runtime_state")
+        if not re.fullmatch(r"t02-pg-(?:rust|go)-[A-Za-z0-9-]{8,80}", value):
+            raise ValueError("unsafe_postgres_resource_name")
+        values[key] = value
+    if set(values) != required or values["PG_RUST"] != values["VOL_RUST"] or values["PG_GO"] != values["VOL_GO"] or values["PG_RUST"] == values["PG_GO"]:
+        raise ValueError("postgres_runtime_state_identity_mismatch")
+    if not values["PG_RUST"].startswith("t02-pg-rust-") or not values["PG_GO"].startswith("t02-pg-go-"):
+        raise ValueError("postgres_runtime_state_role_mismatch")
+    return values
+
+
+def inspect_postgres_container(container: str, template: str) -> str:
+    result = subprocess.run(
+        ["docker", "inspect", "--format", template, container],
+        check=True, capture_output=True, text=True, timeout=30,
+    )
+    return result.stdout.strip()
+
+
+def cleanup_host_state(runtime_dir: Path, preregistration: Path, host_probe_dir: Path, image_ref: str) -> None:
+    if not IMAGE_RE.fullmatch(image_ref):
+        raise ValueError("invalid_immutable_image_ref")
+    if runtime_dir.is_symlink() or not runtime_dir.is_dir():
+        raise ValueError("protected_runtime_state_directory_missing")
+    runtime_dir = runtime_dir.resolve(strict=True)
+    if not HOST_STATE_RUN_ID_RE.fullmatch(runtime_dir.name):
+        raise ValueError("runtime_state_directory_name_mismatch")
+    if preregistration.resolve(strict=True) != runtime_dir / "preregistration.json" or host_probe_dir.resolve(strict=True) != runtime_dir:
+        raise ValueError("preflight_cleanup_paths_mismatch")
+    if stat.S_IMODE(runtime_dir.stat().st_mode) != 0o700:
+        raise ValueError("runtime_state_directory_permissions_mismatch")
+    host_probe = runtime_dir / "host-probe"
+    calibration_dir = host_probe / "loadgen-calibration"
+    if not host_probe.is_dir() or host_probe.is_symlink() or stat.S_IMODE(host_probe.stat().st_mode) != 0o700:
+        raise ValueError("host_probe_directory_permissions_mismatch")
+    if not calibration_dir.is_dir() or calibration_dir.is_symlink() or stat.S_IMODE(calibration_dir.stat().st_mode) != 0o700:
+        raise ValueError("loadgen_calibration_directory_permissions_mismatch")
+    actual = {p.relative_to(runtime_dir).as_posix() for p in runtime_dir.rglob("*") if p.is_file()}
+    directories = {p.relative_to(runtime_dir).as_posix() for p in runtime_dir.rglob("*") if p.is_dir()}
+    if directories != {"host-probe", "host-probe/loadgen-calibration"}:
+        raise ValueError("runtime_state_directory_allow_list_mismatch")
+    if actual != HOST_STATE_FILES:
+        raise ValueError("runtime_state_allow_list_mismatch")
+    for relative in HOST_STATE_FILES:
+        path = runtime_dir / relative
+        if path.is_symlink() or not path.is_file() or stat.S_IMODE(path.stat().st_mode) != 0o600:
+            raise ValueError("runtime_state_file_permissions_or_type_mismatch")
+    prereg = json.loads(preregistration.read_text(encoding="utf-8"))
+    probe = json.loads((host_probe / "host-probe.json").read_text(encoding="utf-8"))
+    if prereg.get("status") != "frozen" or prereg.get("image_ref") != image_ref or probe.get("image_ref") != image_ref or prereg.get("source_sha") != probe.get("source_sha"):
+        raise ValueError("frozen_preregistration_identity_mismatch")
+    if probe.get("status") != "pass" or probe.get("candidate_benchmark_dispatched") is not False or probe.get("preregistration_frozen") is not False:
+        raise ValueError("host_preflight_status_mismatch")
+    if probe.get("host_fingerprint_sha256") != prereg.get("host_fingerprint_sha256"):
+        raise ValueError("host_fingerprint_identity_mismatch")
+    if probe.get("candidate_source_shas") != prereg.get("candidate_source_shas"):
+        raise ValueError("candidate_source_pin_mismatch")
+    if probe.get("postgres", {}).get("distinct_clusters") is not True or probe.get("postgres", {}).get("equivalent_build_and_settings") is not True:
+        raise ValueError("postgres_cluster_preflight_mismatch")
+    prereg_sidecar = (runtime_dir / "preregistration.sha256").read_text(encoding="ascii").strip().split()
+    if len(prereg_sidecar) != 2 or Path(prereg_sidecar[1]).name != "preregistration.json" or sha256_file(preregistration) != prereg_sidecar[0]:
+        raise ValueError("frozen_preregistration_checksum_mismatch")
+    if sha256_file(host_probe / "host-probe.json") != prereg.get("host_probe_sha256"):
+        raise ValueError("host_probe_checksum_mismatch")
+    fingerprint = runtime_dir / "host-fingerprint.txt"
+    fingerprint_sidecar = (runtime_dir / "host-fingerprint.sha256").read_text(encoding="ascii").strip().split()
+    if len(fingerprint_sidecar) != 2 or Path(fingerprint_sidecar[1]).name != "host-fingerprint.txt" or fingerprint_sidecar[0] != sha256_file(fingerprint) or sha256_file(fingerprint) != prereg.get("host_fingerprint_sha256"):
+        raise ValueError("host_fingerprint_checksum_mismatch")
+    image_source = json.loads((runtime_dir / "image-source.json").read_text(encoding="utf-8"))
+    if image_source.get("source_sha") != prereg.get("source_sha") or image_source.get("image_ref") != image_ref:
+        raise ValueError("image_source_identity_mismatch")
+    if probe.get("token_hmac_key_sha256") != prereg.get("token_hmac_key_sha256"):
+        raise ValueError("token_key_fingerprint_mismatch")
+    if sha256_file(runtime_dir / "postgres-storage-profile.txt") != prereg.get("postgres_storage_profile_sha256"):
+        raise ValueError("postgres_storage_profile_checksum_mismatch")
+    calibration = calibration_dir / "calibration.json"
+    calibration_data = json.loads(calibration.read_text(encoding="utf-8"))
+    if sha256_file(calibration) != prereg.get("load_generator_calibration_sha256") or calibration_data.get("status") != "pass":
+        raise ValueError("load_generator_calibration_checksum_mismatch")
+    fingerprint_values = {}
+    for line in fingerprint.read_text(encoding="utf-8").splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            fingerprint_values[key] = value
+    resources = read_postgres_resources(runtime_dir / "postgres-containers.env")
+    if fingerprint_values.get("image_ref") != image_ref or fingerprint_values.get("source_sha") != prereg.get("source_sha"):
+        raise ValueError("host_fingerprint_source_mismatch")
+    if fingerprint_values.get("postgres_rust_container") != resources["PG_RUST"] or fingerprint_values.get("postgres_go_container") != resources["PG_GO"] or fingerprint_values.get("postgres_rust_volume") != resources["VOL_RUST"] or fingerprint_values.get("postgres_go_volume") != resources["VOL_GO"]:
+        raise ValueError("postgres_container_ownership_mismatch")
+    pairs = ((resources["PG_RUST"], resources["VOL_RUST"]), (resources["PG_GO"], resources["VOL_GO"]))
+    for container, volume in pairs:
+        if inspect_postgres_container(container, "{{.Config.Image}}") != image_ref:
+            raise ValueError("postgres_container_image_mismatch")
+        mount = inspect_postgres_container(container, '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}')
+        if mount != volume:
+            raise ValueError("postgres_container_volume_mismatch")
+    subprocess.run(["docker", "rm", "-f", resources["PG_RUST"], resources["PG_GO"]],
+                   check=True, capture_output=True, text=True, timeout=120)
+    subprocess.run(["docker", "volume", "rm", resources["VOL_RUST"], resources["VOL_GO"]],
+                   check=True, capture_output=True, text=True, timeout=120)
+    shutil.rmtree(runtime_dir)
+    if runtime_dir.exists():
+        raise RuntimeError("protected_runtime_state_cleanup_incomplete")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--cleanup-host-state", action="store_true")
+    parser.add_argument("--runtime-state-dir", type=Path)
+    parser.add_argument("--preregistration", type=Path)
+    parser.add_argument("--host-probe-dir", type=Path)
+    parser.add_argument("--evidence-dir", type=Path)
+    parser.add_argument("--source-sha")
+    parser.add_argument("--image-ref")
+    parser.add_argument("--prereg-sha256")
+    parser.add_argument("--status", choices=("completed", "failed", "interrupted"))
+    parser.add_argument("--diagnostic-code", default="none")
+    args = parser.parse_args()
+    if args.cleanup_host_state:
+        if not all((args.runtime_state_dir, args.preregistration, args.host_probe_dir, args.image_ref)):
+            parser.error("--cleanup-host-state requires runtime-state-dir, preregistration, host-probe-dir, and image-ref")
+        try:
+            cleanup_host_state(args.runtime_state_dir, args.preregistration, args.host_probe_dir, args.image_ref)
+        except Exception as error:  # noqa: BLE001
+            print(f"T02 protected host cleanup failed: {type(error).__name__}: {error}", file=sys.stderr)
+            return 1
+        print("PASS: verified T02 containers, volumes, preregistration, and protected host state removed")
+        return 0
+    if not all((args.evidence_dir, args.source_sha, args.image_ref, args.prereg_sha256, args.status)):
+        parser.error("publishing requires evidence-dir, source-sha, image-ref, prereg-sha256, and status")
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", args.diagnostic_code):
+        parser.error("diagnostic code must be a stable lowercase identifier")
+    publish(args.evidence_dir.resolve(), args.source_sha, args.image_ref, args.prereg_sha256, args.status, args.diagnostic_code)
+    return 0
+
+
+if __name__ == "__main__":
+    main()

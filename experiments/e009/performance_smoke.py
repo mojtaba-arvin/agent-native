@@ -13,6 +13,7 @@ import hashlib
 import json
 import math
 import os
+import platform
 import re
 import shutil
 import signal
@@ -25,6 +26,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
@@ -232,6 +234,101 @@ def git_blob_sha1(data: bytes) -> str:
     return hashlib.sha1(header + data).hexdigest()
 
 
+def source_snapshot() -> dict:
+    """Capture immutable source identity and any uncommitted working-tree changes."""
+    revision = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=REPOSITORY_ROOT, text=True
+    ).strip()
+    dirty = subprocess.check_output(
+        ["git", "status", "--porcelain", "--untracked-files=all"],
+        cwd=REPOSITORY_ROOT, text=True,
+    ).splitlines()
+    source_files = (
+        "experiments/e009/performance_smoke.py",
+        "experiments/e009/catalog.an",
+        "experiments/e002/product_workload.py",
+    )
+    return {
+        "revision": revision,
+        "working_tree_clean": not dirty,
+        "dirty_paths": [line[3:] for line in dirty],
+        "sha256": {
+            name: hashlib.sha256((REPOSITORY_ROOT / name).read_bytes()).hexdigest()
+            for name in source_files
+        },
+    }
+
+
+def write_request_trace(path: Path, results: list[dict]) -> str:
+    """Persist one deterministic JSONL record per measured request and return SHA-256."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ordered = sorted(results, key=lambda item: (item["repetition"], item["request_index"]))
+    with path.open("w", encoding="utf-8", newline="\n") as stream:
+        for item in ordered:
+            stream.write(json.dumps(item, sort_keys=True, separators=(",", ":")) + "\n")
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def build_run_manifest(
+    *, run_id: str, started_at_utc: str, finished_at_utc: str,
+    source: dict, args, trace_path: Path, trace_sha256: str,
+    trace_count: int, preregistration: dict | None, preregistration_sha1: str | None,
+) -> dict:
+    """Build a self-describing, machine-readable manifest for a measured cohort."""
+    return {
+        "schema_version": 1,
+        "run_id": run_id,
+        "started_at_utc": started_at_utc,
+        "finished_at_utc": finished_at_utc,
+        "source": source,
+        "runtime": {
+            "python_version": sys.version,
+            "implementation": platform.python_implementation(),
+            "platform": platform.platform(),
+            "machine": platform.machine(),
+            "node": platform.node(),
+        },
+        "workload": {
+            "seed": WORKLOAD_SEED,
+            "mix": {
+                "authorized_read": 0.6,
+                "validate_plan": 0.2,
+                "job_admission": 0.1,
+                "expected_denial": 0.1,
+            },
+            "database": "file-backed SQLite WAL via E-009 serve.py",
+        },
+        "parameters": {
+            "requests_per_repetition": args.requests,
+            "repetitions": args.repetitions,
+            "client_concurrency": args.concurrency,
+            "target_rps": args.target_rps,
+            "containerized": args.containerized,
+            "enforce_capacity_gate": args.enforce_capacity_gate,
+            "audit_batch_delay_ms": args.audit_batch_delay_ms,
+            "job_batch_size": args.job_batch_size,
+            "job_batch_delay_ms": args.job_batch_delay_ms,
+            "server_max_concurrency": max(64, args.concurrency * 2),
+        },
+        "preregistration": (
+            {
+                "cohort_id": preregistration["cohort_id"],
+                "config_path": args.config.as_posix(),
+                "git_blob_sha1": preregistration_sha1,
+                "thresholds": preregistration["thresholds"],
+            }
+            if preregistration is not None else None
+        ),
+        "request_trace": {
+            "path": trace_path.as_posix(),
+            "sha256": trace_sha256,
+            "records": trace_count,
+            "format": "jsonl",
+        },
+        "summary_output": args.output.as_posix() if args.output is not None else None,
+    }
+
+
 def load_preregistration_config(path: Path) -> tuple[dict, str]:
     raw_bytes = path.read_bytes()
     config = json.loads(raw_bytes)
@@ -349,8 +446,16 @@ def main():
     parser.add_argument("--audit-batch-delay-ms", type=float, default=2.0)
     parser.add_argument("--job-batch-size", type=int, default=32)
     parser.add_argument("--job-batch-delay-ms", type=float, default=0.5)
-    parser.add_argument("--output", type=Path)
+    parser.add_argument("--output", type=Path, help="summary JSON output")
+    parser.add_argument("--trace-output", type=Path, help="raw per-request JSONL output")
+    parser.add_argument("--manifest-output", type=Path, help="reproducibility manifest JSON output")
     args = parser.parse_args()
+    if bool(args.trace_output) != bool(args.manifest_output):
+        parser.error("--trace-output and --manifest-output must be supplied together")
+    if (args.config is not None or args.enforce_capacity_gate) and (
+        args.output is None or args.trace_output is None or args.manifest_output is None
+    ):
+        parser.error("preregistered or capacity-gated runs require --output, --trace-output, and --manifest-output")
     preregistration = None
     preregistration_sha1 = None
     if args.config is not None:
@@ -380,6 +485,14 @@ def main():
         parser.error("job batch size must be between 1 and 1024")
     if not math.isfinite(args.job_batch_delay_ms) or not 0 <= args.job_batch_delay_ms <= 50:
         parser.error("job batch delay must be between 0 and 50 ms")
+
+    run_id = uuid.uuid4().hex
+    started_at_utc = datetime.now(timezone.utc).isoformat()
+    source_state = source_snapshot() if args.trace_output is not None else None
+    if args.config is not None and (
+        source_state is None or source_state["revision"] is None or not source_state["working_tree_clean"]
+    ):
+        parser.error("preregistered runs require a clean Git worktree and a resolvable source revision")
 
     token = "e009-performance-smoke-token-" + uuid.uuid4().hex
     denial_token = token + "-read-only"
@@ -490,8 +603,19 @@ def main():
                     max(0.0, started - scheduled_at) * 1000
                     if scheduled_at is not None else 0.0
                 )
+                request_fingerprint = hashlib.sha256(json.dumps(
+                    {"method": method, "path": target, "body": body, "idempotency_key": key},
+                    sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False,
+                ).encode("utf-8")).hexdigest()
                 return {
-                    "kind": kind, "status": status, "expected": expected,
+                    "request_index": index,
+                    "kind": kind,
+                    "method": method,
+                    "path": target,
+                    "request_sha256": request_fingerprint,
+                    "response_sha256": hashlib.sha256(response).hexdigest(),
+                    "status": status,
+                    "expected": expected,
                     "latency_ms": (
                         (finished - scheduled_at) * 1000
                         if scheduled_at is not None else service_latency_ms
@@ -551,6 +675,8 @@ def main():
                             futures.append(pool.submit(one, index, scheduled_at))
                         results = [future.result() for future in futures]
                     elapsed = time.perf_counter() - started
+                    for item in results:
+                        item["repetition"] = repetition + 1
                     repetitions.append({"repetition": repetition + 1, **summarize(results, elapsed)})
                     all_results.extend(results)
 
@@ -608,7 +734,9 @@ def main():
             work_metrics = json.loads(work_match.group(1))
             failures = [item for item in all_results if not item["ok"]]
             summary = {
-                "schema_version": 2,
+                "schema_version": 3,
+                "run_id": run_id,
+                "source_revision": source_state["revision"] if source_state is not None else None,
                 "classification": "shared_runner_repeated_product_path_smoke_not_capacity_claim",
                 "workload": {
                     "requests_per_repetition": args.requests,
@@ -676,6 +804,30 @@ def main():
                     summary["resource_metrics"],
                     preregistration["thresholds"] if preregistration is not None else None,
                 )
+            if args.trace_output is not None:
+                trace_sha256 = write_request_trace(args.trace_output, all_results)
+                manifest = build_run_manifest(
+                    run_id=run_id,
+                    started_at_utc=started_at_utc,
+                    finished_at_utc=datetime.now(timezone.utc).isoformat(),
+                    source=source_state,
+                    args=args,
+                    trace_path=args.trace_output,
+                    trace_sha256=trace_sha256,
+                    trace_count=len(all_results),
+                    preregistration=preregistration,
+                    preregistration_sha1=preregistration_sha1,
+                )
+                args.manifest_output.parent.mkdir(parents=True, exist_ok=True)
+                args.manifest_output.write_text(
+                    json.dumps(manifest, indent=2, sort_keys=True) + "\n",
+                    encoding="utf-8",
+                )
+                summary["evidence_artifacts"] = {
+                    "request_trace": args.trace_output.as_posix(),
+                    "request_trace_sha256": trace_sha256,
+                    "run_manifest": args.manifest_output.as_posix(),
+                }
             rendered = json.dumps(summary, indent=2, sort_keys=True)
             print(rendered)
             if args.output:

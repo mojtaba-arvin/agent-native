@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "source": {
+    "workflow_run_id": 46186628502,
+    "source_sha": "c00277a290cb87ac5963204a329d848d7235bc23",
+    "artifact_id": 15281728768,
+    "artifact_sha256": "276b7ef750bfb7b6b9fa65b0627f5bf68cefbea0dcd7ad2dca305633b643b944"
+  },
+  "cell": {
+    "eval_id": "e007-factorial-a-snapshot-per-operation-v1",
+    "run_id": "e009-20261128T205500Z-cdcb4922",
+    "tool": "service.propose",
+    "failure": "provider_http_500",
+    "error": "llama-server returned invalid tool call arguments for service.propose: unexpected end of JSON input",
+    "http_status": 500,
+    "server_request_duration_ms": 950000,
+    "runner_duration_ms": 2399795.945,
+    "input_tokens": 30954,
+    "aggregate_output_tokens": 2170,
+    "tool_calls": 8,
+    "apply_result": null
+  },
+  "generation": {
+    "num_predict": 2048,
+    "failed_request_eval_tokens": 2048,
+    "failed_request_prompt_tokens": 601,
+    "failed_request_total_tokens": 2649,
+    "successful_provider_response_count": 8,
+    "successful_provider_eval_counts": [21, 28, 916, 28, 28, 30, 278, 841],
+    "failed_response_body_captured": false,
+    "failed_response_payload_sha256": null,
+    "runner_stderr_bytes": 0
+  },
+  "runtime": {
+    "ollama_version": "0.40.19",
+    "llama_server_build": "52f6e0247",
+    "model_tag": "qwen3:8b",
+    "model_tag_short_id": "500a1f067a9f",
+    "model_blob_sha256": "a3de86cd1c132c822487ededd47a324c50491393e6565cd14bafa40d0b8e686f",
+    "model_manifest_digest": null,
+    "num_ctx": 16384,
+    "host_cpu": "AMD EPYC 7763",
+    "host_memory_gib": 15.6,
+    "inference_backend": "CPU"
+  },
+  "interpretation": {
+    "classification": "generation_limit_correlated",
+    "causal_status": "strongly_supported_not_proven",
+    "reason": "The llama-server log records exactly 2048 generated tokens for the failed HTTP 500 request, equal to num_predict, immediately before the invalid-tool-arguments error. The failed response body and raw generated tool-call arguments were not retained, so truncation cannot be independently confirmed.",
+    "not_evidence_of": [
+      "A tool-schema mismatch",
+      "A model-quality failure",
+      "A successful or accepted A-D cohort",
+      "A completed four-cell factorial"
+    ]
+  },
+  "safety": {
+    "service_apply_invoked": false,
+    "cohort_manifest_changed": false,
+    "model_run_dispatched_by_diagnostic": false
+  }
+}

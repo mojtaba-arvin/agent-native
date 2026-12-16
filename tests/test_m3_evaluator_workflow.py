@@ -55,6 +55,49 @@ class SandboxProbeUnitTests(unittest.TestCase):
         with self.assertRaises(SandboxProbeError):
             validate_sandbox_report(report)
 
+
+    def test_rejects_root_and_nonzero_effective_capabilities(self):
+        for field, value in (("effective_uid", 0), ("effective_capabilities_hex", "1")):
+            report = self._valid_report()
+            report[field] = value
+            with self.subTest(field=field), self.assertRaises(SandboxProbeError):
+                validate_sandbox_report(report)
+
+    def test_rejects_each_missing_runtime_restriction(self):
+        for field in (
+            "root_read_only",
+            "tmp_noexec",
+            "no_new_privileges",
+            "outbound_network_blocked",
+            "output_mount_writable",
+        ):
+            report = self._valid_report()
+            report[field] = False
+            with self.subTest(field=field), self.assertRaises(SandboxProbeError):
+                validate_sandbox_report(report)
+
+    def test_rejects_resource_limits_outside_smoke_contract(self):
+        invalid_reports = (
+            {"memory_limit_bytes": 2 * 1024**3 + 1},
+            {"memory_limit_bytes": 0},
+            {"cpu_quota_cores": 1.02},
+            {"cpu_quota_cores": True},
+            {"pids_limit": 65},
+            {"pids_limit": 0},
+        )
+        for changes in invalid_reports:
+            report = self._valid_report()
+            report.update(changes)
+            with self.subTest(changes=changes), self.assertRaises(SandboxProbeError):
+                validate_sandbox_report(report)
+
+    def test_rejects_malformed_capability_masks(self):
+        for value in ("", "not-hex", "-1"):
+            report = self._valid_report()
+            report["effective_capabilities_hex"] = value
+            with self.subTest(value=value), self.assertRaises(SandboxProbeError):
+                validate_sandbox_report(report)
+
     def test_evaluator_score_contains_both_sandbox_attestations(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -160,11 +203,11 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertIn("dst=/evaluator,readonly", agent_job)
         self.assertIn("python /evaluator/agent_stub.py", agent_job)
 
-    def test_evaluator_is_separate_and_is_the_only_environment_job(self):
+    def test_synthetic_evaluator_is_separate_but_has_no_oracle_environment_access(self):
         evaluator_job = self._job_block("evaluator")
         self.assertIn("needs: agent", evaluator_job)
-        self.assertIn("environment:", evaluator_job)
-        self.assertIn("name: m3-evaluator", evaluator_job)
+        self.assertNotIn("environment:", evaluator_job)
+        self.assertNotIn("secrets.", evaluator_job)
         self.assertIn("score.json", evaluator_job)
         self.assertNotIn("oracle.json", evaluator_job)
 
@@ -181,10 +224,38 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertIn("retention-days: 1", self.workflow)
         self.assertNotIn("oracle.json", self.workflow)
 
+
+    def test_owner_setup_records_synthetic_smoke_without_authorizing_real_cohorts(self):
+        owner_setup = (EVALUATOR_DIR / "OWNER_SETUP.md").read_text(encoding="utf-8")
+        self.assertIn("[x] Rerun after runtime probes were added", owner_setup)
+        self.assertIn("run #46981151958", owner_setup)
+        self.assertIn("score artifact `15659493637`", owner_setup)
+        self.assertIn("no required reviewers", owner_setup)
+        self.assertIn("Keep `execution_allowed=false`", owner_setup)
+
     def test_topology_smoke_has_no_provider_or_oracle_secrets(self):
         for secret_name in ("M3_ORACLE_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "secrets."):
             self.assertNotIn(secret_name, self.workflow)
-        self.assertEqual(self.workflow.count("environment:"), 1)
+        self.assertEqual(self.workflow.count("environment:"), 0)
+
+
+    def test_evaluator_docs_match_live_environment_and_smoke_status(self):
+        readme = (EVALUATOR_DIR / "README.md").read_text(encoding="utf-8")
+        owner_setup = (EVALUATOR_DIR / "OWNER_SETUP.md").read_text(encoding="utf-8")
+        for expected in (
+            "run #46981151958",
+            "policy ID `70796353`",
+            "can_admins_bypass=false",
+            "no required reviewers",
+            "GitHub's",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, readme)
+        self.assertNotIn("integrated rerun of these probes is still pending", readme)
+        self.assertNotIn("its protection rules and real oracle secret are not configured", readme)
+        self.assertIn("The live Environment branch policy is already configured", owner_setup)
+        self.assertIn("Real hidden-oracle provisioning", owner_setup)
+
 
 
 if __name__ == "__main__":

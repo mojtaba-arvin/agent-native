@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import stat
 import sys
 import threading
 from pathlib import Path
@@ -18,7 +19,9 @@ from catalog import build_catalog_handlers
 from kernel import DomainFault, ServiceRuntime, load_service_ir
 from repository import SQLiteCatalogRepository
 from security_model import Grant, RequestContext
-from interface import digest
+from interface import ApplyAuthorization, digest
+
+APPLY_CAPABILITY = "service.apply.sandbox"
 
 TRUSTED_EFFECTS = {
     "repository.read", "repository.write", "queue.submit", "queue.read", "queue.cancel"
@@ -44,8 +47,16 @@ class SandboxApplyCoordinator:
     """
 
     def __init__(self, root: str | Path):
-        self.root = Path(root).expanduser().resolve()
-        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        raw_root = Path(root).expanduser()
+        if raw_root.is_symlink():
+            raise ValueError("sandbox_root_must_not_be_symlink")
+        raw_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if raw_root.is_symlink() or not raw_root.is_dir():
+            raise ValueError("sandbox_root_must_be_directory")
+        root_mode = stat.S_IMODE(raw_root.stat().st_mode)
+        if root_mode & 0o077 or root_mode & 0o700 != 0o700:
+            raise ValueError("sandbox_root_permissions_must_be_private")
+        self.root = raw_root.absolute()
         self.now = 1_800_000_000
         self.repository = SQLiteCatalogRepository(self.root / "catalog.sqlite")
         self.audit_sink = SQLiteAuditSink(self.root / "audit.sqlite")
@@ -64,12 +75,17 @@ class SandboxApplyCoordinator:
                 principal_id="demo-agent",
                 tenant_id="demo-tenant",
                 capability="items.read",
-            ),),
+            ), Grant(
+                principal_id="demo-agent",
+                tenant_id="demo-tenant",
+                capability=APPLY_CAPABILITY,
+            )),
         )
         self.runtime = self._build_runtime(self.initial_ir)
         self.applied_revision: str | None = None
         self._applied_result: dict | None = None
         self._apply_lock = threading.RLock()
+        self._recover_committed_apply()
 
     def _get_item_by_normalized_name(self, context):
         normalized = str(context.values["name"]).strip().casefold()
@@ -93,6 +109,64 @@ class SandboxApplyCoordinator:
             clock=lambda: self.now,
             audit_sink=self.audit_sink if audit_sink is None else (None if audit_sink is False else audit_sink),
         )
+
+    def _recover_committed_apply(self) -> None:
+        """Rehydrate only the exact allowlisted revision bound by one durable apply event.
+
+        This is a single-candidate, single-host recovery path. Ambiguous or legacy
+        audit rows fail closed; this does not provide multi-process locking or
+        general durable runtime publication.
+        """
+        events = [
+            event for event in self.audit_sink.list_events()
+            if event["operation"] == "service.apply"
+        ]
+        if not events:
+            return
+        expected_ir = {
+            **self.initial_ir,
+            "operations": [*self.initial_ir["operations"], NEW_OPERATION],
+        }
+        revision = digest(expected_ir)
+        if len(events) != 1:
+            raise ValueError("sandbox_apply_recovery_ambiguous")
+        event = events[0]
+        if (
+            event["resource"] != f"catalog@{revision}"
+            or event["requested_effects"] != [APPLY_CAPABILITY]
+            or event["decision"] != "allow"
+            or event["reason_code"] != "ISOLATED_SANDBOX_APPLY"
+            or event["principal_id"] != self.identity.principal_id
+            or event["tenant_id"] != self.identity.tenant_id
+            or not isinstance(event.get("request_id"), str)
+            or not event["request_id"]
+        ):
+            raise ValueError("sandbox_apply_recovery_ambiguous")
+
+        candidate_runtime = self._build_runtime(expected_ir, audit_sink=False)
+        smoke = candidate_runtime.dispatch(
+            "GET",
+            "/items/by-normalized-name/BLUE-LAMP",
+            {},
+            self.identity,
+            request_id=f"{event['request_id']}-recovery-smoke",
+        )
+        if smoke.status_code != 200 or smoke.body.get("data", {}).get("name") != "blue-lamp":
+            raise ValueError("sandbox_apply_recovery_smoke_failed")
+
+        self.runtime = self._build_runtime(expected_ir)
+        self.applied_revision = revision
+        self._applied_result = {
+            "applied": True,
+            "sandbox_only": True,
+            "revision": revision,
+            "runtime_smoke_test": {"status_code": smoke.status_code, "body": smoke.body},
+            "apply_request_id": event["request_id"],
+            "runtime_request_id": f"{event['request_id']}-recovery-smoke",
+            "audit_event_count": len(events),
+            "replayed": False,
+            "recovered": True,
+        }
 
     def apply(self, proposal: dict, context: dict) -> dict:
         # Serialize validation, smoke, audit, and publication. A same-revision
@@ -118,12 +192,43 @@ class SandboxApplyCoordinator:
             raise ValueError("sandbox_apply_contract_not_preserved")
 
         revision = digest(ir)
-        if self.applied_revision == revision and self._applied_result is not None:
-            return {**self._applied_result, "replayed": True}
+        authorization = context.get("_apply_authorization") if isinstance(context, dict) else None
+        if not isinstance(authorization, ApplyAuthorization):
+            raise ValueError("sandbox_apply_authorization_required")
+        proposal_digest = digest(proposal)
+        evidence_digests = (
+            authorization.validation_evidence_digest,
+            authorization.plan_evidence_digest,
+        )
+        if (
+            authorization.service_id != "catalog"
+            or authorization.service_id != proposal.get("service_id")
+            or authorization.base_revision != proposal.get("base_revision")
+            or authorization.change_set_id != proposal_digest
+            or authorization.proposal_digest != proposal_digest
+            or any(
+                not isinstance(value, str)
+                or len(value) != 64
+                or any(char not in "0123456789abcdef" for char in value)
+                for value in evidence_digests
+            )
+        ):
+            raise ValueError("sandbox_apply_authorization_mismatch")
 
         request_id = context.get("request_id")
         if not isinstance(request_id, str) or not request_id:
             raise ValueError("sandbox_apply_request_id_required")
+
+        if not any(
+            grant.principal_id == self.identity.principal_id
+            and grant.tenant_id == self.identity.tenant_id
+            and grant.capability == APPLY_CAPABILITY
+            for grant in self.identity.grants
+        ):
+            raise ValueError("sandbox_apply_authorization_denied")
+
+        if self.applied_revision == revision and self._applied_result is not None:
+            return {**self._applied_result, "replayed": True}
 
         # Smoke the candidate without writing an audit record. A failed
         # candidate must not look like an applied revision in the durable log.
@@ -138,23 +243,18 @@ class SandboxApplyCoordinator:
         if smoke.status_code != 200 or smoke.body.get("data", {}).get("name") != "blue-lamp":
             raise ValueError("sandbox_runtime_smoke_test_failed")
 
+        # Construct the publishable runtime without executing it: only the
+        # isolated, audit-disabled candidate smoke runs before the apply record.
         published_runtime = self._build_runtime(ir)
-        published_smoke = published_runtime.dispatch(
-            "GET",
-            "/items/by-normalized-name/BLUE-LAMP",
-            {},
-            self.identity,
-            request_id=f"{request_id}-runtime-smoke",
-        )
-        if published_smoke.status_code != 200 or published_smoke.body.get("data", {}).get("name") != "blue-lamp":
-            raise ValueError("sandbox_runtime_smoke_test_failed")
 
+        # The append is the commit boundary. If durable audit fails, publication
+        # and applied_revision remain untouched.
         self.audit_sink({
             "principal_id": self.identity.principal_id,
             "tenant_id": self.identity.tenant_id,
             "operation": "service.apply",
-            "resource": "catalog",
-            "requested_effects": ["service.apply"],
+            "resource": f"catalog@{revision}",
+            "requested_effects": [APPLY_CAPABILITY],
             "decision": "allow",
             "reason_code": "ISOLATED_SANDBOX_APPLY",
             "request_id": request_id,
@@ -168,7 +268,6 @@ class SandboxApplyCoordinator:
             "sandbox_only": True,
             "revision": revision,
             "runtime_smoke_test": {"status_code": smoke.status_code, "body": smoke.body},
-            "audit_event_count": len(self.audit_sink.list_events()),
             "apply_request_id": request_id,
             "runtime_request_id": f"{request_id}-runtime-smoke",
             "replayed": False,

@@ -1,4 +1,5 @@
 name: M3 Free CPU Model Feasibility
+run-name: ${{ inputs.gateway_request_id }}${{ inputs.gateway_request_id && ' ' || '' }}${{ github.workflow }} · ${{ github.event_name }}
 
 on:
   push:
@@ -7,13 +8,19 @@ on:
     # Expensive model trials run only when executable inputs change.
     # Workflow/report documentation changes must not consume CPU feasibility minutes.
     paths:
-      - "experiments/e007/m3_model_smoke.py"
       - "experiments/e007/model_candidates.json"
+      - "experiments/e007/model-lock.json"
       - "experiments/e009/local_agent.py"
       - "experiments/e009/agent_gateway.py"
       - "experiments/e009/AGENT_TASK_DELTA.md"
       - "experiments/e007/evaluator/sandbox_probe.py"
   workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Reserved correlation input; populated by the authorized Gateway.
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -33,9 +40,28 @@ jobs:
             echo "allowed=false" >> "$GITHUB_OUTPUT"
           fi
 
+  gateway-dispatch-auth:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Require the authorized Gateway App actor and request correlation
+        env:
+          GATEWAY_ACTOR: ${{ github.actor }}
+          GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GATEWAY_ACTOR" == "mojtaba-repository-automation[bot]" ]] || { echo "Manual feasibility dispatch must come through the authorized Gateway App" >&2; exit 2; }
+          [[ "$GATEWAY_REQUEST_ID" =~ ^[A-Za-z0-9._-]{8,128}$ ]] || { echo "A valid Gateway request ID is required for every manual dispatch" >&2; exit 2; }
+
   feasibility:
-    needs: guard
-    if: needs.guard.outputs.allowed == 'true'
+    needs: [guard, gateway-dispatch-auth]
+    if: >-
+      always() &&
+      needs.guard.outputs.allowed == 'true' &&
+      (github.event_name == 'push' || needs.gateway-dispatch-auth.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:

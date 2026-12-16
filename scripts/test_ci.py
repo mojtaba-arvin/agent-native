@@ -35,6 +35,12 @@ class SuiteSelectionTests(unittest.TestCase):
     def test_e004_change_selects_security_and_kernel(self):
         self.assertEqual(self.names(["experiments/e004/removed.py"]), {"e004-security", "e009-kernel"})
 
+    def test_frozen_e002_decision_matrix_selects_project_control(self):
+        self.assertEqual(
+            self.names(["experiments/e002/decision-matrix.md"]),
+            {"e002-python", "project-control"},
+        )
+
     def test_e001_change_selects_prototype_and_pilot(self):
         self.assertEqual(self.names(["experiments/e001/examples/catalog.an"]), {"e001-prototype", "pilot-protocol"})
 
@@ -44,6 +50,36 @@ class SuiteSelectionTests(unittest.TestCase):
 
     def test_ci_selector_tests_select_themselves(self):
         self.assertEqual(self.names(["scripts/test_ci.py"]), {"ci-runner"})
+
+    def test_suite_names_are_unique(self):
+        names = [suite.name for suite in ci.SUITES]
+        self.assertEqual(len(names), len(set(names)))
+
+    def test_project_control_evidence_files_select_checkpoint_suite(self):
+        for path in (
+            "docs/M3_EXECUTION_CHECKPOINT.md",
+            "tests/test_m3_execution_checkpoint.py",
+        ):
+            with self.subTest(path=path):
+                self.assertIn("project-control-evidence", self.names([path]))
+
+    def test_physical_acceptance_launcher_selects_its_mocked_docker_suite(self):
+        self.assertEqual(
+            self.names(["scripts/physical-acceptance/run-ghcr-acceptance.sh"]),
+            {"ci-runner", "physical-acceptance-launcher"},
+        )
+
+    def test_gateway_manifest_artifacts_select_the_manifest_contract_suite(self):
+        for path in (
+            "bootstrap-manifest.json",
+            ".github/agent-gateway.json",
+            ".github/agent-gateway-skill.json",
+            ".github/agent-capabilities.md",
+            ".github/workflows/agent-task.yml",
+            "tests/test_gateway_manifest.py",
+        ):
+            with self.subTest(path=path):
+                self.assertIn("gateway-manifest", self.names([path]))
 
     def test_ci_runner_and_workflow_changes_run_all_suites(self):
         all_names = {suite.name for suite in ci.SUITES}

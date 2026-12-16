@@ -36,13 +36,20 @@ SUITES = (
     Suite("e009-kernel", (sys.executable, "-m", "unittest", "discover", "-s", "experiments/e009", "-p", "test*.py"), ("experiments/e009/**",)),
     Suite("e010-apply", (sys.executable, "-m", "unittest", "discover", "-s", "experiments/e010", "-p", "test*.py"), ("experiments/e010/**",)),
     Suite("e011-semantics", (sys.executable, "-m", "unittest", "discover", "-s", "experiments/e011", "-p", "test*.py"), ("experiments/e011/**",)),
+    Suite("e012-framework-baselines", (sys.executable, "-m", "unittest", "discover", "-s", "experiments/e012", "-p", "test*.py"), ("experiments/e012/**",)),
     Suite("pilot-protocol", (sys.executable, "-m", "unittest", "discover", "-s", "experiments/pilot", "-p", "test*.py"), ("experiments/pilot/**",)),
     Suite("project-control", (sys.executable, "project_control.py", "validate"), ("project-control/**", "project_control.py")),
     Suite("ci-runner", (sys.executable, "-m", "unittest", "discover", "-s", "scripts", "-p", "test*.py"), ("scripts/**",)),
+    Suite("physical-acceptance-launcher", ("bash", "scripts/physical-acceptance/test-run-ghcr-acceptance.sh"), ("scripts/physical-acceptance/**",)),
+    Suite("gateway-manifest", (sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_gateway_manifest.py", "-v"), ("bootstrap-manifest.json", ".github/agent-gateway.json", ".github/agent-gateway-skill.json", ".github/agent-capabilities.md", ".github/workflows/agent-task.yml", "tests/test_gateway_manifest.py")),
+    Suite("commit-message", (sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_commit_message*.py"), ("tests/test_commit_message*.py",)),
+    Suite("v01-execution-status-docs", (sys.executable, "-m", "unittest", "tests.test_v01_execution_status_docs", "-v"), ("README.md", "docs/V01_RUNTIME_COMPLETION.md", "tests/test_v01_execution_status_docs.py", "research/v01-execution-status-2026-12-02.md")),
+    Suite("project-control-evidence", (sys.executable, "-m", "unittest", "tests.test_m3_execution_checkpoint", "-v"), ("docs/M3_EXECUTION_CHECKPOINT.md", "tests/test_m3_execution_checkpoint.py")),
     Suite("security-mutation", (sys.executable, "scripts/mutation_security.py"), ("src/agent_native/security.py", "tests/test_authentication.py", "scripts/mutation_security.py")),
     Suite("agent-native-package", (sys.executable, "scripts/package_install_smoke.py"), ("src/agent_native/**", "tests/**", "pyproject.toml", "scripts/package_install_smoke.py", "services/**", "schemas/service-manifest-v1.schema.json", "schemas/service-manifest-v2.schema.json", "src/agent_native/handlers.py")),
 )
 DEPENDENCIES = {
+    "experiments/e002/decision-matrix.md": {"project-control"},
     "experiments/e001/": {"e001-prototype", "pilot-protocol"},
     "experiments/e004/": {"e004-security", "e009-kernel"},
     "experiments/e005/": {"e005-interface", "pilot-protocol"},
@@ -74,6 +81,7 @@ def selected_suites(paths: list[str] | None) -> list[Suite]:
     return [suite for suite in SUITES if suite.name in selected]
 
 PRECHECKS = {
+    "e012-framework-baselines": ((sys.executable, "-m", "py_compile", "experiments/e012/conformance.py", "experiments/e012/test_conformance.py", "experiments/e012/test_registry.py"),),
     "e002-python": ((sys.executable, "-m", "py_compile",
         "experiments/e002/conformance.py", "experiments/e002/benchmark.py",
         "experiments/e002/run_matrix.py", "experiments/e002/measure_artifacts.py"),),

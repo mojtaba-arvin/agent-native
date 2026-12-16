@@ -30,18 +30,25 @@ fi
 ROWS_FILE="$(mktemp "${TMPDIR:-/tmp}/agent-native-e007-cases.XXXXXX")"
 python "$WORKTREE/experiments/e007/validate_factorial_dispatch.py" \
   --root "$WORKTREE" \
-  --manifest "$WORKTREE/experiments/e007/dispatch.json" \
+  --manifest "$WORKTREE/experiments/e007/dispatch-v2.json" \
   --format tsv > "$ROWS_FILE"
 mapfile -t CASE_ROWS < "$ROWS_FILE"
 rm -f "$ROWS_FILE"
 
-if ! grep -q 'proposal_mode' "$WORKTREE/experiments/e009/local_agent.py" ||
+if ! grep -q 'AGENT_PROTOCOL_VERSION = "e009-next-actions-advisory-v1"' "$WORKTREE/experiments/e009/local_agent.py" ||
+   ! grep -q 'proposal_mode' "$WORKTREE/experiments/e009/local_agent.py" ||
    ! grep -q 'base_disclosure' "$WORKTREE/experiments/e009/agent_gateway.py" ||
    ! grep -q 'materialize_add_operation' "$WORKTREE/experiments/e007/eval_runner.py" ||
    ! grep -q 'trusted_revision' "$WORKTREE/experiments/e007/eval_runner.py"; then
   echo "Refusing factorial pilot: pinned revision is missing proposal/disclosure runner or independent-oracle support." >&2
   exit 78
 fi
+
+# The legacy Second Light entry point delegates here. Re-run the exact
+# gateway and provider-adapter security regressions before the first model call.
+python -m unittest discover -s "$WORKTREE/experiments/e009" -p 'test_agent_gateway.py' -v
+python -m unittest discover -s "$WORKTREE/experiments/e009" -p 'test_local_agent.py' -v
+python -m unittest discover -s "$WORKTREE/experiments/e007" -p 'test_delta_materializer.py' -v
 
 OUTPUT_ROOT="${FACTORIAL_OUTPUT_DIR:-/tmp/agent-native-e007-factorial-${GITHUB_RUN_ID:-local}}"
 case "$OUTPUT_ROOT" in
@@ -52,8 +59,9 @@ if [[ -d "$OUTPUT_ROOT" ]] && [[ -n "$(find "$OUTPUT_ROOT" -mindepth 1 -maxdepth
   exit 78
 fi
 mkdir -p "$OUTPUT_ROOT"
-cp "$WORKTREE/experiments/e007/dispatch.json" "$OUTPUT_ROOT/dispatch.json"
-printf 'pinned_revision=%s\n' "$ACTUAL_REV" > "$OUTPUT_ROOT/pilot-provenance.txt"
+cp "$WORKTREE/experiments/e007/dispatch-v2.json" "$OUTPUT_ROOT/dispatch.json"
+PROTOCOL_VERSION="$(python -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["agent_protocol_version"])' "$WORKTREE/experiments/e007/dispatch-v2.json")"
+printf 'pinned_revision=%s\nagent_protocol_version=%s\n' "$ACTUAL_REV" "$PROTOCOL_VERSION" > "$OUTPUT_ROOT/pilot-provenance.txt"
 printf 'case_path\teval_id\tproposal_mode\tbase_disclosure\texit_code\n' > "$OUTPUT_ROOT/cell-results.tsv"
 
 failures=0

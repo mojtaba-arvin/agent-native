@@ -35,6 +35,61 @@ def make_context(files, kind="code", **overrides):
     return context
 
 
+
+def make_research_context(files, **overrides):
+    context = {
+        "files": files,
+        "body": "Research issue: #290\n\nM3-007 implementation",
+        "research_issue": {
+            "number": 290,
+            "title": "[M3-007] Preregister alternative zero-cost CPU model feasibility cohort",
+            "state": "open",
+            "labels": ["kind:research"],
+            "has_goal": True,
+            "has_acceptance": True,
+        },
+        "paused": False,
+    }
+    context.update(overrides)
+    return context
+
+
+def make_process_context(files, **overrides):
+    context = {
+        "files": files,
+        "body": "Process issue: #667",
+        "process_issue": {
+            "number": 667,
+            "title": "[T31] process task",
+            "state": "open",
+            "labels": ["kind:process"],
+            "has_goal": True,
+            "has_acceptance": True,
+        },
+        "paused": False,
+    }
+    context.update(overrides)
+    return context
+
+
+def make_code_issue_context(files, **overrides):
+    context = {
+        "files": files,
+        "body": "Issue: #665",
+        "code_issue": {
+            "number": 665,
+            "title": "fix: bounded cancellation reason classes",
+            "state": "open",
+            "labels": ["kind:code"],
+            "has_scope": True,
+            "has_acceptance": True,
+        },
+        "paused": False,
+    }
+    context.update(overrides)
+    return context
+
+
 class TaskGateTests(unittest.TestCase):
     def assert_passes(self, context):
         self.assertEqual(gate.evaluate(context), [])
@@ -49,8 +104,90 @@ class TaskGateTests(unittest.TestCase):
     def test_missing_task_line(self):
         self.assert_fails({"files": ["src/a.py"], "body": "no task"}, "Task: T07")
 
+    def test_duplicate_pr_task_lines_fail_closed(self):
+        context = make_context(
+            ["src/a.py", "tests/test_a.py"],
+            body="Task: T07\nTask: T08",
+        )
+        self.assert_fails(context, "exactly one Task")
+
+    def test_malformed_pr_task_line_fails_closed(self):
+        context = make_context(
+            ["src/a.py", "tests/test_a.py"],
+            body="Task: T7",
+        )
+        self.assert_fails(context, "malformed")
+
+    def test_canonical_issue_title_resolves_task_from_body(self):
+        issue = {
+            "number": 396,
+            "title": "fix(governance): resolve task IDs from issue body",
+            "body": "Task: T07\n\nAttempt budget: 3",
+            "state": "open",
+            "labels": ["v1", "kind:code"],
+        }
+        context = {
+            "files": ["src/runtime.py", "tests/test_runtime.py"],
+            "body": "Task: T07\n\nImplementation",
+            "issues": [issue],
+            "attempts": 0,
+            "acceptance_exists": True,
+            "paused": False,
+        }
+        self.assert_passes(context)
+
+    def test_legacy_bracketed_title_remains_supported(self):
+        issue = {
+            "number": 7,
+            "title": "[T07] legacy task title",
+            "body": "Attempt budget: 3",
+            "state": "open",
+            "labels": ["v1", "kind:code"],
+        }
+        self.assertEqual(gate.resolve_task_issue([issue], "T07"), issue)
+
+    def test_duplicate_task_body_lines_fail_closed(self):
+        issue = {
+            "number": 7,
+            "title": "fix: canonical title",
+            "body": "Task: T07\nTask: T07",
+            "state": "open",
+            "labels": ["v1", "kind:code"],
+        }
+        with self.assertRaisesRegex(ValueError, "multiple Task"):
+            gate.resolve_task_issue([issue], "T07")
+
+    def test_missing_task_identity_on_canonical_title_does_not_resolve(self):
+        issue = {
+            "number": 7,
+            "title": "fix: canonical title",
+            "body": "No task identifier",
+            "state": "open",
+            "labels": ["v1", "kind:code"],
+        }
+        self.assertIsNone(gate.resolve_task_issue([issue], "T07"))
+
+    def test_duplicate_task_ids_across_issues_fail_closed(self):
+        issues = [
+            {"number": 7, "title": "first", "body": "Task: T07", "state": "open", "labels": ["v1"]},
+            {"number": 8, "title": "second", "body": "Task: T07", "state": "open", "labels": ["v1"]},
+        ]
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            gate.resolve_task_issue(issues, "T07")
+
+    def test_body_and_legacy_title_task_id_conflict_fails_closed(self):
+        issue = {
+            "number": 7,
+            "title": "[T08] legacy title",
+            "body": "Task: T07",
+            "state": "open",
+            "labels": ["v1"],
+        }
+        with self.assertRaisesRegex(ValueError, "conflicts"):
+            gate.resolve_task_issue([issue], "T07")
+
     def test_unknown_task_issue(self):
-        self.assert_fails({"files": ["src/a.py"], "body": "Task: T07", "task": None}, "No issue")
+        self.assert_fails({"files": ["src/a.py"], "body": "Task: T07", "task": None}, "No unique v1 issue")
 
     def test_docs_only_pr_rejected_for_code_task(self):
         self.assert_fails(make_context(["README.md", "docs/status.md"]), "must change at least one")
@@ -159,6 +296,93 @@ class TaskGateTests(unittest.TestCase):
             with patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(event_path)}):
                 self.assertFalse(gate.owner_authorized_governance_from_event())
 
+    def test_t30_governance_policy_allowlist_is_exact(self):
+        self.assertEqual(
+            gate.GOVERNANCE_POLICY_PATHS,
+            frozenset({
+                "project-control/OWNER_ACTIONS.md",
+                "project-control/POLICY.json",
+                "project-control/ROADMAP.json",
+                "project-control/PROGRESS.json",
+                "project-control/TASKS.json",
+                "project-control/BLOCKERS.json",
+                "project-control/README.md",
+                "project-control/HANDOFF.md",
+            }),
+        )
+
+    def test_owner_authorized_t30_policy_update_is_narrowly_allowed(self):
+        paths = [
+            ".github/workflows/ci.yml",
+            "scripts/task_gate.py",
+            "scripts/test_task_gate.py",
+            "AGENTS.md",
+            "docs/governance/evidence-gated-pr-merge.md",
+            "project-control/OWNER_ACTIONS.md",
+            "project-control/POLICY.json",
+            "project-control/ROADMAP.json",
+            "project-control/PROGRESS.json",
+            "project-control/TASKS.json",
+            "project-control/BLOCKERS.json",
+            "project-control/README.md",
+            "project-control/HANDOFF.md",
+        ]
+        self.assert_passes(
+            make_context(
+                paths,
+                kind="process",
+                body="Task: T30\nGovernance authorization: #308",
+                owner_authorized_policy_change=True,
+                acceptance_exists=False,
+            )
+        )
+
+    def test_t30_policy_update_requires_owner_authorization_and_exact_paths(self):
+        paths = [
+            ".github/workflows/ci.yml",
+            "scripts/task_gate.py",
+            "scripts/test_task_gate.py",
+            "project-control/POLICY.json",
+        ]
+        unauthorized = make_context(
+            paths,
+            kind="process",
+            body="Task: T30\nGovernance authorization: #308",
+            owner_authorized_policy_change=False,
+            acceptance_exists=False,
+        )
+        self.assert_fails(unauthorized, "frozen")
+        extra_state = make_context(
+            paths + ["project-control/STATE.json"],
+            kind="process",
+            body="Task: T30\nGovernance authorization: #308",
+            owner_authorized_policy_change=True,
+            acceptance_exists=False,
+        )
+        self.assert_fails(extra_state, "frozen")
+
+    def test_policy_change_authorization_is_owner_and_issue_bound(self):
+        event = {
+            "repository": {"owner": {"login": "mojtaba-arvin"}},
+            "pull_request": {
+                "user": {"login": "mojtaba-arvin"},
+                "body": "Task: T30\nGovernance authorization: #308",
+            },
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            event_path = Path(temporary) / "event.json"
+            with patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(event_path)}):
+                event_path.write_text(json.dumps(event), encoding="utf-8")
+                self.assertTrue(gate.owner_authorized_policy_change_from_event())
+                stale = copy.deepcopy(event)
+                stale["pull_request"]["body"] = "Task: T30\nGovernance authorization: #309"
+                event_path.write_text(json.dumps(stale), encoding="utf-8")
+                self.assertFalse(gate.owner_authorized_policy_change_from_event())
+                non_owner = copy.deepcopy(event)
+                non_owner["pull_request"]["user"]["login"] = "contributor"
+                event_path.write_text(json.dumps(non_owner), encoding="utf-8")
+                self.assertFalse(gate.owner_authorized_policy_change_from_event())
+
     def test_acceptance_pr_must_be_separate(self):
         self.assert_passes(make_context(["acceptance/T07.sh"], acceptance_exists=False))
         self.assert_fails(make_context(["acceptance/T07.sh", "src/a.py"]), "only touch acceptance/T07")
@@ -186,6 +410,18 @@ class TaskGateTests(unittest.TestCase):
     def test_process_kind_cannot_touch_product(self):
         self.assert_fails(make_context([".github/workflows/x.yml", "src/a.py"], kind="process"), "may not change")
 
+    def test_bootstrap_pending_actions_schema_is_ci_control_artifact(self):
+        self.assertEqual(gate.classify("schemas/pending-actions-v2.schema.json"), "ci")
+        self.assertEqual(gate.classify("schemas/unrelated.json"), "product")
+
+    def test_process_pr_may_update_bootstrap_pending_actions_schema(self):
+        self.assert_passes(
+            make_process_context([
+                "schemas/pending-actions-v2.schema.json",
+                ".github/workflows/pending-actions.yml",
+            ])
+        )
+
     def test_blocked_closed_deps_budget(self):
         self.assert_fails(make_context(["src/a.py"], state="closed"), "not open")
         self.assert_fails(make_context(["src/a.py"], labels=["v1", "kind:code", "blocked"]), "blocked")
@@ -207,14 +443,260 @@ class TaskGateTests(unittest.TestCase):
     def test_empty_pr(self):
         self.assert_fails(make_context([]), "no files")
 
+
+    def test_valid_research_issue_pr(self):
+        self.assert_passes(make_research_context([
+            "experiments/e007/m3_alt_model_cohort.py",
+            "experiments/e007/test_m3_alt_model_cohort.py",
+            ".github/workflows/m3-007-alternative-models.yml",
+            "research/M3_007_ALTERNATIVE_COHORT.md",
+        ]))
+
+    def test_research_issue_requires_exact_reference_and_resolved_issue(self):
+        self.assert_fails(
+            {"files": ["research/a.md"], "body": "Research issue: #290", "research_issue": None},
+            "could not be resolved",
+        )
+        self.assert_fails(
+            make_research_context(["research/a.md"], body="Research issue: #0"),
+            "positive issue number",
+        )
+
+    def test_research_issue_must_be_open_research_and_unblocked(self):
+        context = make_research_context(["research/a.md"])
+        context["research_issue"]["state"] = "closed"
+        self.assert_fails(context, "not open")
+        context = make_research_context(["research/a.md"])
+        context["research_issue"]["labels"] = ["kind:docs"]
+        self.assert_fails(context, "kind:research")
+        context = make_research_context(["research/a.md"])
+        context["research_issue"]["labels"] = ["kind:research", "blocked"]
+        self.assert_fails(context, "labeled blocked")
+
+    def test_native_source_and_script_test_paths_satisfy_research_test_requirement(self):
+        for path in (
+            "experiments/e002/go/storage/conformance_test.go",
+            "experiments/e002/rust/src/storage.rs",
+            "scripts/test_task_gate.py",
+            "experiments/e002/beam/lib/agent_native_e002_beam/server.ex",
+        ):
+            with self.subTest(path=path):
+                self.assert_passes(make_research_context(["research/a.md", path]))
+
+    def test_research_issue_requires_goal_and_acceptance_sections(self):
+        context = make_research_context(["research/a.md"])
+        context["research_issue"]["has_acceptance"] = False
+        self.assert_fails(context, "Goal and Acceptance")
+
+    def test_research_issue_file_allowlist_and_evidence_requirements(self):
+        self.assert_fails(make_research_context(["src/agent_native/runtime.py"]), "may not change")
+        self.assert_fails(make_research_context(["research/a.md"]), "test file")
+        self.assert_fails(
+            make_research_context(["experiments/a.py", "project-control/HANDOFF.md"]),
+            "frozen legacy state",
+        )
+
+    def test_t16_acceptance_followup_exception_is_issue_and_path_scoped(self):
+        context = make_research_context([
+            "acceptance/T16.sh",
+            "experiments/e002/t16/release_discovery.py",
+            "experiments/e002/t16/tests/test_release_discovery.py",
+        ])
+        context["body"] = "Research issue: #324"
+        context["research_issue"]["number"] = 324
+        self.assert_passes(context)
+
+        wrong_issue = copy.deepcopy(context)
+        wrong_issue["body"] = "Research issue: #325"
+        wrong_issue["research_issue"]["number"] = 325
+        self.assert_fails(wrong_issue, "may not change: acceptance/T16.sh")
+
+        for wrong_path in (
+            "acceptance/T17.sh",
+            "acceptance/T16.sh.md",
+            "acceptance/nested/T16.sh",
+            "acceptance/T16.sh.extra",
+        ):
+            with self.subTest(path=wrong_path):
+                wrong = copy.deepcopy(context)
+                wrong["files"][0] = wrong_path
+                self.assert_fails(wrong, f"may not change: {wrong_path}")
+
+        extra_acceptance_path = copy.deepcopy(context)
+        extra_acceptance_path["files"].append("acceptance/T17.sh")
+        self.assert_fails(extra_acceptance_path, "may not change: acceptance/T17.sh")
+
+    def test_paused_state_blocks_research_issue_prs(self):
+        self.assert_fails(make_research_context(["experiments/a.py"], paused=True), "paused")
+
+    def test_v1_task_path_still_takes_precedence_and_requires_task_issue(self):
+        context = make_context(["src/a.py"], body="Task: T07\nResearch issue: #290")
+        self.assert_passes(context)
+
     def test_classify(self):
-        self.assertEqual(gate.classify("scripts/test_x.py"), "ci")
+        self.assertEqual(gate.classify("scripts/test_x.py"), "test")
         self.assertEqual(gate.classify("tests/a.py"), "test")
         self.assertEqual(gate.classify("src/a/test_b.py"), "test")
         self.assertEqual(gate.classify("services/x/service.an"), "product")
         self.assertEqual(gate.classify("experiments/e1/x.py"), "research")
         self.assertEqual(gate.classify("DECISIONS.json"), "state")
         self.assertEqual(gate.classify("README.md"), "docs")
+        self.assertEqual(gate.classify("Makefile"), "ci")
+
+
+    def test_bootstrap_adoption_control_artifacts_are_process_ci(self):
+        paths = [
+            "bootstrap-manifest.json",
+            "policies/engineering-baseline/v1/engineering-policy.json",
+            "policies/engineering-baseline/v1/engineering-policy.schema.json",
+            "schemas/adoption-execution-v1.schema.json",
+            ".agents/skills/issue-naming/scripts/check_issue_title.py",
+        ]
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertEqual(gate.classify(path), "ci")
+        self.assert_passes(make_process_context(paths + [
+            ".github/workflows/agent-task.yml",
+            "scripts/task_gate.py",
+            "docs/architecture/bootstrap-adoption-architecture.md",
+        ]))
+
+    def test_bootstrap_adoption_classification_does_not_expand_to_unrelated_artifacts(self):
+        self.assertEqual(gate.classify("schemas/unrelated.schema.json"), "product")
+        self.assertEqual(gate.classify("unrelated-manifest.json"), "other")
+        self.assertEqual(gate.classify(".agents/skills/other/scripts/check.py"), "other")
+        self.assert_fails(make_process_context([
+            "schemas/unrelated.schema.json",
+            "scripts/test_task_gate.py",
+        ]), "Process PR may not change")
+
+    def test_valid_process_issue_pr(self):
+        self.assert_passes(make_process_context([
+            ".github/workflows/task-gate.yml",
+            "scripts/task_gate.py",
+            "scripts/test_task_gate.py",
+            "Makefile",
+        ]))
+
+    def test_owner_authorized_process_governance_pin_is_narrowly_allowed(self):
+        paths = sorted(gate.GOVERNANCE_PIN_PATHS)
+        self.assert_passes(
+            make_process_context(paths, owner_authorized_governance=True)
+        )
+
+    def test_process_governance_pin_requires_exact_owner_authorization_and_scope(self):
+        paths = sorted(gate.GOVERNANCE_PIN_PATHS)
+        unauthorized = make_process_context(
+            paths, owner_authorized_governance=False
+        )
+        self.assert_fails(unauthorized, "frozen")
+
+        extra_state_path = make_process_context(
+            paths + ["project-control/HANDOFF.md"],
+            owner_authorized_governance=True,
+        )
+        self.assert_fails(extra_state_path, "frozen")
+
+        mixed_path = make_process_context(
+            paths + ["scripts/task_gate.py"],
+            owner_authorized_governance=True,
+        )
+        self.assert_fails(mixed_path, "frozen")
+
+    def test_process_issue_rejects_closed_blocked_or_wrong_kind(self):
+        for changes, needle in (
+            ({"process_issue": {"number": 667, "state": "closed", "labels": ["kind:process"], "has_goal": True, "has_acceptance": True}}, "not open"),
+            ({"process_issue": {"number": 667, "state": "open", "labels": ["kind:docs"], "has_goal": True, "has_acceptance": True}}, "kind:process"),
+            ({"process_issue": {"number": 667, "state": "open", "labels": ["kind:process", "blocked"], "has_goal": True, "has_acceptance": True}}, "blocked"),
+        ):
+            context = make_process_context(["scripts/task_gate.py", "scripts/test_task_gate.py"], **changes)
+            self.assert_fails(context, needle)
+
+    def test_process_issue_requires_goal_acceptance_and_process_paths(self):
+        context = make_process_context(
+            ["scripts/task_gate.py", "scripts/test_task_gate.py"],
+            process_issue={"number": 667, "state": "open", "labels": ["kind:process"], "has_goal": False, "has_acceptance": True},
+        )
+        self.assert_fails(context, "Goal and Acceptance")
+        self.assert_fails(
+            make_process_context(["src/runtime.py", "tests/test_runtime.py"]),
+            "Process PR may not change",
+        )
+
+    def test_process_issue_remains_allowed_while_new_work_is_paused(self):
+        self.assert_passes(make_process_context(
+            ["scripts/task_gate.py", "scripts/test_task_gate.py"],
+            paused=True,
+        ))
+
+    def test_valid_code_issue_pr(self):
+        self.assert_passes(make_code_issue_context([
+            "src/agent_native/runtime.py",
+            "tests/test_runtime.py",
+        ]))
+
+    def test_code_issue_rejects_closed_blocked_or_wrong_kind(self):
+        for changes, needle in (
+            ({"code_issue": {"number": 665, "state": "closed", "labels": ["kind:code"], "has_scope": True, "has_acceptance": True}}, "not open"),
+            ({"code_issue": {"number": 665, "state": "open", "labels": ["kind:docs"], "has_scope": True, "has_acceptance": True}}, "kind:code"),
+            ({"code_issue": {"number": 665, "state": "open", "labels": ["kind:code", "blocked"], "has_scope": True, "has_acceptance": True}}, "blocked"),
+        ):
+            context = make_code_issue_context(["src/runtime.py", "tests/test_runtime.py"], **changes)
+            self.assert_fails(context, needle)
+
+    def test_code_issue_can_update_contract_research_files_with_product_and_test(self):
+        self.assert_passes(make_code_issue_context([
+            "experiments/e002/worker-observability-contract.json",
+            "experiments/e002/worker-observability-contract.md",
+            "research/e002-worker-observability-contract.md",
+            "src/agent_native/runtime.py",
+            "tests/test_runtime.py",
+        ]))
+
+    def test_code_issue_classifies_e002_runtime_sources_as_product(self):
+        self.assert_passes(make_code_issue_context([
+            "experiments/e002/go/worker_observability.go",
+            "experiments/e002/go/worker_observability_test.go",
+            "experiments/e002/rust/src/job_execution.rs",
+            "experiments/e002/rust/src/worker_observability.rs",
+            "experiments/e002/test_worker_observability_contract.py",
+            "experiments/e002/worker-observability-contract.json",
+            "experiments/e002/worker-observability-contract.md",
+            "research/e002-worker-observability-contract.md",
+        ]))
+
+    def test_code_issue_requires_scope_acceptance_product_and_test(self):
+        context = make_code_issue_context(
+            ["src/runtime.py", "tests/test_runtime.py"],
+            code_issue={"number": 665, "state": "open", "labels": ["kind:code"], "has_scope": False, "has_acceptance": True},
+        )
+        self.assert_fails(context, "Scope and Acceptance")
+        self.assert_fails(
+            make_code_issue_context(["tests/test_runtime.py"]),
+            "both product and test",
+        )
+
+    def test_code_issue_cannot_modify_workflows_state_or_acceptance(self):
+        for path in (".github/workflows/ci.yml", "project-control/PROGRESS.json", "acceptance/T07.sh", "scripts/task_acceptance.py"):
+            with self.subTest(path=path):
+                self.assert_fails(
+                    make_code_issue_context(["src/runtime.py", "tests/test_runtime.py", path]),
+                    "outside the code-issue skip scope",
+                )
+
+    def test_paused_blocks_code_issue_but_not_process_issue(self):
+        self.assert_fails(
+            make_code_issue_context(["src/runtime.py", "tests/test_runtime.py"], paused=True),
+            "paused",
+        )
+        self.assert_passes(
+            make_process_context(["scripts/task_gate.py", "scripts/test_task_gate.py"], paused=True)
+        )
+
+    def test_multiple_issue_reference_modes_fail_closed(self):
+        context = make_process_context(["scripts/task_gate.py", "scripts/test_task_gate.py"])
+        context["body"] = "Process issue: #667\nIssue: #665"
+        self.assert_fails(context, "exactly one supported reference line")
 
 
 if __name__ == "__main__":

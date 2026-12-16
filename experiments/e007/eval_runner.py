@@ -5,15 +5,16 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-from collections import Counter
 import json
 import math
 import os
+import signal
 import statistics
 import subprocess
 import sys
 import time
 import uuid
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,9 @@ sys.path.insert(0, str(E009_ROOT))
 from metrics import summarize  # noqa: E402
 from kernel import load_service_ir  # noqa: E402
 from delta_materializer import materialize_add_operation  # noqa: E402
+
+
+RUNNER_CLEANUP_GRACE_SECONDS = 5.0
 
 
 INFRA_FAILURE_PREFIXES = (
@@ -49,6 +53,36 @@ INFRA_FAILURE_PREFIXES = (
     "model_turn_budget_exceeded",
     "candidate_too_large",
 )
+
+
+def _run_agent_process(command: list[str], *, cwd: Path, timeout: float) -> subprocess.CompletedProcess:
+    """Run the agent in its own process group and cancel descendants on timeout."""
+    process = subprocess.Popen(
+        command,
+        cwd=cwd,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=(os.name == "posix"),
+    )
+    try:
+        stdout, stderr = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired as error:
+        if os.name == "posix":
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        elif process.poll() is None:
+            try:
+                process.kill()
+            except OSError:
+                pass
+        stdout, stderr = process.communicate()
+        raise subprocess.TimeoutExpired(
+            command, timeout, output=stdout, stderr=stderr
+        ) from error
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
 
 def _strict_json(path: Path) -> Any:
@@ -495,8 +529,16 @@ def _budget_snapshot(run_results: list[dict], budget: dict) -> dict:
     complete = len(known) == len(completed)
     input_tokens = sum(item["input_tokens"] for item in known)
     output_tokens = sum(item["output_tokens"] for item in known)
-    wall_seconds = sum(item["duration_ms"] / 1000 for item in completed
-                       if isinstance(item.get("duration_ms"), (int, float)))
+    # Count the outer runner's observed process lifetime as well as the
+    # agent's self-reported duration. Cleanup/termination overhead is real
+    # wall time and must consume the aggregate budget too.
+    wall_seconds = sum(
+        max(value for value in (item.get("duration_ms"), item.get("process_duration_ms"))
+            if isinstance(value, (int, float)) and math.isfinite(value) and value >= 0) / 1000
+        for item in completed
+        if any(isinstance(value, (int, float)) and math.isfinite(value) and value >= 0
+               for value in (item.get("duration_ms"), item.get("process_duration_ms")))
+    )
     return {
         "completed_repetitions": len(completed),
         "usage_complete": complete,
@@ -737,9 +779,7 @@ def _captured_text(value: str | bytes | None) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _persist_subprocess_diagnostics(
-    eval_dir: Path,
-    attempt: int,
+def _process_diagnostics(
     command: list[str],
     cwd: Path,
     return_code: int | None,
@@ -747,40 +787,22 @@ def _persist_subprocess_diagnostics(
     stdout: str,
     stderr: str,
 ) -> dict:
-    """Persist bounded child-process output so startup failures remain diagnosable."""
-    max_saved_chars = 64 * 1024
-    saved_stdout = stdout[-max_saved_chars:]
-    saved_stderr = stderr[-max_saved_chars:]
-    prefix = f"attempt-{attempt}-runner"
-    stdout_path = eval_dir / f"{prefix}.stdout.log"
-    stderr_path = eval_dir / f"{prefix}.stderr.log"
-    stdout_path.write_text(saved_stdout, encoding="utf-8")
-    stderr_path.write_text(saved_stderr, encoding="utf-8")
-    stdout_path.chmod(0o600)
-    stderr_path.chmod(0o600)
-    diagnostic_path = eval_dir / f"{prefix}.json"
-    diagnostic = {
+    """Return bounded process metadata without persisting raw child output."""
+    return {
         "schema_version": 1,
-        "attempt": attempt,
         "command": command,
         "cwd": str(cwd),
         "python_executable": sys.executable,
         "python_version": sys.version,
         "return_code": return_code,
         "duration_ms": round(duration_ms, 3),
-        "stdout_path": str(stdout_path),
-        "stderr_path": str(stderr_path),
         "stdout_chars": len(stdout),
         "stderr_chars": len(stderr),
-        "stdout_truncated": len(stdout) > max_saved_chars,
-        "stderr_truncated": len(stderr) > max_saved_chars,
         "stdout_sha256": hashlib.sha256(stdout.encode("utf-8")).hexdigest(),
         "stderr_sha256": hashlib.sha256(stderr.encode("utf-8")).hexdigest(),
-        "stderr_excerpt": saved_stderr[-8000:],
+        "stdout_truncated": len(stdout) > 65536,
+        "stderr_truncated": len(stderr) > 65536,
     }
-    _write_json(diagnostic_path, diagnostic)
-    diagnostic["diagnostic_path"] = str(diagnostic_path)
-    return diagnostic
 
 
 def run_eval(args: argparse.Namespace) -> dict:
@@ -906,6 +928,13 @@ def run_eval(args: argparse.Namespace) -> dict:
             break
 
         before = set(agent_root.iterdir())
+        process_started = time.monotonic()
+        wall_before = _budget_snapshot(run_results, budget)["wall_seconds"]
+        aggregate_remaining = max(0.0, budget["max_total_wall_seconds"] - wall_before)
+        runner_timeout = min(
+            args.max_wall_seconds + RUNNER_CLEANUP_GRACE_SECONDS,
+            aggregate_remaining,
+        )
         command = [
             sys.executable,
             str(E009_ROOT / "local_agent.py"),
@@ -927,15 +956,11 @@ def run_eval(args: argparse.Namespace) -> dict:
         stdout = ""
         stderr = ""
         return_code = None
-        process_started = time.monotonic()
         try:
-            completed = subprocess.run(
+            completed = _run_agent_process(
                 command,
                 cwd=ROOT,
-                text=True,
-                capture_output=True,
-                timeout=args.max_wall_seconds + 45,
-                check=False,
+                timeout=runner_timeout,
             )
             stdout = _captured_text(completed.stdout)
             stderr = _captured_text(completed.stderr)
@@ -945,9 +970,7 @@ def run_eval(args: argparse.Namespace) -> dict:
             stderr = _captured_text(error.stderr)
             return_code = -1
         process_duration_ms = (time.monotonic() - process_started) * 1000
-        process_diagnostic = _persist_subprocess_diagnostics(
-            eval_dir,
-            attempt,
+        process_diagnostic = _process_diagnostics(
             command,
             ROOT,
             return_code,
@@ -996,6 +1019,7 @@ def run_eval(args: argparse.Namespace) -> dict:
             "status": run_record.get("status"),
             "return_code": return_code,
             "duration_ms": run_record.get("duration_ms"),
+            "process_duration_ms": round(process_duration_ms, 3),
             "input_tokens": run_record.get("input_tokens"),
             "output_tokens": run_record.get("output_tokens"),
             "tool_calls": run_record.get("tool_calls"),

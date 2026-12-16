@@ -49,22 +49,52 @@ This is a topology smoke, not an LLM run, hidden-oracle evaluation, or M3
 acceptance evidence. The updated workflow now performs fail-closed runtime
 probes for non-root UID, read-only root, noexec tmpfs, no-new-privileges, zero
 effective capabilities, blocked outbound networking, and cgroup limits. The
-integrated rerun of these probes is still pending; even a successful synthetic
-attestation does not replace independent review or prove a production-grade
-VM/tenant boundary. The `m3-evaluator` environment reference is present, but
-its protection rules and real oracle secret are not configured by this change.
+integrated runtime-probe rerun passed in
+[run #46981151958](https://github.com/mojtaba-arvin/agent-native/actions/runs/46981151958).
+Even a successful synthetic attestation does not replace independent review or prove a production-grade
+VM/tenant boundary. The `m3-evaluator` Environment is now configured through
+Gateway and independently read back with exactly one branch-policy rule for
+`research/reboot-core`, `can_admins_bypass=false`, no required reviewers, and
+no wait timer (policy ID `70796353`; configuration SHA-256
+`aa59680da08ca16646cbbeb4c1eebce4aa9a34c41c49f5d3f7662e9825d45773`). GitHub's
+policy-list response omits branch/tag type, so the submitted `branch` type
+cannot be independently confirmed by read-back. No oracle secret or fixture
+has been provisioned; that owner-controlled custody gate remains open.
 
 ## Owner setup still required
 
 See [OWNER_SETUP.md](OWNER_SETUP.md) for the complete security, runner, model-budget, preregistration, and preflight checklist.
 
-- Configure a protected GitHub Environment named `m3-evaluator`.
+- The `m3-evaluator` Environment branch policy is already configured and read back as `research/reboot-core`, with no required reviewers or wait timer and no admin bypass. The synthetic smoke and its agent job do not bind to this Environment. Do not treat this configuration as oracle custody or as authorization to run a cohort.
 - Provision the oracle decryption key only to that environment (never to the
   agent job).
 - Keep the smoke image pinned by digest and separately pin any future real-agent runtime.
 - Select free/open-weight model identities, versions, repetitions, and sampling parameters; paid API/GPU use is not authorized.
 - Freeze the preregistration only after a qualifying zero-cost model path and protected oracle custody are verified.
 
-Until those controls are configured and independently verified,
+Until those owner-side controls are configured and automated checks pass,
 `evaluator_isolation.implemented` remains false and the M3 cohort remains a
 non-executable draft.
+
+
+## Issue #15 operational evaluator components
+
+- adapter.py validates a complete immutable run lock and constructs a network-disabled, read-only OCI evaluator invocation. It classifies agent, sandbox, and evaluator failures separately. It does not contain an oracle.
+- telemetry.py normalizes common OpenAI-compatible and Ollama usage envelopes plus arbitrary provider field mappings. Missing token, cost, tool-call, retry, or intervention values remain null; conflicting usage fields fail. Raw provider records must be retained separately; normalized records include a SHA-256 reference.
+- repeated_trials.py aggregates randomized repeated trials per task/candidate, reports Wilson 95% acceptance intervals and deterministic percentile bootstrap intervals for observed numeric metrics. Missing observations remain explicitly incomplete.
+- run-lock.schema.json requires exact model/revision, provider, tool-policy digest, tool catalog version, context limit, agent/evaluator image digests, corpus/schema hashes, oracle version/hash, randomization seed, repetitions, and resource limits.
+
+These are preparation/evaluation primitives, not authorization to run an agent cohort. Real evaluation remains blocked until protected oracle custody, a separate ephemeral evaluator runner, and all owner setup requirements are verified. No productivity or cost claim is supported by these components.
+
+The public trace schema and metrics aggregator accept partial model-usage events. Token completeness and cost completeness are evaluated independently, so a cost-only record can contribute known cost while token totals remain null; a partial token record is never padded with zero.
+
+## Evaluator output confidentiality
+
+The operational adapter never returns evaluator stdout/stderr content: evaluator
+output can contain hidden oracle details or expected values. For execution,
+`--private-log-dir` is required and must be disjoint from both the agent
+workspace and the candidate/score output directory. Raw stdout/stderr are
+retained only in that owner-private directory (directory mode `0700`, files
+mode `0600` on POSIX); the adapter returns stable status, byte counts, and
+SHA-256 digests, not log contents or absolute paths. Keep this directory on the
+protected evaluator runner and do not upload it to agent-visible artifacts.

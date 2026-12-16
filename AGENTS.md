@@ -67,3 +67,32 @@ The product is the framework itself. Its own core must own its service model, ex
 ## Completion criteria
 
 A feature is not complete because code compiles. It must have executable tests, negative tests, failure semantics, resource limits where relevant, compatibility implications, and evidence that an agent can use it reliably.
+
+## Commit identity and attribution
+
+Read `COMMIT_IDENTITY.md` before creating, amending, or reviewing commits. Maintainer-directed AI-assisted work must use the verified maintainer author identity; preserve real human contributor identities; do not use AI/bot authors or bot co-author trailers. Follow the documented, narrowly approved genuine-automation exception. Do not rewrite historical commits. Repository-specific Git, workflow, review, and merge restrictions in this file remain authoritative.
+
+## GitHub Issue title convention
+
+New and intentionally renamed Issue titles must use `<type>(<scope>): <short, clear description>`. Use one lowercase Conventional Commit type: `feat`, `fix`, `docs`, `refactor`, `test`, `build`, `ci`, `chore`, `perf`, or `revert`. Scope must be concise lowercase kebab-case and identify the affected domain/component. Keep priority, milestone, feature/command IDs, phase, agent identity, dates, and run metadata in labels, milestones, or the Issue body—not the title. Do not use bracketed prefixes, standalone priority codes, `Recover:`, or agent/supervisor identity prefixes. Use `chore(roadmap): ...` for milestone bookkeeping and `chore(supervisor): ...` for run ledgers. Preserve all Issue metadata and relationships when renaming; change only the title. See the repository-owned [Issue title convention](docs/issue-title-convention.md).
+
+<!-- github-repository-bootstrap:skill-catalog:start -->
+## Bootstrap Agent Skills
+
+The public Bootstrap Agent Skills catalog is at `.agents/skills/README.md`. Load only Skills whose explicit triggers match the current task. This catalog is additive guidance: repository-local instructions, security requirements, privacy rules, and stronger governance always take precedence. Shared Bootstrap updates arrive through reviewed pull requests; never overwrite local customizations.
+<!-- github-repository-bootstrap:skill-catalog:end -->
+
+## GitHub Agent Gateway
+
+Before consequential GitHub operations, read `.github/agent-capabilities.md`, `.github/agent-gateway.json`, and `.github/agent-gateway-skill.json`. Load the canonical `github-agent-gateway` Skill from the exact immutable source in the lock and follow its required operation routing.
+
+
+## Bootstrap update compatibility and issue reuse
+
+Bootstrap and Gateway are independently versioned components. Before an existing-adopter update, resolve the exact immutable Bootstrap source commit and validate the exact Bootstrap/Gateway pair against the source compatibility matrix. Do not infer compatibility from matching version numbers, and do not silently rewrite the target Gateway lock when the selected Bootstrap release explicitly supports the pinned pair.
+
+For Gateway operations, load the local Skill from the exact immutable source in `.github/agent-gateway-skill.json`, then independently inspect the configured central Gateway's live capability catalog and operation registry. The local Skill lock pins the target's instruction source; it does not freeze the central Gateway's current operation availability.
+
+Reuse the existing target tracking Issue for retries and later stages of one Template Update. If an earlier Issue-linked PR has already merged, create a fresh `work/issue-N-execution` branch from the current default SHA and open the next PR from that same Issue; do not create a duplicate tracking Issue or attempt to reopen a merged PR.
+
+For GH-021, bind the exact open PR number, tracking Issue number, head branch, and head SHA in both Preview and Apply. Re-run Preview whenever the destination base or PR head changes. Apply only a READY plan with its exact plan digest, destination base SHA, and idempotency key. Preserve repository-owned, owner-managed, and externally-managed paths; only bootstrap-managed paths are eligible for template updates.

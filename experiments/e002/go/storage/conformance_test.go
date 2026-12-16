@@ -136,6 +136,64 @@ func TestConcurrentSameKeyAdmissionIsLinearizable(t *testing.T) {
 	}
 }
 
+func TestConcurrentDifferentHashesAuditEveryAttempt(t *testing.T) {
+	adapter := openTestAdapter(t, true)
+	ctx := context.Background()
+	const workers = 32
+	type result struct {
+		status string
+		err    error
+	}
+	start := make(chan struct{})
+	results := make(chan result, workers)
+	var group sync.WaitGroup
+	for index := 0; index < workers; index++ {
+		group.Add(1)
+		go func(index int) {
+			defer group.Done()
+			<-start
+			request := testAdmission(
+				fmt.Sprintf("different-hash-%02d", index),
+				"tenant-a", "jobs.create", "one-conflicting-key",
+				fmt.Sprintf("item-%02d", index),
+			)
+			value, err := adapter.AdmitJob(ctx, request)
+			results <- result{status: value.Status, err: err}
+		}(index)
+	}
+	close(start)
+	group.Wait()
+	close(results)
+
+	created, conflicts := 0, 0
+	for value := range results {
+		if value.err != nil {
+			t.Fatalf("concurrent different-hash admission failed: %v", value.err)
+		}
+		switch value.status {
+		case "created":
+			created++
+		case "conflict":
+			conflicts++
+		default:
+			t.Fatalf("unexpected different-hash result: %+v", value)
+		}
+	}
+	if created != 1 || conflicts != workers-1 {
+		t.Fatalf("same-key different-hash race was not linearizable: created=%d conflicts=%d", created, conflicts)
+	}
+	counts, err := adapter.Recover(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts.Jobs != 1 || counts.Outbox != 1 || counts.Idempotency != 1 || counts.Audit != workers {
+		t.Fatalf("conflict attempts were not individually audited or logical admission duplicated: %+v", counts)
+	}
+	if _, err := adapter.LookupIdempotency(ctx, "tenant-a", "jobs.create", "one-conflicting-key"); err != nil {
+		t.Fatalf("winning idempotency record is not durable: %v", err)
+	}
+}
+
 func TestAuditUnavailableFailsClosed(t *testing.T) {
 	adapter := openTestAdapter(t, true)
 	ctx := context.Background()
@@ -232,6 +290,58 @@ func TestOutboxLeaseExpiryAndOwnerFencing(t *testing.T) {
 	afterAck, err := adapter.ClaimOutbox(ctx, "relay-c", 1, 5, 108)
 	if err != nil || len(afterAck) != 0 {
 		t.Fatalf("delivered event was reclaimed: events=%+v err=%v", afterAck, err)
+	}
+}
+
+func TestPublishBeforeAckCrashRedeliveryDoesNotRepeatConsumerEffect(t *testing.T) {
+	producer := openTestAdapter(t, true)
+	ctx := context.Background()
+	admission, err := producer.AdmitJob(ctx,
+		testAdmission("publish-before-ack", "tenant-a", "jobs.create", "publish-before-ack-key", "lamp"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobID := admission.Outcome["job_id"].(string)
+	event, err := producer.ReadOutboxForJob(ctx, jobID)
+	if err != nil || event == nil {
+		t.Fatalf("read outbox event: event=%+v err=%v", event, err)
+	}
+	firstLease, err := producer.ClaimOutbox(ctx, "relay-a", 1, 5, 100)
+	if err != nil || len(firstLease) != 1 {
+		t.Fatalf("first lease: events=%+v err=%v", firstLease, err)
+	}
+	effect := map[string]any{"inventory_delta": -1, "sku": "lamp"}
+	applied, err := producer.ApplyConsumerEffect(ctx, "inventory", event.EventID, effect, 101)
+	if err != nil || !applied {
+		t.Fatalf("consumer effect before simulated crash: applied=%v err=%v", applied, err)
+	}
+	// Simulate relay process death after the local effect commits but before outbox ack.
+	restarted := openTestAdapter(t, false)
+	secondLease, err := restarted.ClaimOutbox(ctx, "relay-b", 1, 5, 106)
+	if err != nil || len(secondLease) != 1 {
+		t.Fatalf("expired event was not redelivered after restart: events=%+v err=%v", secondLease, err)
+	}
+	if secondLease[0].LeaseToken <= firstLease[0].LeaseToken {
+		t.Fatalf("redelivery lease token did not advance: first=%d second=%d", firstLease[0].LeaseToken, secondLease[0].LeaseToken)
+	}
+	duplicate, err := restarted.ApplyConsumerEffect(ctx, "inventory", event.EventID, effect, 107)
+	if err != nil || duplicate {
+		t.Fatalf("redelivery repeated the local effect: applied=%v err=%v", duplicate, err)
+	}
+	acked, err := restarted.AckOutbox(ctx, event.EventID, "relay-b", secondLease[0].LeaseToken, 108)
+	if err != nil || !acked {
+		t.Fatalf("current relay could not ack after deduplicated redelivery: ack=%v err=%v", acked, err)
+	}
+	afterAck, err := restarted.ClaimOutbox(ctx, "relay-c", 1, 5, 109)
+	if err != nil || len(afterAck) != 0 {
+		t.Fatalf("acked event was delivered again: events=%+v err=%v", afterAck, err)
+	}
+	counts, err := restarted.Recover(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts.Outbox != 1 || counts.ConsumedEvents != 1 || counts.ConsumerEffects != 1 {
+		t.Fatalf("publish-before-ack recovery duplicated durable effect or marker: %+v", counts)
 	}
 }
 

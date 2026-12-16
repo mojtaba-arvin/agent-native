@@ -1,0 +1,106 @@
+name: T02 standalone controlled-host launcher
+
+on:
+  pull_request:
+    branches: [research/reboot-core]
+    paths:
+      - "experiments/e002/t02/run-t02-local-preflight.sh"
+      - "experiments/e002/t02/probe-t02-host.sh"
+      - "experiments/e002/t02/publish-preflight-evidence.py"
+      - "experiments/e002/t02/run-t02-external.sh"
+      - "experiments/e002/t02/run-t02-measured.sh"
+      - "experiments/e002/t02/run-t02-complete.sh"
+      - "experiments/e002/t02/publish-measured-evidence.py"
+      - "experiments/e002/t02/test_publish_measured_evidence.py"
+      - "experiments/e002/t02/test_run_t02_measured.py"
+      - "experiments/e002/t02/test_run_t02_complete.py"
+      - "experiments/e002/t02/test_launcher_mock.py"
+      - "schemas/t02-measured-evidence-receipt-v1.schema.json"
+      - "schemas/t02-preflight-evidence-receipt-v1.schema.json"
+      - "experiments/e002/t02/test_publish_preflight_evidence.py"
+      - "experiments/e002/t02/test_no_checkout_host_launcher.py"
+      - ".github/workflows/t02-host-launcher.yml"
+  push:
+    branches: [research/reboot-core]
+    paths:
+      - "experiments/e002/t02/run-t02-local-preflight.sh"
+      - "experiments/e002/t02/probe-t02-host.sh"
+      - "experiments/e002/t02/publish-preflight-evidence.py"
+      - "experiments/e002/t02/run-t02-external.sh"
+      - "experiments/e002/t02/run-t02-measured.sh"
+      - "experiments/e002/t02/run-t02-complete.sh"
+      - "experiments/e002/t02/publish-measured-evidence.py"
+      - "experiments/e002/t02/test_publish_measured_evidence.py"
+      - "experiments/e002/t02/test_run_t02_measured.py"
+      - "experiments/e002/t02/test_run_t02_complete.py"
+      - "experiments/e002/t02/test_launcher_mock.py"
+      - "schemas/t02-measured-evidence-receipt-v1.schema.json"
+      - "schemas/t02-preflight-evidence-receipt-v1.schema.json"
+      - "experiments/e002/t02/test_publish_preflight_evidence.py"
+      - "experiments/e002/t02/test_no_checkout_host_launcher.py"
+      - ".github/workflows/t02-host-launcher.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate standalone launcher bundle
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout reviewed source
+        uses: actions/checkout@v4
+      - name: Validate shell and Python helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n experiments/e002/t02/run-t02-local-preflight.sh
+          bash -n experiments/e002/t02/probe-t02-host.sh
+          bash -n experiments/e002/t02/run-t02-external.sh
+          bash -n experiments/e002/t02/run-t02-measured.sh
+          bash -n experiments/e002/t02/run-t02-complete.sh
+          python3 -m py_compile experiments/e002/t02/publish-preflight-evidence.py
+          python3 -m py_compile experiments/e002/t02/publish-measured-evidence.py
+          python3 experiments/e002/t02/test_publish_preflight_evidence.py -v
+          python3 experiments/e002/t02/test_run_t02_measured.py -v
+          python3 experiments/e002/t02/test_run_t02_complete.py -v
+          python3 experiments/e002/t02/test_no_checkout_host_launcher.py -v
+
+  publish:
+    name: Publish checksum-verified host launcher bundle
+    if: github.event_name == 'push' && github.ref == 'refs/heads/research/reboot-core'
+    needs: validate
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout exact merged source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Package and publish standalone launcher
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle_dir="$RUNNER_TEMP/t02-host-preflight"
+          archive="$RUNNER_TEMP/t02-host-launcher-$SOURCE_SHA.tar.gz"
+          tag="t02-host-launcher-$SOURCE_SHA"
+          mkdir -m 700 -p "$bundle_dir"
+          install -m 755 experiments/e002/t02/run-t02-local-preflight.sh "$bundle_dir/run-t02-local-preflight.sh"
+          install -m 755 experiments/e002/t02/probe-t02-host.sh "$bundle_dir/probe-t02-host.sh"
+          install -m 644 experiments/e002/t02/publish-preflight-evidence.py "$bundle_dir/publish-preflight-evidence.py"
+          install -m 755 experiments/e002/t02/run-t02-external.sh "$bundle_dir/run-t02-external.sh"
+          install -m 755 experiments/e002/t02/run-t02-measured.sh "$bundle_dir/run-t02-measured.sh"
+          install -m 755 experiments/e002/t02/run-t02-complete.sh "$bundle_dir/run-t02-complete.sh"
+          install -m 644 experiments/e002/t02/publish-measured-evidence.py "$bundle_dir/publish-measured-evidence.py"
+          tar --sort=name --mtime="@0" --owner=0 --group=0 --numeric-owner -czf "$archive" -C "$bundle_dir" .
+          (cd "$RUNNER_TEMP" && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256")
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$archive" "$archive.sha256" --clobber
+          else
+            gh release create "$tag" --target "$SOURCE_SHA" "$archive" "$archive.sha256" --title "T02 host launcher $SOURCE_SHA" --notes "Standalone, checksum-verifiable two-phase controlled-host launcher. The bundle contains the reviewed preflight and measured-run entry points and their required helpers; it is not a source checkout and does not contain benchmark results."
+          fi
+          printf "Standalone launcher bundle: %s\\n" "t02-host-launcher-$SOURCE_SHA.tar.gz" >> "$GITHUB_STEP_SUMMARY"

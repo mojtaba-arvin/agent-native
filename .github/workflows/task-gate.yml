@@ -2,7 +2,7 @@ name: task-gate
 
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
     branches: [research/reboot-core]
 
 permissions:
@@ -11,9 +11,123 @@ permissions:
   pull-requests: read
 
 jobs:
+  commit-message:
+    name: commit-message
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout trusted base revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+
+      - name: Enumerate the exact PR title and every commit
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const pr = context.payload.pull_request;
+            const { owner, repo } = context.repo;
+            const { data: current } = await github.rest.pulls.get({
+              owner, repo, pull_number: pr.number
+            });
+            if (current.head.sha !== pr.head.sha) {
+              core.setFailed('PR head changed after this event; refusing stale commit-message validation.');
+              return;
+            }
+            const commits = await github.paginate(github.rest.pulls.listCommits, {
+              owner, repo, pull_number: pr.number, per_page: 100
+            });
+            if (!Array.isArray(commits) || commits.length === 0) {
+              core.setFailed('GitHub returned no PR commits; refusing to pass.');
+              return;
+            }
+            if (commits[commits.length - 1].sha !== pr.head.sha) {
+              core.setFailed('Complete PR commit enumeration does not end at the event head SHA.');
+              return;
+            }
+
+            const { data: issue } = await github.rest.issues.get({
+              owner, repo, issue_number: pr.number
+            });
+            const { data: liveBaseRef } = await github.rest.git.getRef({
+              owner, repo, ref: `heads/${current.base.ref}`
+            });
+            const liveBaseSha = liveBaseRef.object.sha;
+            const gatewayBaseParents = new Set(
+              commits
+                .filter(commit => commit.author && commit.author.login === 'mojtaba-repository-automation[bot]')
+                .flatMap(commit => commit.parents && commit.parents.length === 2 ? [commit.parents[1].sha] : [])
+                .filter(Boolean)
+            );
+            const baseHistoryShas = new Set([liveBaseSha]);
+            let baseHistoryComplete = gatewayBaseParents.size === 0;
+            for (let page = 1; page <= 10 && !baseHistoryComplete; page++) {
+              const { data: baseCommits } = await github.rest.repos.listCommits({
+                owner, repo, sha: liveBaseSha, per_page: 100, page
+              });
+              if (!Array.isArray(baseCommits)) {
+                core.setFailed('GitHub returned malformed base history; refusing Gateway commit exemption.');
+                return;
+              }
+              baseCommits.forEach(commit => baseHistoryShas.add(commit.sha));
+              baseHistoryComplete = [...gatewayBaseParents].every(sha => baseHistoryShas.has(sha));
+              if (baseCommits.length < 100) break;
+            }
+            if (!baseHistoryComplete) {
+              core.setFailed('Could not prove every Gateway update parent is in the current base history.');
+              return;
+            }
+            const { data: finalBaseRef } = await github.rest.git.getRef({
+              owner, repo, ref: `heads/${current.base.ref}`
+            });
+            if (finalBaseRef.object.sha !== liveBaseSha) {
+              core.setFailed('Base branch changed during commit-message validation; refusing a stale ancestry proof.');
+              return;
+            }
+            const payload = {
+              complete: true,
+              title: current.title,
+              head_sha: current.head.sha,
+              pull_request: {
+                body: current.body || '',
+                labels: issue.labels || [],
+                base: {
+                  ref: current.base.ref,
+                  sha: liveBaseSha,
+                  repo: current.base.repo
+                },
+                head: {
+                  ref: current.head.ref,
+                  sha: current.head.sha,
+                  repo: current.head.repo
+                }
+              },
+              base_history_complete: baseHistoryComplete,
+              base_history_shas: [...baseHistoryShas],
+              commits
+            };
+            fs.writeFileSync('commit-message-payload.json', JSON.stringify(payload));
+
+      - name: Validate PR title and all PR commit subjects
+        run: python3 scripts/check_commit_message.py --payload-file commit-message-payload.json
+
   gate:
+    needs: commit-message
+    if: always()
     runs-on: ubuntu-latest
     steps:
+      - name: Require successful commit-message validation
+        if: needs.commit-message.result != 'success'
+        run: |
+          echo "commit-message result: ${{ needs.commit-message.result }}"
+          exit 1
+
       - name: Checkout base branch (for task_gate.py)
         uses: actions/checkout@v4
         with:
@@ -32,6 +146,14 @@ jobs:
             const pr = context.payload.pull_request;
             const repo = context.repo;
 
+            const { data: current } = await github.rest.pulls.get({
+              owner: repo.owner, repo: repo.repo, pull_number: pr.number
+            });
+            if (current.head.sha !== pr.head.sha) {
+              core.setFailed('PR head changed after this event; refusing stale task-gate context.');
+              return;
+            }
+
             const files = await github.paginate(github.rest.pulls.listFiles, {
               owner: repo.owner, repo: repo.repo, pull_number: pr.number, per_page: 100
             });
@@ -39,59 +161,128 @@ jobs:
               [file.filename, file.previous_filename].filter(Boolean)
             );
 
-            const body = pr.body || '';
-            const taskMatch = body.match(/^Task:[ \t]*(T\d{2})[ \t]*$/m);
+            const body = current.body || '';
+            const referencePrefixes = ['Task:', 'Research issue:', 'Process issue:', 'Issue:'];
+            const referenceLines = body.split('\n').map(line => line.endsWith('\r') ? line.slice(0, -1) : line)
+              .filter(line => referencePrefixes.some(prefix => line.startsWith(prefix)));
+            const taskLines = referenceLines.filter(line => line.startsWith('Task:'));
+            if (taskLines.length > 1) {
+              core.setFailed("PR description must contain exactly one Task: line.");
+              return;
+            }
+            let taskMatch = null;
+            let researchMatch = null;
+            let processMatch = null;
+            let codeMatch = null;
+            if (taskLines.length === 1) {
+              const taskId = taskLines[0].slice('Task:'.length).trim();
+              if (taskId.length !== 3 || taskId[0] !== 'T' || !/^[0-9]{2}$/.test(taskId.slice(1))) {
+                core.setFailed("Task reference is malformed; expected Task: T07.");
+                return;
+              }
+              taskMatch = [taskLines[0], taskId];
+            } else {
+              if (referenceLines.length !== 1) {
+                core.setFailed("PR description needs exactly one supported reference line.");
+                return;
+              }
+              const [referenceType, ...referenceParts] = referenceLines[0].split(':');
+              const referenceValue = referenceParts.join(':').trim();
+              if (!referenceValue.startsWith('#') || referenceValue.length < 2 || referenceValue[1] === '0' || !/^[0-9]+$/.test(referenceValue.slice(1))) {
+                core.setFailed("Issue reference is malformed; expected a positive issue number.");
+                return;
+              }
+              const issueMatch = [referenceLines[0], referenceValue.slice(1)];
+              if (referenceType === 'Research issue') researchMatch = issueMatch;
+              else if (referenceType === 'Process issue') processMatch = issueMatch;
+              else if (referenceType === 'Issue') codeMatch = issueMatch;
+              else {
+                core.setFailed("Unsupported PR reference type.");
+                return;
+              }
+            }
 
             let task = null;
+            let researchIssue = null;
+            let processIssue = null;
+            let codeIssue = null;
             let acceptanceExists = false;
+            let taskAttempts = 0;
+            let v1Issues = [];
 
             if (taskMatch) {
               const taskId = taskMatch[1];
               const issuesRaw = await github.paginate(github.rest.issues.listForRepo, {
                 owner: repo.owner, repo: repo.repo, labels: 'v1', state: 'all', per_page: 100
               });
-              const issues = issuesRaw.filter(issue => !issue.pull_request);
-              const issue = issues.find(item => item.title.startsWith(`[${taskId}]`));
-
-              if (issue) {
-                const labels = issue.labels.map(label =>
+              v1Issues = issuesRaw.filter(issue => !issue.pull_request).map(issue => ({
+                number: issue.number,
+                title: issue.title,
+                body: issue.body || '',
+                state: issue.state,
+                labels: issue.labels.map(label =>
                   (typeof label === 'string' ? label : label.name)
-                );
+                )
+              }));
+
+              const closedPrs = await github.paginate(github.rest.pulls.list, {
+                owner: repo.owner, repo: repo.repo, state: 'closed', per_page: 100
+              });
+              taskAttempts = closedPrs.filter(pull => {
+                const taskLine = (pull.body || '').split('\n').find(line => line.startsWith('Task:'));
+                return taskLine && taskLine.slice('Task:'.length).trim() === taskId && !pull.merged_at && pull.number !== pr.number;
+              }).length;
+
+              try {
+                await github.rest.repos.getContent({
+                  owner: repo.owner, repo: repo.repo,
+                  path: 'acceptance/' + taskId + '.sh', ref: pr.base.sha
+                });
+                acceptanceExists = true;
+              } catch (error) {
+                acceptanceExists = false;
+              }
+            } else {
+              const helperPath = require('path').join(process.env.GITHUB_WORKSPACE, 'scripts', 'research_issue_lookup.js');
+              const labelsFor = issue => issue.labels.map(label =>
+                typeof label === 'string' ? label : label.name
+              );
+              const issueFields = issue => {
                 const issueBody = issue.body || '';
-                const depLine = issueBody.match(/^Depends:[ \t]*(.*)$/m);
-                const deps = depLine ? (depLine[1].match(/T\d{2}/g) || []) : [];
-                const depsClosed = deps.every(dependency => {
-                  const dependencyIssue = issues.find(item => item.title.startsWith(`[${dependency}]`));
-                  return dependencyIssue && dependencyIssue.state === 'closed';
-                });
-                const budgetMatch = issueBody.match(/^Attempt budget:[ \t]*(\d+)[ \t]*$/m);
-                const budget = budgetMatch ? parseInt(budgetMatch[1], 10) : 3;
-
-                const closedPrs = await github.paginate(github.rest.pulls.list, {
-                  owner: repo.owner, repo: repo.repo, state: 'closed', per_page: 100
-                });
-                const attempts = closedPrs.filter(pull => {
-                  const match = (pull.body || '').match(/^Task:[ \t]*(T\d{2})[ \t]*$/m);
-                  return match && match[1] === taskId && !pull.merged_at && pull.number !== pr.number;
-                }).length;
-
-                try {
-                  await github.rest.repos.getContent({
-                    owner: repo.owner, repo: repo.repo,
-                    path: `acceptance/${taskId}.sh`, ref: pr.base.sha
-                  });
-                  acceptanceExists = true;
-                } catch (error) {
-                  acceptanceExists = false;
-                }
-
-                task = {
+                const headings = issueBody.split('\n').map(line => line.trim());
+                return {
+                  number: issue.number,
+                  title: issue.title,
                   state: issue.state,
-                  labels,
-                  deps_closed: depsClosed,
-                  attempts,
-                  budget
+                  labels: labelsFor(issue),
+                  has_goal: headings.includes('## Goal'),
+                  has_scope: headings.includes('## Scope'),
+                  has_acceptance: headings.includes('## Acceptance')
                 };
+              };
+              try {
+                if (researchMatch) {
+                  const { resolveResearchIssue } = require(helperPath);
+                  researchIssue = issueFields(await resolveResearchIssue({
+                    github, owner: repo.owner, repo: repo.repo,
+                    issueNumber: Number(researchMatch[1])
+                  }));
+                } else if (processMatch) {
+                  const { resolveProcessIssue } = require(helperPath);
+                  processIssue = issueFields(await resolveProcessIssue({
+                    github, owner: repo.owner, repo: repo.repo,
+                    issueNumber: Number(processMatch[1])
+                  }));
+                } else if (codeMatch) {
+                  const { resolveCodeIssue } = require(helperPath);
+                  codeIssue = issueFields(await resolveCodeIssue({
+                    github, owner: repo.owner, repo: repo.repo,
+                    issueNumber: Number(codeMatch[1])
+                  }));
+                }
+              } catch (error) {
+                core.setFailed(error.message);
+                return;
               }
             }
 
@@ -99,6 +290,11 @@ jobs:
               files: fileNames,
               body,
               task,
+              issues: v1Issues,
+              attempts: taskAttempts,
+              research_issue: researchIssue,
+              process_issue: processIssue,
+              code_issue: codeIssue,
               acceptance_exists: acceptanceExists,
               paused: process.env.PAUSED === 'true'
             };

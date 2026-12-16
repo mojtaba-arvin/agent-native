@@ -27,6 +27,53 @@ OPERATION_FIELDS = {
     "errors", "validation", "effects", "capability",
 }
 
+# Capability policy is code-owned and independent of caller-supplied catalogs/allowlists.
+TRUSTED_CAPABILITY_POLICIES = {
+    "items.read": {
+        "effects": frozenset({"repository.read"}),
+        "method": "GET",
+        "path_prefix": "/items/",
+    },
+    "items.create": {
+        "effects": frozenset({"repository.write"}),
+        "method": "POST",
+        "path": "/items",
+    },
+    "jobs.submit": {
+        "effects": frozenset({"queue.submit"}),
+        "method": "POST",
+        "path": "/items/rebuild",
+    },
+    "jobs.read": {
+        "effects": frozenset({"queue.read"}),
+        "method": "GET",
+        "path_prefix": "/jobs/",
+    },
+    "jobs.cancel": {
+        "effects": frozenset({"queue.cancel"}),
+        "method": "POST",
+        "path_prefix": "/jobs/",
+        "path_suffix": "/cancel",
+    },
+}
+
+
+def _capability_scope_matches(operation: dict, policy: dict) -> bool:
+    if operation.get("method") != policy["method"]:
+        return False
+    path = operation.get("path")
+    if not isinstance(path, str):
+        return False
+    if "path" in policy:
+        matches = path == policy["path"]
+    else:
+        matches = path.startswith(policy.get("path_prefix", ""))
+    if "path_suffix" in policy:
+        matches = matches and path.endswith(policy["path_suffix"])
+    return matches
+
+
+
 
 class DeltaMaterializationError(ValueError):
     """A typed, fail-closed rejection of an experimental change intent."""
@@ -173,8 +220,13 @@ def materialize_add_operation(
         raise DeltaMaterializationError("duplicate_operation_name")
     if not set(operation["effects"]).issubset(trusted_effects):
         raise DeltaMaterializationError("untrusted_effect")
-    if operation["capability"] not in trusted_capabilities:
+    capability_policy = TRUSTED_CAPABILITY_POLICIES.get(operation["capability"])
+    if operation["capability"] not in trusted_capabilities or capability_policy is None:
         raise DeltaMaterializationError("untrusted_capability")
+    if not set(operation["effects"]).issubset(capability_policy["effects"]):
+        raise DeltaMaterializationError("capability_effect_mismatch")
+    if not _capability_scope_matches(operation, capability_policy):
+        raise DeltaMaterializationError("capability_scope_mismatch")
 
     materialized = deepcopy(current_service)
     materialized["operations"].append(operation)

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "E-005 future human approval record sketch; not accepted by the current interface",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["change_set_sha256", "base_revision", "resource", "effects", "scope", "environment", "task_id", "run_id", "approver_subject", "authn_assurance", "issued_at", "expires_at", "nonce", "signature"],
+  "properties": {
+    "change_set_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "base_revision": {"type": "string", "minLength": 1},
+    "resource": {"type": "string", "minLength": 1},
+    "effects": {"type": "array", "items": {"type": "string"}, "minItems": 1, "uniqueItems": true},
+    "scope": {"type": "object", "minProperties": 1},
+    "environment": {"type": "string", "minLength": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "run_id": {"type": "string", "minLength": 1},
+    "approver_subject": {"type": "string", "minLength": 1},
+    "authn_assurance": {"type": "string", "minLength": 1},
+    "issued_at": {"type": "string", "format": "date-time"},
+    "expires_at": {"type": "string", "format": "date-time"},
+    "nonce": {"type": "string", "minLength": 16},
+    "signature": {"type": "string", "minLength": 1}
+  },
+  "x-enforcement-status": "design-only; no verifier, issuer, approval endpoint, mutation handler, or apply path exists"
+}

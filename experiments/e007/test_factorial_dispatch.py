@@ -11,7 +11,7 @@ from validate_factorial_dispatch import DispatchValidationError, validate_dispat
 
 
 ROOT = Path(__file__).resolve().parents[2]
-MANIFEST = Path(__file__).parent / "dispatch.json"
+MANIFEST = Path(__file__).parent / "dispatch-v2.json"
 
 
 class FactorialDispatchTests(unittest.TestCase):
@@ -24,13 +24,14 @@ class FactorialDispatchTests(unittest.TestCase):
         for item in manifest["cases"]:
             source = ROOT / item["case_path"]
             shutil.copy2(source, eval_dir / source.name)
-        target_manifest = root / "experiments" / "e007" / "dispatch.json"
+        target_manifest = root / "experiments" / "e007" / "dispatch-v2.json"
         target_manifest.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         return root, target_manifest
 
     def test_checked_in_manifest_validates_as_four_matched_cells(self):
         manifest, rows = validate_dispatch(ROOT, MANIFEST)
         self.assertEqual(manifest["status"], "ready_for_manual_dispatch")
+        self.assertEqual(manifest["agent_protocol_version"], "e009-next-actions-advisory-v1")
         self.assertTrue(manifest["no_apply"])
         self.assertEqual(len(rows), 4)
         self.assertEqual(
@@ -45,13 +46,21 @@ class FactorialDispatchTests(unittest.TestCase):
         self.assertEqual(
             [(row["proposal_mode"], row["base_disclosure"]) for row in rows],
             [
-                ("snapshot", "upfront_full"),
                 ("snapshot", "per_operation"),
                 ("delta", "upfront_full"),
                 ("delta", "per_operation"),
+                ("snapshot", "upfront_full"),
             ],
         )
 
+    def test_protocol_version_must_match_the_manifest_contract(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root, manifest_path = self._copy_fixture(temporary)
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["agent_protocol_version"] = "stale-protocol"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(DispatchValidationError, "agent_protocol_version_mismatch"):
+                validate_dispatch(root, manifest_path)
     def test_case_eval_id_must_match_manifest_identity(self):
         with tempfile.TemporaryDirectory() as temporary:
             root, manifest_path = self._copy_fixture(temporary)
@@ -59,6 +68,18 @@ class FactorialDispatchTests(unittest.TestCase):
             manifest["cases"][0]["eval_id"] = "different-eval-id"
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
             with self.assertRaisesRegex(DispatchValidationError, "identity_or_settings_mismatch"):
+                validate_dispatch(root, manifest_path)
+
+
+    def test_case_content_must_match_pre_registered_git_blob_sha(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root, manifest_path = self._copy_fixture(temporary)
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            case_path = root / manifest["cases"][0]["case_path"]
+            case = json.loads(case_path.read_text(encoding="utf-8"))
+            case["purpose"] = "tampered after preregistration"
+            case_path.write_text(json.dumps(case, indent=2), encoding="utf-8")
+            with self.assertRaisesRegex(DispatchValidationError, "case_blob_sha_mismatch"):
                 validate_dispatch(root, manifest_path)
 
     def test_duplicate_factorial_cell_is_rejected(self):
@@ -86,7 +107,7 @@ class FactorialDispatchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root, manifest_path = self._copy_fixture(temporary)
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            manifest["randomization_seed"] += 1
+            manifest["randomization_seed"] = 20261118
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
             with self.assertRaisesRegex(DispatchValidationError, "execution_order_invalid"):
                 validate_dispatch(root, manifest_path)
@@ -136,6 +157,20 @@ class FactorialDispatchTests(unittest.TestCase):
         self.assertIn('CASE_PATH="$(printf \'%s\\n\' "$row" | cut -f1)"', script)
         self.assertIn('MAX_WALL="$(printf \'%s\\n\' "$row" | cut -f15)"', script)
         self.assertIn(r"printf '%s\t%s\t%s\t%s\t%s\n'", script)
+
+    def test_second_light_compatibility_entrypoint_cannot_bypass_factorial_runner(self):
+        legacy = (Path(__file__).parent / "run_second_light.sh").read_text(encoding="utf-8")
+        self.assertIn('exec bash "$(dirname "$0")/run_factorial_pilot.sh" "$@"', legacy)
+
+    def test_factorial_runner_runs_gateway_security_regressions_before_model_calls(self):
+        script = (Path(__file__).parent / "run_factorial_pilot.sh").read_text(encoding="utf-8")
+        model_call = 'python "$WORKTREE/experiments/e007/eval_runner.py"'
+        self.assertIn("test_agent_gateway.py", script)
+        self.assertIn("test_local_agent.py", script)
+        self.assertIn("test_delta_materializer.py", script)
+        self.assertLess(script.index("test_agent_gateway.py"), script.index(model_call))
+        self.assertLess(script.index("test_local_agent.py"), script.index(model_call))
+        self.assertLess(script.index("test_delta_materializer.py"), script.index(model_call))
 
     def test_pilot_shell_entrypoint_passes_bash_syntax_check(self):
         script = Path(__file__).parent / "run_factorial_pilot.sh"

@@ -1,20 +1,47 @@
 defmodule AgentNativeE002Beam.Server do
   @max_concurrent 64
   @deadline_ms 750
+  @cancellation_poll_ms 10
+  @accept_poll_ms 100
+  @drain_timeout_ms 6_000
 
   def main do
-    {:ok, listener} =
-      :gen_tcp.listen(8080, [
-        :binary,
-        packet: :line,
-        active: false,
-        reuseaddr: true,
-        ip: {127, 0, 0, 1},
-        backlog: 1024
-      ])
+    serve(8080, nil)
+  end
 
-    counter = :atomics.new(1, signed: false)
-    accept_loop(listener, counter)
+  @doc false
+  def start_link(port \\ 8080) when port in 0..65_535 do
+    parent = self()
+    pid = spawn(fn -> serve(port, parent) end)
+
+    receive do
+      {:server_started, ^pid, actual_port} -> {:ok, pid, actual_port}
+      {:server_start_failed, ^pid, reason} -> {:error, reason}
+    after
+      5_000 -> {:error, :startup_timeout}
+    end
+  end
+
+  @doc false
+  def stop(pid, timeout_ms \\ @drain_timeout_ms + 1_000) when is_pid(pid) do
+    monitor = Process.monitor(pid)
+    send(pid, :shutdown)
+
+    receive do
+      {:server_stopped, ^pid, result} ->
+        receive do
+          {:DOWN, ^monitor, :process, ^pid, _reason} -> result
+        after
+          1_000 -> Process.demonitor(monitor, [:flush]); result
+        end
+
+      {:DOWN, ^monitor, :process, ^pid, reason} ->
+        {:error, {:server_exited, reason}}
+    after
+      timeout_ms ->
+        Process.demonitor(monitor, [:flush])
+        {:error, :shutdown_timeout}
+    end
   end
 
   def route("GET", "/health"), do: {:response, 200, "ok"}
@@ -35,6 +62,51 @@ defmodule AgentNativeE002Beam.Server do
 
   def route(_method, _target), do: {:response, 405, "method not allowed"}
 
+  @doc false
+  def await_work(socket, remaining_ms) when remaining_ms <= 0, do: :ok
+
+  def await_work(socket, remaining_ms) do
+    deadline = System.monotonic_time(:millisecond) + remaining_ms
+    await_work_until(socket, deadline)
+  end
+
+  defp await_work_until(socket, deadline) do
+    remaining = deadline - System.monotonic_time(:millisecond)
+
+    if remaining <= 0 do
+      :ok
+    else
+      case :gen_tcp.recv(socket, 0, min(remaining, @cancellation_poll_ms)) do
+        {:error, :timeout} -> await_work_until(socket, deadline)
+        {:error, :closed} -> :cancelled
+        {:ok, _unexpected_data} -> :cancelled
+        {:error, _reason} -> :cancelled
+      end
+    end
+  end
+
+  defp serve(port, parent) do
+    with {:ok, listener} <- :gen_tcp.listen(port, [
+           :binary,
+           packet: :line,
+           active: false,
+           reuseaddr: true,
+           ip: {127, 0, 0, 1},
+           backlog: 1024
+         ]),
+         {:ok, {{127, 0, 0, 1}, actual_port}} <- :inet.sockname(listener) do
+      counter = :atomics.new(1, signed: false)
+      if parent, do: send(parent, {:server_started, self(), actual_port})
+      result = accept_loop(listener, counter, parent, %{})
+      if parent, do: send(parent, {:server_stopped, self(), result})
+      result
+    else
+      {:error, reason} = error ->
+        if parent, do: send(parent, {:server_start_failed, self(), reason})
+        error
+    end
+  end
+
   defp decode_ms("ms=" <> value) when value != "" do
     if String.match?(value, ~r/^[0-9]+$/) do
       case Integer.parse(value) do
@@ -48,17 +120,93 @@ defmodule AgentNativeE002Beam.Server do
 
   defp decode_ms(_query), do: :error
 
-  defp accept_loop(listener, counter) do
-    case :gen_tcp.accept(listener) do
-      {:ok, socket} ->
-        Task.start(fn -> handle(socket, counter) end)
-        accept_loop(listener, counter)
+  defp accept_loop(listener, counter, parent, active) do
+    receive do
+      :shutdown ->
+        :ok = :gen_tcp.close(listener)
+        drain(active, System.monotonic_time(:millisecond) + @drain_timeout_ms)
+    after
+      0 ->
+        case :gen_tcp.accept(listener, @accept_poll_ms) do
+          {:ok, socket} ->
+            if parent, do: send(parent, {:request_accepted, self()})
+            active = collect_finished(active)
 
-      {:error, :closed} ->
-        :ok
+            if map_size(active) >= @max_concurrent do
+              send_response(socket, 503, "overloaded")
+              :gen_tcp.close(socket)
+              accept_loop(listener, counter, parent, collect_finished(active))
+            else
+              {pid, ref} =
+                spawn_monitor(fn ->
+                  receive do
+                    {:serve, owned_socket} -> handle(owned_socket, counter)
+                  end
+                end)
 
-      {:error, reason} ->
-        raise "accept failed: #{inspect(reason)}"
+              case :gen_tcp.controlling_process(socket, pid) do
+                :ok ->
+                  send(pid, {:serve, socket})
+                  accept_loop(listener, counter, parent, Map.put(active, ref, pid))
+
+                {:error, _reason} ->
+                  Process.exit(pid, :kill)
+                  :gen_tcp.close(socket)
+                  accept_loop(listener, counter, parent, active)
+              end
+            end
+
+          {:error, :timeout} ->
+            accept_loop(listener, counter, parent, collect_finished(active))
+
+          {:error, :closed} ->
+            drain(active, System.monotonic_time(:millisecond) + @drain_timeout_ms)
+
+          {:error, reason} ->
+            :gen_tcp.close(listener)
+            drain(active, System.monotonic_time(:millisecond) + @drain_timeout_ms)
+            raise "accept failed: #{inspect(reason)}"
+        end
+    end
+  end
+
+  defp collect_finished(active) do
+    receive do
+      {:DOWN, ref, :process, _pid, _reason} ->
+        collect_finished(Map.delete(active, ref))
+    after
+      0 -> active
+    end
+  end
+
+  defp drain(active, _deadline) when map_size(active) == 0, do: :ok
+
+  defp drain(active, deadline) do
+    remaining = deadline - System.monotonic_time(:millisecond)
+
+    if remaining <= 0 do
+      Enum.each(active, fn {_ref, pid} -> Process.exit(pid, :kill) end)
+      await_terminated(active)
+      {:error, :drain_timeout}
+    else
+      receive do
+        {:DOWN, ref, :process, _pid, _reason} ->
+          drain(Map.delete(active, ref), deadline)
+      after
+        min(remaining, 50) ->
+          drain(active, deadline)
+      end
+    end
+  end
+
+  defp await_terminated(active) when map_size(active) == 0, do: :ok
+
+  defp await_terminated(active) do
+    receive do
+      {:DOWN, ref, :process, _pid, _reason} ->
+        await_terminated(Map.delete(active, ref))
+    after
+      1_000 -> :ok
     end
   end
 
@@ -96,13 +244,17 @@ defmodule AgentNativeE002Beam.Server do
   defp dispatch(socket, {:response, status, body}), do: send_response(socket, status, body)
 
   defp dispatch(socket, {:work, ms}) when ms > @deadline_ms do
-    Process.sleep(@deadline_ms)
-    send_response(socket, 504, "deadline exceeded")
+    case await_work(socket, @deadline_ms) do
+      :ok -> send_response(socket, 504, "deadline exceeded")
+      :cancelled -> :cancelled
+    end
   end
 
   defp dispatch(socket, {:work, ms}) do
-    Process.sleep(ms)
-    send_response(socket, 200, "completed:#{ms}")
+    case await_work(socket, ms) do
+      :ok -> send_response(socket, 200, "completed:#{ms}")
+      :cancelled -> :cancelled
+    end
   end
 
   defp dispatch(socket, :stream) do

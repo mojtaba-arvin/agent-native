@@ -16,18 +16,41 @@ import (
 const CanonicalizationVersion = "json-sort-keys-compact-utf8-v1"
 
 var (
-	ErrInvalid  = errors.New("storage_invalid_input")
+	ErrInvalid          = errors.New("storage_invalid_input")
+	ErrConflict         = errors.New("storage_conflict")
+	ErrAuditUnavailable = errors.New("storage_audit_unavailable")
 )
 
 type AuditEvent struct {
-	EventID     string         `json:"event_id,omitempty"`
-	RequestID   string         `json:"request_id"`
-	TenantID    string         `json:"tenant_id"`
-	OperationID string         `json:"operation_id"`
-	Decision    string         `json:"decision"`
-	ReasonCode  string         `json:"reason_code"`
-	Outcome     map[string]any `json:"outcome"`
-	CreatedAt   int64          `json:"created_at"`
+	EventID             string         `json:"event_id,omitempty"`
+	RequestID           string         `json:"request_id"`
+	TenantID            string         `json:"tenant_id"`
+	OperationID         string         `json:"operation_id"`
+	Decision            string         `json:"decision"`
+	ReasonCode          string         `json:"reason_code"`
+	Outcome             map[string]any `json:"outcome"`
+	CreatedAt           int64          `json:"created_at"`
+	SchemaVersion       int            `json:"schema_version,omitempty"`
+	PrincipalID         string         `json:"principal_id,omitempty"`
+	Route               string         `json:"route,omitempty"`
+	Method              string         `json:"method,omitempty"`
+	AuthzDecision       string         `json:"authz_decision,omitempty"`
+	AuthzReasonCode     string         `json:"authz_reason_code,omitempty"`
+	ValidationResult    string         `json:"validation_result,omitempty"`
+	ValidationErrorCode string         `json:"validation_error_code,omitempty"`
+	AdmissionOutcome    string         `json:"admission_outcome,omitempty"`
+	ExecutionOutcome    string         `json:"execution_outcome,omitempty"`
+	ExecutionErrorCode  string         `json:"execution_error_code,omitempty"`
+	HTTPStatus          int            `json:"http_status,omitempty"`
+}
+
+func setV01AdmissionOutcome(event *AuditEvent, admissionOutcome, executionOutcome string, status int) {
+	if event == nil || event.SchemaVersion != 1 {
+		return
+	}
+	event.AdmissionOutcome = admissionOutcome
+	event.ExecutionOutcome = executionOutcome
+	event.HTTPStatus = status
 }
 
 type AdmissionRequest struct {
@@ -59,7 +82,49 @@ type Job struct {
 	OperationID string         `json:"operation_id"`
 	Payload     map[string]any `json:"payload"`
 	State       string         `json:"state"`
+	CancellationGeneration int64 `json:"cancellation_generation"`
 	CreatedAt   int64          `json:"created_at"`
+}
+
+type Item struct {
+	ItemID    string `json:"item_id"`
+	TenantID  string `json:"tenant_id"`
+	Name      string `json:"name"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+type ItemCreateRequest struct {
+	TenantID   string
+	Name       string
+	AuditEvent AuditEvent
+}
+
+type IdempotentItemCreateRequest struct {
+	TenantID       string
+	Name           string
+	IdempotencyKey string
+	AuditEvent     AuditEvent
+}
+
+type ItemCreateResult struct {
+	Item           *Item
+	ResponseStatus int
+	ResponseBody   map[string]any
+	Replayed       bool
+	AuditSequence  int64
+}
+
+type V01StoredHTTPResult struct {
+	RequestHash string
+	Status      int
+	Body        map[string]any
+}
+
+type ResourceReadResult struct {
+	Status        string `json:"status"`
+	Item          *Item  `json:"item,omitempty"`
+	Job           *Job   `json:"job,omitempty"`
+	AuditSequence int64  `json:"audit_sequence"`
 }
 
 type OutboxEvent struct {
@@ -73,10 +138,17 @@ type OutboxEvent struct {
 	LeaseToken  int64          `json:"lease_token"`
 	LeaseUntil  *int64         `json:"lease_until,omitempty"`
 	DeliveredAt *int64         `json:"delivered_at,omitempty"`
+	ExecutionGeneration int64  `json:"execution_generation,omitempty"`
 }
 
 type RecoveryCounts struct {
 	Jobs            int64 `json:"jobs"`
+	StopCommands    int64 `json:"stop_commands"`
+	StopAcks        int64 `json:"stop_acks"`
+	CancellationKeys int64 `json:"cancellation_keys"`
+	IdempotencyReservations int64 `json:"idempotency_reservations"`
+	IdempotencyResults int64 `json:"idempotency_results"`
+	ItemIdempotency     int64 `json:"item_idempotency"`
 	Outbox          int64 `json:"outbox"`
 	Idempotency     int64 `json:"idempotency"`
 	Audit           int64 `json:"audit"`
@@ -98,12 +170,24 @@ type Metadata struct {
 type Adapter interface {
 	AppendAudit(context.Context, AuditEvent) (int64, error)
 	AdmitJob(context.Context, AdmissionRequest) (AdmissionResult, error)
+	CreateItem(context.Context, ItemCreateRequest) (*Item, int64, error)
+	CreateItemIdempotent(context.Context, IdempotentItemCreateRequest) (*Item, int64, error)
 	LookupIdempotency(context.Context, string, string, string) (*IdempotencyRecord, error)
 	ReadJob(context.Context, string) (*Job, error)
+	ReadItemForTenant(context.Context, string, string, AuditEvent) (ResourceReadResult, error)
+	ReadItemByNameForTenant(context.Context, string, string, AuditEvent) (ResourceReadResult, error)
+	ReadJobForTenant(context.Context, string, string, AuditEvent) (ResourceReadResult, error)
 	ReadOutboxForJob(context.Context, string) (*OutboxEvent, error)
 	ClaimOutbox(context.Context, string, int, int64, int64) ([]OutboxEvent, error)
+	ClaimJobEvents(context.Context, string, string, int, int64) ([]OutboxEvent, error)
+	RenewJobLease(context.Context, string, string, string, int64, int64, int64) (bool, error)
+	FinishJob(context.Context, string, string, string, int64, int64, string) (bool, error)
 	AckOutbox(context.Context, string, string, int64, int64) (bool, error)
 	ApplyConsumerEffect(context.Context, string, string, map[string]any, int64) (bool, error)
+	RequestCancellation(context.Context, CancellationRequest) (CancellationResult, error)
+	ClaimStopCommands(context.Context, string, string, int, int64, int64) ([]StopCommand, error)
+	RenewStopCommandLease(context.Context, string, string, string, int64, int64, int64) (bool, error)
+	AcknowledgeStop(context.Context, StopAcknowledgement) (map[string]any, error)
 	Recover(context.Context) (RecoveryCounts, error)
 	Metadata(context.Context) (Metadata, error)
 	Close() error
@@ -127,6 +211,7 @@ func withFaultHook(hook func(string) error) Option {
 }
 
 var identifierPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
+var uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 func validateIdentifier(value string) error {
 	if !identifierPattern.MatchString(value) {

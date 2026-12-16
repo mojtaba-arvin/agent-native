@@ -1,5 +1,11 @@
 # E-007 agent task corpus and trace metrics
 
+## Current status — 12 December 2026
+
+The first matched Qwen3 cohort (`e007-matched-factorial-pilot-qwen3-20261118-v1`) ran on workflow [#48975560856](https://github.com/mojtaba-arvin/agent-native/actions/runs/48975560856) and was a failed diagnostic cohort: accepted runs 0/4. The raw artifact is preserved and its audit is in [the cell-level report](results/2026-12-12-e007-qwen3-factorial-audit.md). The raw traces exposed a contradictory instruction boundary in the local-agent prompt. [PR #817](https://github.com/mojtaba-arvin/agent-native/pull/817) corrected the handling of Gateway-generated `next_actions` as bounded navigation hints without granting authority or auto-executing tools; the merged protocol is `e009-next-actions-advisory-v1`.
+
+The new `dispatch-v2.json` is a versioned v2 cohort, with the same Qwen3 model, task, A–D factorial cells, tool-schema arm, settings, budgets, and no-apply policy. Its execution order is A-D-B-C. The original `dispatch.json` remains byte-identical to the failed v1 manifest and its registry pin is not overwritten. The v2 manifest is staged for a separate Task T29 append-only preregistration event; it is **not dispatchable** until that governance PR merges. No v2 model dispatch has occurred.
+
 Ten public task statements cover service contracts, schema evolution, tenant isolation, idempotency, deadlines/retries, streaming/backpressure, durable recovery, capability security, regression repair, and safe change planning.
 
 **Oracle isolation:** acceptance oracles must be mounted by a separate evaluator outside the agent-visible workspace. This public corpus contains task prompts and oracle identifiers only; it intentionally does not include hidden assertions. See [ORACLE_ISOLATION.md](ORACLE_ISOLATION.md) for the required trust boundaries.
@@ -22,7 +28,7 @@ Provider adapters must preserve raw traces and must not invent missing token or 
 
 The case pins per-run input/output/token/tool/wall ceilings and an aggregate token/time budget. Before starting each repetition, the runner reserves the configured worst-case allowance. If the next run cannot fit, it records the remaining repetitions as `not_started`, marks them ineligible, and classifies them as `resource_budget_exceeded`, not an agent failure. Unknown provider usage fails closed before another repetition. Monetary cost is estimated only when explicit token tariffs are configured. Local Ollama is marked `unpriced_local`; currency cost is unknown, not zero. A mock integration test exercises the over-budget path.
 
-## Proposal-representation factorial — implementation complete, not dispatched
+## Proposal-representation factorial — implementation complete; see current cohort status above
 
 The manual pilot validates the complete cohort before model provisioning. During execution it continues after an agent/task failure so all matched cells remain comparable, but aborts before the next cell on shared provider/transport/adapter/runner failures or missing/unreadable result evidence. This prevents spending the remaining three cell budgets on a cohort already invalidated by infrastructure. The policy is covered by `test_pilot_guard.py`; per-cell ceilings and Qwen3 settings are unchanged. Resource-ceiling failures are retained as treatment outcomes rather than automatically classified as infrastructure aborts.\n\nThe corrected E-007 factorial is now implemented end-to-end:
 
@@ -38,7 +44,7 @@ Deterministic implementation checks passed:
 - E-009 integrated Gateway/local-agent suite: [workflow 44282349404](https://github.com/mojtaba-arvin/agent-native/actions/runs/44280943921).
 - E-007 scorer and factorial tests: [workflow 44282651696](https://github.com/mojtaba-arvin/agent-native/actions/runs/44281034211).
 
-These are protocol and evaluator tests only. **No real-model factorial run has been dispatched.** The dispatch/case identity mismatch is resolved by a version-2 manifest that separates dispatch_id from case eval_id and binds exact case paths. A fail-closed validator checks the complete A–D cohort, equal model settings/budgets, no-apply policy, and seeded execution order C-A-D-B before any model request. The real-agent workflow is manual-dispatch-only; ordinary research-branch pushes cannot launch Qwen3. The active factorial source manifest is `dispatch.json`; `dispatch-request.json` is a historical request record that still names the superseded `e007-real-agent-eval.yml` workflow and is not consumed by `run_factorial_pilot.sh`. Existing Qwen3 settings and ceilings remain unchanged.
+These historical protocol and evaluator tests were followed by the failed v1 real-model cohort recorded above. The version-2 manifest separates dispatch_id from case eval_id and binds exact case paths. The fail-closed validator now also binds the exact agent protocol version to the checked-out local-agent source, checks equal model settings/budgets and no-apply policy, and verifies the seeded A-D-B-C order before any model request. The real-agent workflow is manual-dispatch-only; ordinary research-branch pushes cannot launch Qwen3. The active factorial source manifest is `dispatch-v2.json`; `dispatch.json` is the immutable v1 manifest, and `dispatch-request.json` is a historical request record that still names the superseded `e007-real-agent-eval.yml` workflow and is not consumed by `run_factorial_pilot.sh`. Existing Qwen3 settings and ceilings remain unchanged.
 
 ## First three-run Qwen3 result — not accepted
 
@@ -98,4 +104,4 @@ The 2×2 proposal-representation/base-disclosure protocol is documented in [the 
 
 The opt-in Gateway delta mode is now integrated behind `proposal_mode="delta"` ([PR #48](https://github.com/mojtaba-arvin/agent-native/pull/48)); it replaces the model-visible snapshot tool with `service.propose_delta`, materializes from trusted current service state, binds the exact base revision, and re-checks freshness at validation and planning. It is limited to one read-only `GET` operation with `repository.read` / `items.read`, and rejects any apply callback. The E-009 Gateway suite passes 99 tests ([CI 44278230158](https://github.com/mojtaba-arvin/agent-native/actions/runs/44278230158)).
 
-This mode is not yet wired into `local_agent.py` or the E-007 runner, and no real model has used it. Full-snapshot remains the default. The corrected four-cell factorial (snapshot/delta × per-operation/upfront-full delivery) remains future work; minimal-disclosure delta is exploratory treatment E.
+This mode is not yet wired into `local_agent.py` or the E-007 runner, and no real model has used it. Full-snapshot remains the default. The v1 four-cell factorial (snapshot/delta × per-operation/upfront-full delivery) has run and failed acceptance; v2 is a separately versioned protocol rerun pending its registry event and Gateway dispatch. Minimal-disclosure delta remains exploratory treatment E.

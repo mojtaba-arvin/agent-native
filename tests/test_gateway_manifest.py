@@ -1,0 +1,88 @@
+import hashlib
+import json
+from pathlib import Path
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = ROOT / "bootstrap-manifest.json"
+TASK_WORKFLOW = ROOT / ".github/workflows/agent-task.yml"
+POLICY = ROOT / ".github/agent-policy.json"
+
+
+class GatewayManifestContractTests(unittest.TestCase):
+    def setUp(self):
+        self.manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+
+    def test_gateway_component_pin_matches_current_bootstrap_contract(self):
+        component = self.manifest["desired_state"]["components"]["github-agent-gateway"]
+        gateway_config = json.loads((ROOT / ".github/agent-gateway.json").read_text(encoding="utf-8"))
+        skill_lock = json.loads((ROOT / ".github/agent-gateway-skill.json").read_text(encoding="utf-8"))
+        self.assertEqual(component["version"], gateway_config["gateway_skill_version"])
+        self.assertEqual(component["version"], skill_lock["version"])
+        self.assertEqual(component["commit"], gateway_config["gateway_ref"])
+        self.assertEqual(component["commit"], skill_lock["source"]["ref"])
+        normalized = TASK_WORKFLOW.read_bytes().replace(b"\r\n", b"\n")
+        self.assertEqual(
+            component["contracts"]["task_workflow_normalized_sha1"],
+            hashlib.sha1(normalized).hexdigest(),
+        )
+        blob = TASK_WORKFLOW.read_bytes()
+        workflow_text = blob.decode("utf-8")
+        self.assertIn("workflow_dispatch:", workflow_text)
+        self.assertIn("Verify central Gateway dispatch provenance", workflow_text)
+        self.assertIn("run-name: Agent task / ${{ inputs.gateway_request_id }}", workflow_text)
+
+    def test_installed_gateway_child_files_match_manifest_digests(self):
+        child = self.manifest["gateway"]["child_bundle"]
+        self.assertEqual(child["status"], "INSTALLED_QUALIFIED")
+        self.assertRegex(child["qualification_attestation_sha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual(child["source_commit"], self.manifest["gateway"]["commit"])
+        self.assertEqual(child["skill_version"], self.manifest["gateway"]["skill_version"])
+        qualification = self.manifest["verification"]["evidence"]["gateway_instance_qualification"]
+        self.assertEqual(child["qualification_attestation_sha256"], qualification["attestation_sha256"])
+        for path, expected in child["files"].items():
+            actual = hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
+            with self.subTest(path=path):
+                self.assertEqual(actual, expected)
+
+    def test_gateway_managed_file_hashes_match_the_manifest(self):
+        managed = self.manifest["desired_state"]["managed_paths"]
+        for path in (".github/agent-gateway.json", ".github/agent-gateway-skill.json", ".github/workflows/agent-task.yml"):
+            actual = hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
+            with self.subTest(path=path):
+                self.assertEqual(actual, managed[path]["sha256"])
+
+    def test_gateway_task_v1_is_verified_through_the_central_issue_inbox(self):
+        evidence = self.manifest["verification"]["evidence"]
+        task = evidence["gateway_task_v1"]
+        self.assertEqual(task["status"], "VERIFIED")
+        self.assertEqual(task["end_to_end_gateway_status"], "VERIFIED")
+        self.assertEqual([item["execution"] for item in task["tasks"]], ["VERIFIED", "VERIFIED", "VERIFIED"])
+        qualification = evidence["gateway_instance_qualification"]
+        component = self.manifest["desired_state"]["components"]["github-agent-gateway"]
+        self.assertEqual(qualification["status"], "GATEWAY_INSTANCE_QUALIFIED")
+        self.assertEqual(qualification["gateway_ref"], component["commit"])
+        self.assertEqual(qualification["gateway_skill_version"], component["version"])
+        self.assertEqual(qualification["permissions"]["actions"], "write")
+        self.assertEqual(qualification["permissions"]["contents"], "read")
+
+    def test_operational_verification_is_verified_with_explicit_actor_trust(self):
+        verification = self.manifest["verification"]
+        self.assertEqual(verification["state"], "VERIFIED")
+        evidence = verification["evidence"]
+        self.assertEqual(
+            evidence["gateway_instance_qualification"]["status"],
+            "GATEWAY_INSTANCE_QUALIFIED",
+        )
+        self.assertEqual(
+            evidence["gateway_task_v1"]["end_to_end_gateway_status"],
+            "VERIFIED",
+        )
+        policy = json.loads(POLICY.read_text(encoding="utf-8"))
+        self.assertEqual(policy["trusted_actor_ids"], [6056661])
+        self.assertEqual(policy["enabled_task_types"], ["inspect", "test", "build"])
+
+
+if __name__ == "__main__":
+    unittest.main()

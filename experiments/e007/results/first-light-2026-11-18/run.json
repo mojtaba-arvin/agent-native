@@ -1,0 +1,18 @@
+{
+  "arm": "upfront",
+  "candidate_path": null,
+  "duration_ms": 330582.867,
+  "failure": "AgentRunError:repeated_invalid_tool_call",
+  "finished_at_monotonic_ns": 659041949750,
+  "input_tokens": 8735,
+  "model": "qwen3:8b",
+  "output_tokens": 159,
+  "prompt_states_path": "/tmp/agent-native-e007-first-light/e009-readonly-operation-postfix-extended-context-v2-20261118T053348Z-23c23716/agent-runs/e009-20261118T053348Z-f586f347/prompt-states.jsonl",
+  "run_id": "e009-20261118T053348Z-f586f347",
+  "schema_version": 1,
+  "started_at_monotonic_ns": 328459083043,
+  "status": "failed",
+  "task_id": "e009-add-readonly-operation",
+  "tool_calls": 3,
+  "verification": null
+}
