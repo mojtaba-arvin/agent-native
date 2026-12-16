@@ -1,6 +1,6 @@
 # Branch Hygiene and Lifecycle
 
-**Integration branch:** `research/reboot-core`  
+**Integration branch:** `main`  
 **Canonical procedure:** [Bootstrap branch-lifecycle Skill](https://github.com/mojtaba-arvin/github-repository-bootstrap/blob/main/.agents/skills/branch-lifecycle/SKILL.md)  
 **Related execution record:** [Issue #787](https://github.com/mojtaba-arvin/agent-native/issues/787)
 
