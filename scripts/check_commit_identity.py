@@ -361,6 +361,9 @@ def self_test():
     wrong_parent = dict(gateway_merge)
     wrong_parent["parents"] = [{"sha": gateway_parent}, {"sha": "b" * 40}]
     assert validate(gateway_pr, [gateway_human, wrong_parent], {gateway_base})
+    wrong_parent_order = dict(gateway_merge)
+    wrong_parent_order["parents"] = [{"sha": gateway_base}, {"sha": gateway_parent}]
+    assert validate(gateway_pr, [gateway_human, wrong_parent_order], {gateway_base})
     wrong_committer = dict(gateway_merge)
     wrong_committer["committer"] = {"login": GATEWAY_LOGIN, "type": "Bot"}
     assert validate(gateway_pr, [gateway_human, wrong_committer], {gateway_base})
