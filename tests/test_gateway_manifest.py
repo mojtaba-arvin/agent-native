@@ -39,6 +39,8 @@ class GatewayManifestContractTests(unittest.TestCase):
         self.assertRegex(child["qualification_attestation_sha256"], r"^[0-9a-f]{64}$")
         self.assertEqual(child["source_commit"], self.manifest["gateway"]["commit"])
         self.assertEqual(child["skill_version"], self.manifest["gateway"]["skill_version"])
+        qualification = self.manifest["verification"]["evidence"]["gateway_instance_qualification"]
+        self.assertEqual(child["qualification_attestation_sha256"], qualification["attestation_sha256"])
         for path, expected in child["files"].items():
             actual = hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
             with self.subTest(path=path):

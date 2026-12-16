@@ -47,19 +47,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-        run: |
-          if [ -f scripts/github-repository-bootstrap/pending_actions.py ]; then
-            python scripts/github-repository-bootstrap/pending_actions.py
-          else
-            printf '%s\\n' 'Pending-work helper is not present on the trusted default branch yet; skipping bootstrap-time refresh until the helper is merged.' >> "$GITHUB_STEP_SUMMARY"
-          fi
+        run: python scripts/github-repository-bootstrap/pending_actions.py
 
       - name: Report snapshot publication
         if: always()
         run: |
           {
             printf '%s\n' '### Pending work index'
-            printf '%s\n' '- Storage: the open Issue labeled `bootstrap:state`'
+            printf '%s\n' "- Storage: the open Issue labeled \`bootstrap:state\`"
             printf '%s\n' '- Routine state-Issue events are excluded; close/delete/edit/unlabel events are admitted for recovery.'
             printf '%s\n' '- This is an eventually consistent read model, not a real-time event ledger.'
           } >> "$GITHUB_STEP_SUMMARY"
