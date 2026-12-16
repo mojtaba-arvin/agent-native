@@ -56,7 +56,7 @@ jobs:
             const githubMergeSubject = /^Merge pull request #([1-9][0-9]*) from ([A-Za-z0-9_.-]+)\/([A-Za-z0-9._/-]+)$/;
             for (const commit of commits) {
               if (!Array.isArray(commit.parents) || commit.parents.length !== 2) continue;
-              const subject = (commit.commit && commit.commit.message || '').split('\\n')[0];
+              const subject = (commit.commit && commit.commit.message || '').split('\n')[0];
               if (!githubMergeSubject.test(subject)) continue;
               const { data: associatedPulls } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
                 owner, repo, commit_sha: commit.sha
