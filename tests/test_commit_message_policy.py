@@ -270,6 +270,12 @@ class CommitMessageValidationTests(unittest.TestCase):
         errors, _, _ = validate_payload(payload)
         self.assertTrue(any("unverified provenance" in error for error in errors))
 
+    def test_gateway_update_with_incomplete_base_history_fails_closed(self):
+        payload = gateway_payload()
+        payload["base_history_complete"] = False
+        errors, _, _ = validate_payload(payload)
+        self.assertTrue(any("base ancestry is incomplete" in error for error in errors))
+
     def test_generic_bot_merge_subject_is_not_exempt(self):
         payload = gateway_payload()
         payload["commits"][1]["author"] = {
