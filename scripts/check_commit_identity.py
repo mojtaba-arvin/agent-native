@@ -89,7 +89,7 @@ def approved_gateway_branch_update(item, allow_auto, pr, commits):
         or not base.get("ref")
         or not head.get("ref")
         or (commit.get("message") or "").splitlines()[0]
-        != f"Merge branch '{base['ref']}' into '{head['ref']}'"
+        != f"Merge branch '{base['ref']}' into {head['ref']}"
     ):
         return False
     if len(commits) < 2 or commits[-1].get("sha") != item.get("sha"):
@@ -314,7 +314,7 @@ def self_test():
         "mojtaba-repository-automation[bot]",
         "365439602+mojtaba-repository-automation[bot]@users.noreply.github.com",
         GATEWAY_LOGIN, "Bot",
-        message="Merge branch 'research/reboot-core' into 'chore/issue-851-template-update-537eb3b35929'",
+        message="Merge branch 'research/reboot-core' into chore/issue-851-template-update-537eb3b35929",
         committer_login="web-flow", committer_type="User",
         committer_name="GitHub", committer_email="noreply@github.com",
         sha=gateway_head,
@@ -358,6 +358,10 @@ def self_test():
     wrong_refs["commit"] = dict(gateway_merge["commit"])
     wrong_refs["commit"]["message"] = "Merge branch 'main' into 'chore/issue-851-template-update-537eb3b35929'"
     assert validate(gateway_pr, [gateway_human, wrong_refs])
+    quoted_head = dict(gateway_merge)
+    quoted_head["commit"] = dict(gateway_merge["commit"])
+    quoted_head["commit"]["message"] = "Merge branch 'research/reboot-core' into 'chore/issue-851-template-update-537eb3b35929'"
+    assert validate(gateway_pr, [gateway_human, quoted_head])
     fork_pr = dict(gateway_pr)
     fork_pr["head"] = dict(gateway_pr["head"])
     fork_pr["head"]["repo"] = {"id": 2, "full_name": "someone/agent-native"}
