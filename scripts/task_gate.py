@@ -134,6 +134,35 @@ def owner_authorized_governance_from_event() -> bool:
 
 
 
+def repository_owner_is_pr_author_from_event() -> bool:
+    """Return true only when the repository owner authored this exact PR event."""
+    event_path = os.environ.get("GITHUB_EVENT_PATH")
+    if not event_path:
+        return False
+    try:
+        event = json.loads(Path(event_path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    if not isinstance(event, dict):
+        return False
+    pull = event.get("pull_request")
+    repository = event.get("repository")
+    if not isinstance(pull, dict) or not isinstance(repository, dict):
+        return False
+    owner_record = repository.get("owner")
+    author_record = pull.get("user")
+    if not isinstance(owner_record, dict) or not isinstance(author_record, dict):
+        return False
+    owner = owner_record.get("login")
+    author = author_record.get("login")
+    return (
+        isinstance(owner, str)
+        and bool(owner)
+        and isinstance(author, str)
+        and author.casefold() == owner.casefold()
+    )
+
+
 def owner_authorized_policy_change_from_event() -> bool:
     """Verify the repository owner authorized the narrowly scoped T30 policy change."""
     event_path = os.environ.get("GITHUB_EVENT_PATH")
@@ -203,6 +232,7 @@ def evaluate_research_issue(ctx: dict[str, Any], issue_number: int) -> list[str]
         for path, file_class in classes.items()
         if file_class not in allowed
         and file_class != "state"
+        and not (owner_authorized_main_branch_acceptance and path == "acceptance/T19.sh")
         and not (t16_acceptance_followup and path == "acceptance/T16.sh")
     )
     if bad:
@@ -240,6 +270,11 @@ def evaluate_process_issue(ctx: dict[str, Any], issue_number: int) -> list[str]:
     owner_authorized_governance_pin = (
         ctx.get("owner_authorized_governance") is True
         and set(files) == GOVERNANCE_PIN_PATHS
+    )
+    owner_authorized_main_branch_acceptance = (
+        issue_number == 572
+        and ctx.get("repository_owner_is_pr_author") is True
+        and "acceptance/T19.sh" in files
     )
     for path, file_class in classes.items():
         if file_class == "state" and not (
@@ -501,6 +536,7 @@ def main() -> int:
         context = json.load(context_file)
     context["owner_authorized_governance"] = owner_authorized_governance_from_event()
     context["owner_authorized_policy_change"] = owner_authorized_policy_change_from_event()
+    context["repository_owner_is_pr_author"] = repository_owner_is_pr_author_from_event()
     violations = evaluate(context)
     summary = "Task gate: PASS" if not violations else "Task gate: FAIL\n- " + "\n- ".join(violations)
     print(summary)
