@@ -8,7 +8,7 @@ Tracking: [#571](https://github.com/mojtaba-arvin/agent-native/issues/571), pare
 
 - Repository: `mojtaba-arvin/agent-native`
 - Experiment: T02 Rust-versus-Go authenticated product control-plane workload
-- Active development branch: `research/reboot-core`
+- Active development branch: `main`
 - Host acceptance owner: repository maintainer / designated host operator
 - #483: accepted. The issue records paired equivalence acceptance on integration source SHA `1c6d3734eebed800ce95b023a512923ba6281e2e`; its Gate 5/6/7 and paired evidence must still be bound to the exact candidate artifacts used by the final preregistration.
 - #514: complete; all ten canonical children merged. The parent records final lifecycle acceptance at `680d03b4b7a02443a86ef689f839278de2e7c17a`.
