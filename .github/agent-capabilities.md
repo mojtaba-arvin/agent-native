@@ -82,6 +82,7 @@ The Gateway mints a short-lived, least-privilege App installation token for the 
 
 - Supported operations are `rest.environments.list`, `rest.environments.get`, `rest.environments.update`, and `rest.environments.delete`; Environment creation is not supported.
 - List/get require Actions: read and return metadata plus visible protection configuration only. Secret and variable values are never read or returned.
+- Update requires Actions: read and Administration: write, binds `expected_updated_at`, `config_sha256`, and the expected current branch-policy names, and changes only the explicitly supplied Environment configuration. It never reads or changes secret/variable values. GitHub does not expose per-policy branch/tag type in the read-back, so require `branch_policy_names_verified` and report `branch_policy_types_read_back=false` as a verification limitation.
 - Delete requires Actions: read, Administration: write, Deployments: read, and Contents: read on the exact target repository installation.
 - Before deletion, inspect the Environment and supply its exact `updated_at` and `config_sha256`, plus both explicit confirmations: `confirm_delete_protection_rules: true` and `confirm_delete_environment_secrets: true`.
 - Deletion removes the Environment, protection rules, deployment-branch restrictions, and all Environment secrets/variables. Never use it to remove an active approval gate; migrate and verify the replacement boundary first.
