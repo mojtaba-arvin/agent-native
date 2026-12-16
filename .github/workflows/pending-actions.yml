@@ -47,7 +47,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-        run: python scripts/github-repository-bootstrap/pending_actions.py
+        run: |
+          if [ -f scripts/github-repository-bootstrap/pending_actions.py ]; then
+            python scripts/github-repository-bootstrap/pending_actions.py
+          else
+            printf '%s\\n' 'Pending-work helper is not present on the trusted default branch yet; skipping bootstrap-time refresh until the helper is merged.' >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Report snapshot publication
         if: always()
