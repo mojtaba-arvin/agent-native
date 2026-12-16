@@ -52,6 +52,44 @@ jobs:
               return;
             }
 
+            const mergeCommitEvidence = [];
+            const githubMergeSubject = /^Merge pull request #([1-9][0-9]*) from ([A-Za-z0-9_.-]+)\/([A-Za-z0-9._/-]+)$/;
+            for (const commit of commits) {
+              if (!Array.isArray(commit.parents) || commit.parents.length !== 2) continue;
+              const subject = (commit.commit && commit.commit.message || '').split('\n')[0];
+              if (!githubMergeSubject.test(subject)) continue;
+              const { data: associatedPulls } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+                owner, repo, commit_sha: commit.sha
+              });
+              if (!Array.isArray(associatedPulls)) {
+                core.setFailed('GitHub returned malformed associated-PR evidence for a merge commit.');
+                return;
+              }
+              for (const associated of associatedPulls) {
+                const headRepo = associated.head && associated.head.repo;
+                if (
+                  associated.merged_at &&
+                  associated.merge_commit_sha === commit.sha &&
+                  headRepo &&
+                  typeof headRepo.full_name === 'string' &&
+                  typeof associated.head.ref === 'string' &&
+                  typeof associated.head.sha === 'string' &&
+                  associated.head.sha === commit.parents[1].sha
+                ) {
+                  mergeCommitEvidence.push({
+                    commit_sha: commit.sha,
+                    pull_number: associated.number,
+                    merge_commit_sha: associated.merge_commit_sha,
+                    merged_at: associated.merged_at,
+                    head_repo_full_name: headRepo.full_name,
+                    head_ref: associated.head.ref,
+                    head_sha: associated.head.sha,
+                    parent_shas: commit.parents.map(parent => parent.sha)
+                  });
+                }
+              }
+            }
+
             const { data: issue } = await github.rest.issues.get({
               owner, repo, issue_number: pr.number
             });
@@ -110,6 +148,7 @@ jobs:
               },
               base_history_complete: baseHistoryComplete,
               base_history_shas: [...baseHistoryShas],
+              merge_commit_evidence: mergeCommitEvidence,
               commits
             };
             fs.writeFileSync('commit-message-payload.json', JSON.stringify(payload));
