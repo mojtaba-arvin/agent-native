@@ -232,7 +232,6 @@ def evaluate_research_issue(ctx: dict[str, Any], issue_number: int) -> list[str]
         for path, file_class in classes.items()
         if file_class not in allowed
         and file_class != "state"
-        and not (owner_authorized_main_branch_acceptance and path == "acceptance/T19.sh")
         and not (t16_acceptance_followup and path == "acceptance/T16.sh")
     )
     if bad:
@@ -286,6 +285,7 @@ def evaluate_process_issue(ctx: dict[str, Any], issue_number: int) -> list[str]:
         path for path, file_class in classes.items()
         if file_class not in allowed
         and file_class != "state"
+        and not (owner_authorized_main_branch_acceptance and path == "acceptance/T19.sh")
     )
     if bad:
         violations.append("Process PR may not change: " + ", ".join(bad))
