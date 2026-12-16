@@ -72,6 +72,14 @@ def make_process_context(files, **overrides):
     return context
 
 
+def make_main_branch_migration_context(files, owner=True, issue_number=572):
+    context = make_process_context(files)
+    context["body"] = f"Process issue: #{issue_number}"
+    context["process_issue"]["number"] = issue_number
+    context["repository_owner_is_pr_author"] = owner
+    return context
+
+
 def make_code_issue_context(files, **overrides):
     context = {
         "files": files,
@@ -409,6 +417,38 @@ class TaskGateTests(unittest.TestCase):
 
     def test_process_kind_cannot_touch_product(self):
         self.assert_fails(make_context([".github/workflows/x.yml", "src/a.py"], kind="process"), "may not change")
+
+    def test_owner_only_main_branch_migration_can_update_t19_acceptance(self):
+        self.assert_passes(make_main_branch_migration_context([
+            "acceptance/T19.sh",
+            ".github/workflows/task-gate.yml",
+            "scripts/test_task_gate.py",
+        ]))
+
+    def test_non_owner_cannot_update_t19_acceptance_for_migration(self):
+        self.assert_fails(make_main_branch_migration_context([
+            "acceptance/T19.sh",
+            ".github/workflows/task-gate.yml",
+            "scripts/test_task_gate.py",
+        ], owner=False), "Process PR may not change")
+
+    def test_t19_exception_is_limited_to_issue_572_and_exact_path(self):
+        self.assert_fails(make_main_branch_migration_context([
+            "acceptance/T20.sh",
+            ".github/workflows/task-gate.yml",
+            "scripts/test_task_gate.py",
+        ]), "Process PR may not change")
+        self.assert_fails(make_main_branch_migration_context([
+            "acceptance/T19.sh",
+            ".github/workflows/task-gate.yml",
+            "scripts/test_task_gate.py",
+        ], issue_number=573), "Process PR may not change")
+
+    def test_t19_exception_does_not_replace_required_ci_and_test_files(self):
+        self.assert_fails(make_main_branch_migration_context([
+            "acceptance/T19.sh",
+            "README.md",
+        ]), "must include at least one CI or test file")
 
     def test_bootstrap_pending_actions_schema_is_ci_control_artifact(self):
         self.assertEqual(gate.classify("schemas/pending-actions-v2.schema.json"), "ci")
