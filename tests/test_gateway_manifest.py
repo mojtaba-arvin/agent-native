@@ -16,8 +16,12 @@ class GatewayManifestContractTests(unittest.TestCase):
 
     def test_gateway_component_pin_matches_current_bootstrap_contract(self):
         component = self.manifest["desired_state"]["components"]["github-agent-gateway"]
-        self.assertEqual(component["version"], "0.1.0-dev.19")
-        self.assertEqual(component["commit"], "4e860a14efc0376661e05930d1394481d61162fd")
+        gateway_config = json.loads((ROOT / ".github/agent-gateway.json").read_text(encoding="utf-8"))
+        skill_lock = json.loads((ROOT / ".github/agent-gateway-skill.json").read_text(encoding="utf-8"))
+        self.assertEqual(component["version"], gateway_config["gateway_skill_version"])
+        self.assertEqual(component["version"], skill_lock["version"])
+        self.assertEqual(component["commit"], gateway_config["gateway_ref"])
+        self.assertEqual(component["commit"], skill_lock["source"]["ref"])
         normalized = TASK_WORKFLOW.read_bytes().replace(b"\r\n", b"\n")
         self.assertEqual(
             component["contracts"]["task_workflow_normalized_sha1"],
@@ -56,7 +60,10 @@ class GatewayManifestContractTests(unittest.TestCase):
         self.assertEqual(task["end_to_end_gateway_status"], "VERIFIED")
         self.assertEqual([item["execution"] for item in task["tasks"]], ["VERIFIED", "VERIFIED", "VERIFIED"])
         qualification = evidence["gateway_instance_qualification"]
+        component = self.manifest["desired_state"]["components"]["github-agent-gateway"]
         self.assertEqual(qualification["status"], "GATEWAY_INSTANCE_QUALIFIED")
+        self.assertEqual(qualification["gateway_ref"], component["commit"])
+        self.assertEqual(qualification["gateway_skill_version"], component["version"])
         self.assertEqual(qualification["permissions"]["actions"], "write")
         self.assertEqual(qualification["permissions"]["contents"], "read")
 
