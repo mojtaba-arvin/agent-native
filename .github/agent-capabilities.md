@@ -80,8 +80,9 @@ The Gateway mints a short-lived, least-privilege App installation token for the 
 
 ### GH-019 — Repository Environment lifecycle
 
-- Supported operations are only `rest.environments.list`, `rest.environments.get`, and `rest.environments.delete`; there is no Environment create/update operation.
+- Supported operations are `rest.environments.list`, `rest.environments.get`, `rest.environments.update`, and `rest.environments.delete`; Environment creation is not supported.
 - List/get require Actions: read and return metadata plus visible protection configuration only. Secret and variable values are never read or returned.
+- Update requires Actions: read and Administration: write, binds `expected_updated_at`, `config_sha256`, and the expected current branch-policy names, and changes only the explicitly supplied Environment configuration. It never reads or changes secret/variable values. GitHub does not expose per-policy branch/tag type in the read-back, so require `branch_policy_names_verified` and report `branch_policy_types_read_back=false` as a verification limitation.
 - Delete requires Actions: read, Administration: write, Deployments: read, and Contents: read on the exact target repository installation.
 - Before deletion, inspect the Environment and supply its exact `updated_at` and `config_sha256`, plus both explicit confirmations: `confirm_delete_protection_rules: true` and `confirm_delete_environment_secrets: true`.
 - Deletion removes the Environment, protection rules, deployment-branch restrictions, and all Environment secrets/variables. Never use it to remove an active approval gate; migrate and verify the replacement boundary first.
@@ -128,6 +129,19 @@ The installed target-local task-v1 workflow is limited to `inspect`, `test`, and
 
 The Gateway Issue Inbox is not a native ChatGPT tool or MCP endpoint. ChatGPT uses the authenticated GitHub integration to create/read Issues in the configured Gateway repository. If that integration cannot access the configured Inbox, report that exact transport blocker; do not claim the Gateway was invoked.
 
+
+### GH-026 — Repository default-branch update
+
+- **Operation:** `rest.repository.default_branch.update`.
+- **Permission:** Administration: write on the exact target repository installation; high-risk and requires an allowlisted authenticated actor.
+- **Preconditions:** exact current default branch, exact existing target branch, and full lowercase 40-character target commit SHA. The Gateway re-reads both the current default and target ref immediately before mutation.
+- **Mutation:** PATCH only `default_branch`; never update refs, rulesets, branch protections, visibility, or unrelated metadata.
+- **Read-back:** independently verify repository metadata and target ref SHA. A stale default or target SHA fails closed without mutation.
+- **No fallback:** do not use a PAT, direct API/CLI mutation, force-push, or protection bypass.
+
+## Installed Gateway skill pin
+
+This repository consumes Gateway skill `0.1.0-rc.7` from immutable source commit `aa4152fa0b4193078e78c1803b32bb343f19f3f8`, as bound by `.github/agent-gateway.json` and `.github/agent-gateway-skill.json`. Read the pinned source only; never use a floating Gateway branch.
 
 ### GH-022 — Gateway instance qualification
 

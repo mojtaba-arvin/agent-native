@@ -65,7 +65,7 @@ jobs:
       - id: guard
         shell: bash
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$GITHUB_REF" == "refs/heads/research/reboot-core" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$GITHUB_REF" == "refs/heads/main" ]]; then
             echo "allowed=true" >> "$GITHUB_OUTPUT"
           else
             echo "allowed=false" >> "$GITHUB_OUTPUT"
@@ -73,7 +73,7 @@ jobs:
 
   cohort:
     needs: [static-validation, guard]
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/research/reboot-core' && needs.guard.outputs.allowed == 'true'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.guard.outputs.allowed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:

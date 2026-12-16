@@ -92,59 +92,6 @@ def gateway_payload() -> dict:
     }
 
 
-def github_merge_payload() -> dict:
-    base_sha, head_sha, merge_sha = "8" * 40, "9" * 40, "a" * 40
-    repo = {"id": 1459775151, "full_name": "mojtaba-arvin/agent-native"}
-    subject = "Merge pull request #934 from mojtaba-arvin/docs/issue-572-main-branch-migration"
-    commit = {
-        "sha": merge_sha,
-        "commit": {
-            "message": subject,
-            "author": {
-                "name": "Mojtaba Arvin",
-                "email": "m.arvin@live.com",
-                "date": "2026-12-16T18:00:00Z",
-            },
-            "committer": {
-                "name": "Mojtaba Arvin",
-                "email": "m.arvin@live.com",
-                "date": "2026-12-16T18:00:00Z",
-            },
-        },
-        "author": {"login": "mojtaba-arvin", "type": "User"},
-        "committer": {"login": "mojtaba-arvin", "type": "User"},
-        "parents": [{"sha": base_sha}, {"sha": head_sha}],
-    }
-    return {
-        "complete": True,
-        "title": "docs: align active workflows with main",
-        "head_sha": merge_sha,
-        "pull_request": {
-            "body": "",
-            "labels": [],
-            "base": {"ref": "main", "sha": base_sha, "repo": repo},
-            "head": {
-                "ref": "docs/issue-572-main-branch-migration",
-                "sha": merge_sha,
-                "repo": repo,
-            },
-        },
-        "base_history_complete": True,
-        "base_history_shas": [base_sha],
-        "merge_commit_evidence": [{
-            "commit_sha": merge_sha,
-            "pull_number": 934,
-            "merge_commit_sha": merge_sha,
-            "merged_at": "2026-12-16T18:01:00Z",
-            "head_repo_full_name": "mojtaba-arvin/agent-native",
-            "head_ref": "docs/issue-572-main-branch-migration",
-            "head_sha": head_sha,
-            "parent_shas": [base_sha, head_sha],
-        }],
-        "commits": [commit],
-    }
-
-
 class CommitMessageValidationTests(unittest.TestCase):
     def test_valid_subjects_with_and_without_scope(self):
         for subject in (
@@ -328,33 +275,6 @@ class CommitMessageValidationTests(unittest.TestCase):
         payload["base_history_complete"] = False
         errors, _, _ = validate_payload(payload)
         self.assertTrue(any("base ancestry is incomplete" in error for error in errors))
-
-    def test_verified_github_merge_commit_is_exempt_only_with_exact_merged_pr_evidence(self):
-        errors, checked, legacy = validate_payload(github_merge_payload())
-        self.assertEqual(errors, [])
-        self.assertEqual(checked, 1)
-        self.assertEqual(legacy, 0)
-
-    def test_github_merge_commit_without_associated_merged_pr_evidence_is_rejected(self):
-        payload = github_merge_payload()
-        payload.pop("merge_commit_evidence")
-        errors, _, _ = validate_payload(payload)
-        self.assertTrue(any("subject must match" in error for error in errors))
-
-    def test_github_merge_commit_with_wrong_head_parent_or_pr_identity_is_rejected(self):
-        for mutate in (
-            lambda evidence: evidence.update(head_sha="b" * 40),
-            lambda evidence: evidence.update(pull_number=935),
-            lambda evidence: evidence.update(head_repo_full_name="other-owner/agent-native"),
-            lambda evidence: evidence.update(head_ref="other/branch"),
-            lambda evidence: evidence.update(merged_at=None),
-            lambda evidence: evidence.update(parent_shas=["7" * 40, "9" * 40]),
-        ):
-            payload = github_merge_payload()
-            mutate(payload["merge_commit_evidence"][0])
-            errors, _, _ = validate_payload(payload)
-            with self.subTest(evidence=payload["merge_commit_evidence"][0]):
-                self.assertTrue(any("subject must match" in error for error in errors))
 
     def test_generic_bot_merge_subject_is_not_exempt(self):
         payload = gateway_payload()

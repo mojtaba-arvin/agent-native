@@ -107,18 +107,6 @@ No historical commit is rewritten. To make the transition explicit and preserve 
 
 This is a one-time migration boundary, not a permanent bypass. After the cutoff, new commit subjects and all PR titles must comply. Historical free-form and experiment-specific messages remain audit findings, not rewritten history.
 
-## GitHub-generated merge commits
-
-The repository uses merge commits to preserve existing commit graphs. A standard GitHub merge subject (`Merge pull request #N from OWNER/BRANCH`) is accepted only when the trusted base-branch workflow independently queries GitHub's commit-associated pull requests and proves all of the following:
-
-- The commit has exactly two parents.
-- GitHub reports an associated PR as merged and its `merge_commit_sha` equals the commit SHA.
-- The PR number, source owner, and source branch match the merge subject.
-- The second parent equals the merged PR's exact head SHA.
-- The evidence contains the exact ordered pair of parent SHAs.
-
-The validator receives this evidence from the trusted `pull_request_target` workflow. A merge-looking subject without matching merged-PR evidence is still rejected. Generic bot merge messages, manually fabricated merge subjects, and unverified merge commits receive no exemption. This exception preserves GitHub-created merge topology without weakening the Conventional Commit rule for ordinary commits.
-
 ## Local validation
 
 Install the optional native Git hook:

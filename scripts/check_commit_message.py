@@ -32,7 +32,6 @@ HEADER = re.compile(
     r"(?:\((?P<scope>[a-z0-9]+(?:-[a-z0-9]+)*)\))?"
     r"(?P<breaking>!)?: (?P<summary>\S.*)$"
 )
-GITHUB_MERGE_SUBJECT = re.compile(r"^Merge pull request #(?P<number>[1-9][0-9]*) from (?P<owner>[A-Za-z0-9_.-]+)/(?P<branch>[A-Za-z0-9._/-]+)$")
 LEGACY_CUTOFF = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
 
 
@@ -103,47 +102,6 @@ def _commit_fields(item: dict[str, Any]) -> tuple[Any, Any, dict[str, Any]]:
     )
 
 
-def _verified_github_merge_commit(
-    item: dict[str, Any],
-    message: Any,
-    evidence_by_sha: dict[str, list[dict[str, Any]]],
-) -> bool:
-    sha = item.get("sha")
-    if not isinstance(sha, str):
-        return False
-    parents = item.get("parents")
-    if not isinstance(parents, list) or len(parents) != 2:
-        return False
-    parent_shas = [parent.get("sha") for parent in parents if isinstance(parent, dict)]
-    if len(parent_shas) != 2 or not all(
-        isinstance(parent_sha, str) and re.fullmatch(r"[0-9a-f]{40}", parent_sha)
-        for parent_sha in parent_shas
-    ):
-        return False
-    subject = message.splitlines()[0] if isinstance(message, str) and message else ""
-    match = GITHUB_MERGE_SUBJECT.fullmatch(subject)
-    if not match:
-        return False
-    for evidence in evidence_by_sha.get(sha, []):
-        head_repo = evidence.get("head_repo_full_name")
-        head_ref = evidence.get("head_ref")
-        head_sha = evidence.get("head_sha")
-        if (
-            evidence.get("merge_commit_sha") == sha
-            and type(evidence.get("pull_number")) is int
-            and evidence["pull_number"] == int(match.group("number"))
-            and isinstance(evidence.get("merged_at"), str)
-            and bool(evidence["merged_at"])
-            and isinstance(head_repo, str)
-            and head_repo.split("/", 1)[0].casefold() == match.group("owner").casefold()
-            and head_ref == match.group("branch")
-            and head_sha == parent_shas[1]
-            and evidence.get("parent_shas") == parent_shas
-        ):
-            return True
-    return False
-
-
 def validate_payload(payload: dict[str, Any]) -> tuple[list[str], int, int]:
     errors: list[str] = []
     if not isinstance(payload, dict) or payload.get("complete") is not True:
@@ -188,15 +146,6 @@ def validate_payload(payload: dict[str, Any]) -> tuple[list[str], int, int]:
             errors.append("payload: Gateway base ancestry is incomplete")
             gateway_context_valid = False
 
-    raw_merge_evidence = payload.get("merge_commit_evidence", [])
-    if not isinstance(raw_merge_evidence, list):
-        errors.append("payload: merge commit evidence is malformed")
-        raw_merge_evidence = []
-    merge_evidence_by_sha: dict[str, list[dict[str, Any]]] = {}
-    for evidence in raw_merge_evidence:
-        if isinstance(evidence, dict) and isinstance(evidence.get("commit_sha"), str):
-            merge_evidence_by_sha.setdefault(evidence["commit_sha"], []).append(evidence)
-
     seen: set[str] = set()
     checked = legacy = 0
     for index, item in enumerate(commits):
@@ -221,8 +170,6 @@ def validate_payload(payload: dict[str, Any]) -> tuple[list[str], int, int]:
             legacy += 1
             continue
         checked += 1
-        if _verified_github_merge_commit(item, message, merge_evidence_by_sha):
-            continue
         if author_account.get("login") == GATEWAY_LOGIN:
             if (
                 not gateway_context_valid

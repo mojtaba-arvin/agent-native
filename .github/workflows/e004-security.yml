@@ -2,13 +2,13 @@ name: E-004 security contracts
 
 on:
   pull_request:
-    branches: [research/reboot-core]
+    branches: [main]
     paths:
       - "experiments/e004/**"
       - "src/agent_native/security.py"
       - ".github/workflows/e004-security.yml"
   push:
-    branches: [research/reboot-core]
+    branches: [main]
     paths:
       - "experiments/e004/**"
       - "src/agent_native/security.py"

@@ -101,7 +101,7 @@ class M3007WorkflowContractTests(unittest.TestCase):
     def test_guard_allows_only_manual_dispatch_on_canonical_branch(self):
         block = job_block(self.source, "guard")
         self.assertIn('GITHUB_EVENT_NAME" == "workflow_dispatch"', block)
-        self.assertIn('GITHUB_REF" == "refs/heads/research/reboot-core"', block)
+        self.assertIn('GITHUB_REF" == "refs/heads/main"', block)
         self.assertIn('echo "allowed=false"', block)
 
     def test_push_cannot_enable_the_model_cohort(self):
@@ -116,7 +116,7 @@ class M3007WorkflowContractTests(unittest.TestCase):
         block = job_block(self.source, "cohort")
         self.assertIn("needs: [static-validation, guard]", block)
         self.assertIn("github.event_name == 'workflow_dispatch'", block)
-        self.assertIn("github.ref == 'refs/heads/research/reboot-core'", block)
+        self.assertIn("github.ref == 'refs/heads/main'", block)
         self.assertIn("needs.guard.outputs.allowed == 'true'", block)
 
     def test_legacy_feasibility_does_not_watch_shared_smoke_harness(self):
