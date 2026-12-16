@@ -17,7 +17,7 @@ class CiPolicyStagingContractTests(unittest.TestCase):
         workflow = read_workflow("task-gate.yml")
         self.assertIn("name: task-gate", workflow)
         self.assertIn("pull_request_target:", workflow)
-        self.assertIn("branches: [research/reboot-core]", workflow)
+        self.assertIn("branches: [main]", workflow)
         self.assertIn("ref: ${{ github.event.pull_request.base.ref }}", workflow)
         self.assertRegex(workflow, r"permissions:\s*contents: read\s+issues: read\s+pull-requests: read")
 
@@ -25,7 +25,7 @@ class CiPolicyStagingContractTests(unittest.TestCase):
         workflow = read_workflow("task-acceptance.yml")
         self.assertIn("name: task-acceptance", workflow)
         self.assertIn("pull_request:", workflow)
-        self.assertIn("branches: [research/reboot-core]", workflow)
+        self.assertIn("branches: [main]", workflow)
         self.assertIn("ref: ${{ github.event.pull_request.head.sha }}", workflow)
         self.assertIn("persist-credentials: false", workflow)
 
