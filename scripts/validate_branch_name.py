@@ -11,11 +11,15 @@ BRANCH_NAME_PATTERN = re.compile(
     r"^(main|(feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/"
     r"issue-[0-9]+-[a-z0-9]+(-[a-z0-9]+)*)$"
 )
+WORK_EXECUTION_BRANCH_PATTERN = re.compile(r"^work/issue-[0-9]+-execution$")
 
 
 def is_valid_branch_name(branch_name: str) -> bool:
-    """Return whether branch_name exactly matches the canonical contract."""
-    return BRANCH_NAME_PATTERN.fullmatch(branch_name) is not None
+    """Return whether branch_name matches the issue-slug or canonical work contract."""
+    return (
+        BRANCH_NAME_PATTERN.fullmatch(branch_name) is not None
+        or WORK_EXECUTION_BRANCH_PATTERN.fullmatch(branch_name) is not None
+    )
 
 
 def main() -> int:
@@ -26,7 +30,8 @@ def main() -> int:
         print(f"valid branch name: {args.branch_name}")
         return 0
     print(
-        "invalid branch name: expected 'main' or "
+        "invalid branch name: expected 'main', "
+        "'work/issue-<number>-execution', or "
         "'<feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality>/"
         "issue-<number>-<lowercase-kebab-slug>'",
         file=sys.stderr,
