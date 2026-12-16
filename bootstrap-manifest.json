@@ -10,7 +10,7 @@
   "bootstrap": {},
   "gateway": {
     "repository": "mojtaba-arvin/github-agent-gateway",
-    "commit": "4e860a14efc0376661e05930d1394481d61162fd",
+    "commit": "72b81a9ec8310aa73dbd326dd56f411b64bac384",
     "enabled_task_types": [
       "inspect",
       "test",
@@ -34,16 +34,16 @@
     "repository_id": 1485549376,
     "app_id": 6081322,
     "visibility": "public",
-    "skill_version": "0.1.0-dev.19",
+    "skill_version": "0.1.0-rc.5",
     "child_bundle": {
       "status": "INSTALLED_QUALIFIED",
-      "source_commit": "4e860a14efc0376661e05930d1394481d61162fd",
-      "skill_version": "0.1.0-dev.19",
-      "qualification_attestation_sha256": "bea3113a0730627fc33fbd6a0ff762bf964f1c8c01de67c878b7362fedf4bb31",
+      "source_commit": "72b81a9ec8310aa73dbd326dd56f411b64bac384",
+      "skill_version": "0.1.0-rc.5",
+      "qualification_attestation_sha256": "43e5768a18f3973d66b3d1928c89eee2f6e309e152e6fdda4336d839a5405b8a",
       "files": {
         ".github/agent-capabilities.md": "fb2a3c7a1d4df5c9f1e94af6e1fc252a99ab4f0087cdae529ed2ac1ae291821e",
-        ".github/agent-gateway.json": "5f897c08dce3fbd919000a48a89a211d079744a1a43b16b1b8c09a9809857042",
-        ".github/agent-gateway-skill.json": "811edee90e2c70b5dc358febfe9f2f6ee2b635f61b4d8562271572a41e257f59"
+        ".github/agent-gateway.json": "816fab5346e0d3326f59b3b56d3bf3f249daf69e7ccbb3be6a011bfaafdfb5c9",
+        ".github/agent-gateway-skill.json": "cee72ab551ddaf5198952dfc01899aadaeb2810f9c7bfc9d7a08b24bf994aed1"
       }
     }
   },
@@ -53,13 +53,13 @@
     ]
   },
   "verification": {
-    "last_verified_at": "2026-12-10T18:11:22.272Z",
+    "last_verified_at": "2026-12-16T03:04:20.000Z",
     "state": "VERIFIED",
     "evidence": {
       "gateway_instance_qualification": {
         "status": "GATEWAY_INSTANCE_QUALIFIED",
-        "gateway_ref": "4e860a14efc0376661e05930d1394481d61162fd",
-        "gateway_skill_version": "0.1.0-dev.19",
+        "gateway_ref": "72b81a9ec8310aa73dbd326dd56f411b64bac384",
+        "gateway_skill_version": "0.1.0-rc.5",
         "target_repository_id": 1459775151,
         "installation_id": 189590100,
         "app_id": 6081322,
@@ -68,13 +68,13 @@
           "contents": "read",
           "metadata": "read"
         },
-        "previous_gateway_ref": "713c8678d3b09d0767f63604b06bebabe2a0ad75",
-        "previous_gateway_skill_version": "0.1.0-dev.18",
-        "attestation_sha256": "bea3113a0730627fc33fbd6a0ff762bf964f1c8c01de67c878b7362fedf4bb31",
-        "qualification_issue_number": 1606,
-        "qualification_request_id": "agent-native-gateway-instance-qualify-20261210-01",
-        "qualification_apply_run_id": 48579377163,
-        "qualified_at": "2026-12-10T15:22:01Z"
+        "previous_gateway_ref": "4e860a14efc0376661e05930d1394481d61162fd",
+        "previous_gateway_skill_version": "0.1.0-dev.19",
+        "attestation_sha256": "43e5768a18f3973d66b3d1928c89eee2f6e309e152e6fdda4336d839a5405b8a",
+        "qualification_issue_number": 6869,
+        "qualification_request_id": "agent-native-gh022-qualify-rc5-task-dispatch-permissions-20261216-01",
+        "qualification_apply_run_id": 49706808728,
+        "qualified_at": "2026-12-16T03:04:20Z"
       },
       "bootstrap_adoption": {
         "status": "VERIFIED",
@@ -707,11 +707,11 @@
       },
       ".github/agent-gateway-skill.json": {
         "owner": "externally-managed",
-        "sha256": "811edee90e2c70b5dc358febfe9f2f6ee2b635f61b4d8562271572a41e257f59"
+        "sha256": "cee72ab551ddaf5198952dfc01899aadaeb2810f9c7bfc9d7a08b24bf994aed1"
       },
       ".github/agent-gateway.json": {
         "owner": "externally-managed",
-        "sha256": "5f897c08dce3fbd919000a48a89a211d079744a1a43b16b1b8c09a9809857042"
+        "sha256": "816fab5346e0d3326f59b3b56d3bf3f249daf69e7ccbb3be6a011bfaafdfb5c9"
       },
       ".github/agent-policy.json": {
         "owner": "bootstrap-managed",
