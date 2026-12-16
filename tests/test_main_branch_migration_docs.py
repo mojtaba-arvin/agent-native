@@ -21,7 +21,7 @@ class MainBranchMigrationDocumentationTests(unittest.TestCase):
     def test_rollout_preserves_required_governance(self):
         document = MIGRATION_DOC.read_text(encoding="utf-8")
         for value in (
-            "required_status_checks",
+            "required status checks",
             "gate",
             "acceptance",
             "resolved review threads",
