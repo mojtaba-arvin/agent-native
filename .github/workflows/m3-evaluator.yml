@@ -3,7 +3,7 @@ name: M3 evaluator topology smoke
 on:
   push:
     branches:
-      - research/reboot-core
+      - main
     paths:
       - ".github/workflows/m3-evaluator.yml"
       - "experiments/e007/evaluator/**"
@@ -45,7 +45,7 @@ jobs:
             workflow_dispatch|push) ;;
             *) echo "Unsupported event: $EVENT_NAME" >&2; exit 1 ;;
           esac
-          test "$REF_NAME" = "refs/heads/research/reboot-core"
+          test "$REF_NAME" = "refs/heads/main"
           test "$MODE" = "topology-smoke"
 
   agent:
