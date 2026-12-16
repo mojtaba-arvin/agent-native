@@ -69,17 +69,17 @@ def decode_mcp(payload: Any) -> dict:
 
 
 def decode_cli(argv: Any) -> dict:
-    if not isinstance(argv, (list, tuple)) or len(argv) != 8:
+    if not isinstance(argv, (list, tuple)) or len(argv) != 9:
         raise ProtocolAdapterError("CLI_ARGUMENTS", "Expected the fixed agent-native tool call argv form.")
     if list(argv[:3]) != ["agent-native", "tool", "call"]:
         raise ProtocolAdapterError("CLI_COMMAND", "Unsupported CLI command.")
     if argv[3] != "--tool" or argv[5] != "--request-id" or argv[7] != "--arguments-json":
         raise ProtocolAdapterError("CLI_ARGUMENTS", "CLI flags are missing, reordered, or unsupported.")
     try:
-        arguments = _strict_json(argv[6])
+        arguments = _strict_json(argv[8])
     except (TypeError, ValueError, json.JSONDecodeError) as error:
         raise ProtocolAdapterError("CLI_JSON", "CLI arguments must be strict finite JSON.") from error
-    return _canonical_request(argv[4], argv[3 + 1], arguments)
+    return _canonical_request(argv[6], argv[4], arguments)
 
 
 def encode_response(transport: str, response: dict) -> Any:
