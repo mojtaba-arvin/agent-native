@@ -39,7 +39,7 @@
       "status": "INSTALLED_QUALIFIED",
       "source_commit": "72b81a9ec8310aa73dbd326dd56f411b64bac384",
       "skill_version": "0.1.0-rc.5",
-      "qualification_attestation_sha256": "2f3ba380f792e3b4d25ffc7992f603857e5cd34d581f53c6cb47caaa7e22fc9f",
+      "qualification_attestation_sha256": "43e5768a18f3973d66b3d1928c89eee2f6e309e152e6fdda4336d839a5405b8a",
       "files": {
         ".github/agent-capabilities.md": "fb2a3c7a1d4df5c9f1e94af6e1fc252a99ab4f0087cdae529ed2ac1ae291821e",
         ".github/agent-gateway-skill.json": "cee72ab551ddaf5198952dfc01899aadaeb2810f9c7bfc9d7a08b24bf994aed1",
@@ -64,32 +64,17 @@
         "installation_id": 189590100,
         "app_id": 6081322,
         "permissions": {
-          "metadata": "read",
-          "contents": "read"
+          "actions": "write",
+          "contents": "read",
+          "metadata": "read"
         },
-        "previous_gateway_ref": "72b81a9ec8310aa73dbd326dd56f411b64bac384",
-        "previous_gateway_skill_version": "0.1.0-rc.5",
-        "attestation_sha256": "2f3ba380f792e3b4d25ffc7992f603857e5cd34d581f53c6cb47caaa7e22fc9f",
-        "previous_qualification": {
-          "status": "GATEWAY_INSTANCE_QUALIFIED",
-          "gateway_ref": "72b81a9ec8310aa73dbd326dd56f411b64bac384",
-          "gateway_skill_version": "0.1.0-rc.5",
-          "target_repository_id": 1459775151,
-          "installation_id": 189590100,
-          "app_id": 6081322,
-          "permissions": {
-            "actions": "write",
-            "contents": "read",
-            "metadata": "read"
-          },
-          "previous_gateway_ref": "4e860a14efc0376661e05930d1394481d61162fd",
-          "previous_gateway_skill_version": "0.1.0-dev.19",
-          "attestation_sha256": "43e5768a18f3973d66b3d1928c89eee2f6e309e152e6fdda4336d839a5405b8a",
-          "qualification_issue_number": 6869,
-          "qualification_request_id": "agent-native-gh022-qualify-rc5-task-dispatch-permissions-20261216-01",
-          "qualification_apply_run_id": 49706808728,
-          "qualified_at": "2026-12-16T03:04:20Z"
-        }
+        "previous_gateway_ref": "4e860a14efc0376661e05930d1394481d61162fd",
+        "previous_gateway_skill_version": "0.1.0-dev.19",
+        "attestation_sha256": "43e5768a18f3973d66b3d1928c89eee2f6e309e152e6fdda4336d839a5405b8a",
+        "qualification_issue_number": 6869,
+        "qualification_request_id": "agent-native-gh022-qualify-rc5-task-dispatch-permissions-20261216-01",
+        "qualification_apply_run_id": 49706808728,
+        "qualified_at": "2026-12-16T03:04:20Z"
       },
       "bootstrap_adoption": {
         "status": "VERIFIED",
