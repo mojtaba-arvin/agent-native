@@ -42,6 +42,7 @@ SUITES = (
     Suite("ci-runner", (sys.executable, "-m", "unittest", "discover", "-s", "scripts", "-p", "test*.py"), ("scripts/**",)),
     Suite("physical-acceptance-launcher", ("bash", "scripts/physical-acceptance/test-run-ghcr-acceptance.sh"), ("scripts/physical-acceptance/**",)),
     Suite("commit-message", (sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_commit_message*.py"), ("tests/test_commit_message*.py",)),
+    Suite("v01-execution-status-docs", (sys.executable, "-m", "unittest", "tests.test_v01_execution_status_docs", "-v"), ("README.md", "tests/test_v01_execution_status_docs.py", "research/v01-execution-status-2026-12-02.md")),
     Suite("security-mutation", (sys.executable, "scripts/mutation_security.py"), ("src/agent_native/security.py", "tests/test_authentication.py", "scripts/mutation_security.py")),
     Suite("agent-native-package", (sys.executable, "scripts/package_install_smoke.py"), ("src/agent_native/**", "tests/**", "pyproject.toml", "scripts/package_install_smoke.py", "services/**", "schemas/service-manifest-v1.schema.json", "schemas/service-manifest-v2.schema.json", "src/agent_native/handlers.py")),
 )
