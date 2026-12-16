@@ -11,7 +11,7 @@ BRANCH_NAME_PATTERN = re.compile(
     r"^(main|(feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/"
     r"issue-[0-9]+-[a-z0-9]+(-[a-z0-9]+)*)$"
 )
-WORK_EXECUTION_BRANCH_PATTERN = re.compile(r"^work/issue-[0-9]+-execution$")
+WORK_EXECUTION_BRANCH_PATTERN = re.compile(r"^work/issue-[1-9][0-9]*-execution$")
 
 
 def is_valid_branch_name(branch_name: str) -> bool:
