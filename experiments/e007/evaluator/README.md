@@ -32,7 +32,7 @@ contains no oracle fixtures, provider credentials, or hidden expected answers.
 ## Topology smoke implementation
 
 `.github/workflows/m3-evaluator.yml` provides a no-cost synthetic topology
-smoke. It runs only on relevant pushes to `research/reboot-core` or by manual
+smoke. It runs only on relevant pushes to `main` or by manual
 dispatch on that branch. It uses two separate GitHub-hosted jobs:
 
 - The agent job has no evaluator environment or oracle input. A deterministic
@@ -54,7 +54,7 @@ integrated runtime-probe rerun passed in
 Even a successful synthetic attestation does not replace independent review or prove a production-grade
 VM/tenant boundary. The `m3-evaluator` Environment is now configured through
 Gateway and independently read back with exactly one branch-policy rule for
-`research/reboot-core`, `can_admins_bypass=false`, no required reviewers, and
+`main`, `can_admins_bypass=false`, no required reviewers, and
 no wait timer (policy ID `70796353`; configuration SHA-256
 `aa59680da08ca16646cbbeb4c1eebce4aa9a34c41c49f5d3f7662e9825d45773`). GitHub's
 policy-list response omits branch/tag type, so the submitted `branch` type
@@ -65,7 +65,7 @@ has been provisioned; that owner-controlled custody gate remains open.
 
 See [OWNER_SETUP.md](OWNER_SETUP.md) for the complete security, runner, model-budget, preregistration, and preflight checklist.
 
-- The `m3-evaluator` Environment branch policy is already configured and read back as `research/reboot-core`, with no required reviewers or wait timer and no admin bypass. The synthetic smoke and its agent job do not bind to this Environment. Do not treat this configuration as oracle custody or as authorization to run a cohort.
+- The `m3-evaluator` Environment branch policy is already configured and read back as `main`, with no required reviewers or wait timer and no admin bypass. The synthetic smoke and its agent job do not bind to this Environment. Do not treat this configuration as oracle custody or as authorization to run a cohort.
 - Provision the oracle decryption key only to that environment (never to the
   agent job).
 - Keep the smoke image pinned by digest and separately pin any future real-agent runtime.
