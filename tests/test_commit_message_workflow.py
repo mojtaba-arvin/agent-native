@@ -31,6 +31,13 @@ class CommitMessageWorkflowContractTests(unittest.TestCase):
         self.assertIn("core.setFailed('Complete PR commit enumeration", workflow)
         self.assertIn("pull-requests: read", workflow)
         self.assertIn("persist-credentials: false", workflow)
+        self.assertIn("issues: read", workflow)
+        self.assertIn("github.rest.issues.get", workflow)
+        self.assertIn("github.rest.git.getRef", workflow)
+        self.assertIn("github.rest.repos.listCommits", workflow)
+        self.assertIn("base_history_shas", workflow)
+        self.assertIn("baseHistoryComplete", workflow)
+        self.assertIn("Gateway update parent", workflow)
 
 
 if __name__ == "__main__":
