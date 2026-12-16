@@ -32,8 +32,15 @@ class BranchNamePolicyTests(unittest.TestCase):
     def test_accepts_only_the_canonical_issue_execution_branch(self) -> None:
         self.assertTrue(is_valid_branch_name("work/issue-858-execution"))
 
+    def test_accepts_canonical_execution_branch_for_multiple_issue_numbers(self) -> None:
+        for number in (1, 858, 926, 100000):
+            with self.subTest(number=number):
+                self.assertTrue(is_valid_branch_name(f"work/issue-{number}-execution"))
+
     def test_rejects_malformed_work_execution_branches(self) -> None:
         for name in (
+            "work/issue-0-execution",
+            "work/issue-01-execution",
             "work/issue-858",
             "work/issue-858-bootstrap",
             "work/issue-x-execution",
