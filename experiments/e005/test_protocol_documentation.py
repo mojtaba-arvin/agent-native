@@ -24,7 +24,7 @@ class ProtocolDocumentationTests(unittest.TestCase):
         documentation = README.read_text(encoding="utf-8")
         self.assertIn("same trusted dispatcher", documentation)
         self.assertIn("No provider or protocol winner is selected.", documentation)
-        self.assertIn("No measured", documentation)
+        self.assertIn("They do not measure model behavior", documentation)
         self.assertIn("production apply remain out of scope", documentation)
 
 
