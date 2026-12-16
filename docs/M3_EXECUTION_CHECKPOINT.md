@@ -26,7 +26,7 @@ The immutable v2 inputs are present on the default branch and pinned by governan
 
 On the new default, push workflow run #49720892295 completed with `static-validation=success`, `guard=success`, and `cohort=skipped`, as expected for a push event. This proves workflow registration/guard health only; it is not the manual verification or trial.
 
-The Dec-12 verification/trial runs #48986840084 and #48987424683 used different candidate/lock blobs and are not evidence for the current v2 lock. A fresh manual `phase=verify` followed by `phase=trial` has **not** been dispatched.
+The Dec-12 verification/trial runs #48986840084 and #48987424683 used different candidate/lock blobs and are not evidence for the current v2 lock. A fresh manual `phase=verify` followed by `phase=trial` has not been dispatched.
 
 ## Frozen project-control dependency and pause
 
