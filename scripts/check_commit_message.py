@@ -10,6 +10,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+try:
+    from scripts.check_commit_identity import AUTO_LABEL, GATEWAY_LOGIN, approved_gateway_branch_update
+except ModuleNotFoundError:
+    from check_commit_identity import AUTO_LABEL, GATEWAY_LOGIN, approved_gateway_branch_update
+
 ALLOWED_TYPES = {
     "feat", "fix", "docs", "test", "refactor", "perf", "ci", "build",
     "chore", "style", "audit", "security", "research", "experiment", "pilot",
@@ -77,6 +82,21 @@ def _parse_timestamp(value: Any, label: str) -> tuple[datetime | None, str | Non
     return parsed.astimezone(timezone.utc), None
 
 
+def _commit_fields(item: dict[str, Any]) -> tuple[Any, Any, dict[str, Any]]:
+    commit = item.get("commit")
+    if isinstance(commit, dict):
+        author = commit.get("author") or {}
+        return commit.get("message"), author.get("date"), item.get("author") or {}
+    return (
+        item.get("message"),
+        item.get("authored_at"),
+        {
+            "login": item.get("author_login"),
+            "type": item.get("author_type"),
+        },
+    )
+
+
 def validate_payload(payload: dict[str, Any]) -> tuple[list[str], int, int]:
     errors: list[str] = []
     if not isinstance(payload, dict) or payload.get("complete") is not True:
@@ -93,6 +113,34 @@ def validate_payload(payload: dict[str, Any]) -> tuple[list[str], int, int]:
     last_commit = commits[-1]
     if not isinstance(last_commit, dict) or last_commit.get("sha") != head_sha:
         errors.append("payload: final enumerated commit does not match the event PR head")
+
+    gateway_commits = [
+        item for item in commits
+        if isinstance(item, dict)
+        and (item.get("author") or {}).get("login") == GATEWAY_LOGIN
+    ]
+    pr_context = payload.get("pull_request")
+    base_history_shas = set(payload.get("base_history_shas") or [])
+    gateway_context_valid = True
+    allow_auto = False
+    if gateway_commits:
+        if not isinstance(pr_context, dict):
+            errors.append("payload: Gateway commit is missing pull-request provenance context")
+            gateway_context_valid = False
+        else:
+            labels = pr_context.get("labels") or []
+            allow_auto = any(
+                isinstance(label, dict) and label.get("name") == AUTO_LABEL
+                for label in labels
+            )
+            pr_head = pr_context.get("head") or {}
+            if pr_head.get("sha") != head_sha:
+                errors.append("payload: Gateway provenance head SHA does not match the event head")
+                gateway_context_valid = False
+        if payload.get("base_history_complete") is not True or not base_history_shas:
+            errors.append("payload: Gateway base ancestry is incomplete")
+            gateway_context_valid = False
+
     seen: set[str] = set()
     checked = legacy = 0
     for index, item in enumerate(commits):
@@ -108,7 +156,8 @@ def validate_payload(payload: dict[str, Any]) -> tuple[list[str], int, int]:
             errors.append(f"{label}: duplicate commit SHA {sha}")
             continue
         seen.add(sha)
-        authored_at, timestamp_error = _parse_timestamp(item.get("authored_at"), label)
+        message, authored_at_value, author_account = _commit_fields(item)
+        authored_at, timestamp_error = _parse_timestamp(authored_at_value, label)
         if timestamp_error:
             errors.append(timestamp_error)
             continue
@@ -116,7 +165,13 @@ def validate_payload(payload: dict[str, Any]) -> tuple[list[str], int, int]:
             legacy += 1
             continue
         checked += 1
-        errors.extend(validate_message(item.get("message"), label=f"{sha[:12]}"))
+        if author_account.get("login") == GATEWAY_LOGIN:
+            if not gateway_context_valid or not approved_gateway_branch_update(
+                item, allow_auto, pr_context, commits, base_history_shas
+            ):
+                errors.append(f"{sha[:12]}: Gateway branch-update commit has unverified provenance")
+            continue
+        errors.extend(validate_message(message, label=f"{sha[:12]}"))
     return errors, checked, legacy
 
 
