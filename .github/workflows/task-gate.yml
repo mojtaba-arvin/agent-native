@@ -3,7 +3,7 @@ name: task-gate
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, edited, ready_for_review]
-    branches: [research/reboot-core]
+    branches: [main]
 
 permissions:
   contents: read
