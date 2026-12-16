@@ -79,11 +79,17 @@ A `BREAKING CHANGE:` footer without the header marker, or a marker without a non
 
 ## PR titles and merge strategy
 
-The repository's active integration ruleset permits squash and rebase merges. Validate every PR title because it may become the squash commit subject. Validate every commit subject in the PR as well. A title edit or new commit triggers the validation workflow again.
+The repository's active integration ruleset permits rebase merges only. Validate every PR title as the reviewed integration subject, and validate every commit subject in the PR as well. A title edit or new commit triggers the validation workflow again.
 
 The dedicated `commit-message` job runs on `pull_request_target`, checks out the current trusted target-branch ref (not an old base SHA recorded when a long-lived PR was opened), and reads PR metadata/commit messages through the read-only GitHub API. It does not execute PR code. API errors, an empty/truncated commit list, a stale event head, or missing commit metadata fail closed.
 
 The required aggregate `gate` depends on `commit-message` and fails if the dependency fails or is skipped. The active `Protect research/reboot-core` ruleset requires `gate` and `acceptance`; therefore commit-message validation is required-at-merge through the aggregate `gate`, not through a separately required check context.
+
+### Narrow Gateway GH-020 branch-update exception
+
+GitHub's registered GH-020 update-branch operation creates merge subjects in the fixed form `Merge branch '<base-ref>' into <head-ref>`; GitHub leaves the destination ref unquoted, so this subject cannot satisfy the normal Conventional Commit header. The commit-message job exempts such a subject only when the shared `approved_gateway_branch_update` validator from `scripts/check_commit_identity.py` proves the exact Gateway bot author, `web-flow` committer, exact refs and message, two ordered parents, first parent equal to the immediately preceding PR commit, and second parent present in the current base branch's fetched ancestry. The PR must also carry the maintainer-directed marker and explicit `allow-automation-commits` label.
+
+The workflow reads that label through the Issues API and fetches at most 1,000 current-base commits to prove historical second-parent ancestry. Missing metadata, incomplete ancestry, a stale head/base, or any mismatch fails closed. The exception is shared with the commit-identity workflow; it does not exempt PR titles, ordinary commit subjects, generic merge commits, or other bot authors. The workflow retains read-only `contents`, `issues`, and `pull-requests` permissions and never executes PR code.
 
 ## Legacy-history transition
 

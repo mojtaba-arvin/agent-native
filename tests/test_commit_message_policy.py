@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import shutil
 import subprocess
 import sys
@@ -11,11 +12,84 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from scripts.check_commit_message import validate_message, validate_payload
+from scripts.check_commit_identity import AUTO_LABEL, GATEWAY_LOGIN, GATEWAY_ACCOUNT_ID, MARKER
 from scripts.install_commit_hook import install_hook
 
 
 def record(sha: str, message: str, authored_at: str) -> dict:
     return {"sha": sha, "message": message, "authored_at": authored_at}
+
+
+
+def gateway_commit(sha: str, first_parent: str, second_parent: str) -> dict:
+    return {
+        "sha": sha,
+        "commit": {
+            "message": "Merge branch 'research/reboot-core' into docs/issue-13-document-protocol-adapters",
+            "author": {
+                "name": GATEWAY_LOGIN,
+                "email": "365439602+mojtaba-repository-automation[bot]@users.noreply.github.com",
+                "date": "2026-12-16T02:00:00Z",
+            },
+            "committer": {
+                "name": "GitHub",
+                "email": "noreply@github.com",
+                "date": "2026-12-16T02:00:00Z",
+            },
+        },
+        "author": {"login": GATEWAY_LOGIN, "id": GATEWAY_ACCOUNT_ID, "type": "Bot"},
+        "committer": {"login": "web-flow", "type": "User"},
+        "parents": [{"sha": first_parent}, {"sha": second_parent}],
+    }
+
+
+def gateway_payload() -> dict:
+    base_1, base_2, base_3 = "1" * 40, "2" * 40, "3" * 40
+    human_sha, update_1, update_2, update_3 = "4" * 40, "5" * 40, "6" * 40, "7" * 40
+    human = {
+        "sha": human_sha,
+        "commit": {
+            "message": "docs: add protocol adapter notes",
+            "author": {
+                "name": "Mojtaba Arvin",
+                "email": "m.arvin@live.com",
+                "date": "2026-12-16T01:59:00Z",
+            },
+            "committer": {
+                "name": "Mojtaba Arvin",
+                "email": "m.arvin@live.com",
+                "date": "2026-12-16T01:59:00Z",
+            },
+        },
+        "author": {"login": "mojtaba-arvin", "type": "User"},
+        "committer": {"login": "mojtaba-arvin", "type": "User"},
+        "parents": [{"sha": "0" * 40}],
+    }
+    commits = [
+        human,
+        gateway_commit(update_1, human_sha, base_1),
+        gateway_commit(update_2, update_1, base_2),
+        gateway_commit(update_3, update_2, base_3),
+    ]
+    repo = {"id": 1459775151, "full_name": "mojtaba-arvin/agent-native"}
+    return {
+        "complete": True,
+        "title": "docs: document protocol adapter contract",
+        "head_sha": update_3,
+        "pull_request": {
+            "body": MARKER,
+            "labels": [{"name": AUTO_LABEL}],
+            "base": {"ref": "research/reboot-core", "sha": base_3, "repo": repo},
+            "head": {
+                "ref": "docs/issue-13-document-protocol-adapters",
+                "sha": update_3,
+                "repo": repo,
+            },
+        },
+        "base_history_complete": True,
+        "base_history_shas": [base_1, base_2, base_3],
+        "commits": commits,
+    }
 
 
 class CommitMessageValidationTests(unittest.TestCase):
@@ -170,6 +244,62 @@ class CommitMessageValidationTests(unittest.TestCase):
                 cwd=root, capture_output=True, text=True, check=False,
             )
             self.assertEqual(valid.returncode, 0, valid.stdout + valid.stderr)
+
+    def test_only_exact_gateway_update_chain_is_exempt_from_conventional_subjects(self):
+        payload = gateway_payload()
+        errors, checked, legacy = validate_payload(payload)
+        self.assertEqual(errors, [])
+        self.assertEqual(checked, 4)
+        self.assertEqual(legacy, 0)
+
+    def test_gateway_update_without_approval_label_is_not_exempt(self):
+        payload = gateway_payload()
+        payload["pull_request"]["labels"] = []
+        errors, _, _ = validate_payload(payload)
+        self.assertTrue(any("unverified provenance" in error for error in errors))
+
+    def test_gateway_update_without_maintainer_marker_is_not_exempt(self):
+        payload = gateway_payload()
+        payload["pull_request"]["body"] = ""
+        errors, _, _ = validate_payload(payload)
+        self.assertTrue(any("unverified provenance" in error for error in errors))
+
+    def test_gateway_update_with_unproven_base_parent_is_not_exempt(self):
+        payload = gateway_payload()
+        payload["base_history_shas"].remove("2" * 40)
+        errors, _, _ = validate_payload(payload)
+        self.assertTrue(any("unverified provenance" in error for error in errors))
+
+    def test_gateway_update_with_incomplete_base_history_fails_closed(self):
+        payload = gateway_payload()
+        payload["base_history_complete"] = False
+        errors, _, _ = validate_payload(payload)
+        self.assertTrue(any("base ancestry is incomplete" in error for error in errors))
+
+    def test_generic_bot_merge_subject_is_not_exempt(self):
+        payload = gateway_payload()
+        payload["commits"][1]["author"] = {
+            "login": "github-actions[bot]", "id": 41898282, "type": "Bot"
+        }
+        errors, _, _ = validate_payload(payload)
+        self.assertTrue(any("subject must match" in error for error in errors))
+
+    def test_gateway_update_with_wrong_parent_order_is_not_exempt(self):
+        payload = gateway_payload()
+        payload["commits"][2]["parents"] = [
+            payload["commits"][2]["parents"][1],
+            payload["commits"][2]["parents"][0],
+        ]
+        errors, _, _ = validate_payload(payload)
+        self.assertTrue(any("unverified provenance" in error for error in errors))
+
+    def test_gateway_update_with_quoted_destination_ref_is_not_exempt(self):
+        payload = gateway_payload()
+        payload["commits"][2]["commit"]["message"] = (
+            "Merge branch 'research/reboot-core' into 'docs/issue-13-document-protocol-adapters'"
+        )
+        errors, _, _ = validate_payload(payload)
+        self.assertTrue(any("unverified provenance" in error for error in errors))
 
     def test_payload_fails_closed_on_incomplete_pagination_or_head_mismatch(self):
         payload = {
