@@ -69,6 +69,18 @@ class SuiteSelectionTests(unittest.TestCase):
             {"ci-runner", "physical-acceptance-launcher"},
         )
 
+    def test_gateway_manifest_artifacts_select_the_manifest_contract_suite(self):
+        for path in (
+            "bootstrap-manifest.json",
+            ".github/agent-gateway.json",
+            ".github/agent-gateway-skill.json",
+            ".github/agent-capabilities.md",
+            ".github/workflows/agent-task.yml",
+            "tests/test_gateway_manifest.py",
+        ):
+            with self.subTest(path=path):
+                self.assertIn("gateway-manifest", self.names([path]))
+
     def test_ci_runner_and_workflow_changes_run_all_suites(self):
         all_names = {suite.name for suite in ci.SUITES}
         self.assertEqual(self.names(["scripts/ci.py"]), all_names)
