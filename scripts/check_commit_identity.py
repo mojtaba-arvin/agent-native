@@ -390,6 +390,8 @@ def main():
 
     base = "https://api.github.com/repos/" + args.repository
     pr = get_json(base + "/pulls/" + str(args.pr_number), args.token)
+    issue = get_json(base + "/issues/" + str(args.pr_number), args.token)
+    pr["labels"] = issue.get("labels") or []
     base_info = pr.get("base") or {}
     base_ref = base_info.get("ref")
     base_repo = base_info.get("repo") or {}
