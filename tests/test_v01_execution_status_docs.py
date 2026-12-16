@@ -12,7 +12,7 @@ class V01ExecutionStatusDocumentationTests(unittest.TestCase):
         self.assertIn("semantic_equivalence=true", readme)
         self.assertIn("blocking_mismatch_count=0", readme)
         self.assertIn("runtime_selection=No Selection", readme)
-        self.assertIn("capacity_score=`null`", readme)
+        self.assertIn("capacity_score=null", readme)
 
     def test_readme_does_not_reintroduce_sequential_attempt_checkpoint(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
