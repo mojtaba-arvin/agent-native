@@ -51,6 +51,18 @@ class SuiteSelectionTests(unittest.TestCase):
     def test_ci_selector_tests_select_themselves(self):
         self.assertEqual(self.names(["scripts/test_ci.py"]), {"ci-runner"})
 
+    def test_suite_names_are_unique(self):
+        names = [suite.name for suite in ci.SUITES]
+        self.assertEqual(len(names), len(set(names)))
+
+    def test_project_control_evidence_files_select_checkpoint_suite(self):
+        for path in (
+            "docs/M3_EXECUTION_CHECKPOINT.md",
+            "tests/test_m3_execution_checkpoint.py",
+        ):
+            with self.subTest(path=path):
+                self.assertIn("project-control-evidence", self.names([path]))
+
     def test_physical_acceptance_launcher_selects_its_mocked_docker_suite(self):
         self.assertEqual(
             self.names(["scripts/physical-acceptance/run-ghcr-acceptance.sh"]),
