@@ -26,7 +26,7 @@ The merge commit retains the integration-line tree unchanged and makes the prote
 1. Review and merge the history-reconciliation PR into the current protected integration branch using the configured PR-only path.
 2. Open the same migration head against `main`; require the existing `gate` and `acceptance` checks and the active main ruleset.
 3. Align workflow branch filters, checkout refs, task-gate targeting, scheduled acceptance, process-health measurement, release/evidence dispatches, and maintained operational documentation with `main`. Keep historical audit records and immutable experiment provenance unchanged.
-4. Verify that both protected branches retain equivalent PR, review-thread, and required-check rules before changing the default.
+4. Verify that both protected branches retain equivalent PR, review-thread, and required status checks before changing the default.
 5. Change the repository default to `main` only through the guarded Gateway operation, binding the expected old default and exact target SHA, then independently read back the result.
 6. Retain `research/reboot-core` until a complete post-switch inventory proves no unique active work, PR, issue, release, or workflow depends on it. Do not delete it as part of this migration.
 
