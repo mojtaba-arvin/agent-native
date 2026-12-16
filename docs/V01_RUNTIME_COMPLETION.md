@@ -9,8 +9,8 @@
 - **#514 — durable execution lifecycle and observability:** closed. Its ten canonical children, including Rust #556, Go #565, and parity/observability #566, are complete and merged into `research/reboot-core`.
 - **#483 — fresh matched Rust/Go product workload:** closed. It remains a distinct seven-gate workload acceptance from #514; do not reuse exhausted T32/#209 work or evidence.
 - **#484 — decision-grade T02 cohort:** open and blocked until the accepted source artifacts, controlled host, PostgreSQL instances, calibrated load generator, and immutable preregistration are ready.
-- **#571 — controlled host and cohort preregistration:** open. It may prepare the environment and draft preregistration, but must not dispatch before #483 and #514 are accepted and final source SHAs are known.
-- **#719 — self-contained external-host benchmark image:** open under #571. The T16 image/launcher is not a substitute for the T02 runner.
+- **#571 — controlled host and cohort preregistration:** open and the only remaining T02 entry prerequisite. The complete external launcher and image are published; owner-controlled Linux host preflight, cgroup-v2 and PostgreSQL verification, generator calibration, and frozen preregistration remain outstanding. Its contract explicitly forbids installing or registering a GitHub Actions runner on the controlled host.
+- **#719 — self-contained external-host benchmark image:** closed complete. The digest-pinned T02 image/runner and reviewed launcher are published; T16 tooling is not a substitute.
 
 ## Shared durable-job contract
 
@@ -52,8 +52,8 @@ Before dispatch, verify:
 
 1. #483's seven gates and paired semantic/trace equivalence are accepted on exact source SHAs.
 2. #514's lifecycle/readiness acceptance is complete (now closed).
-3. #571 verifies the dedicated 1-vCPU / 1-GiB cgroup-v2 host, equivalent separately measured PostgreSQL instances, and the 100 completed requests/s open-loop generator at concurrency 32.
-4. #719 produces and tests the digest-pinned self-contained runner and reviewed launcher.
+3. #719's digest-pinned T02 image/runner and reviewed launcher are complete and published.
+4. #571 verifies the owner-controlled Linux amd64 host, 1-vCPU / 1-GiB cgroup-v2 service envelope, equivalent separately measured PostgreSQL instances, and the 100 completed requests/s open-loop generator at concurrency 32; the host must meet the launcher memory preflight and must not register a GitHub Actions runner.
 5. The immutable preregistration pins source/image/config/fixture/toolchain/seed inputs, ten matched repetitions, 5,000 measured requests per candidate, 250 warm-ups, thresholds, failure rules, and D-0015.
 
 Do not dispatch early, substitute GitHub-hosted runners or T16 tooling, change thresholds/weights, or treat missing evidence as zero or a pass. Preserve every failed/invalid run. Apply D-0015 exactly; D-0016 remains **No Selection** unless the full registered decision rule yields a winner.
