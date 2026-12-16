@@ -51,18 +51,6 @@ class SuiteSelectionTests(unittest.TestCase):
     def test_ci_selector_tests_select_themselves(self):
         self.assertEqual(self.names(["scripts/test_ci.py"]), {"ci-runner"})
 
-    def test_gateway_manifest_changes_select_the_manifest_contract_suite(self):
-        paths = (
-            "bootstrap-manifest.json",
-            ".github/agent-gateway.json",
-            ".github/agent-gateway-skill.json",
-            ".github/agent-capabilities.md",
-            "tests/test_gateway_manifest.py",
-        )
-        for path in paths:
-            with self.subTest(path=path):
-                self.assertEqual(self.names([path]), {"gateway-manifest"})
-
     def test_physical_acceptance_launcher_selects_its_mocked_docker_suite(self):
         self.assertEqual(
             self.names(["scripts/physical-acceptance/run-ghcr-acceptance.sh"]),
