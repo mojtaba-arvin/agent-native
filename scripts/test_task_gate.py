@@ -391,6 +391,25 @@ class TaskGateTests(unittest.TestCase):
                 event_path.write_text(json.dumps(non_owner), encoding="utf-8")
                 self.assertFalse(gate.owner_authorized_policy_change_from_event())
 
+    def test_repository_owner_authorization_requires_owner_authorship(self):
+        event = {
+            "repository": {"owner": {"login": "mojtaba-arvin"}},
+            "pull_request": {"user": {"login": "mojtaba-arvin"}, "body": "Process issue: #572"},
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            event_path = Path(temporary) / "event.json"
+            with patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(event_path)}):
+                event_path.write_text(json.dumps(event), encoding="utf-8")
+                self.assertTrue(gate.repository_owner_is_pr_author_from_event())
+                non_owner = copy.deepcopy(event)
+                non_owner["pull_request"]["user"]["login"] = "contributor"
+                event_path.write_text(json.dumps(non_owner), encoding="utf-8")
+                self.assertFalse(gate.repository_owner_is_pr_author_from_event())
+                missing_owner = copy.deepcopy(event)
+                missing_owner["repository"].pop("owner")
+                event_path.write_text(json.dumps(missing_owner), encoding="utf-8")
+                self.assertFalse(gate.repository_owner_is_pr_author_from_event())
+
     def test_acceptance_pr_must_be_separate(self):
         self.assert_passes(make_context(["acceptance/T07.sh"], acceptance_exists=False))
         self.assert_fails(make_context(["acceptance/T07.sh", "src/a.py"]), "only touch acceptance/T07")
