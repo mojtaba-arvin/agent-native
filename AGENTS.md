@@ -85,3 +85,14 @@ The public Bootstrap Agent Skills catalog is at `.agents/skills/README.md`. Load
 ## GitHub Agent Gateway
 
 Before consequential GitHub operations, read `.github/agent-capabilities.md`, `.github/agent-gateway.json`, and `.github/agent-gateway-skill.json`. Load the canonical `github-agent-gateway` Skill from the exact immutable source in the lock and follow its required operation routing.
+
+
+## Bootstrap update compatibility and issue reuse
+
+Bootstrap and Gateway are independently versioned components. Before an existing-adopter update, resolve the exact immutable Bootstrap source commit and validate the exact Bootstrap/Gateway pair against the source compatibility matrix. Do not infer compatibility from matching version numbers, and do not silently rewrite the target Gateway lock when the selected Bootstrap release explicitly supports the pinned pair.
+
+For Gateway operations, load the local Skill from the exact immutable source in `.github/agent-gateway-skill.json`, then independently inspect the configured central Gateway's live capability catalog and operation registry. The local Skill lock pins the target's instruction source; it does not freeze the central Gateway's current operation availability.
+
+Reuse the existing target tracking Issue for retries and later stages of one Template Update. If an earlier Issue-linked PR has already merged, create a fresh `work/issue-N-execution` branch from the current default SHA and open the next PR from that same Issue; do not create a duplicate tracking Issue or attempt to reopen a merged PR.
+
+For GH-021, bind the exact open PR number, tracking Issue number, head branch, and head SHA in both Preview and Apply. Re-run Preview whenever the destination base or PR head changes. Apply only a READY plan with its exact plan digest, destination base SHA, and idempotency key. Preserve repository-owned, owner-managed, and externally-managed paths; only bootstrap-managed paths are eligible for template updates.
