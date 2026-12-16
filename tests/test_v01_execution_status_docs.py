@@ -30,7 +30,7 @@ class V01ExecutionStatusDocumentationTests(unittest.TestCase):
         self.assertIn("D-0016 remains **No Selection**", readme)
         plan = (ROOT / "docs/V01_RUNTIME_COMPLETION.md").read_text(encoding="utf-8")
         self.assertIn("#719 — self-contained external-host benchmark image:** closed complete", plan)
-        self.assertIn("must not register a GitHub Actions runner", plan)
+        self.assertIn("forbids installing or registering a GitHub Actions runner", plan)
         self.assertIn("#571 — controlled host and cohort preregistration:** open and the only remaining T02 entry prerequisite", plan)
 
     def test_historical_status_snapshot_remains_immutable_and_explicitly_historical(self):
