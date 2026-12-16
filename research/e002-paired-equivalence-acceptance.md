@@ -59,7 +59,7 @@ The push-only paired workflow passed on exact integration source SHA
   correctly rejected the producer/validator manifest-checksum convention before
   the exact-byte correction was merged and re-run.
 
-The current `main` head
+The current `research/reboot-core` head
 `d78db84d455b344a568549778ba55f0454aec9ed` is four commits ahead of the paired
 source. Its only changed paths are the T02 analyzer README, analyzer, and
 analyzer tests; neither candidate implementation, paired comparator, workload,
@@ -83,7 +83,7 @@ controlled-host and preregistration requirements.
 
 The paired comparator CLI serializes `paired-equivalence.json` as UTF-8, indented JSON with a final newline, hashes those exact bytes, and writes the digest to `paired-equivalence.json.sha256`. The CLI regression test `test_paired_report_sidecar_hash_matches_exact_report_bytes` verifies the sidecar against the complete file bytes, including that final newline.
 
-The paired workflow now supports a manual `workflow_dispatch` rerun with an optional `gateway_request_id` input and a correlated run name. The job is restricted to `main`. A push changing this workflow also triggers the existing push path filter. Before running either candidate, the workflow rechecks that both candidate code trees still match their accepted Gate 7 source pins; a mismatch defers the workload rather than silently updating the pins.
+The paired workflow now supports a manual `workflow_dispatch` rerun with an optional `gateway_request_id` input and a correlated run name. The job is restricted to `research/reboot-core`. A push changing this workflow also triggers the existing push path filter. Before running either candidate, the workflow rechecks that both candidate code trees still match their accepted Gate 7 source pins; a mismatch defers the workload rather than silently updating the pins.
 
 For every uploaded paired artifact, independently verify all four digest relationships:
 - Report: SHA-256 of the exact `paired-equivalence.json` bytes equals the first token in `paired-equivalence.json.sha256`.
