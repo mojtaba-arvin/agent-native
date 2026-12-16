@@ -23,7 +23,9 @@ class V01ExecutionStatusDocumentationTests(unittest.TestCase):
     def test_lifecycle_and_controlled_host_are_separate_gates(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("All ten canonical children are closed and merged", readme)
-        self.assertIn("The remaining prerequisite is the owner-run Linux amd64 host preflight", readme)
+        self.assertIn("The self-contained T02 image/runner (#719) is complete and merged", readme)
+        self.assertIn("satisfy the 8-GiB available-memory preflight", readme)
+        self.assertIn("Do not install or register any GitHub Actions runner on that host", readme)
         self.assertIn("No measured cohort is dispatched before #571's host and preregistration gates pass", readme)
         self.assertIn("D-0016 remains **No Selection**", readme)
 
