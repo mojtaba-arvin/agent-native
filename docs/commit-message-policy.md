@@ -79,7 +79,7 @@ A `BREAKING CHANGE:` footer without the header marker, or a marker without a non
 
 ## PR titles and merge strategy
 
-The repository's active integration ruleset permits squash and rebase merges. Validate every PR title because it may become the squash commit subject. Validate every commit subject in the PR as well. A title edit or new commit triggers the validation workflow again.
+The repository's active integration ruleset permits rebase merges only. Validate every PR title as the reviewed integration subject, and validate every commit subject in the PR as well. A title edit or new commit triggers the validation workflow again.
 
 The dedicated `commit-message` job runs on `pull_request_target`, checks out the current trusted target-branch ref (not an old base SHA recorded when a long-lived PR was opened), and reads PR metadata/commit messages through the read-only GitHub API. It does not execute PR code. API errors, an empty/truncated commit list, a stale event head, or missing commit metadata fail closed.
 
