@@ -32,6 +32,11 @@ class MainBranchMigrationDocumentationTests(unittest.TestCase):
                 self.assertIn("main", content)
                 self.assertNotIn("research/reboot-core", content)
 
+    def test_t19_acceptance_runner_targets_main(self):
+        script = (ROOT / "acceptance" / "T19.sh").read_text(encoding="utf-8")
+        self.assertIn("main", script)
+        self.assertNotIn("research/reboot-core", script)
+
     def test_rollout_preserves_required_governance(self):
         document = MIGRATION_DOC.read_text(encoding="utf-8")
         for value in (
