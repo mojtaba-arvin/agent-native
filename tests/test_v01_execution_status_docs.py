@@ -6,25 +6,28 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class V01ExecutionStatusDocumentationTests(unittest.TestCase):
-    def test_readme_uses_current_rust_gate_checkpoint(self):
+    def test_readme_records_completed_rust_go_paired_acceptance(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("Attempt 1 (Rust) is recorded at 5/7 gates", readme)
-        self.assertIn("PR #515 wired production PostgreSQL", readme)
-        self.assertIn("merged PR #515", readme)
+        self.assertIn("Rust Attempt 1 and Go Attempt 2 each passed all seven candidate-local gates", readme)
+        self.assertIn("semantic_equivalence=true", readme)
+        self.assertIn("blocking_mismatch_count=0", readme)
+        self.assertIn("runtime_selection=No Selection", readme)
+        self.assertIn("capacity_score=`null`", readme)
 
-    def test_candidate_attempts_are_sequential_and_candidate_local(self):
+    def test_readme_does_not_reintroduce_sequential_attempt_checkpoint(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("candidate-local Gate 5", readme)
-        self.assertIn("Only after Rust reaches 7/7, start Go Attempt 2", readme)
-        self.assertIn("paired semantic/trace equivalence", readme)
+        self.assertNotIn("Attempt 1 (Rust) is recorded at 5/7 gates", readme)
+        self.assertNotIn("Only after Rust reaches 7/7, start Go Attempt 2", readme)
+        self.assertIn("Issue #483 is closed", readme)
 
-    def test_benchmark_entry_requires_both_readiness_tracks_and_preparation(self):
+    def test_lifecycle_and_controlled_host_are_separate_gates(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("#483", readme)
-        self.assertIn("#514", readme)
-        self.assertIn("#571", readme)
+        self.assertIn("All ten canonical children are closed and merged", readme)
+        self.assertIn("The remaining prerequisite is the owner-run Linux amd64 host preflight", readme)
+        self.assertIn("No measured cohort is dispatched before #571's host and preregistration gates pass", readme)
+        self.assertIn("D-0016 remains **No Selection**", readme)
 
-    def test_status_snapshot_preserves_unresolved_evidence_and_branch_dispositions(self):
+    def test_historical_status_snapshot_remains_immutable_and_explicitly_historical(self):
         status = (ROOT / "research/v01-execution-status-2026-12-02.md").read_text(
             encoding="utf-8"
         )
