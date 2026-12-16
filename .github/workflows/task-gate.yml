@@ -51,17 +51,66 @@ jobs:
               core.setFailed('Complete PR commit enumeration does not end at the event head SHA.');
               return;
             }
+
+            const { data: issue } = await github.rest.issues.get({
+              owner, repo, issue_number: pr.number
+            });
+            const { data: liveBaseRef } = await github.rest.git.getRef({
+              owner, repo, ref: `heads/${current.base.ref}`
+            });
+            const liveBaseSha = liveBaseRef.object.sha;
+            const gatewayBaseParents = new Set(
+              commits
+                .filter(commit => commit.author && commit.author.login === 'mojtaba-repository-automation[bot]')
+                .flatMap(commit => commit.parents && commit.parents.length === 2 ? [commit.parents[1].sha] : [])
+                .filter(Boolean)
+            );
+            const baseHistoryShas = new Set([liveBaseSha]);
+            let baseHistoryComplete = gatewayBaseParents.size === 0;
+            for (let page = 1; page <= 10 && !baseHistoryComplete; page++) {
+              const { data: baseCommits } = await github.rest.repos.listCommits({
+                owner, repo, sha: liveBaseSha, per_page: 100, page
+              });
+              if (!Array.isArray(baseCommits)) {
+                core.setFailed('GitHub returned malformed base history; refusing Gateway commit exemption.');
+                return;
+              }
+              baseCommits.forEach(commit => baseHistoryShas.add(commit.sha));
+              baseHistoryComplete = [...gatewayBaseParents].every(sha => baseHistoryShas.has(sha));
+              if (baseCommits.length < 100) break;
+            }
+            if (!baseHistoryComplete) {
+              core.setFailed('Could not prove every Gateway update parent is in the current base history.');
+              return;
+            }
+            const { data: finalBaseRef } = await github.rest.git.getRef({
+              owner, repo, ref: `heads/${current.base.ref}`
+            });
+            if (finalBaseRef.object.sha !== liveBaseSha) {
+              core.setFailed('Base branch changed during commit-message validation; refusing a stale ancestry proof.');
+              return;
+            }
             const payload = {
               complete: true,
-              title: pr.title,
-              head_sha: pr.head.sha,
-              commits: commits.map(commit => ({
-                sha: commit.sha,
-                message: commit.commit && commit.commit.message,
-                authored_at: commit.commit && commit.commit.author && commit.commit.author.date,
-                author_login: commit.author && commit.author.login,
-                author_type: commit.author && commit.author.type
-              }))
+              title: current.title,
+              head_sha: current.head.sha,
+              pull_request: {
+                body: current.body || '',
+                labels: issue.labels || [],
+                base: {
+                  ref: current.base.ref,
+                  sha: liveBaseSha,
+                  repo: current.base.repo
+                },
+                head: {
+                  ref: current.head.ref,
+                  sha: current.head.sha,
+                  repo: current.head.repo
+                }
+              },
+              base_history_complete: baseHistoryComplete,
+              base_history_shas: [...baseHistoryShas],
+              commits
             };
             fs.writeFileSync('commit-message-payload.json', JSON.stringify(payload));
 
