@@ -140,14 +140,32 @@ Use the image digest, not a tag, as the external run input. Preserve the lock fi
 
 The user should not need to create a file, copy a script over SSH, clone the repository, install a language runtime, or install dependencies. A typical interface is:
 
+### Dedicated-host source-delivery invariant — mandatory
+
+A dedicated or other external execution host is an execution boundary, **not a repository workspace**. The host MUST NOT clone the source repository, check out a branch/commit, run `git pull`, create a Git worktree, or retain a source checkout. This applies even when the host is owned by the project maintainer.
+
+Deliver only the minimum immutable execution inputs:
+- a self-contained launcher fetched from a reviewed full commit-SHA URL; or
+- a versioned, checksum-verified bundle/artifact containing the complete required helper payload; or
+- the already-published digest-pinned OCI image containing the complete runtime and experiment.
+
+If execution needs multiple helper files, package them into one immutable, checksum-verified artifact or bake them into the OCI image. Do not resolve helper dependencies by cloning/checking out the repository or by downloading an unpinned branch. Bind every downloaded input to the same reviewed source SHA and verify its checksum before execution.
+
+The host command and launcher MUST NOT invoke Git or create a repository working tree. Downloaded launchers, bundles, and staging files belong in a private temporary directory and MUST be removed by success and failure cleanup paths once no longer needed. After successful evidence publication and read-back verification, no source tree, repository checkout, build cache, or evidence workspace may remain. Only explicitly documented protected runtime state required by a later stage may persist, outside the temporary workspace and with restrictive permissions.
+
+CI must test the actual generated host invocation with a mocked `git` executable that fails if called, assert that no `.git` directory/worktree is created, verify that all required execution inputs come from immutable pinned artifacts, and verify temporary-input cleanup on success and failure. A source checkout on the host is a contract failure, not an acceptable convenience.
+
+
 ```bash
-set -euo pipefail
-umask 077
-IMAGE_REF='ghcr.io/OWNER/IMAGE@sha256:FULL_DIGEST'
-launcher_file="$(mktemp)"
-trap 'rm -f "$launcher_file"' EXIT
-curl -fsSL 'https://raw.githubusercontent.com/OWNER/REPO/REVIEWED_COMMIT/path/to/launcher.sh' -o "$launcher_file"
-bash "$launcher_file" "$IMAGE_REF"
+(
+  set -euo pipefail
+  umask 077
+  IMAGE_REF='ghcr.io/OWNER/IMAGE@sha256:FULL_DIGEST'
+  launcher_file="$(mktemp)"
+  trap 'rm -f "$launcher_file"' EXIT
+  curl -fsSL 'https://raw.githubusercontent.com/OWNER/REPO/REVIEWED_COMMIT/path/to/launcher.sh' -o "$launcher_file"
+  bash "$launcher_file" "$IMAGE_REF"
+)
 ```
 
 This is an interface example, not a command to copy with placeholders. Generate the final command from verified repository, commit, launcher path, image digest, and target host requirements.
