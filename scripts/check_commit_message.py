@@ -13,7 +13,12 @@ from typing import Any
 try:
     from scripts.check_commit_identity import AUTO_LABEL, GATEWAY_LOGIN, approved_gateway_branch_update
 except ModuleNotFoundError:
-    from check_commit_identity import AUTO_LABEL, GATEWAY_LOGIN, approved_gateway_branch_update
+    try:
+        from check_commit_identity import AUTO_LABEL, GATEWAY_LOGIN, approved_gateway_branch_update
+    except ModuleNotFoundError:
+        AUTO_LABEL = "allow-automation-commits"
+        GATEWAY_LOGIN = "mojtaba-repository-automation[bot]"
+        approved_gateway_branch_update = None
 
 ALLOWED_TYPES = {
     "feat", "fix", "docs", "test", "refactor", "perf", "ci", "build",
@@ -166,8 +171,12 @@ def validate_payload(payload: dict[str, Any]) -> tuple[list[str], int, int]:
             continue
         checked += 1
         if author_account.get("login") == GATEWAY_LOGIN:
-            if not gateway_context_valid or not approved_gateway_branch_update(
-                item, allow_auto, pr_context, commits, base_history_shas
+            if (
+                not gateway_context_valid
+                or approved_gateway_branch_update is None
+                or not approved_gateway_branch_update(
+                    item, allow_auto, pr_context, commits, base_history_shas
+                )
             ):
                 errors.append(f"{sha[:12]}: Gateway branch-update commit has unverified provenance")
             continue
