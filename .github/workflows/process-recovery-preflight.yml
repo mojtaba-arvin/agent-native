@@ -1,0 +1,94 @@
+name: process-recovery-preflight
+
+run-name: Process recovery preflight / ${{ inputs.recovery_request_id || github.run_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      recovery_request_id:
+        description: Gateway-generated correlation ID
+        required: true
+        type: string
+      source_sha:
+        description: Expected source commit SHA (must match the selected ref)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: process-recovery-preflight-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate dispatch identity and source SHA
+        env:
+          REQUEST_ID: ${{ inputs.recovery_request_id }}
+          EXPECTED_SHA: ${{ inputs.source_sha }}
+          ACTUAL_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$REQUEST_ID" =~ ^[A-Za-z0-9._:-]{1,128}$ ]]
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$EXPECTED_SHA" == "$ACTUAL_SHA" ]] || {
+            echo "Selected ref does not resolve to the requested source SHA."
+            exit 1
+          }
+
+      - name: Capture independent runner and storage preflight
+        env:
+          REQUEST_ID: ${{ inputs.recovery_request_id }}
+          EXPECTED_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p recovery-evidence
+          python3 - <<'PY'
+          import json, os, platform, shutil, subprocess
+          from datetime import datetime, timezone
+          def capture(command):
+              try:
+                  result = subprocess.run(command, text=True, capture_output=True, timeout=20)
+                  return {"exit_code": result.returncode, "stdout": result.stdout[-12000:], "stderr": result.stderr[-4000:]}
+              except Exception as exc:
+                  return {"error": type(exc).__name__}
+          evidence = {
+              "schema_version": 1,
+              "kind": "process-recovery-preflight",
+              "request_id": os.environ["REQUEST_ID"],
+              "expected_sha": os.environ["EXPECTED_SHA"],
+              "actual_sha": os.environ["GITHUB_SHA"],
+              "repository": os.environ["GITHUB_REPOSITORY"],
+              "ref": os.environ["GITHUB_REF"],
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "captured_at": datetime.now(timezone.utc).isoformat(),
+              "runner": {"os": platform.platform(), "python": platform.python_version()},
+              "docker": {"available": shutil.which("docker") is not None, "info": capture(["docker", "info", "--format", "{{json .}}"])},
+              "storage": {
+                  "df": capture(["df", "-T", "-P", os.getcwd()]),
+                  "mount": capture(["findmnt", "-T", os.getcwd(), "-o", "TARGET,SOURCE,FSTYPE,OPTIONS"]),
+                  "stat": capture(["stat", "-f", "-c", "%T %S", os.getcwd()])
+              }
+          }
+          with open("recovery-evidence/preflight.json", "w", encoding="utf-8") as handle:
+              json.dump(evidence, handle, indent=2, sort_keys=True)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("## Process recovery preflight\n")
+              summary.write(f"- Request: {evidence['request_id']}\n")
+              summary.write(f"- Source SHA: {evidence['actual_sha']}\n")
+              summary.write(f"- Docker executable: {evidence['docker']['available']}\n")
+              summary.write("- Captured runner, Docker, filesystem, and mount evidence.\n")
+          PY
+
+      - name: Upload source-bound recovery evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: process-recovery-preflight-${{ github.run_id }}-${{ github.run_attempt }}
+          path: recovery-evidence/preflight.json
+          if-no-files-found: error
+          retention-days: 14
