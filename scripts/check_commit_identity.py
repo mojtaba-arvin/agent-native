@@ -55,8 +55,8 @@ def approved_automation(item, allow_auto):
         and author.get("email", "").lower() == committer.get("email", "").lower()
     )
 
-def approved_gateway_branch_update(item, allow_auto, pr, commits):
-    """Accept only the exact GitHub-generated merge commit from Gateway GH-020."""
+def approved_gateway_branch_update(item, allow_auto, pr, commits, base_history_shas):
+    """Accept only exact sequential GitHub-generated merge commits from Gateway GH-020."""
     if not allow_auto or MARKER not in (pr.get("body") or ""):
         return False
     author_account = item.get("author") or {}
@@ -69,6 +69,13 @@ def approved_gateway_branch_update(item, allow_auto, pr, commits):
     head = pr.get("head") or {}
     base_repo = base.get("repo") or {}
     head_repo = head.get("repo") or {}
+    try:
+        index = next(
+            i for i, candidate in enumerate(commits)
+            if candidate.get("sha") == item.get("sha")
+        )
+    except StopIteration:
+        return False
     if (
         not base_repo.get("full_name")
         or base_repo.get("id") != head_repo.get("id")
@@ -84,21 +91,24 @@ def approved_gateway_branch_update(item, allow_auto, pr, commits):
         or committer.get("name") != "GitHub"
         or committer.get("email", "").lower() != "noreply@github.com"
         or len(parents) != 2
-        or parents[1].get("sha") != base.get("sha")
-        or item.get("sha") != head.get("sha")
+        or index == 0
+        or parents[0].get("sha") != commits[index - 1].get("sha")
+        or parents[1].get("sha") not in base_history_shas
         or not base.get("ref")
         or not head.get("ref")
         or (commit.get("message") or "").splitlines()[0]
         != f"Merge branch '{base['ref']}' into {head['ref']}"
     ):
         return False
-    if len(commits) < 2 or commits[-1].get("sha") != item.get("sha"):
-        return False
-    return parents[0].get("sha") == commits[-2].get("sha")
+    return True
 
 
-def validate(pr, commits):
+def validate(pr, commits, base_history_shas=None):
     errors = []
+    base_history_shas = set(base_history_shas or ())
+    head = pr.get("head") or {}
+    if head.get("sha") and commits and commits[-1].get("sha") != head.get("sha"):
+        errors.append("PR commit list does not terminate at the current head SHA")
     labels = {x.get("name", "") for x in pr.get("labels", [])}
     allow_auto = AUTO_LABEL in labels
     maintainer_work = MARKER in (pr.get("body") or "")
@@ -128,7 +138,7 @@ def validate(pr, commits):
             committer_login,
             committer_type,
         )
-        automation_allowed = approved_automation(item, allow_auto) or approved_gateway_branch_update(item, allow_auto, pr, commits)
+        automation_allowed = approved_automation(item, allow_auto) or approved_gateway_branch_update(item, allow_auto, pr, commits, base_history_shas)
         if author_is_bot and not automation_allowed:
             errors.append(
                 f"{sha}: bot/agent author rejected or automation provenance incomplete: "
@@ -335,41 +345,86 @@ def self_test():
             "repo": {"id": 1, "full_name": "mojtaba-arvin/agent-native"},
         },
     }
-    assert not validate(gateway_pr, [gateway_human, gateway_merge])
+    assert not validate(gateway_pr, [gateway_human, gateway_merge], {gateway_base})
     assert validate(
         {"body": MARKER, "labels": [], "base": gateway_pr["base"], "head": gateway_pr["head"]},
-        [gateway_human, gateway_merge],
+        [gateway_human, gateway_merge], {gateway_base},
     )
     assert validate(
         {"body": "", "labels": [{"name": AUTO_LABEL}], "base": gateway_pr["base"], "head": gateway_pr["head"]},
-        [gateway_human, gateway_merge],
+        [gateway_human, gateway_merge], {gateway_base},
     )
     missing_gateway_id = dict(gateway_merge)
     missing_gateway_id["author"] = dict(gateway_merge["author"])
     missing_gateway_id["author"].pop("id")
-    assert validate(gateway_pr, [gateway_human, missing_gateway_id])
+    assert validate(gateway_pr, [gateway_human, missing_gateway_id], {gateway_base})
     wrong_parent = dict(gateway_merge)
     wrong_parent["parents"] = [{"sha": gateway_parent}, {"sha": "b" * 40}]
-    assert validate(gateway_pr, [gateway_human, wrong_parent])
+    assert validate(gateway_pr, [gateway_human, wrong_parent], {gateway_base})
+    wrong_parent_order = dict(gateway_merge)
+    wrong_parent_order["parents"] = [{"sha": gateway_base}, {"sha": gateway_parent}]
+    assert validate(gateway_pr, [gateway_human, wrong_parent_order], {gateway_base})
     wrong_committer = dict(gateway_merge)
     wrong_committer["committer"] = {"login": GATEWAY_LOGIN, "type": "Bot"}
-    assert validate(gateway_pr, [gateway_human, wrong_committer])
+    assert validate(gateway_pr, [gateway_human, wrong_committer], {gateway_base})
     wrong_refs = dict(gateway_merge)
     wrong_refs["commit"] = dict(gateway_merge["commit"])
     wrong_refs["commit"]["message"] = "Merge branch 'main' into 'chore/issue-851-template-update-537eb3b35929'"
-    assert validate(gateway_pr, [gateway_human, wrong_refs])
+    assert validate(gateway_pr, [gateway_human, wrong_refs], {gateway_base})
     quoted_head = dict(gateway_merge)
     quoted_head["commit"] = dict(gateway_merge["commit"])
     quoted_head["commit"]["message"] = "Merge branch 'research/reboot-core' into 'chore/issue-851-template-update-537eb3b35929'"
-    assert validate(gateway_pr, [gateway_human, quoted_head])
+    assert validate(gateway_pr, [gateway_human, quoted_head], {gateway_base})
     fork_pr = dict(gateway_pr)
     fork_pr["head"] = dict(gateway_pr["head"])
     fork_pr["head"]["repo"] = {"id": 2, "full_name": "someone/agent-native"}
-    assert validate(fork_pr, [gateway_human, gateway_merge])
+    assert validate(fork_pr, [gateway_human, gateway_merge], {gateway_base})
     intermediate = item(NAME, EMAIL, "mojtaba-arvin", "User", sha="e" * 40)
     stale_first_parent = dict(gateway_merge)
     stale_first_parent["parents"] = [{"sha": gateway_parent}, {"sha": gateway_base}]
-    assert validate(gateway_pr, [gateway_human, intermediate, stale_first_parent])
+    assert validate(gateway_pr, [gateway_human, intermediate, stale_first_parent], {gateway_base})
+
+    gateway_base_2 = "f" * 40
+    gateway_base_3 = "b" * 40
+    gateway_head_2 = "9" * 40
+    gateway_head_3 = "8" * 40
+    gateway_merge_2 = item(
+        GATEWAY_LOGIN,
+        "365439602+mojtaba-repository-automation[bot]@users.noreply.github.com",
+        GATEWAY_LOGIN, "Bot",
+        message="Merge branch 'research/reboot-core' into chore/issue-851-template-update-537eb3b35929",
+        committer_login="web-flow", committer_type="User",
+        committer_name="GitHub", committer_email="noreply@github.com",
+        sha=gateway_head_2,
+        parents=[{"sha": gateway_head}, {"sha": gateway_base_2}],
+        author_id=GATEWAY_ACCOUNT_ID,
+    )
+    gateway_merge_3 = item(
+        GATEWAY_LOGIN,
+        "365439602+mojtaba-repository-automation[bot]@users.noreply.github.com",
+        GATEWAY_LOGIN, "Bot",
+        message="Merge branch 'research/reboot-core' into chore/issue-851-template-update-537eb3b35929",
+        committer_login="web-flow", committer_type="User",
+        committer_name="GitHub", committer_email="noreply@github.com",
+        sha=gateway_head_3,
+        parents=[{"sha": gateway_head_2}, {"sha": gateway_base_3}],
+        author_id=GATEWAY_ACCOUNT_ID,
+    )
+    gateway_chain_pr = dict(gateway_pr)
+    gateway_chain_pr["base"] = dict(gateway_pr["base"])
+    gateway_chain_pr["base"]["sha"] = gateway_base_3
+    gateway_chain_pr["head"] = dict(gateway_pr["head"])
+    gateway_chain_pr["head"]["sha"] = gateway_head_3
+    assert not validate(
+        gateway_chain_pr,
+        [gateway_human, gateway_merge, gateway_merge_2, gateway_merge_3],
+        {gateway_base, gateway_base_2, gateway_base_3},
+    )
+    assert validate(
+        gateway_chain_pr,
+        [gateway_human, gateway_merge, gateway_merge_2, gateway_merge_3],
+        {gateway_base, gateway_base_3},
+    )
 
     print("PASS: commit identity policy self-tests")
 
@@ -423,7 +478,33 @@ def main():
     if not commits:
         print("ERROR: empty PR commit list; refusing to pass")
         return 2
-    errors = validate(pr, commits)
+    gateway_base_parents = {
+        (item.get("parents") or [None, {}])[1].get("sha")
+        for item in commits
+        if (item.get("author") or {}).get("login") == GATEWAY_LOGIN
+        and len(item.get("parents") or []) == 2
+        and (item.get("parents") or [None, {}])[1].get("sha")
+    }
+    base_history_shas = {live_base_sha}
+    page = 1
+    while not gateway_base_parents.issubset(base_history_shas) and page <= 10:
+        batch = get_json(
+            base + f"/commits?sha={live_base_sha}&per_page=100&page={page}",
+            args.token,
+        )
+        if not isinstance(batch, list):
+            raise RuntimeError("GitHub API returned a non-list base history response")
+        base_history_shas.update(
+            item.get("sha") for item in batch
+            if isinstance(item.get("sha"), str)
+        )
+        if len(batch) < 100:
+            break
+        page += 1
+    if not gateway_base_parents.issubset(base_history_shas):
+        print("ERROR: Gateway branch-update parent is not in the live base history")
+        return 2
+    errors = validate(pr, commits, base_history_shas)
     print(f"Checked {len(commits)} commits in {args.repository}#{args.pr_number}")
     if errors:
         print("\n".join("ERROR: " + error for error in errors))
