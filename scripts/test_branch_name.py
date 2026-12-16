@@ -29,6 +29,21 @@ class BranchNamePolicyTests(unittest.TestCase):
                     is_valid_branch_name(f"{prefix}/issue-123-add-audio-ingestion")
                 )
 
+    def test_accepts_only_the_canonical_issue_execution_branch(self) -> None:
+        self.assertTrue(is_valid_branch_name("work/issue-858-execution"))
+
+    def test_rejects_malformed_work_execution_branches(self) -> None:
+        for name in (
+            "work/issue-858",
+            "work/issue-858-bootstrap",
+            "work/issue-x-execution",
+            "work/issue-858-execution/extra",
+            "work/issue-858-execution\n",
+            "work/issue-858-new-feature",
+        ):
+            with self.subTest(name=repr(name)):
+                self.assertFalse(is_valid_branch_name(name))
+
     def test_rejects_missing_issue_or_slug(self) -> None:
         for name in (
             "feat/add-audio-ingestion",
@@ -84,6 +99,13 @@ class BranchNamePolicyTests(unittest.TestCase):
         )
         self.assertEqual(good.returncode, 0)
         self.assertIn("valid branch name", good.stdout)
+
+        work = subprocess.run(
+            [sys.executable, str(SCRIPT), "work/issue-858-execution"],
+            text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(work.returncode, 0)
+        self.assertIn("valid branch name", work.stdout)
 
         bad = subprocess.run(
             [sys.executable, str(SCRIPT), "fix/handle-empty-input"],
