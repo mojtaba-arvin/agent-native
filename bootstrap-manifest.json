@@ -533,6 +533,19 @@
         "verified_at": "2026-12-17T04:05:07Z",
         "gateway_issue_url": "https://github.com/mojtaba-arvin/github-agent-gateway/issues/7588",
         "gateway_apply_run_url": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/49972762611"
+      },
+      "repository_owned_policy_preservation": {
+        "status": "PRESERVED",
+        "path": ".github/workflows/pending-actions.yml",
+        "ownership": "repository-owned",
+        "reason": "Gateway-dispatch-only consumer policy; Issue/create/delete/schedule triggers are intentionally disabled.",
+        "observed_git_blob_sha": "ee8465802de4a86b678330c0f9b90e7526d53bba",
+        "observed_sha256": "de9a2f864d0c6c769e8de35f8a7a5920d9213b285760c2fd530d6cd5508b269c",
+        "source_preview_request_id": "bootstrap-dev39-agent-native-rc7-preview-post-pr950-20261217-02",
+        "observed_at": "2026-12-17T06:58:50Z",
+        "preview_status": "BLOCKED",
+        "preview_run_id": 49996265971,
+        "writes_performed": false
       }
     }
   },
@@ -959,9 +972,7 @@
         "source_path": ".github/workflows/pending-actions-manual.yml"
       },
       ".github/workflows/pending-actions.yml": {
-        "owner": "bootstrap-managed",
-        "sha256": "664c75fc7edd0b82bcbb2b407a72c9adf621bdf7b241e0a68569fead6ae331d8",
-        "source_path": ".github/workflows/pending-actions.yml"
+        "owner": "repository-owned"
       },
       "docs/architecture/canonical-contracts.md": {
         "owner": "bootstrap-managed",
