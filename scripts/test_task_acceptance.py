@@ -338,7 +338,7 @@ class NightlyWorkflowContractTests(unittest.TestCase):
             '"complete first-parent history": "git rev-list --first-parent main"',
             acceptance,
         )
-        self.assertNotIn("git rev-list --first-parent -n 50 main", acceptance)
+        self.assertNotIn("git rev-list --first-parent -n 50 main", workflow)
         self.assertIn('commits="$(git rev-list --first-parent main)"', workflow)
         self.assertIn("across the complete first-parent history", workflow)
 
