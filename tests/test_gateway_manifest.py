@@ -40,7 +40,7 @@ class GatewayManifestContractTests(unittest.TestCase):
             workflow_text,
         )
         validate_job = workflow_text.split("  validate:", 1)[1].split("  execute:", 1)[0]
-        self.assertNotIn("\\n    if:", validate_job)
+        self.assertNotIn("\n    if:", validate_job)
         self.assertIn("Determine whether this event carries an authorized task", validate_job)
         self.assertIn("id: trigger", validate_job)
         self.assertIn("if: steps.trigger.outputs.authorized == 'true'", validate_job)
