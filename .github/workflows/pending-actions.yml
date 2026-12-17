@@ -20,6 +20,7 @@ permissions:
   contents: read
 
 jobs:
+  # Keep event filtering in runner steps so webhook payloads cannot prevent job-graph creation.
   refresh:
     name: Rebuild current pending work
     runs-on: ubuntu-latest
