@@ -959,9 +959,7 @@
         "source_path": ".github/workflows/pending-actions-manual.yml"
       },
       ".github/workflows/pending-actions.yml": {
-        "owner": "bootstrap-managed",
-        "sha256": "664c75fc7edd0b82bcbb2b407a72c9adf621bdf7b241e0a68569fead6ae331d8",
-        "source_path": ".github/workflows/pending-actions.yml"
+        "owner": "repository-owned"
       },
       "docs/architecture/canonical-contracts.md": {
         "owner": "bootstrap-managed",
