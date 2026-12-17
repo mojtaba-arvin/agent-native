@@ -76,7 +76,7 @@ jobs:
         run: |
           set -euo pipefail
           commits="$(git rev-list --first-parent main)"
-          commit_count="$(printf '%s\\n' "$commits" | awk 'NF {count++} END {print count+0}')"
+          commit_count="$(printf '%s\n' "$commits" | awk 'NF {count++} END {print count+0}')"
           total=0
           marked=0
           while IFS= read -r commit; do
