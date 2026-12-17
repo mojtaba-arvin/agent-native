@@ -24,7 +24,7 @@ class MainBranchMigrationDocumentationTests(unittest.TestCase):
         for value in (
             "default_branch=main",
             "7e854f9e33edc63172a3bf8108508a31f5e552ba",
-            "with 114 commits behind and zero ahead",
+            "main` 114 commits ahead and zero commits behind the legacy ref",
             "Gateway Issue #7556",
             "verified",
             "New manual E-007 dispatches use `main`",
