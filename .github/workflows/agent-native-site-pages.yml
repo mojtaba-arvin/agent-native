@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "deploy/agent-native-site/**"
+      - "docs/agent-native-site/**"
       - ".github/workflows/agent-native-site-pages.yml"
   workflow_dispatch:
 permissions:
@@ -27,7 +27,7 @@ jobs:
       - name: Upload website artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: deploy/agent-native-site
+          path: docs/agent-native-site
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
