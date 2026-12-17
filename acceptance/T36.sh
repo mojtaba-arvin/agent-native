@@ -22,7 +22,7 @@ for marker in (
     if marker not in identity:
         raise SystemExit(f"T36 acceptance: identity provider is missing: {marker}")
 
-if "identities = {token: authenticate_demo_operator}" not in serve or "identity = MemoryIdentityProvider(identities)" not in serve:
+if "identity = MemoryIdentityProvider({token: authenticate_demo_operator})" not in serve:
     raise SystemExit("T36 acceptance: demo host does not defer context construction to authentication")
 if "trusted_context = RequestContext(" in serve:
     raise SystemExit("T36 acceptance: ambient RequestContext is still constructed during host startup")
