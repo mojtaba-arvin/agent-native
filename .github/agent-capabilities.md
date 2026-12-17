@@ -141,10 +141,7 @@ The Gateway Issue Inbox is not a native ChatGPT tool or MCP endpoint. ChatGPT us
 - **Boundary:** qualification is not authorization for a later mutation. The parent still applies its own policy and obtains explicit user intent for high-impact actions.
 
 
-### GH-025 — fixed process-pause flag
+### Retired capability
 
-- **Operations:** `repository.process_pause.get` and `repository.process_pause.set` through the configured Gateway Inbox.
-- **Fixed scope:** only the non-secret `NEW_WORK_PAUSED` boolean; no caller-supplied variable names, arbitrary values, variable listing, or secret access.
-- **Permissions:** Actions:read for get; Actions:write for high-risk set, with explicit owner intent and Gateway manual review.
-- **Verification:** require minimized boolean read-back; do not treat dispatch acceptance as variable-update success.
+GH-025 process-pause get/set is retired for this repository. Do not request, set, or re-enable `NEW_WORK_PAUSED`; process-health metrics are informational only.
 <!-- github-agent-gateway:required-operation-routing:end -->
