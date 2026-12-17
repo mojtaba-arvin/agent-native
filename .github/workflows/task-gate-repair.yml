@@ -174,7 +174,7 @@ jobs:
 
   gate:
     needs: commit-message
-    if: always() && github.event.pull_request.number == 939 && github.event.pull_request.user.login == github.repository_owner
+    if: always() && (github.event.pull_request.number == 939 || github.event.pull_request.number == 937) && github.event.pull_request.user.login == github.repository_owner
     runs-on: ubuntu-latest
     steps:
       - name: Require successful commit-message validation
