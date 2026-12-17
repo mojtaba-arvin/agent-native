@@ -10,6 +10,7 @@ No existing commit or protected ref is rewritten.
 
 - The original shared migration base was `f0ca627fef4392ebe538caaec6e66b50b76c3c98`.
 - The original `main` integration line included `6dbd86b691fa0f915fbd28033770d6978bd8cfee`; preservation commit `6807eef334efe08457ddaeabdeec97bd480e26fa` connected that line to the shared base without rewriting either parent.
+- The original target commit `6dbd86b691fa0f915fbd28033770d6978bd8cfee` is a two-parent merge whose tree `815e98d1430b70e5ec4a704833d05bb3af543760` is identical to its second parent `ff626effaa7c2c490407e56060b23ef02fc04400`, already reachable from the integration line. The preservation merge `6807eef334efe08457ddaeabdeec97bd480e26fa` has parents `f0ca627fef4392ebe538caaec6e66b50b76c3c98` and `6dbd86b691fa0f915fbd28033770d6978bd8cfee`.
 - [PR #934](https://github.com/mojtaba-arvin/agent-native/pull/934) subsequently merged the development history into `main` with merge commit `e2be5d6f629b9de1300cad627943494e15349070`.
 - Current protected refs at the latest live inspection: `main` = `e2be5d6f629b9de1300cad627943494e15349070`; `research/reboot-core` = `580e1d9c6af08c1784b2a9e8f6333f4943670cf0`.
 - The current compare still reports 7 commits unique to `main` and 13 unique to `research/reboot-core`. Process-policy changes from PRs #936 and #938 remain on the research ref and must be reconciled before the old ref can be retired.
