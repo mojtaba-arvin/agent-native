@@ -8,6 +8,8 @@ import sys
 import tempfile
 import unittest
 
+from compare_volume_mounts import compare_records, parse_mountinfo
+
 ROOT = Path(__file__).parent
 LAUNCHER = (ROOT / "run-t02-local-preflight.sh").read_text(encoding="utf-8")
 PRELIGHT = LAUNCHER
@@ -55,17 +57,40 @@ class StandaloneLauncherTests(unittest.TestCase):
         self.assertIn('chmod 700 "$STATE_ROOT"', LAUNCHER)
 
     def test_storage_comparison_uses_docker_mediated_mountinfo(self):
-        self.assertIn('--mount "type=volume,source=$volume,target=/probe,readonly"', PROBE)
+        self.assertIn('--mount "type=volume,source=$VOL_RUST,target=/probe,readonly"', PROBE)
+        self.assertIn('--mount "type=volume,source=$VOL_GO,target=/probe,readonly"', PROBE)
         self.assertIn('open("/proc/self/mountinfo"', PROBE)
-        self.assertIn('"major_minor": fields[2]', PROBE)
-        self.assertIn('"filesystem_type": fields[separator + 1]', PROBE)
-        self.assertIn('"mount_options": sorted(fields[5].split(","))', PROBE)
-        self.assertIn('"super_options": sorted(fields[separator + 3].split(","))', PROBE)
-        self.assertIn('"identity_match": identity(rust) == identity(go)', PROBE)
+        self.assertIn('compare_volume_mounts.py', PROBE)
         self.assertNotIn("findmnt", PROBE)
         self.assertIn('failure-diagnostic.txt', PROBE)
         self.assertIn('command_template=%s', PROBE)
         self.assertIn('[REDACTED]', PROBE)
+
+    def test_inaccessible_host_mountpoint_fails_closed(self):
+        with self.assertRaisesRegex(ValueError, "volume_mountpoint_missing_from_mountinfo"):
+            parse_mountinfo("36 25 8:1 / / rw,relatime - ext4 /dev/sda1 rw")
+
+    def test_equivalent_volumes_ignore_different_source_subpaths(self):
+        rust = parse_mountinfo(
+            "36 25 8:1 /volume-a/data /probe ro,relatime - ext4 /dev/sda1 rw"
+        )
+        go = parse_mountinfo(
+            "37 25 8:1 /volume-b/data /probe ro,relatime - ext4 /dev/sda1 rw"
+        )
+        report = compare_records(rust, go)
+        self.assertTrue(report["identity_match"])
+        self.assertNotEqual(rust["root"], go["root"])
+
+    def test_different_filesystem_identity_is_rejected(self):
+        rust = parse_mountinfo(
+            "36 25 8:1 /volume-a/data /probe ro,relatime - ext4 /dev/sda1 rw"
+        )
+        different_device = parse_mountinfo(
+            "37 25 8:2 /volume-b/data /probe ro,relatime - ext4 /dev/sda2 rw"
+        )
+        self.assertFalse(compare_records(rust, different_device)["identity_match"])
+        different_type = dict(different_device, major_minor="8:1", filesystem_type="xfs")
+        self.assertFalse(compare_records(rust, different_type)["identity_match"])
 
     def test_mocked_git_is_never_invoked_and_no_worktree_is_created(self):
         with tempfile.TemporaryDirectory() as temp:
