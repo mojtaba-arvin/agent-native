@@ -129,7 +129,7 @@ class PostgresReferenceAdapterTests(unittest.TestCase):
                     "rollback_counts": counts,
                 })
 
-    def test_sigkill_after_commit_before_response_reconciles(self):
+    def test_commit_then_process_crash_before_response_reconciles(self):
         child = """
 import sys, time
 from pathlib import Path
