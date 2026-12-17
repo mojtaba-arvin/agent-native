@@ -29,32 +29,41 @@ class GatewayManifestContractTests(unittest.TestCase):
         )
         blob = TASK_WORKFLOW.read_bytes()
         workflow_text = blob.decode("utf-8")
-        self.assertIn("workflow_dispatch:", workflow_text)
-        self.assertIn("Verify central Gateway dispatch provenance", workflow_text)
         trigger_block = workflow_text.split("on:", 1)[1].split("permissions:", 1)[0]
-        self.assertIn("issues:", trigger_block)
-        self.assertIn("types: [opened]", trigger_block)
-        self.assertIn("issue_comment:", trigger_block)
-        self.assertIn("types: [created]", trigger_block)
-        self.assertIn(
-            "run-name: Agent task / ${{ inputs.gateway_request_id }}${{ github.event.issue.number && format('issue-{0}', github.event.issue.number) }}",
-            workflow_text,
-        )
-        self.assertIn(
-            "group: agent-task-${{ github.repository }}-${{ inputs.gateway_request_id || github.event.issue.number || github.run_id }}-${{ inputs.gateway_request_id || github.event.comment.id || github.event.issue.id || github.run_id }}",
-            workflow_text,
-        )
         validate_job = workflow_text.split("  validate:", 1)[1].split("  execute:", 1)[0]
-        self.assertIn("\n    if: >-", validate_job)
-        self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", validate_job)
-        self.assertIn("github.event.issue.pull_request == null", validate_job)
-        self.assertIn("!startsWith(github.event.issue.body || '', 'gateway-request:v1')", validate_job)
-        self.assertIn("github.event_name == 'issues'", validate_job)
-        self.assertIn("github.event_name == 'issue_comment'", validate_job)
-        self.assertIn("github.actor == 'mojtaba-repository-automation[bot]'", validate_job)
-        self.assertNotIn("Determine whether this event carries an authorized task", validate_job)
-        self.assertNotIn("id: trigger", validate_job)
-        self.assertIn("if: github.event_name == 'workflow_dispatch'", validate_job)
+        if component["version"] == "0.1.0-rc.7":
+            self.assertIn("issues:", trigger_block)
+            self.assertIn("types: [opened]", trigger_block)
+            self.assertIn("issue_comment:", trigger_block)
+            self.assertIn("types: [created]", trigger_block)
+            self.assertIn("Verify central Gateway dispatch provenance", workflow_text)
+            self.assertIn(
+                "run-name: Agent task / ${{ inputs.gateway_request_id }}${{ github.event.issue.number && format('issue-{0}', github.event.issue.number) }}",
+                workflow_text,
+            )
+            self.assertIn(
+                "group: agent-task-${{ github.repository }}-${{ inputs.gateway_request_id || github.event.issue.number || github.run_id }}-${{ inputs.gateway_request_id || github.event.comment.id || github.event.issue.id || github.run_id }}",
+                workflow_text,
+            )
+            self.assertIn("\n    if: >-", validate_job)
+            self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", validate_job)
+            self.assertIn("github.event.issue.pull_request == null", validate_job)
+            self.assertIn("!startsWith(github.event.issue.body || '', 'gateway-request:v1')", validate_job)
+            self.assertIn("github.event_name == 'issues'", validate_job)
+            self.assertIn("github.event_name == 'issue_comment'", validate_job)
+            self.assertIn("github.actor == 'mojtaba-repository-automation[bot]'", validate_job)
+            self.assertNotIn("Determine whether this event carries an authorized task", validate_job)
+            self.assertNotIn("id: trigger", validate_job)
+            self.assertIn("if: github.event_name == 'workflow_dispatch'", validate_job)
+        else:
+            self.assertNotIn("issues:", trigger_block)
+            self.assertNotIn("issue_comment:", trigger_block)
+            self.assertIn("run-name: Agent task / ${{ inputs.gateway_request_id || github.run_id }}", workflow_text)
+            self.assertIn("group: agent-task-${{ github.repository }}-${{ inputs.gateway_request_id || github.run_id }}", workflow_text)
+            self.assertNotIn("\n    if:", validate_job)
+            self.assertIn("Determine whether this event carries an authorized task", validate_job)
+            self.assertIn("id: trigger", validate_job)
+            self.assertIn("if: steps.trigger.outputs.authorized == 'true'", validate_job)
         pending_workflow = (ROOT / ".github/workflows/pending-actions.yml").read_text(encoding="utf-8")
         self.assertIn(
             "run-name: Refresh pending work index / ${{ github.event_name == 'workflow_dispatch' && inputs.gateway_request_id || github.run_id }}",
