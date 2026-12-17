@@ -16,11 +16,9 @@ Recovery must not depend on the next cron occurrence. The 03:17 UTC nightly sche
 - Alternate runners are used only if already provisioned, authorized, and materially independent. No paid capacity is provisioned without explicit approval.
 - The watchdog records repository, workflow, ref, source SHA, event, run ID, attempt, conclusion, job count, timestamps, decision, dispatch, and terminal outcome. Watchdog failure itself must be observable and escalated.
 
-## NEW_WORK_PAUSED invariants
+## Work availability
 
-NEW_WORK_PAUSED remains authoritative. This decision permits only the process/recovery work already allowed by the existing task gate. It does not authorize product implementation, merging non-process PRs, weakening required checks, changing protected task-gate policy, or clearing the pause.
-
-Pause release remains a separate owner-authorized Gateway GH-025 operation after sustained, source-SHA-bound acceptance and process-health evidence. Neither a manual dispatch nor one successful recovery run is sufficient to clear the pause.
+Process-health ratios are informational telemetry only. They never suspend roadmap work, restrict PR eligibility, or trigger a repository-wide pause. No automatic or manual reactivation workflow for `NEW_WORK_PAUSED` is part of this repository's plan; the pause mechanism is retired.
 
 ## Required verification
 
@@ -29,6 +27,5 @@ Test zero-job startup failure, transient startup failure, missed scheduled run, 
 ## Non-goals
 
 - Replacing the seven-consecutive-scheduled-night requirement with push/manual runs.
-- Automatic pause release.
 - Infinite retries or unbounded dispatch.
 - Silent addition of paid infrastructure.
