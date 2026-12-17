@@ -42,7 +42,6 @@ jobs:
           import os
           from pathlib import Path
 
-          event_name = os.environ["EVENT_NAME"]
           event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
           event_name = os.environ["EVENT_NAME"]
           ref = event.get("ref") or ""
@@ -86,7 +85,8 @@ jobs:
           cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
           ### Pending work index
           - Storage: the open Issue labeled bootstrap:state
-          - Routine state-Issue events are excluded; close/delete/edit/unlabel events are admitted for recovery.
+          - Refresh paths: issue-branch pushes, the 30-minute schedule, and authenticated Gateway workflow dispatch.
+          - Issue/create/delete webhook triggers are intentionally disabled; use Gateway dispatch for immediate refresh.
           - This is an eventually consistent read model, not a real-time event ledger.
           EOF
 
