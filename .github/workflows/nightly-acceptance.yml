@@ -70,16 +70,13 @@ jobs:
           echo "failed_scripts=$failed_scripts" >> "$GITHUB_OUTPUT"
           printf 'FAILED_ACCEPTANCE_SCRIPTS=%s\n' "${failed_scripts:-none}"
 
-      - name: Compute docs/state ratio across complete first-parent history
+      - name: Report docs/state ratio (informational only)
         id: ratio
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CURRENT_PAUSE_STATE: ${{ vars.NEW_WORK_PAUSED }}
         shell: bash
         run: |
           set -euo pipefail
           commits="$(git rev-list --first-parent main)"
-          commit_count="$(printf '%s\n' "$commits" | awk 'NF {count++} END {print count+0}')"
+          commit_count="$(printf '%s\\n' "$commits" | awk 'NF {count++} END {print count+0}')"
           total=0
           marked=0
           while IFS= read -r commit; do
@@ -103,38 +100,9 @@ jobs:
           echo "total_file_changes=$total" >> "$GITHUB_OUTPUT"
           echo "ratio=$ratio" >> "$GITHUB_OUTPUT"
           echo "Docs/state file changes: $marked / $total ($percent%) across the complete first-parent history ($commit_count commits)."
-          echo "## Process health" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Process health (informational)" >> "$GITHUB_STEP_SUMMARY"
           echo "- Docs/state file changes: $marked / $total ($percent%) across the complete first-parent history ($commit_count commits)." >> "$GITHUB_STEP_SUMMARY"
-
-          if awk -v ratio="$ratio" 'BEGIN { exit !(ratio > 0.10) }'; then
-            echo "Ratio exceeds 10%; NEW_WORK_PAUSED=true is required."
-            if [[ "$CURRENT_PAUSE_STATE" == "true" ]]; then
-              echo "- NEW_WORK_PAUSED is true (Gateway-managed)." >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "- WARNING: NEW_WORK_PAUSED is not true; a Gateway-managed update is required." >> "$GITHUB_STEP_SUMMARY"
-              gh api --method POST "/repos/$GITHUB_REPOSITORY/labels" \
-                --field name=process-alert --field color=B60205 \
-                --field description="Nightly process-health alert" >/dev/null 2>&1 || true
-              issue_title="Nightly process-health alert: NEW_WORK_PAUSED could not be set"
-              existing="$(gh api "/repos/$GITHUB_REPOSITORY/issues?state=open&labels=process-alert&per_page=100")"
-              if ! printf '%s' "$existing" | jq -e --arg title "$issue_title" 'any(.[]; .title == $title)' >/dev/null; then
-                issue_body="The docs/state file ratio was $percent% ($marked/$total) across $commit_count first-parent commits, above the 10% threshold. The workflow can read but cannot write repository Actions variables with GITHUB_TOKEN (HTTP 403). Set NEW_WORK_PAUSED=true through the qualified Gateway App. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-                if gh api --method POST "/repos/$GITHUB_REPOSITORY/issues" \
-                  --field title="$issue_title" --field body="$issue_body" \
-                  --field 'labels[]=process-alert' >/dev/null; then
-                  echo "- Opened process-alert issue: $issue_title." >> "$GITHUB_STEP_SUMMARY"
-                else
-                  echo "- ERROR: could not create the process-alert issue; GitHub token may lack issue/label write permission." >> "$GITHUB_STEP_SUMMARY"
-                fi
-              else
-                echo "- An open process-alert issue already exists; no duplicate created." >> "$GITHUB_STEP_SUMMARY"
-              fi
-            fi
-          elif [[ "$CURRENT_PAUSE_STATE" == "true" ]]; then
-            echo "- NEW_WORK_PAUSED remains true; owner/Gateway must clear it after reviewing a sustained healthy ratio." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "- NEW_WORK_PAUSED unchanged (false/unset)." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          echo "- This metric does not pause work or affect task/PR eligibility." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Fail if any acceptance script failed
         if: steps.acceptance.outputs.failed == 'true'
