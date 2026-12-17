@@ -303,7 +303,7 @@ class NightlyWorkflowContractTests(unittest.TestCase):
     def test_agent_task_event_admission_runs_inside_validate_job(self):
         workflow = Path(".github/workflows/agent-task.yml").read_text(encoding="utf-8")
         validate_job = workflow.split("  validate:", 1)[1].split("  execute:", 1)[0]
-        self.assertNotIn("\\n    if:", validate_job)
+        self.assertNotIn("\n    if:", validate_job)
         self.assertIn("Determine whether this event carries an authorized task", validate_job)
         self.assertIn("id: trigger", validate_job)
         self.assertIn("EVENT_NAME: ${{ github.event_name }}", validate_job)
