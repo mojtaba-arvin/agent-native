@@ -701,6 +701,7 @@ class TaskGateTests(unittest.TestCase):
 
         extra_acceptance = make_process_context(
             files + ["acceptance/T37.sh"],
+            body="Process issue: #931",
             process_issue={
                 "number": 931,
                 "state": "open",
