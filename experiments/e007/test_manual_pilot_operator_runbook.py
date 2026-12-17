@@ -22,7 +22,7 @@ class ManualPilotRunbookTests(unittest.TestCase):
     def test_dispatch_requires_canonical_manual_workflow_and_exact_branch(self):
         self.assertIn("workflow_dispatch", RUNBOOK)
         self.assertIn("model_suite=e007", RUNBOOK)
-        self.assertIn("main", RUNBOOK)
+        self.assertIn("research/reboot-core", RUNBOOK)
         self.assertIn("does not itself dispatch a workflow", RUNBOOK)
         self.assertIn("retired push-proxy route", RUNBOOK)
 
@@ -46,7 +46,7 @@ class ManualPilotRunbookTests(unittest.TestCase):
         for marker in (
             "GH-001",
             '"workflow": "ci.yml"',
-            '"ref": "main"',
+            '"ref": "research/reboot-core"',
             '"model_suite": "e007"',
             '"request_id_input": "gateway_request_id"',
             "GH-002",
