@@ -15,11 +15,14 @@ workflow = workflow_path.read_text(encoding="utf-8")
 required = {
     "daily schedule": 'cron: "17 3 * * *"',
     "all acceptance scripts": 'scripts=(acceptance/*.sh)',
-    "first-parent 50-commit window": "git rev-list --first-parent -n 50 main",
+    "complete first-parent history": "git rev-list --first-parent main",
     "job-summary pass list": '"## Nightly acceptance" >> "$GITHUB_STEP_SUMMARY"',
     "process-health summary": '"## Process health" >> "$GITHUB_STEP_SUMMARY"',
     "10% process threshold": "ratio > 0.10",
 }
+if "git rev-list --first-parent -n 50 main" in workflow:
+    raise SystemExit("T19 acceptance: nightly workflow still truncates the process-health history")
+
 missing = [label for label, marker in required.items() if marker not in workflow]
 if missing:
     raise SystemExit("T19 acceptance: nightly workflow is missing: " + ", ".join(missing))
