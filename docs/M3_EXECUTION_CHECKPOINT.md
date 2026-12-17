@@ -4,7 +4,7 @@
 **Default branch at snapshot:** `research/reboot-core`  
 **Default SHA at snapshot:** `266b8f19003243c180af443e1dfc5ac77a65ad2f`  
 **Current default branch (2026-12-17):** `main`  
-**Current default SHA (2026-12-17 live read-back):** `f96e88493c98b7e57440c37c8b8033ecd7d64250`
+**Current default SHA (2026-12-17 live read-back):** `609115b2b27408377c120720f7988b88ee83ee50`
 
 This is a test-backed evidence overlay for the current roadmap. It deliberately does not mutate frozen project-control state, preregistration, decision-event, or run-ledger files.
 
@@ -67,6 +67,6 @@ The obsolete T02 branch and merged PR #913 branch have been deleted. No direct d
 
 ## Live branch lifecycle closeout — 2026-12-17
 
-GitHub read-back after PR #955 and Gateway GH-005 confirms `main` is the protected default at `f96e88493c98b7e57440c37c8b8033ecd7d64250`. The former protected integration ref `research/reboot-core` has been deleted after its active E-007/E-002/M3-007 guidance was migrated by PR #955; Gateway result: [request #7726](https://github.com/mojtaba-arvin/github-agent-gateway/issues/7726), execution [run #49996046570](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/49996046570). The superseded `fix/issue-923-nightly-diagnostics-clean` ref was also deleted after its history was confirmed reachable from `main`; Gateway result: [request #7722](https://github.com/mojtaba-arvin/github-agent-gateway/issues/7722), execution [run #49994689365](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/49994689365).
+GitHub read-back after PR #955 and Gateway GH-005 confirms `main` is the protected default at `609115b2b27408377c120720f7988b88ee83ee50`. The former protected integration ref `research/reboot-core` has been deleted after its active E-007/E-002/M3-007 guidance was migrated by PR #955; Gateway result: [request #7726](https://github.com/mojtaba-arvin/github-agent-gateway/issues/7726), execution [run #49996046570](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/49996046570). The superseded `fix/issue-923-nightly-diagnostics-clean` ref was also deleted after its history was confirmed reachable from `main`; Gateway result: [request #7722](https://github.com/mojtaba-arvin/github-agent-gateway/issues/7722), execution [run #49994689365](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/49994689365).
 
-The only remaining non-default ref is `fix/issue-931-nightly-acceptance-metric`, retained for open PR #956 because it contains the process-health full-history calculation and the narrowly scoped owner-authorized T36 acceptance repair. Do not delete it until PR #956 is merged or explicitly closed and its useful changes are otherwise resolved. The older branch inventory above is a historical snapshot, not the live inventory.
+PR #956 merged the process-health full-history calculation and the narrowly scoped owner-authorized T36 follow-up gate into `main` at `609115b2b27408377c120720f7988b88ee83ee50`. Its working branch was automatically deleted. The sole remaining non-default ref is `fix/issue-931-t36-host-assertion`, retained for the separate T36 host-assertion repair in progress. The older branch inventory above is a historical snapshot, not the live inventory.

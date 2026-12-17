@@ -98,10 +98,17 @@ The `m3-evaluator` Environment has ID `27838139012` and configuration SHA-256 `a
 
 ### Current live closeout — 2026-12-17 (after PR #955 and GH-005)
 
-- Default branch: `main`, independently read back at `f96e88493c98b7e57440c37c8b8033ecd7d64250`.
+- Default branch: `main`, independently read back at `f96e88493c98b7e57440c37c8b8033ecd7d64250` at this closeout checkpoint.
 - [PR #955](https://github.com/mojtaba-arvin/agent-native/pull/955) merged the active E-007/E-002/M3-007 guidance migration to `main`.
 - The former protected `research/reboot-core` ref was deleted through exact-SHA Gateway GH-005 after the active guidance migration and live linked-work/active-run preflight. Gateway request [#7726](https://github.com/mojtaba-arvin/github-agent-gateway/issues/7726) completed successfully in [run #49996046570](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/49996046570).
 - The superseded `fix/issue-923-nightly-diagnostics-clean` ref was deleted through exact-SHA GH-005 because it had zero commits ahead and its history was already reachable from `main`. Gateway request [#7722](https://github.com/mojtaba-arvin/github-agent-gateway/issues/7722) completed successfully in [run #49994689365](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/49994689365).
-- Live branch inventory now contains only protected `main` and the working branch `fix/issue-931-nightly-acceptance-metric` for open PR #956. The latter is retained because it contains unique process-health and T36 acceptance changes; its branch must be merged or explicitly resolved before deletion.
+- At this checkpoint, the live branch inventory contained protected `main` and the working branch for PR #956.
+
+### Post-PR #956 merge and T36 follow-up — 2026-12-17
+
+- PR #956 merged through the normal PR path at merge commit `609115b2b27408377c120720f7988b88ee83ee50`; its required checks passed and its working branch was automatically deleted.
+- PR #956 completed the full-first-parent-history ratio calculation and added the narrow owner-authorized T36 acceptance-path exception. It did not itself change `acceptance/T36.sh`.
+- The separate owner-authored T36 host-assertion repair is being carried on `fix/issue-931-t36-host-assertion`. The branch is retained only until its PR is merged and the nightly acceptance suite is re-run.
+- The repository's current live branch inventory is available from GitHub; the machine-maintained branch inventory and handoff remain historical snapshots.
 
 The machine-maintained `project-control/BRANCH_INVENTORY.md` and `project-control/HANDOFF.md` remain historical snapshots; use the live GitHub branch/PR APIs and exact-SHA Gateway results for current lifecycle decisions.
