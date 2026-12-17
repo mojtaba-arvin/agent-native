@@ -10,7 +10,7 @@
 | Branch | Exact head | Protection | Relation to `main` | Disposition |
 |---|---|---|---|---|
 | `main` | `556152549bbd52c1a664f3c78867f6131c8a9c6f` | Protected | Default | PRESERVE |
-| `fix/issue-923-gateway-only-event-paths` | `16fa0df9172d5cf58f22284424d4c89f27dbb4d5` | Unprotected | 6 commits ahead, 0 behind | MERGE via [PR #946](https://github.com/mojtaba-arvin/agent-native/pull/946); keep until merged, then verify automatic deletion |
+| `fix/issue-923-gateway-only-event-paths` | `891fe36e601329fda13de6edc07975759793dba7` | Unprotected | 6 commits ahead, 0 behind | MERGE via [PR #946](https://github.com/mojtaba-arvin/agent-native/pull/946); keep until merged, then verify automatic deletion |
 | `research/reboot-core` | `580e1d9c6af08c1784b2a9e8f6333f4943670cf0` | Protected | 0 commits ahead, 93 behind | DELETE after this migration PR is merged and exact-SHA Gateway GH-005 preflight succeeds |
 
 The open-PR inventory at this checkpoint contains PR #946 only. Its branch is active work and is not eligible for deletion. PR #945 is merged at the current `main` SHA. The default-branch workflow and E-007 runner/documentation now target `main`.
