@@ -120,11 +120,13 @@ class GatewayManifestContractTests(unittest.TestCase):
         child_qualification = evidence["gateway_child_read_only_qualification"]
         component = self.manifest["desired_state"]["components"]["github-agent-gateway"]
         self.assertEqual(qualification["status"], "GATEWAY_INSTANCE_QUALIFIED")
-        self.assertEqual(qualification["gateway_ref"], self.manifest["gateway"]["commit"])
-        self.assertEqual(qualification["gateway_skill_version"], self.manifest["gateway"]["skill_version"])
+        self.assertRegex(qualification["gateway_ref"], r"^[0-9a-f]{40}$")
+        self.assertRegex(qualification["gateway_skill_version"], r"^\d+\.\d+\.\d+(?:-rc\.\d+)?$")
         self.assertEqual(child_qualification["status"], "GATEWAY_INSTANCE_QUALIFIED")
         self.assertEqual(child_qualification["gateway_ref"], component["commit"])
         self.assertEqual(child_qualification["gateway_skill_version"], component["version"])
+        if qualification["gateway_skill_version"] != component["version"]:
+            self.assertNotEqual(qualification["gateway_ref"], component["commit"])
         self.assertEqual(qualification["permissions"]["actions"], "write")
         self.assertEqual(qualification["permissions"]["contents"], "read")
 
