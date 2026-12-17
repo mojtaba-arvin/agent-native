@@ -18,7 +18,7 @@ required = {
     "complete first-parent history": "git rev-list --first-parent main",
     "job-summary pass list": '"## Nightly acceptance" >> "$GITHUB_STEP_SUMMARY"',
     "process-health summary": '"## Process health" >> "$GITHUB_STEP_SUMMARY"',
-    "10% process threshold": "ratio > 0.10",
+    "informational process-health metric": "This metric does not pause work or affect task/PR eligibility.",
 }
 if "git rev-list --first-parent -n 50 main" in workflow:
     raise SystemExit("T19 acceptance: nightly workflow still truncates the process-health history")
