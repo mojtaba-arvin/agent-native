@@ -139,3 +139,15 @@ Before target-specific implementation, check for `agent-customizations/skills/ci
 - [Actionlint concurrency-queue compatibility](references/actionlint-concurrency-queue.md)
 - Event-driven merge-gate design is specified in the workflow scheduling section above.
 - [Evidence-backed learning log](references/learning-log.md)
+
+### Bootstrap-managed closed-PR run cleanup
+
+Existing-repository adoption installs `.github/workflows/bootstrap-cancel-closed-pr-runs.yml` as a Bootstrap-managed capability. It runs only when a pull request closes and cancels queued/running `pull_request` workflow runs whose GitHub run metadata explicitly associates them with that exact PR number. It paginates the run list, excludes its own run, and does not cancel runs for other PRs or non-PR events.
+
+This cleanup is a safety net, not a substitute for workflow-level concurrency. During repository-specific optimization:
+- Give each idempotent PR validation workflow a stable concurrency group keyed to the PR number (or exact logical work identity when independently verified) and enable cancellation of superseded runs.
+- Keep independent PRs in independent groups; never use one global group that serializes or cancels unrelated PRs.
+- Remove redundant feature-branch `push` validation only when the PR path remains authoritative and required checks still run for every relevant change.
+- Separate fast policy/unit validation from expensive integration/E2E validation. Route the expensive job only for source/configuration paths that can affect it; documentation-only changes must not launch unrelated integration environments.
+- Keep unknown, mixed, renamed, deleted, or unclassified changes on a conservative validation path. Do not trade away required checks to reduce run counts.
+- Verify the exact required check names and the candidate SHA after changing triggers or job conditions.
