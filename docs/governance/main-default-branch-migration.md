@@ -2,7 +2,7 @@
 
 **Status: Complete**
 
-## Current verified state — 2026-12-17
+## Default-branch migration completion snapshot — 2026-12-17 (historical; current closeout follows)
 
 - GitHub repository metadata independently reports `default_branch=main`.
 - Protected `main` is at `bd59db25d575ec281c1709b1685d23db5012d8ff`; protected `research/reboot-core` is at `580e1d9c6af08c1784b2a9e8f6333f4943670cf0`.
@@ -41,10 +41,38 @@ No force-push, direct protected-branch update, or protection bypass was used. Th
 
 ## Remaining branch lifecycle
 
-`research/reboot-core` is no longer the default or integration branch. It remains protected temporarily because the E-007 manual pilot runbook and runner still explicitly target it. Retain it as an active research dependency until those research-owned instructions are migrated to `main` or the experiment is formally retired; do not delete it merely because all commits are now reachable from `main`.
+The E-007 manual pilot runbook, dispatch envelope, runner guard, evaluator setup, and regression tests have now been migrated to `main`. The old `research/reboot-core` ref has no unique commits (93 behind, 0 ahead) and no remaining active workflow dependency. It is eligible for exact-SHA Gateway GH-005 retirement after the migration PR is merged and a fresh linked-work/ruleset/active-run preflight passes.
 
 The remaining obsolete migration branches are being audited against the current default SHA, merged PRs, branch-specific file content, open issues, and active workflow references. Delete only refs with no unique useful content or active dependency, using Gateway GH-005 and exact expected SHAs. The superseded operational-alignment attempt contains unmerged E-007 documentation changes and an obsolete Gateway pin; those changes are not to be merged into the process migration.
 
 ## Completion evidence
 
 The default branch migration is complete: current default is `main`, all prior integration history is reachable, required rulesets remain active, Environment policy names `main`, operational CI/docs target `main`, and Gateway GH-026 independently verified the exact default-branch and target-SHA read-back. The remaining work is limited to managed Gateway pin refresh and evidence-based cleanup of superseded branches; neither changes the completed default-branch migration.
+
+
+## E-007 branch-reference migration and legacy-ref retirement — 2026-12-17
+
+The former E-007 branch dependency has been removed from active execution:
+
+- New manual E-007 dispatches use `main`; the previous run record remains historical evidence.
+- The local factorial runner validates `main` as its only accepted ref.
+- The evaluator setup and README describe the Environment policy as `main`, consistent with the live migration closeout record above.
+- The synthetic topology workflow already targets `main`.
+- Regression tests assert the new contract.
+
+The E-007 model cohort remains manual, Gateway-authorized, no-apply, and disabled until the existing owner-controlled gates are satisfied. Changing the ref does not dispatch a model or authorize apply.
+
+At the live inventory checkpoint, `main` was `556152549bbd52c1a664f3c78867f6131c8a9c6f`; `research/reboot-core` was `580e1d9c6af08c1784b2a9e8f6333f4943670cf0`, with 93 commits behind and zero ahead. The ref remains protected pending guarded GH-005 retirement; it is not deleted by this PR. The project-control inventory remains a historical snapshot until a separate owner-authorized state update records the terminal GH-005 result.
+
+
+### Post-PR #946 live comparison — 2026-12-17
+
+After PR #946 merged, GitHub read-back reports `main` at `41b32f63bcfa6b1c81557f766a04dcb66665dfec`. The protected legacy ref remains at `580e1d9c6af08c1784b2a9e8f6333f4943670cf0`; compare reports zero commits ahead and 103 behind. The 93-behind figure above is the earlier checkpoint and is superseded by this current comparison. The active PR inventory and guarded deletion sequence are maintained in `project-control/BRANCH_INVENTORY.md`.
+
+
+The machine-maintained `project-control/BRANCH_INVENTORY.md` and `project-control/HANDOFF.md` are frozen historical state artifacts and were intentionally left unchanged by this migration PR. Do not treat their old snapshots as the live branch inventory or current handoff. Use this governance record, the live GitHub branch/PR APIs, and the exact-SHA Gateway GH-005 preflight for current branch decisions.
+
+
+### Environment policy read-back — 2026-12-17 (GH-019)
+
+The `m3-evaluator` Environment has ID `27838139012` and configuration SHA-256 `aa59680da08ca16646cbbeb4c1eebce4aa9a34c41c49f5d3f7662e9825d45773`. Its branch-policy rule (ID `76443400`) uses custom deployment branch policies; the active policy ID `71303783` is named `main`. `can_admins_bypass=false`; no wait timer or required reviewers are configured. GitHub does not expose branch-versus-tag policy type in read-back (`branch_policy_types_read_back=false`), so that dimension remains explicitly unverified.
