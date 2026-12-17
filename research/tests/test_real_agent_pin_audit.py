@@ -30,7 +30,7 @@ class RealAgentPinAuditTests(unittest.TestCase):
         self.assertIn('run_factorial_pilot.sh', entry)
         self.assertIn('exec bash', entry)
         self.assertIn('validate_factorial_dispatch.py', runner)
-        self.assertIn('main', runner)
+        self.assertIn('research/reboot-core', runner)
         self.assertEqual(manifest["schema_version"], 2)
         self.assertEqual(len(manifest["cases"]), 4)
         self.assertTrue(manifest["no_apply"])
