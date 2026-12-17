@@ -83,7 +83,7 @@ The repository's active integration ruleset permits rebase merges only. Validate
 
 The dedicated `commit-message` job runs on `pull_request_target`, checks out the current trusted target-branch ref (not an old base SHA recorded when a long-lived PR was opened), and reads PR metadata/commit messages through the read-only GitHub API. It does not execute PR code. API errors, an empty/truncated commit list, a stale event head, or missing commit metadata fail closed.
 
-The required aggregate `gate` depends on `commit-message` and fails if the dependency fails or is skipped. The active `Protect research/reboot-core` ruleset requires `gate` and `acceptance`; therefore commit-message validation is required-at-merge through the aggregate `gate`, not through a separately required check context.
+The required aggregate `gate` depends on `commit-message` and fails if the dependency fails or is skipped. The historical `Protect research/reboot-core` ruleset required `gate` and `acceptance`; the current default-branch ruleset is tracked separately in the live governance inventory. therefore commit-message validation is required-at-merge through the aggregate `gate`, not through a separately required check context.
 
 ### Narrow Gateway GH-020 branch-update exception
 
