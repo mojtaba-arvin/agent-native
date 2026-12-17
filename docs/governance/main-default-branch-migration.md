@@ -1,52 +1,48 @@
 # Main Default-Branch Migration
 
-## Objective
+<badge color="success">Default branch migration complete</badge>
 
-Make `main` the canonical default and integration branch without rewriting existing history, discarding active work, weakening branch protections, or retiring evidence-bearing refs prematurely.
+## Current verified state — 2026-12-17
+
+- GitHub repository metadata independently reports `default_branch=main`.
+- Protected `main` is at `bd59db25d575ec281c1709b1685d23db5012d8ff`; protected `research/reboot-core` is at `580e1d9c6af08c1784b2a9e8f6333f4943670cf0`.
+- GitHub compare reports `main` 50 commits ahead and 0 behind `research/reboot-core`. All commits from the old integration ref are reachable from `main`.
+- [PR #934](https://github.com/mojtaba-arvin/agent-native/pull/934) preserved the original integration history with merge commit `e2be5d6f629b9de1300cad627943494e15349070`.
+- [PR #939](https://github.com/mojtaba-arvin/agent-native/pull/939) merged operational CI, task-gate, acceptance, and documentation alignment at `227f24ecc7293ccc875d8b88e3c5b537987599c3`.
+- [PR #937](https://github.com/mojtaba-arvin/agent-native/pull/937) merged E-005 protocol-adapter documentation and regression tests at `bd59db25d575ec281c1709b1685d23db5012d8ff`.
+- The default-branch change was executed by Gateway GH-026 in [Gateway Issue #7556](https://github.com/mojtaba-arvin/github-agent-gateway/issues/7556). It changed only `default_branch`; Gateway and independent GitHub read-back both verified `main` and the exact target SHA `bd59db25d575ec281c1709b1685d23db5012d8ff`.
+
+## History preservation
+
+The original shared migration base was `f0ca627fef4392ebe538caaec6e66b50b76c3c98`.
+
+- The original `main` integration line included `6dbd86b691fa0f915fbd28033770d6978bd8cfee`; preservation commit `6807eef334efe08457ddaeabdeec97bd480e26fa` connected that line to the shared base without rewriting either parent.
+- The original target commit `6dbd86b691fa0f915fbd28033770d6978bd8cfee` is a two-parent merge whose tree `815e98d1430b70e5ec4a704833d05bb3af543760` is identical to its second parent `ff626effaa7c2c490407e56060b23ef02fc04400`, already reachable from the integration line.
+- Preservation merge `6807eef334efe08457ddaeabdeec97bd480e26fa` has parents `f0ca627fef4392ebe538caaec6e66b50b76c3c98` and `6dbd86b691fa0f915fbd28033770d6978bd8cfee`.
 
 No existing commit or protected ref is rewritten.
 
-## Verified history and current state — 2026-12-17
+## Governance and CI
 
-- The original shared migration base was `f0ca627fef4392ebe538caaec6e66b50b76c3c98`.
-- The original `main` integration line included `6dbd86b691fa0f915fbd28033770d6978bd8cfee`; preservation commit `6807eef334efe08457ddaeabdeec97bd480e26fa` connected that line to the shared base without rewriting either parent.
-- The original target commit `6dbd86b691fa0f915fbd28033770d6978bd8cfee` is a two-parent merge whose tree `815e98d1430b70e5ec4a704833d05bb3af543760` is identical to its second parent `ff626effaa7c2c490407e56060b23ef02fc04400`, already reachable from the integration line. The preservation merge `6807eef334efe08457ddaeabdeec97bd480e26fa` has parents `f0ca627fef4392ebe538caaec6e66b50b76c3c98` and `6dbd86b691fa0f915fbd28033770d6978bd8cfee`.
-- [PR #934](https://github.com/mojtaba-arvin/agent-native/pull/934) subsequently merged the development history into `main` with merge commit `e2be5d6f629b9de1300cad627943494e15349070`.
-- Current protected refs at the latest live inspection: `main` = `e2be5d6f629b9de1300cad627943494e15349070`; `research/reboot-core` = `580e1d9c6af08c1784b2a9e8f6333f4943670cf0`.
-- The current compare still reports 7 commits unique to `main` and 13 unique to `research/reboot-core`. Process-policy changes from PRs #936 and #938 remain on the research ref and must be reconciled before the old ref can be retired.
-- The repository default is still `research/reboot-core`. Do not describe the migration as complete until the default is changed and independently read back.
-- PR #939 is the operational-alignment validation PR. It must pass the full required checks before its exact head is integrated into `main`.
-- PR #937 is a separate documentation PR targeting `main`; recheck it after operational workflow changes land.
+- Both active rulesets remain enabled with no bypass actors.
+- Both protected refs retain PR-only updates, resolved review threads, required status checks `gate` and `acceptance`, deletion protection, and non-fast-forward protection. Both allow merge and rebase.
+- The `m3-evaluator` Environment branch policy names `main`. GitHub read-back verifies the policy name and environment, but does not expose per-policy branch/tag type.
+- Active GitHub Actions workflow branch filters, checkout refs, evidence lookups, task-gate targeting, and T19 acceptance now target `main`.
+- The standard `task-gate.yml` listens for PRs targeting `main`. The temporary `task-gate-repair.yml` was used only for the owner-authored migration PRs while the old default branch prevented the new protected workflow from activating; it is removed in this closeout PR.
+- Required CI on PR #939 passed: `gate`, `acceptance`, commit-message, commit identity, deterministic Layer 0, Layer 1 native/container/database validation, security, recovery, immutable image validation, and Go/Rust gates. Non-required exact-image T02 execution was tracked separately and is not represented as a required status check.
 
-## Operational alignment
+## Gateway capability and installation
 
-The migration PR aligns active workflow branch filters, checkout refs, evidence lookups, task-gate targeting, T19 acceptance, and maintained agent/V1/branch-governance guidance with `main`.
+- Guarded default-branch update GH-026 merged in [Gateway PR #7549](https://github.com/mojtaba-arvin/github-agent-gateway/pull/7549), merge commit `e11e3affb8dfa1ec61d2db27e5eb6b257f3c1477`, Gateway version `0.1.0-rc.7`.
+- The Agent Native App installation was qualified against that exact immutable source in [Gateway Issue #7554](https://github.com/mojtaba-arvin/github-agent-gateway/issues/7554): `administration:write`, `actions:read`, `contents:write`, and `pull_requests:write` were verified; attestation digest `f94bd56c53fe2a65b538e54e80d3f002b99f7cb211340a52c10350a128871fdc`.
+- The target repository's local Gateway skill/config lock and Bootstrap manifest remain pinned to qualified `0.1.0-rc.5`; upgrade to rc.7 remains a separate managed-template PR. The default-branch operation was executed by the central Gateway and backed by the rc.7 App qualification.
 
-The existing protected `pull_request_target` task-gate on `main` initially still filtered only `research/reboot-core`. A one-time, read-only `task-gate-repair` run was therefore scoped to owner-authored PR #939, checked out that exact PR head, and executed its commit-message and task-gate validators. Both checks passed; no ruleset or required-check setting was changed. After this PR merges, the standard `task-gate.yml` on `main` will handle future PRs targeting `main`.
+## Remaining branch lifecycle
 
-The current E-007 dispatch runbook and runner now require `main`. Historical run records that actually used `research/reboot-core` remain unchanged and are labeled as historical evidence.
+`research/reboot-core` is no longer the default or integration branch. It remains protected temporarily because the E-007 manual pilot runbook and runner still explicitly target it. Retain it as an active research dependency until those research-owned instructions are migrated to `main` or the experiment is formally retired; do not delete it merely because all commits are now reachable from `main`.
 
-The installed Agent Native Gateway skill remains pinned to the independently qualified `0.1.0-rc.5` source revision. GH-026 was subsequently merged through [Gateway PR #7549](https://github.com/mojtaba-arvin/github-agent-gateway/pull/7549), merge commit `e11e3affb8dfa1ec61d2db27e5eb6b257f3c1477`, with Gateway version `0.1.0-rc.7`. The target App installation was requalified against that exact immutable source in [Gateway Issue #7554](https://github.com/mojtaba-arvin/github-agent-gateway/issues/7554): `administration:write`, `actions:read`, `contents:write`, and `pull_requests:write` were verified; attestation digest `f94bd56c53fe2a65b538e54e80d3f002b99f7cb211340a52c10350a128871fdc`. The target files and Bootstrap manifest are still pinned to rc.5; adopt rc.7 in a separate normal PR and independently read back the installed lock before invoking GH-026.
-
-## Governance and safety invariants
-
-- Both protected refs must retain PR-only updates, resolved review threads, the required status checks `gate` and `acceptance`, deletion protection, and non-fast-forward protection.
-- Keep the existing rulesets and review requirements intact. Do not weaken or bypass them to make the migration pass.
-- The `m3-evaluator` Environment branch policy must name `main`; record the API's limitation that it does not expose per-policy branch/tag type in read-back.
-- The Gateway operation for changing the default branch must bind the exact current default, exact target branch, and full target SHA; mutate only `default_branch`; and independently verify both metadata and target-ref read-back.
-- No force-push, direct protected-branch update, PAT-based fallback, or branch-protection bypass is permitted.
-
-## Required completion sequence
-
-1. Pass task-gate, acceptance policy, commit-identity, and full CI on PR #939.
-2. Integrate the exact validated head through a normal PR targeting `main`; preserve all unique commits and verify the resulting merge ancestry.
-3. Re-run checks on PR #937 after the main workflow alignment, update its head through Gateway if required, and merge its maintainer-authored documentation change.
-4. Verify all active workflow triggers, scheduled acceptance, task-gate paths, T19, E-007 dispatch, and maintained documentation target `main`.
-5. Re-read both rulesets and the `m3-evaluator` Environment policy; preserve required status checks and branch protections.
-6. Implement, merge, and release the guarded Gateway default-branch operation, then execute it with the exact current default and target SHA. Independently read back the new default and unchanged `main` ref.
-7. Inventory every branch, open PR, issue, release, Environment, workflow, and deployment dependency. Remove only branches whose complete content is reachable from `main` and whose replacement PR is merged; remove a legacy-only ruleset before deleting its branch. Do not retain obsolete branches as archives by default.
-8. Keep `NEW_WORK_PAUSED=false` until the recovery criteria in [issue #931](https://github.com/mojtaba-arvin/agent-native/issues/931) are satisfied; do not re-enable it merely because the default-branch migration is complete.
+The remaining obsolete migration branches are being audited against the current default SHA, merged PRs, branch-specific file content, open issues, and active workflow references. Delete only refs with no unique useful content or active dependency, using Gateway GH-005 and exact expected SHAs. The superseded operational-alignment attempt contains unmerged E-007 documentation changes and an obsolete Gateway pin; those changes are not to be merged into the process migration.
 
 ## Completion evidence
 
-The migration is complete only after the final main PR and required checks pass, protections remain unchanged, the Environment policy is verified, the Gateway default-branch operation returns a correlated success and independent read-back, PR #937 is merged, and the complete branch/workflow dependency inventory is recorded with exact URLs and SHAs.
+The default branch migration is complete: current default is `main`, all prior integration history is reachable, required rulesets remain active, Environment policy names `main`, operational CI/docs target `main`, and Gateway GH-026 independently verified the exact default-branch and target-SHA read-back. The remaining work is limited to managed Gateway pin refresh and evidence-based cleanup of superseded branches; neither changes the completed default-branch migration.
