@@ -8,7 +8,7 @@ The `e002-lifecycle-image.yml` workflow:
 - runs the Go and Rust test suites;
 - builds the final acceptance image;
 - executes the final image, including both PostgreSQL lifecycle tests and the Go/Rust trace-parity checker;
-- publishes the image only after validation on `research/reboot-core`;
+- publishes the image only after validation on `main`;
 - records an immutable digest, SBOM, and GitHub artifact provenance in a source-SHA release asset.
 
 The image targets Linux amd64. Build-time dependencies are installed while building the image; no package installation occurs after pull. The GHCR package is private, so the physical runner authenticates before pulling it.
@@ -23,7 +23,7 @@ The image targets Linux amd64. Build-time dependencies are installed while build
 ```bash
 IMAGE_REF='ghcr.io/mojtaba-arvin/agent-native-e002-lifecycle@sha256:REPLACE_WITH_PUBLISHED_DIGEST'
 export GHCR_USERNAME='YOUR_GITHUB_USERNAME'
-curl -fsSL 'https://raw.githubusercontent.com/mojtaba-arvin/agent-native/research/reboot-core/scripts/physical-acceptance/run-ghcr-acceptance.sh' |
+curl -fsSL 'https://raw.githubusercontent.com/mojtaba-arvin/agent-native/main/scripts/physical-acceptance/run-ghcr-acceptance.sh' |
   bash -s -- "$IMAGE_REF"
 unset GHCR_USERNAME
 ```
