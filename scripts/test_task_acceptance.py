@@ -299,6 +299,11 @@ class NightlyWorkflowContractTests(unittest.TestCase):
         postgres = Path("experiments/e002/test_postgres_reference_adapter.py").read_text(encoding="utf-8")
         self.assertIn("test_commit_then_process_crash_before_response_reconciles", acceptance)
         self.assertIn("def test_commit_then_process_crash_before_response_reconciles", postgres)
+        ci_workflow = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertIn(
+            "--require-test reference.test_commit_then_process_crash_before_response_reconciles",
+            ci_workflow,
+        )
 
     def test_agent_task_event_admission_runs_inside_validate_job(self):
         workflow = Path(".github/workflows/agent-task.yml").read_text(encoding="utf-8")
