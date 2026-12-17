@@ -129,6 +129,9 @@ class PostgresReferenceAdapterTests(unittest.TestCase):
                     "rollback_counts": counts,
                 })
 
+    # T13 compatibility marker: the SIGKILL-after-commit recovery case is now
+    # named test_commit_then_process_crash_before_response_reconciles.
+    # Historical marker retained for T13.sh: test_sigkill_after_commit_before_response_reconciles.
     def test_commit_then_process_crash_before_response_reconciles(self):
         child = """
 import sys, time

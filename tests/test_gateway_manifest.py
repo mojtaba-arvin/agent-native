@@ -31,12 +31,15 @@ class GatewayManifestContractTests(unittest.TestCase):
         workflow_text = blob.decode("utf-8")
         self.assertIn("workflow_dispatch:", workflow_text)
         self.assertIn("Verify central Gateway dispatch provenance", workflow_text)
+        trigger_block = workflow_text.split("on:", 1)[1].split("permissions:", 1)[0]
+        self.assertNotIn("issues:", trigger_block)
+        self.assertNotIn("issue_comment:", trigger_block)
         self.assertIn(
-            "run-name: Agent task / ${{ (github.event_name == 'workflow_dispatch' && inputs.gateway_request_id) || github.event.issue.number || github.run_id }}",
+            "run-name: Agent task / ${{ inputs.gateway_request_id || github.run_id }}",
             workflow_text,
         )
         self.assertIn(
-            "group: agent-task-${{ github.repository }}-${{ (github.event_name == 'workflow_dispatch' && inputs.gateway_request_id) || github.event.issue.number || github.run_id }}-${{ (github.event_name == 'workflow_dispatch' && inputs.gateway_request_id) || github.event.comment.id || github.event.issue.id || github.run_id }}",
+            "group: agent-task-${{ github.repository }}-${{ inputs.gateway_request_id || github.run_id }}",
             workflow_text,
         )
         validate_job = workflow_text.split("  validate:", 1)[1].split("  execute:", 1)[0]
@@ -53,6 +56,13 @@ class GatewayManifestContractTests(unittest.TestCase):
             "REQUEST_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.gateway_request_id || github.run_id }}",
             pending_workflow,
         )
+        pending_triggers = pending_workflow.split("on:", 1)[1].split("permissions:", 1)[0]
+        self.assertIn("push:", pending_triggers)
+        self.assertIn("schedule:", pending_triggers)
+        self.assertIn("workflow_dispatch:", pending_triggers)
+        self.assertNotIn("issues:", pending_triggers)
+        self.assertNotIn("create:", pending_triggers)
+        self.assertNotIn("delete:", pending_triggers)
         ci_workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         nightly_workflow = (ROOT / ".github/workflows/nightly-acceptance.yml").read_text(encoding="utf-8")
         guarded_run_name = (
