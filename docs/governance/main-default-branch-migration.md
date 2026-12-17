@@ -68,3 +68,6 @@ At the live inventory checkpoint, `main` was `556152549bbd52c1a664f3c78867f6131c
 ### Post-PR #946 live comparison — 2026-12-17
 
 After PR #946 merged, GitHub read-back reports `main` at `41b32f63bcfa6b1c81557f766a04dcb66665dfec`. The protected legacy ref remains at `580e1d9c6af08c1784b2a9e8f6333f4943670cf0`; compare reports zero commits ahead and 103 behind. The 93-behind figure above is the earlier checkpoint and is superseded by this current comparison. The active PR inventory and guarded deletion sequence are maintained in `project-control/BRANCH_INVENTORY.md`.
+
+
+The machine-maintained `project-control/BRANCH_INVENTORY.md` is a frozen historical state artifact and was intentionally left unchanged by this migration PR. Do not treat its old snapshot as the live branch inventory. Use this governance record, the live GitHub branch/PR APIs, and the exact-SHA Gateway GH-005 preflight for current branch decisions.
