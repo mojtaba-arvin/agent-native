@@ -43,7 +43,7 @@ The repository's task files still show the following snapshot:
 
 `project-control/STATE.json` still names M3-008 as active. The task gate freezes this file and does not provide an authorized mutation path for it. Dispatching M3-007 now would bypass the recorded M3-008 dependency. No state file has been edited and no task dependency has been silently changed. Issue #298 is reopened to track this boundary.
 
-The historical pause decision described in the original snapshot is superseded: process-health ratios are now informational only, the pause mechanism is retired, and the repository no longer pauses roadmap work based on that metric.
+The historical scheduled refresh-pending-work runs #49720895561 and #49720895974 ended in startup_failure before jobs started; this evidence remains historical only. The former pause decision is superseded: process-health ratios are informational only, the pause mechanism is retired, and the repository no longer pauses roadmap work based on that metric.
 
 ## Roadmap disposition
 
