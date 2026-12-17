@@ -54,13 +54,18 @@ class StandaloneLauncherTests(unittest.TestCase):
         self.assertIn('install -m 600 "$PUBLISH_RECEIPT" "$RUNTIME_STATE_DIR/preflight-publication-receipt.json"', LAUNCHER)
         self.assertIn('chmod 700 "$STATE_ROOT"', LAUNCHER)
 
-    def test_storage_comparison_uses_stable_mount_identity(self):
-        self.assertIn('findmnt -n -o MAJ:MIN,FSTYPE,OPTIONS -T "$RUST_MOUNT"', PROBE)
-        self.assertIn('findmnt -n -o MAJ:MIN,FSTYPE,OPTIONS -T "$GO_MOUNT"', PROBE)
-        self.assertIn('rust_source=%s', PROBE)
-        self.assertIn('go_source=%s', PROBE)
-        self.assertIn('storage filesystem/device/options differ', PROBE)
-        self.assertNotIn('findmnt -n -o SOURCE,FSTYPE,OPTIONS', PROBE)
+    def test_storage_comparison_uses_docker_mediated_mountinfo(self):
+        self.assertIn('--mount "type=volume,source=$volume,target=/probe,readonly"', PROBE)
+        self.assertIn('open("/proc/self/mountinfo"', PROBE)
+        self.assertIn('"major_minor": fields[2]', PROBE)
+        self.assertIn('"filesystem_type": fields[separator + 1]', PROBE)
+        self.assertIn('"mount_options": sorted(fields[5].split(","))', PROBE)
+        self.assertIn('"super_options": sorted(fields[separator + 3].split(","))', PROBE)
+        self.assertIn('"identity_match": identity(rust) == identity(go)', PROBE)
+        self.assertNotIn("findmnt", PROBE)
+        self.assertIn('failure-diagnostic.txt', PROBE)
+        self.assertIn('command_template=%s', PROBE)
+        self.assertIn('[REDACTED]', PROBE)
 
     def test_mocked_git_is_never_invoked_and_no_worktree_is_created(self):
         with tempfile.TemporaryDirectory() as temp:
