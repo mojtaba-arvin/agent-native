@@ -66,7 +66,7 @@ class M3ExecutionCheckpointTests(unittest.TestCase):
             "49720598640",
             "49720895561",
             "49720895974",
-            "NEW_WORK_PAUSED=true",
+            "pause mechanism is retired",
             "M3-001",
             "M3-002",
             "M4-001",
