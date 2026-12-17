@@ -63,3 +63,8 @@ The former E-007 branch dependency has been removed from active execution:
 The E-007 model cohort remains manual, Gateway-authorized, no-apply, and disabled until the existing owner-controlled gates are satisfied. Changing the ref does not dispatch a model or authorize apply.
 
 At the live inventory checkpoint, `main` was `556152549bbd52c1a664f3c78867f6131c8a9c6f`; `research/reboot-core` was `580e1d9c6af08c1784b2a9e8f6333f4943670cf0`, with 93 commits behind and zero ahead. The ref remains protected pending guarded GH-005 retirement; it is not deleted by this PR. The project-control inventory remains a historical snapshot until a separate owner-authorized state update records the terminal GH-005 result.
+
+
+### Post-PR #946 live comparison — 2026-12-17
+
+After PR #946 merged, GitHub read-back reports `main` at `41b32f63bcfa6b1c81557f766a04dcb66665dfec`. The protected legacy ref remains at `580e1d9c6af08c1784b2a9e8f6333f4943670cf0`; compare reports zero commits ahead and 103 behind. The 93-behind figure above is the earlier checkpoint and is superseded by this current comparison. The active PR inventory and guarded deletion sequence are maintained in `project-control/BRANCH_INVENTORY.md`.
