@@ -71,3 +71,8 @@ After PR #946 merged, GitHub read-back reports `main` at `41b32f63bcfa6b1c81557f
 
 
 The machine-maintained `project-control/BRANCH_INVENTORY.md` and `project-control/HANDOFF.md` are frozen historical state artifacts and were intentionally left unchanged by this migration PR. Do not treat their old snapshots as the live branch inventory or current handoff. Use this governance record, the live GitHub branch/PR APIs, and the exact-SHA Gateway GH-005 preflight for current branch decisions.
+
+
+### Environment policy read-back — 2026-12-17 (GH-019)
+
+The `m3-evaluator` Environment has ID `27838139012` and configuration SHA-256 `aa59680d4c32cddaa6d2d64533d4b14c2baf4c190af24a61c2cbcc0f4f3d9d3e`. Its branch-policy rule (ID `76443400`) uses custom deployment branch policies; the active policy ID `71303783` is named `main`. `can_admins_bypass=false`; no wait timer or required reviewers are configured. GitHub does not expose branch-versus-tag policy type in read-back (`branch_policy_types_read_back=false`), so that dimension remains explicitly unverified.
