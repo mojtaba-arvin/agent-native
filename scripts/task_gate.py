@@ -275,6 +275,11 @@ def evaluate_process_issue(ctx: dict[str, Any], issue_number: int) -> list[str]:
         and ctx.get("repository_owner_is_pr_author") is True
         and "acceptance/T19.sh" in files
     )
+    owner_authorized_t36_acceptance = (
+        issue_number == 931
+        and ctx.get("repository_owner_is_pr_author") is True
+        and "acceptance/T36.sh" in files
+    )
     for path, file_class in classes.items():
         if file_class == "state" and not (
             owner_authorized_governance_pin and path in GOVERNANCE_PIN_PATHS
@@ -286,6 +291,7 @@ def evaluate_process_issue(ctx: dict[str, Any], issue_number: int) -> list[str]:
         if file_class not in allowed
         and file_class != "state"
         and not (owner_authorized_main_branch_acceptance and path == "acceptance/T19.sh")
+        and not (owner_authorized_t36_acceptance and path == "acceptance/T36.sh")
     )
     if bad:
         violations.append("Process PR may not change: " + ", ".join(bad))
