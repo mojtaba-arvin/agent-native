@@ -54,10 +54,10 @@ jobs:
             printf 'RUNNING_ACCEPTANCE_SCRIPT=%s\n' "$script"
             if bash "$script"; then
               printf 'PASS_ACCEPTANCE_SCRIPT=%s\n' "$script"
-              echo "- PASS: `$script`" >> "$GITHUB_STEP_SUMMARY"
+              printf -- '- PASS: `%s`\n' "$script" >> "$GITHUB_STEP_SUMMARY"
             else
               printf 'FAIL_ACCEPTANCE_SCRIPT=%s\n' "$script"
-              echo "- FAIL: `$script`" >> "$GITHUB_STEP_SUMMARY"
+              printf -- '- FAIL: `%s`\n' "$script" >> "$GITHUB_STEP_SUMMARY"
               failed=1
               failed_scripts="${failed_scripts}${failed_scripts:+,}$script"
             fi
