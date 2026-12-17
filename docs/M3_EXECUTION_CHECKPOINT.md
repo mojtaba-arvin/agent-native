@@ -4,7 +4,7 @@
 **Default branch at snapshot:** `research/reboot-core`  
 **Default SHA at snapshot:** `266b8f19003243c180af443e1dfc5ac77a65ad2f`  
 **Current default branch (2026-12-17):** `main`  
-**Current default SHA:** `556152549bbd52c1a664f3c78867f6131c8a9c6f`
+**Current default SHA:** `41b32f63bcfa6b1c81557f766a04dcb66665dfec`
 
 This is a test-backed evidence overlay for the current roadmap. It deliberately does not mutate frozen project-control state, preregistration, decision-event, or run-ledger files.
 
