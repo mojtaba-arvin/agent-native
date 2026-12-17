@@ -3,8 +3,6 @@ run-name: Refresh pending work index / ${{ github.event_name == 'workflow_dispat
 
 on:
   push:
-  schedule:
-    - cron: "17,47 * * * *"
   workflow_dispatch:
     inputs:
       gateway_request_id:
@@ -46,7 +44,7 @@ jobs:
           event_name = os.environ["EVENT_NAME"]
           ref = event.get("ref") or ""
           refresh = (
-              event_name in {"schedule", "workflow_dispatch"}
+              event_name == "workflow_dispatch"
               or (
                   event_name == "push"
                   and ref.startswith("refs/heads/")
@@ -85,8 +83,8 @@ jobs:
           cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
           ### Pending work index
           - Storage: the open Issue labeled bootstrap:state
-          - Refresh paths: issue-branch pushes, the 30-minute schedule, and authenticated Gateway workflow dispatch.
-          - Issue/create/delete webhook triggers are intentionally disabled; use Gateway dispatch for immediate refresh.
+          - Refresh paths: issue-branch pushes and authenticated Gateway workflow dispatch.
+          - Issue/create/delete and target-side schedule triggers are disabled; use Gateway dispatch for immediate refresh.
           - This is an eventually consistent read model, not a real-time event ledger.
           EOF
 
