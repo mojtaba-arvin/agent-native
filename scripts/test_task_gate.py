@@ -591,8 +591,11 @@ class TaskGateTests(unittest.TestCase):
         extra_acceptance_path["files"].append("acceptance/T17.sh")
         self.assert_fails(extra_acceptance_path, "may not change: acceptance/T17.sh")
 
-    def test_paused_state_blocks_research_issue_prs(self):
-        self.assert_fails(make_research_context(["experiments/a.py"], paused=True), "paused")
+    def test_legacy_pause_context_does_not_block_research_issue_prs(self):
+        self.assert_passes(make_research_context([
+            "experiments/e007/implementation.py",
+            "experiments/e007/test_implementation.py",
+        ], paused=True))
 
     def test_v1_task_path_still_takes_precedence_and_requires_task_issue(self):
         context = make_context(["src/a.py"], body="Task: T07\nResearch issue: #290")
