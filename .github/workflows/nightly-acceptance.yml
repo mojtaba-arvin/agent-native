@@ -70,7 +70,7 @@ jobs:
           echo "failed_scripts=$failed_scripts" >> "$GITHUB_OUTPUT"
           printf 'FAILED_ACCEPTANCE_SCRIPTS=%s\n' "${failed_scripts:-none}"
 
-      - name: Compute docs/state ratio in the last 50 first-parent commits
+      - name: Compute docs/state ratio across complete first-parent history
         id: ratio
         env:
           GH_TOKEN: ${{ github.token }}
@@ -78,7 +78,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          commits="$(git rev-list --first-parent -n 50 main)"
+          commits="$(git rev-list --first-parent main)"
+          commit_count="$(printf '%s\\n' "$commits" | awk 'NF {count++} END {print count+0}')"
           total=0
           marked=0
           while IFS= read -r commit; do
@@ -101,9 +102,9 @@ jobs:
           echo "docs_state_count=$marked" >> "$GITHUB_OUTPUT"
           echo "total_file_changes=$total" >> "$GITHUB_OUTPUT"
           echo "ratio=$ratio" >> "$GITHUB_OUTPUT"
-          echo "Docs/state file changes: $marked / $total ($percent%) across the last 50 first-parent commits."
+          echo "Docs/state file changes: $marked / $total ($percent%) across the complete first-parent history ($commit_count commits)."
           echo "## Process health" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Docs/state file changes: $marked / $total ($percent%) across the last 50 first-parent commits." >> "$GITHUB_STEP_SUMMARY"
+          echo "- Docs/state file changes: $marked / $total ($percent%) across the complete first-parent history ($commit_count commits)." >> "$GITHUB_STEP_SUMMARY"
 
           if awk -v ratio="$ratio" 'BEGIN { exit !(ratio > 0.10) }'; then
             echo "Ratio exceeds 10%; NEW_WORK_PAUSED=true is required."
@@ -117,7 +118,7 @@ jobs:
               issue_title="Nightly process-health alert: NEW_WORK_PAUSED could not be set"
               existing="$(gh api "/repos/$GITHUB_REPOSITORY/issues?state=open&labels=process-alert&per_page=100")"
               if ! printf '%s' "$existing" | jq -e --arg title "$issue_title" 'any(.[]; .title == $title)' >/dev/null; then
-                issue_body="The docs/state file ratio was $percent% ($marked/$total) in the last 50 first-parent commits, above the 10% threshold. The workflow can read but cannot write repository Actions variables with GITHUB_TOKEN (HTTP 403). Set NEW_WORK_PAUSED=true through the qualified Gateway App. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+                issue_body="The docs/state file ratio was $percent% ($marked/$total) across $commit_count first-parent commits, above the 10% threshold. The workflow can read but cannot write repository Actions variables with GITHUB_TOKEN (HTTP 403). Set NEW_WORK_PAUSED=true through the qualified Gateway App. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
                 if gh api --method POST "/repos/$GITHUB_REPOSITORY/issues" \
                   --field title="$issue_title" --field body="$issue_body" \
                   --field 'labels[]=process-alert' >/dev/null; then
