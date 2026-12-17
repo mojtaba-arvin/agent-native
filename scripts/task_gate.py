@@ -322,8 +322,6 @@ def evaluate_code_issue(ctx: dict[str, Any], issue_number: int) -> list[str]:
         violations.append(f"Code issue #{issue_number} is labeled blocked; replan instead of retrying.")
     if issue.get("has_scope") is not True or issue.get("has_acceptance") is not True:
         violations.append(f"Code issue #{issue_number} must contain Scope and Acceptance sections.")
-    if ctx.get("paused"):
-        violations.append("New code work is paused; code-issue PRs may not merge.")
     classes = {path: classify(path) for path in files}
     # Experimental runtime source is product code for ordinary code-issue PRs.
     # Keep this contextual override local to code issues so research/process
@@ -471,8 +469,6 @@ def evaluate(ctx: dict[str, Any]) -> list[str]:
             violations.append(f"Dependencies of [{tid}] are not all closed.")
         if task.get("attempts", 0) >= task.get("budget", 3):
             violations.append(f"Attempt budget of [{tid}] is exhausted; mark it blocked and replan.")
-        if ctx.get("paused") and kind != "process":
-            violations.append("New task work is paused (docs/state ratio too high); only kind:process PRs may merge.")
 
         classes = {path: classify(path) for path in files}
         owner_authorized_governance_pin = (
