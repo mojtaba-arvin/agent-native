@@ -31,6 +31,8 @@ No existing commit or protected ref is rewritten.
 - The standard `task-gate.yml` listens for PRs targeting `main`. The temporary `task-gate-repair.yml` was used only for the owner-authored migration PRs while the old default branch prevented the new protected workflow from activating; it is removed in this closeout PR.
 - Required CI on PR #939 passed: `gate`, `acceptance`, commit-message, commit identity, deterministic Layer 0, Layer 1 native/container/database validation, security, recovery, immutable image validation, and Go/Rust gates. Non-required exact-image T02 execution was tracked separately and is not represented as a required status check.
 
+No force-push, direct protected-branch update, or protection bypass was used. The Gateway operation changed only the repository `default_branch` field after exact current-default and target-SHA preflight, then independently read back the unchanged `main` ref and the new default.
+
 ## Gateway capability and installation
 
 - Guarded default-branch update GH-026 merged in [Gateway PR #7549](https://github.com/mojtaba-arvin/github-agent-gateway/pull/7549), merge commit `e11e3affb8dfa1ec61d2db27e5eb6b257f3c1477`, Gateway version `0.1.0-rc.7`.
