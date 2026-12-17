@@ -2,7 +2,7 @@ name: T02 self-contained image acceptance
 
 on:
   pull_request:
-    branches: [research/reboot-core]
+    branches: [main]
     paths:
       - "experiments/e002/t02/Dockerfile"
       - "experiments/e002/t02/Dockerfile.dockerignore"
@@ -21,7 +21,7 @@ on:
       - "experiments/e002/v01-rust-go-control-plane.json"
       - ".github/workflows/t02-image.yml"
   push:
-    branches: [research/reboot-core]
+    branches: [main]
     paths:
       - "experiments/e002/t02/Dockerfile"
       - "experiments/e002/t02/Dockerfile.dockerignore"
@@ -310,7 +310,7 @@ jobs:
 
   publish-image:
     name: Publish exact tested T02 image and release lock
-    if: github.event_name == 'push' && github.ref == 'refs/heads/research/reboot-core'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: exact-image
     runs-on: ubuntu-24.04
     permissions:

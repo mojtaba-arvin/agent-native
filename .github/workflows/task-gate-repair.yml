@@ -5,7 +5,7 @@ name: task-gate-repair
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
-    branches: [research/reboot-core]
+    branches: [main]
     paths:
       - .github/workflows/task-gate-repair.yml
 

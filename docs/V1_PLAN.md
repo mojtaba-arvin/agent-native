@@ -16,11 +16,11 @@ This file holds rules only. It holds no status, no task table and no progress no
 Read the rules from any branch with:
 
 ```bash
-git fetch origin research/reboot-core
-git show origin/research/reboot-core:docs/V1_PLAN.md
+git fetch origin main
+git show origin/main:docs/V1_PLAN.md
 ```
 
-A branch that lacks this file is not an excuse. Merge `origin/research/reboot-core` into it, or read the file as above.
+A branch that lacks this file is not an excuse. Merge `origin/main` into it, or read the file as above.
 
 ## 2. Resume protocol (no plan needs to be re-given)
 
@@ -30,7 +30,7 @@ Pick the lowest-numbered open task whose `Depends:` tasks are all closed and tha
 
 Open the issue list with label `v1` and state open (via the host's issue browser or API; `gh` is not required). Resolve each task from its unique `Task: Txx` body field; use a legacy `[Txx]` title prefix only when the body field is absent during migration. Then read Outputs, Acceptance script and Recovery. Issue titles follow `docs/issue-title-convention.md`; never put the task identifier in the title.
 
-Work on a branch `task/Txx-short-name` created from `origin/research/reboot-core`.
+Work on a branch `task/Txx-short-name` created from `origin/main`.
 
 ## 3. Task contract
 
@@ -80,7 +80,7 @@ Runtime rule (T02/T10): pass all hard gates, p99 and CPU within the envelope, ch
 
 ## 7. Parallel branches
 
-Every PR targets `research/reboot-core`. The gate runs from the target branch, so source branches need not contain any of these files.
+Every PR targets `main`. The gate runs from the target branch, so source branches need not contain any of these files.
 
 Long-lived feature branches must merge the base at least before opening a PR.
 

@@ -2,38 +2,49 @@
 
 ## Objective
 
-Make `main` the repository's canonical default branch without rewriting history, discarding active development, weakening branch protections, or retiring evidence-bearing refs prematurely.
+Make `main` the canonical default and integration branch without rewriting existing history, discarding active work, weakening branch protections, or retiring evidence-bearing refs prematurely.
 
-## Verified source history
+No existing commit or protected ref is rewritten.
 
-- Current integration line: `research/reboot-core` at `f0ca627fef4392ebe538caaec6e66b50b76c3c98`.
-- Protected target: `main` at `6dbd86b691fa0f915fbd28033770d6978bd8cfee`.
-- GitHub compare reports the integration line as 1,303 commits ahead and 1 behind the target.
-- The only target-side commit is a merge commit whose tree is identical to its second parent, `ff626effaa7c2c490407e56060b23ef02fc04400`; that parent is already in the integration line. It contributes merge topology, not unique file content.
+## Verified history and current state — 2026-12-17
 
-## History-preserving integration
+- The original shared migration base was `f0ca627fef4392ebe538caaec6e66b50b76c3c98`.
+- The original `main` integration line included `6dbd86b691fa0f915fbd28033770d6978bd8cfee`; preservation commit `6807eef334efe08457ddaeabdeec97bd480e26fa` connected that line to the shared base without rewriting either parent.
+- The original target commit `6dbd86b691fa0f915fbd28033770d6978bd8cfee` is a two-parent merge whose tree `815e98d1430b70e5ec4a704833d05bb3af543760` is identical to its second parent `ff626effaa7c2c490407e56060b23ef02fc04400`, already reachable from the integration line. The preservation merge `6807eef334efe08457ddaeabdeec97bd480e26fa` has parents `f0ca627fef4392ebe538caaec6e66b50b76c3c98` and `6dbd86b691fa0f915fbd28033770d6978bd8cfee`.
+- [PR #934](https://github.com/mojtaba-arvin/agent-native/pull/934) subsequently merged the development history into `main` with merge commit `e2be5d6f629b9de1300cad627943494e15349070`.
+- Current protected refs at the latest live inspection: `main` = `e2be5d6f629b9de1300cad627943494e15349070`; `research/reboot-core` = `580e1d9c6af08c1784b2a9e8f6333f4943670cf0`.
+- The current compare still reports 7 commits unique to `main` and 13 unique to `research/reboot-core`. Process-policy changes from PRs #936 and #938 remain on the research ref and must be reconciled before the old ref can be retired.
+- The repository default is still `research/reboot-core`. Do not describe the migration as complete until the default is changed and independently read back.
+- PR #939 is the operational-alignment validation PR. It must pass the full required checks before its exact head is integrated into `main`.
+- PR #937 is a separate documentation PR targeting `main`; recheck it after operational workflow changes land.
 
-A migration branch is based on the exact integration-line SHA and adds a two-parent merge commit:
+## Operational alignment
 
-- First parent: `f0ca627fef4392ebe538caaec6e66b50b76c3c98`.
-- Second parent: `6dbd86b691fa0f915fbd28033770d6978bd8cfee`.
-- Merge commit: `6807eef334efe08457ddaeabdeec97bd480e26fa`.
+The migration PR aligns active workflow branch filters, checkout refs, evidence lookups, task-gate targeting, T19 acceptance, and maintained agent/V1/branch-governance guidance with `main`.
 
-The merge commit retains the integration-line tree unchanged and makes the protected `main` history an ancestor. No existing commit or protected ref is rewritten.
+The current E-007 dispatch runbook and runner now require `main`. Historical run records that actually used `research/reboot-core` remain unchanged and are labeled as historical evidence.
 
-## Required rollout
+The installed Agent Native Gateway skill remains pinned to the independently verified `0.1.0-rc.5` source revision. Do not pin an unreleased Gateway feature. The proposed GH-026 default-branch update implementation in Gateway PR #7542 was closed without merge; it is not an available operation in the currently pinned skill. Reopen or reimplement and release it through Gateway's normal protected PR path before attempting the default-branch update.
 
-1. Review and merge the history-reconciliation PR into the current protected integration branch using the configured PR-only path.
-2. Open the same migration head against `main`; require the existing `gate` and `acceptance` checks and the active main ruleset.
-3. Align workflow branch filters, checkout refs, task-gate targeting, scheduled acceptance, process-health measurement, release/evidence dispatches, and maintained operational documentation with `main`. Keep historical audit records and immutable experiment provenance unchanged.
-4. Verify that both protected branches retain equivalent PR, review-thread, and required status checks before changing the default.
-5. Change the repository default to `main` only through the guarded Gateway operation, binding the expected old default and exact target SHA, then independently read back the result.
-6. Retain `research/reboot-core` until a complete post-switch inventory proves no unique active work, PR, issue, release, or workflow depends on it. Do not delete it as part of this migration.
+## Governance and safety invariants
 
-## Protection invariants
+- Both protected refs must retain PR-only updates, resolved review threads, the required status checks `gate` and `acceptance`, deletion protection, and non-fast-forward protection.
+- Keep the existing rulesets and review requirements intact. Do not weaken or bypass them to make the migration pass.
+- The `m3-evaluator` Environment branch policy must name `main`; record the API's limitation that it does not expose per-policy branch/tag type in read-back.
+- The Gateway operation for changing the default branch must bind the exact current default, exact target branch, and full target SHA; mutate only `default_branch`; and independently verify both metadata and target-ref read-back.
+- No force-push, direct protected-branch update, PAT-based fallback, or branch-protection bypass is permitted.
 
-Both `main` and `research/reboot-core` currently have active rulesets requiring pull requests, resolved review threads, and the `gate` and `acceptance` status checks. Preserve these requirements. No force-push, direct protected-branch update, bypass, or temporary weakening is part of this plan.
+## Required completion sequence
+
+1. Pass task-gate, acceptance policy, commit-identity, and full CI on PR #939.
+2. Integrate the exact validated head through a normal PR targeting `main`; preserve all unique commits and verify the resulting merge ancestry.
+3. Re-run checks on PR #937 after the main workflow alignment, update its head through Gateway if required, and merge its maintainer-authored documentation change.
+4. Verify all active workflow triggers, scheduled acceptance, task-gate paths, T19, E-007 dispatch, and maintained documentation target `main`.
+5. Re-read both rulesets and the `m3-evaluator` Environment policy; preserve required status checks and branch protections.
+6. Implement, merge, and release the guarded Gateway default-branch operation, then execute it with the exact current default and target SHA. Independently read back the new default and unchanged `main` ref.
+7. Inventory every branch, open PR, issue, release, Environment, workflow, and deployment dependency. Remove only branches whose complete content is reachable from `main` and whose replacement PR is merged; remove a legacy-only ruleset before deleting its branch. Do not retain obsolete branches as archives by default.
+8. Keep `NEW_WORK_PAUSED=false` until the recovery criteria in [issue #931](https://github.com/mojtaba-arvin/agent-native/issues/931) are satisfied; do not re-enable it merely because the default-branch migration is complete.
 
 ## Completion evidence
 
-The migration is complete only when the history comparison, merged PRs, required checks, both rulesets, final default-branch read-back, and complete branch/workflow dependency inventory are recorded here with exact URLs and SHAs.
+The migration is complete only after the final main PR and required checks pass, protections remain unchanged, the Environment policy is verified, the Gateway default-branch operation returns a correlated success and independent read-back, PR #937 is merged, and the complete branch/workflow dependency inventory is recorded with exact URLs and SHAs.

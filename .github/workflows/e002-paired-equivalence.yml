@@ -5,7 +5,7 @@ run-name: E-002 paired equivalence / ${{ inputs.gateway_request_id || github.wor
 on:
   push:
     branches:
-      - research/reboot-core
+      - main
     paths:
       - ".github/workflows/e002-paired-equivalence.yml"
       - "experiments/e002/paired_trace_equivalence.py"
@@ -33,7 +33,7 @@ concurrency:
 
 jobs:
   paired-equivalence:
-    if: github.ref == 'refs/heads/research/reboot-core'
+    if: github.ref == 'refs/heads/main'
     name: Gate 7 pin preflight and Rust/Go paired semantic comparison
     runs-on: ubuntu-latest
     timeout-minutes: 45

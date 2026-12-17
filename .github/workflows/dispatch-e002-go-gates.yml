@@ -4,7 +4,7 @@ on:
   pull_request:
     types: [closed]
     branches:
-      - research/reboot-core
+      - main
     paths:
       - ".github/workflows/e002-go-gate5.yml"
       - ".github/workflows/e002-go-gate6.yml"
@@ -27,7 +27,7 @@ jobs:
           script: |
             const owner = context.repo.owner;
             const repo = context.repo.repo;
-            const branch = "research/reboot-core";
+            const branch = "main";
             const sourceSha = context.payload.pull_request.merge_commit_sha;
             if (!sourceSha || context.payload.pull_request.base.ref !== branch) {
               throw new Error("Merged PR does not provide the expected integration branch and merge SHA");

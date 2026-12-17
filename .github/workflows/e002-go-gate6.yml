@@ -3,7 +3,7 @@ name: E-002 Go Gate 6 crash recovery
 on:
   push:
     branches:
-      - research/reboot-core
+      - main
     paths:
       - "experiments/e002/go/**"
       - "experiments/e002/test_gate6_go_crash_recovery.py"

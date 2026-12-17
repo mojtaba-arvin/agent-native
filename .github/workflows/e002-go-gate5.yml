@@ -12,7 +12,7 @@ on:
       - "experiments/e002/go/**"
   push:
     branches:
-      - research/reboot-core
+      - main
     paths:
       - ".github/workflows/e002-go-gate5.yml"
       - "experiments/e002/t02/gate5_go.py"

@@ -1,6 +1,6 @@
 # Branch Hygiene and Lifecycle
 
-**Integration branch:** `research/reboot-core`  
+**Integration branch:** `main`  
 **Canonical procedure:** [Bootstrap branch-lifecycle Skill](https://github.com/mojtaba-arvin/github-repository-bootstrap/blob/main/.agents/skills/branch-lifecycle/SKILL.md)  
 **Related execution record:** [Issue #787](https://github.com/mojtaba-arvin/agent-native/issues/787)
 
@@ -57,3 +57,8 @@ Record these separately:
 - required evidence present at the exact default-branch SHA.
 
 A merged PR does not prove its source ref was deleted. A deleted ref does not prove evidence was preserved. No numeric branch-count limit applies; the goal is no ambiguous work and no lost useful changes.
+
+
+### One-time main-branch migration exception
+
+For migration issue #572 only, the repository owner may update `acceptance/T19.sh` in a `kind:process` PR authored by the repository owner. The exception is limited to that exact path and issue; all other acceptance artifacts remain outside process-PR scope. The script must target the canonical `main` branch and retain its existing acceptance assertions.
