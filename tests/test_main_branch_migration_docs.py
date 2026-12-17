@@ -23,8 +23,8 @@ class MainBranchMigrationDocumentationTests(unittest.TestCase):
         document = MIGRATION_DOC.read_text(encoding="utf-8")
         for value in (
             "default_branch=main",
-            "556152549bbd52c1a664f3c78867f6131c8a9c6f",
-            "with 93 commits behind and zero ahead",
+            "7e854f9e33edc63172a3bf8108508a31f5e552ba",
+            "with 114 commits behind and zero ahead",
             "Gateway Issue #7556",
             "verified",
             "New manual E-007 dispatches use `main`",
