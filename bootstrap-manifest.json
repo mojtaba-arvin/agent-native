@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "repository": "mojtaba-arvin/agent-native",
-  "default_branch": "research/reboot-core",
+  "default_branch": "main",
   "profile": "standard-agent",
   "creation": {
     "method": "adopted-existing-repository",
@@ -1401,5 +1401,32 @@
   },
   "migration_state": {
     "history": []
+  },
+  "repository_administration": {
+    "contract_version": 1,
+    "desired": {
+      "allow_auto_merge": true,
+      "delete_branch_on_merge": true,
+      "merge_methods": "PRESERVE_EXISTING",
+      "rulesets": "PRESERVE_EXISTING"
+    },
+    "observed": {
+      "status": "PARTIAL",
+      "observed_at": "2026-12-17T03:59:09.800Z",
+      "settings": {
+        "allow_auto_merge": false,
+        "delete_branch_on_merge": true,
+        "allow_merge_commit": true,
+        "allow_rebase_merge": true,
+        "allow_squash_merge": true
+      },
+      "rulesets": "UNVERIFIED"
+    },
+    "reconciliation": {
+      "status": "NEEDS_UPDATE",
+      "gateway_operation": "GH-024",
+      "request_id": null,
+      "readback": "NOT_ATTEMPTED"
+    }
   }
 }
