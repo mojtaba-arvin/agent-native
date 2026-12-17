@@ -275,6 +275,8 @@ def evaluate_process_issue(ctx: dict[str, Any], issue_number: int) -> list[str]:
         and ctx.get("repository_owner_is_pr_author") is True
         and "acceptance/T19.sh" in files
     )
+    # Issue #931 may include only the T36 acceptance assertion repair when the
+    # repository owner authors the PR; no other acceptance path is exempted.
     owner_authorized_t36_acceptance = (
         issue_number == 931
         and ctx.get("repository_owner_is_pr_author") is True
