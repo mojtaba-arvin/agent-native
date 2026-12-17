@@ -528,6 +528,11 @@
           "contents": "read"
         },
         "attestation_sha256": "2f3ba380f792e3b4d25ffc7992f603857e5cd34d581f53c6cb47caaa7e22fc9f"
+      },
+      "repository_administration_reconciliation": {
+        "verified_at": "2026-12-17T04:05:07Z",
+        "gateway_issue_url": "https://github.com/mojtaba-arvin/github-agent-gateway/issues/7588",
+        "gateway_apply_run_url": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/49972762611"
       }
     }
   },
@@ -1426,10 +1431,7 @@
       "status": "APPLIED_VERIFIED",
       "gateway_operation": "GH-024",
       "request_id": "agent-native-auto-merge-enable-20261217-01",
-      "readback": "VERIFIED",
-      "verified_at": "2026-12-17T04:05:07Z",
-      "gateway_issue_url": "https://github.com/mojtaba-arvin/github-agent-gateway/issues/7588",
-      "gateway_apply_run_url": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/49972762611"
+      "readback": "MATCH"
     }
   }
 }
