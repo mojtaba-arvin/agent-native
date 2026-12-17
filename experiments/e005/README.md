@@ -37,3 +37,19 @@ The reference handler rejects non-object requests, unknown envelope fields, unkn
 Adversarial tests exercise untrusted repository/tool output and forged `trusted_effects` through handler context, and send prompt-injection/approval fields in the request envelope. The trusted effect allowlist remains constructor-owned; unknown envelope fields are rejected before dispatch, and no proposal is applied.
 
 This remains an in-process reference interface. It has no authenticated transport, durable proposal store, concurrency control, or production mutation path.
+
+
+## Protocol representation comparison
+
+The reference implementation now exposes four representations over the same trusted dispatcher:
+
+| Representation | Adapter | Request boundary |
+|---|---|---|
+| Provider-native structured tool call | `NativeToolAdapter` | Tool name plus typed JSON arguments |
+| JSON-RPC 2.0 | `JsonRpcAdapter` | Correlated `tools/list` and `tools/call` envelopes |
+| MCP-compatible | `McpAdapter` | MCP-style `tools/list` and `tools/call` with text content results |
+| CLI | `CliAdapter` | Fixed argv forms with a JSON object supplied as data, never shell text |
+
+All four adapters in `adapters.py` delegate to the same `AgentInterface`; they do not have separate authorization, proposal, validation, or planning implementations. The protocol conformance tests in `test_protocol_adapters.py` compare tool results, discovery, cross-protocol proposal/validate/plan continuity, stable diagnostics, and rejection of injected authority fields. Run them with the standard E-005 unittest command above.
+
+**Evidence boundary:** these deterministic tests establish adapter-level semantic parity for the exercised fixtures only. They do not measure model behavior, token/tool-call overhead, repair loops, wall time, completion rates, or human intervention. No provider or protocol winner is selected. The remaining E-005 work is a controlled comparison with constrained, general, and advanced agents, using pinned models/tool policies and reproducible repeated trials. Authenticated transport, durable state, concurrency control, and production apply remain out of scope for this in-process experiment.

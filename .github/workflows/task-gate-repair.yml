@@ -1,6 +1,6 @@
 name: task-gate-repair
 
-# One-time bootstrap for PR #939. The protected main branch still has the old
+# One-time bootstrap for owner-authored PRs #939 and #937. The protected main branch still has the old
 # pull_request_target branch filter, so this read-only PR workflow runs the
 # same commit-message and task-gate validators against the owner-authored head.
 on:
@@ -18,7 +18,7 @@ permissions:
 jobs:
   commit-message:
     name: commit-message
-    if: github.event.pull_request.number == 939 && github.event.pull_request.user.login == github.repository_owner
+    if: (github.event.pull_request.number == 939 || github.event.pull_request.number == 937) && github.event.pull_request.user.login == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -37,9 +37,9 @@ jobs:
         with:
           script: |
             const pr = context.payload.pull_request;
-            if (pr.number !== 939 || pr.base.ref !== 'main' ||
+            if ((pr.number !== 939 && pr.number !== 937) || pr.base.ref !== 'main' ||
                 pr.user.login !== context.repo.owner) {
-              core.setFailed('This temporary gate is restricted to owner-authored PR #939 targeting main.');
+              core.setFailed('This temporary gate is restricted to owner-authored PR #939 or #937 targeting main.');
             }
 
       - name: Enumerate the exact PR title and every commit
@@ -174,7 +174,7 @@ jobs:
 
   gate:
     needs: commit-message
-    if: always() && github.event.pull_request.number == 939 && github.event.pull_request.user.login == github.repository_owner
+    if: always() && (github.event.pull_request.number == 939 || github.event.pull_request.number == 937) && github.event.pull_request.user.login == github.repository_owner
     runs-on: ubuntu-latest
     steps:
       - name: Require successful commit-message validation
