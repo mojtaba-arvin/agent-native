@@ -43,7 +43,9 @@ After a branch is merged or determined to have no remaining useful work:
 - Verify its exact live ref and SHA.
 - Confirm it is not the default/protected branch and has no open PR, active workflow, release/evaluation checkpoint, or dependent work.
 - Check whether GitHub auto-deleted the source ref after merge; verify absence rather than assuming it happened.
-- For manual deletion, use the configured Gateway's exact-SHA guarded operation only. GH-005 is non-atomic: GitHub's delete-ref API has no atomic compare-and-delete. Obtain explicit operator acknowledgement naming the repository, ref, expected SHA, and race-window limitation before invoking it.
+- For manual deletion, use the configured Gateway GH-005 exact-SHA guarded operation only. Its preflight must verify the exact target ref and SHA, current default branch and SHA, open PRs, linked Issue work, active Actions runs, and the branch's lifecycle disposition.
+- For a multi-ref cleanup, create one closed `gateway-authorization:v1` Issue authored by the trusted repository owner. Bind the exact repository, default branch and SHA, each branch ref and expected SHA, and each `DELETE` or `DISCARD` disposition; acknowledge the non-atomic delete-ref race once in that record and pin its exact body SHA-256 in each child request. This is the standing authorization for that exact batch; do not ask for per-branch approval or repeat the race-window acknowledgement.
+- Use `DELETE` when no unique useful content remains. Use `DISCARD` only when unique paths are intentionally retired under that standing authorization. If useful changes were replayed into a different merged PR, supply its exact PR number so Gateway can verify every changed path's type, mode, and blob SHA against the replacement merge tree.
 - Re-read the exact ref after deletion and verify authoritative absence. A queued request or successful dispatch is not proof of deletion.
 
 Do not use raw REST, GraphQL mutations, shell, or CLI as a fallback for a missing privileged Gateway capability. If the required authorization or route is unavailable, preserve the ref and continue with independent work.
@@ -57,8 +59,3 @@ Record these separately:
 - required evidence present at the exact default-branch SHA.
 
 A merged PR does not prove its source ref was deleted. A deleted ref does not prove evidence was preserved. No numeric branch-count limit applies; the goal is no ambiguous work and no lost useful changes.
-
-
-### One-time main-branch migration exception
-
-For migration issue #572 only, the repository owner may update `acceptance/T19.sh` in a `kind:process` PR authored by the repository owner. The exception is limited to that exact path and issue; all other acceptance artifacts remain outside process-PR scope. The script must target the canonical `main` branch and retain its existing acceptance assertions.
