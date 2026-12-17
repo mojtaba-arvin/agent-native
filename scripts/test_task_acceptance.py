@@ -313,6 +313,11 @@ class NightlyWorkflowContractTests(unittest.TestCase):
         self.assertIn("id: trigger", validate_job)
         self.assertIn("EVENT_NAME: ${{ github.event_name }}", validate_job)
         self.assertIn("if: steps.trigger.outputs.authorized == 'true'", validate_job)
+        trigger_block = workflow.split("on:", 1)[1].split("permissions:", 1)[0]
+        self.assertIn("workflow_dispatch:", trigger_block)
+        self.assertNotIn("issues:", trigger_block)
+        self.assertNotIn("issue_comment:", trigger_block)
+        self.assertIn('EVENT_ACTOR"] == "mojtaba-repository-automation[bot]"', validate_job)
 
 if __name__ == "__main__":
     unittest.main()
