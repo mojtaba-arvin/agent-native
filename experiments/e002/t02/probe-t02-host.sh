@@ -4,6 +4,7 @@
 # It does NOT send the measured workload to either candidate.
 set -Eeuo pipefail
 umask 077
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 IMAGE_REF="${1:-}"
 EVIDENCE_DIR="${T02_EVIDENCE_DIR:-$PWD/t02-host-probe-$(date -u +%Y%m%dT%H%M%SZ)}"
@@ -176,61 +177,19 @@ capture_cgroup() {
 capture_cgroup "$PG_RUST" "200000 100000" "4294967296" "$EVIDENCE_DIR/cgroup-postgres-rust.txt"
 capture_cgroup "$PG_GO" "200000 100000" "4294967296" "$EVIDENCE_DIR/cgroup-postgres-go.txt"
 
-inspect_volume_mount() {
-  local volume="$1"
-  docker run --rm --network none --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=64 \
-    --mount "type=volume,source=$volume,target=/probe,readonly" \
-    --entrypoint python3 "$IMAGE_REF" -c '
-import json, re
-def unescape(value):
-    return re.sub(r"\\([0-7]{3})", lambda match: chr(int(match.group(1), 8)), value)
-with open("/proc/self/mountinfo", encoding="utf-8") as stream:
-    for line in stream:
-        fields = line.rstrip("\n").split()
-        try:
-            separator = fields.index("-")
-        except ValueError:
-            continue
-        if unescape(fields[4]) != "/probe":
-            continue
-        print(json.dumps({
-            "major_minor": fields[2],
-            "root": unescape(fields[3]),
-            "mountpoint": unescape(fields[4]),
-            "mount_options": sorted(fields[5].split(",")),
-            "filesystem_type": fields[separator + 1],
-            "source": unescape(fields[separator + 2]),
-            "super_options": sorted(fields[separator + 3].split(",")),
-        }, sort_keys=True))
-        break
-    else:
-        raise SystemExit("volume_mountpoint_missing_from_mountinfo")
-'
-}
 CURRENT_STAGE="postgres-storage-identity"
-RUST_FS_JSON="$(inspect_volume_mount "$VOL_RUST")"
-GO_FS_JSON="$(inspect_volume_mount "$VOL_GO")"
-python3 - "$RUST_FS_JSON" "$GO_FS_JSON" "$EVIDENCE_DIR/postgres-storage-profile.txt" <<'PY'
-import json, pathlib, sys
-rust, go = json.loads(sys.argv[1]), json.loads(sys.argv[2])
-def identity(record):
-    return {
-        "major_minor": record["major_minor"],
-        "filesystem_type": record["filesystem_type"],
-        "mount_options": record["mount_options"],
-        "super_options": record["super_options"],
-    }
-report = {
-    "rust": rust,
-    "go": go,
-    "rust_identity": identity(rust),
-    "go_identity": identity(go),
-    "identity_match": identity(rust) == identity(go),
-}
-pathlib.Path(sys.argv[3]).write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-if not report["identity_match"]:
-    raise SystemExit("postgres_storage_identity_mismatch")
-PY
+docker run --rm --network none --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=64 \
+  --mount "type=volume,source=$VOL_RUST,target=/probe,readonly" \
+  --entrypoint python3 "$IMAGE_REF" -c 'import sys; sys.stdout.write(open("/proc/self/mountinfo", encoding="utf-8").read())' \
+  > "$EVIDENCE_DIR/rust-volume-mountinfo.txt"
+docker run --rm --network none --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=64 \
+  --mount "type=volume,source=$VOL_GO,target=/probe,readonly" \
+  --entrypoint python3 "$IMAGE_REF" -c 'import sys; sys.stdout.write(open("/proc/self/mountinfo", encoding="utf-8").read())' \
+  > "$EVIDENCE_DIR/go-volume-mountinfo.txt"
+python3 "$SCRIPT_DIR/compare_volume_mounts.py" \
+  --rust "$EVIDENCE_DIR/rust-volume-mountinfo.txt" \
+  --go "$EVIDENCE_DIR/go-volume-mountinfo.txt" \
+  --output "$EVIDENCE_DIR/postgres-storage-profile.txt"
 probe_candidate() {
   local candidate="$1" dsn="$2" schema="$3" binary="$4" port="$5"
   local name="t02-host-probe-$candidate-$SUFFIX" ready=0
