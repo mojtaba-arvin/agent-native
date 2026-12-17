@@ -990,7 +990,7 @@
       },
       ".github/workflows/bootstrap-cancel-closed-pr-runs.yml": {
         "owner": "bootstrap-managed",
-        "sha256": "237ee28f2bdcb281743c462bf3dac445e91727d436bfa67aa6ee42767056f1ef",
+        "sha256": "1a8b11c6c31939862fc0a571862661f2cf305b91de36051549936855dd4f49b2",
         "source_path": ".github/workflows/bootstrap-cancel-closed-pr-runs.yml"
       },
       "docs/architecture/repository-administration-reconciliation.md": {
@@ -1383,7 +1383,7 @@
         "path": ".github/workflows/bootstrap-cancel-closed-pr-runs.yml",
         "action": "create",
         "status": "applied",
-        "expected_sha256": "237ee28f2bdcb281743c462bf3dac445e91727d436bfa67aa6ee42767056f1ef"
+        "expected_sha256": "1a8b11c6c31939862fc0a571862661f2cf305b91de36051549936855dd4f49b2"
       },
       {
         "path": "docs/architecture/adoption-execution-contract.md",
