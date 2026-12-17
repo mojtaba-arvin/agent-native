@@ -177,8 +177,6 @@ jobs:
 
       - name: Build context.json
         uses: actions/github-script@v7
-        env:
-          PAUSED: ${{ vars.NEW_WORK_PAUSED }}
         with:
           script: |
             const fs = require('fs');
@@ -334,8 +332,7 @@ jobs:
               research_issue: researchIssue,
               process_issue: processIssue,
               code_issue: codeIssue,
-              acceptance_exists: acceptanceExists,
-              paused: process.env.PAUSED === 'true'
+              acceptance_exists: acceptanceExists
             };
             fs.writeFileSync('context.json', JSON.stringify(result));
 
