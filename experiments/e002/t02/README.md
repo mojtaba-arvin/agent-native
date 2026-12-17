@@ -149,17 +149,14 @@ The dedicated Linux amd64 host is an execution boundary, not a repository worksp
 Do not clone, checkout, pull, or create a worktree on it. The launcher and every
 host-side helper are distributed as a versioned, checksum-verified bundle built
 by GitHub Actions and attached to a GitHub Release. The complete bundle contains
-the preflight launcher, measured-run launcher, host probe, and both evidence
-publishers; it is not a source archive.
+the preflight launcher, measured-run launcher, host probe, Docker-volume mount
+comparator, and both evidence publishers; it is not a source archive.
 
-### Published complete two-phase launcher — verified
+### Published complete two-phase launcher
 
-- Merged source SHA: `604a5146bce484f5d0a9ff700d09067d1c0d91a7`
-- Release: https://github.com/mojtaba-arvin/agent-native/releases/tag/t02-host-launcher-604a5146bce484f5d0a9ff700d09067d1c0d91a7
-- Archive: https://github.com/mojtaba-arvin/agent-native/releases/download/t02-host-launcher-604a5146bce484f5d0a9ff700d09067d1c0d91a7/t02-host-launcher-604a5146bce484f5d0a9ff700d09067d1c0d91a7.tar.gz
-- Archive SHA-256 (GitHub asset digest): `bedd4160f05f265a2adac824c5e5dc75275f065c20c2d6544e09bbe97fb91193`
-- SHA-256 sidecar: https://github.com/mojtaba-arvin/agent-native/releases/download/t02-host-launcher-604a5146bce484f5d0a9ff700d09067d1c0d91a7/t02-host-launcher-604a5146bce484f5d0a9ff700d09067d1c0d91a7.tar.gz.sha256
-- The five runtime files are `run-t02-local-preflight.sh`, `probe-t02-host.sh`, `publish-preflight-evidence.py`, `run-t02-external.sh`, and `publish-measured-evidence.py`.
+The latest verified source SHA, Release URL, archive digest, and exact execution command are maintained in [Issue #571](https://github.com/mojtaba-arvin/agent-native/issues/571). Always use that issue's current bundle reference; older 604a, 8b6ac, and 1708c89 bundles are superseded.
+
+The bundle includes `run-t02-local-preflight.sh`, `probe-t02-host.sh`, `compare_volume_mounts.py`, `publish-preflight-evidence.py`, `run-t02-external.sh`, `run-t02-measured.sh`, `run-t02-complete.sh`, and `publish-measured-evidence.py`.
 
 Use this exact merged source SHA for both host commands below:
 
