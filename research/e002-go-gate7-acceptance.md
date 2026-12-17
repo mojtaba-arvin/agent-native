@@ -29,7 +29,7 @@ The crash sequence must show a committed 100-item page before process terminatio
 
 The push-only Gate 7 workflow waits for the latest completed successful Gate 5 and Gate 6 runs with:
 - `head_sha == GITHUB_SHA`;
-- `head_branch == research/reboot-core`;
+- `head_branch == main`;
 - `event == push`;
 - the exact workflow name and artifact name;
 - a current-attempt artifact created no earlier than that run attempt's start.

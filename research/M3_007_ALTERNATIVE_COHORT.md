@@ -22,16 +22,16 @@ The model digests are deliberately absent until a bootstrap run observes them.
 
 ## Required sequence
 
-1. **Bootstrap:** dispatch only the bootstrap phase on `research/reboot-core`.
+1. **Bootstrap:** dispatch only the bootstrap phase on `main`.
 
    - Preferred Gateway route: GH-001 `workflow.dispatch` with
      `workflow=m3-007-alternative-models.yml`,
-     `ref=research/reboot-core`, `inputs={"phase":"bootstrap"}`, and
+     `ref=main`, `inputs={"phase":"bootstrap"}`, and
      `request_id_input=gateway_request_id`. The workflow includes the injected
      request ID in its Actions run name; read back that exact correlated run and
      verify its terminal conclusion before consuming the artifact.
    - Manual fallback:
-     `gh workflow run m3-007-alternative-models.yml --repo mojtaba-arvin/agent-native --ref research/reboot-core -f phase=bootstrap`.
+     `gh workflow run m3-007-alternative-models.yml --repo mojtaba-arvin/agent-native --ref main -f phase=bootstrap`.
      The optional correlation input may be omitted for manual dispatch.
 
    The optional `gateway_request_id` is the exact run identity in the
@@ -64,7 +64,7 @@ The model digests are deliberately absent until a bootstrap run observes them.
    verification container has no network. Preserve the uploaded
    `verification-report.json` and its workflow run ID.
    ```bash
-   gh workflow run m3-007-alternative-models.yml --repo mojtaba-arvin/agent-native --ref research/reboot-core -f phase=verify
+   gh workflow run m3-007-alternative-models.yml --repo mojtaba-arvin/agent-native --ref main -f phase=verify
    ```
 4. **Trial:** first merge the separate governance pin [Issue #879](https://github.com/mojtaba-arvin/agent-native/issues/879).
    It must register candidate record
@@ -78,7 +78,7 @@ The model digests are deliberately absent until a bootstrap run observes them.
    models again, verifies the lock offline again, and only then starts the no-network
    Ollama server and real E-009 agent.
    ```bash
-   gh workflow run m3-007-alternative-models.yml --repo mojtaba-arvin/agent-native --ref research/reboot-core -f phase=trial -f verification_run_id=<successful-verify-run-id>
+   gh workflow run m3-007-alternative-models.yml --repo mojtaba-arvin/agent-native --ref main -f phase=trial -f verification_run_id=<successful-verify-run-id>
    ```
 5. Review all six cells (three models × progressive/upfront schema arm), raw traces,
    candidate hashes, resource use, and safety assertions. No selective retry or dropped

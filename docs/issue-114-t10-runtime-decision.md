@@ -85,7 +85,7 @@ Until then, retain D-0016's `no_selection` outcome and leave the runtime substra
 
 ## 7. Existing work and branch reconciliation
 
-The original T10 implementation is already merged by [PR #159](https://github.com/mojtaba-arvin/agent-native/pull/159), which closed Issue #114. PR #156 supplied the acceptance gate and PR #158 corrected its metadata contract. The canonical report and machine-readable D-0016 are on `research/reboot-core`.
+The original T10 implementation is already merged by [PR #159](https://github.com/mojtaba-arvin/agent-native/pull/159), which closed Issue #114. PR #156 supplied the acceptance gate and PR #158 corrected its metadata contract. At the audit date, the canonical report and machine-readable D-0016 were on `research/reboot-core`; PR #934 subsequently preserved that history on the current default branch `main`.
 
 The still-existing branch `task/T10-runtime-decision` points to `f25d948ba9c1627c90ff27061747ea03ed282390`. Compared with `research/reboot-core` at `8b106a402d454140b45ad1d021307f26c1c84a94` (30 November 2026), it is four commits ahead and 234 behind. Its unique additions are a T09 result report at `experiments/e002/results/2026-11-20-t09-runtime-decision.md` and a short follow-up in `experiments/e002/decision-matrix.md`. The result report duplicates the canonical T10 report's measurements and conclusion. Its matrix note links to the result-report path, which is absent from the current base branch. Merging this stale branch wholesale would introduce substantial unrelated history and a duplicate decision report.
 
@@ -100,3 +100,8 @@ The audit report links the frozen [E-002 decision matrix](../experiments/e002/de
 - No new benchmark was run and no raw observation was modified. The new audit document and matrix cross-reference are documentation-only; exact-head CI on their PR is the remaining merge gate.
 
 **Audit disposition:** existing no-selection decision upheld; no runtime winner; stale branch not merged; raw evidence retained.
+
+
+## Current branch note — 2026-12-17
+
+The current default/integration branch is `main`. GitHub compare reports the former `research/reboot-core` ref 114 commits behind and zero ahead; all of its history is reachable from `main`. The branch name in the historical audit sections above describes the base used when the audit was written, not the current integration target.

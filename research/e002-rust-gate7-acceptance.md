@@ -8,7 +8,7 @@ Produce a single immutable candidate-local acceptance manifest for Rust/Tokio+Hy
 
 ## Same-head evidence rule
 
-The Gate 7 workflow runs only on pushes to `research/reboot-core`. It waits for the latest Gate 5 and Gate 6 push workflows whose `head_sha` exactly equals the Gate 7 workflow's `github.sha`. It rejects missing, stale, failed, or mismatched runs. It downloads the two artifacts by their exact run IDs and verifies both manifests and all referenced checksums before emitting the consolidated manifest.
+The Gate 7 workflow runs only on pushes to `main`; `research/reboot-core` is a historical ref. It waits for the latest Gate 5 and Gate 6 push workflows whose `head_sha` exactly equals the Gate 7 workflow's `github.sha`. It rejects missing, stale, failed, or mismatched runs. It downloads the two artifacts by their exact run IDs and verifies both manifests and all referenced checksums before emitting the consolidated manifest.
 
 The Gate 5 and Gate 6 workflows explicitly rerun on a Gate 7 integration push. This ensures both candidate-local evidence packages are produced on the same source SHA as the Gate 7 acceptance manifest.
 

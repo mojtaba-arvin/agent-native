@@ -23,11 +23,11 @@ class MainBranchMigrationDocumentationTests(unittest.TestCase):
         document = MIGRATION_DOC.read_text(encoding="utf-8")
         for value in (
             "default_branch=main",
-            "bd59db25d575ec281c1709b1685d23db5012d8ff",
-            "50 commits ahead and 0 behind",
+            "7e854f9e33edc63172a3bf8108508a31f5e552ba",
+            "main` 114 commits ahead and zero commits behind the legacy ref",
             "Gateway Issue #7556",
             "verified",
-            "`research/reboot-core` is no longer the default",
+            "New manual E-007 dispatches use `main`",
         ):
             with self.subTest(value=value):
                 self.assertIn(value, document)
@@ -59,12 +59,32 @@ class MainBranchMigrationDocumentationTests(unittest.TestCase):
         self.assertIn("pull_request_target", gate)
         self.assertIn("branches: [main]", gate)
 
-    def test_research_ref_is_retained_only_for_explicit_e007_dependency(self):
+    def test_e007_dispatch_and_runner_use_main_after_legacy_ref_migration(self):
         document = MIGRATION_DOC.read_text(encoding="utf-8")
         runner = (ROOT / "experiments" / "e007" / "run_factorial_pilot.sh").read_text(encoding="utf-8")
-        self.assertIn("research/reboot-core", runner)
-        self.assertIn("E-007 manual pilot runbook and runner still explicitly target it", document)
-        self.assertIn("Retain it as an active research dependency", document)
+        runbook = (ROOT / "experiments" / "e007" / "manual-pilot-operator-runbook.md").read_text(encoding="utf-8")
+        self.assertIn('REF_NAME" != "main"', runner)
+        self.assertIn('"ref": "main"', runbook)
+        self.assertIn("New manual E-007 dispatches use `main`", document)
+        self.assertNotIn("research/reboot-core", runner)
+
+    def test_other_active_runbooks_and_e002_acceptance_use_main(self):
+        alternative = (ROOT / "research" / "M3_007_ALTERNATIVE_COHORT.md").read_text(encoding="utf-8")
+        lifecycle_runner = (ROOT / "experiments" / "e002" / "lifecycle-acceptance" / "runner.py").read_text(encoding="utf-8")
+        lifecycle_readme = (ROOT / "experiments" / "e002" / "lifecycle-acceptance" / "README.md").read_text(encoding="utf-8")
+        preflight = (ROOT / "research" / "M3_PREFLIGHT.md").read_text(encoding="utf-8")
+        checkpoint = (ROOT / "docs" / "M3_EXECUTION_CHECKPOINT.md").read_text(encoding="utf-8")
+        runtime_scope = (ROOT / "docs" / "decisions" / "v0.1-runtime-scope.md").read_text(encoding="utf-8")
+        t10_audit = (ROOT / "docs" / "issue-114-t10-runtime-decision.md").read_text(encoding="utf-8")
+        self.assertIn("v0.1 T02 runtime comparison on `main`", runtime_scope)
+        self.assertIn("historical audit sections above", t10_audit)
+        self.assertNotIn("research/reboot-core", alternative)
+        self.assertIn("ref=main", alternative)
+        self.assertIn("branch=main", lifecycle_runner)
+        self.assertNotIn("branch=research/reboot-core", lifecycle_runner)
+        self.assertNotIn("research/reboot-core", lifecycle_readme)
+        self.assertIn("accepts only `main`", preflight)
+        self.assertIn("**Current default branch (2026-12-17):** `main`", checkpoint)
 
     def test_t19_acceptance_runner_targets_main(self):
         script = (ROOT / "acceptance" / "T19.sh").read_text(encoding="utf-8")
