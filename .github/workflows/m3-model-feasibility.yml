@@ -4,7 +4,7 @@ run-name: ${{ inputs.gateway_request_id }}${{ inputs.gateway_request_id && ' ' |
 on:
   push:
     branches:
-      - research/reboot-core
+      - main
     # Expensive model trials run only when executable inputs change.
     # Workflow/report documentation changes must not consume CPU feasibility minutes.
     paths:
@@ -34,7 +34,7 @@ jobs:
       - id: guard
         shell: bash
         run: |
-          if [[ "$GITHUB_REF" == "refs/heads/research/reboot-core" && ( "$GITHUB_EVENT_NAME" == "push" || "$GITHUB_EVENT_NAME" == "workflow_dispatch" ) ]]; then
+          if [[ "$GITHUB_REF" == "refs/heads/main" && ( "$GITHUB_EVENT_NAME" == "push" || "$GITHUB_EVENT_NAME" == "workflow_dispatch" ) ]]; then
             echo "allowed=true" >> "$GITHUB_OUTPUT"
           else
             echo "allowed=false" >> "$GITHUB_OUTPUT"

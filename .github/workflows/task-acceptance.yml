@@ -5,7 +5,7 @@ name: task-acceptance
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
-    branches: [research/reboot-core]
+    branches: [main]
 
 permissions:
   contents: read

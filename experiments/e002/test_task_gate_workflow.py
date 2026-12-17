@@ -13,7 +13,7 @@ class TaskGateWorkflowContractTests(unittest.TestCase):
         source = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("pull_request_target:", source)
         self.assertIn("types: [opened, synchronize, reopened, edited, ready_for_review]", source)
-        self.assertIn("branches: [research/reboot-core]", source)
+        self.assertIn("branches: [main]", source)
 
     def test_research_issue_context_branch_is_well_formed(self):
         source = WORKFLOW.read_text(encoding="utf-8")

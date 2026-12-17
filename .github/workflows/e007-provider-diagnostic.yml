@@ -3,7 +3,7 @@ name: E-007 single-cell provider failure diagnostic
 on:
   push:
     branches:
-      - research/reboot-core
+      - main
     paths:
       - "experiments/e007/provider-diagnostic-request.json"
 
@@ -33,13 +33,13 @@ jobs:
 
           event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
           subject = event["head_commit"]["message"].splitlines()[0]
-          if event.get("ref") != "refs/heads/research/reboot-core" or subject != "experiment(e007): diagnose one Qwen3 provider failure":
+          if event.get("ref") != "refs/heads/main" or subject != "experiment(e007): diagnose one Qwen3 provider failure":
               raise SystemExit("not the explicit one-cell provider diagnostic commit")
           request = json.loads(Path("experiments/e007/provider-diagnostic-request.json").read_text())
           expected = {
               "schema_version": 1,
               "request_id": "e007-provider-http500-repro-a-20261118-attempt2",
-              "branch": "research/reboot-core",
+              "branch": "main",
               "workflow": "e007-provider-diagnostic.yml",
               "model": "qwen3:8b",
               "case_path": "experiments/e007/evals/e007-factorial-a-snapshot-per-operation-v1.eval.json",
