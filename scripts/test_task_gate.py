@@ -491,9 +491,15 @@ class TaskGateTests(unittest.TestCase):
         self.assert_fails(make_context(["src/a.py"], labels=["v1"]), "exactly one label")
         self.assert_fails(make_context(["src/a.py"], labels=["v1", "kind:code", "kind:docs"]), "exactly one label")
 
-    def test_paused_blocks_non_process(self):
-        self.assert_fails(make_context(["src/a.py"], paused=True), "paused")
-        self.assert_passes(make_context(["scripts/x.py"], kind="process", paused=True, acceptance_exists=False))
+    def test_legacy_pause_context_is_ignored_for_all_task_kinds(self):
+        self.assert_passes(make_context(["src/a.py", "tests/test_a.py"], paused=True))
+        self.assert_passes(make_research_context([
+            "experiments/e007/implementation.py",
+            "experiments/e007/test_implementation.py",
+        ], paused=True))
+        self.assert_passes(make_code_issue_context(
+            ["src/runtime.py", "tests/test_runtime.py"], paused=True
+        ))
 
     def test_docs_kind_allows_docs_only(self):
         self.assert_passes(make_context(["docs/prd.md"], kind="docs"))
@@ -745,7 +751,7 @@ class TaskGateTests(unittest.TestCase):
         )
         self.assert_fails(extra_acceptance, "acceptance/T20.sh")
 
-    def test_process_issue_remains_allowed_while_new_work_is_paused(self):
+    def test_process_issue_is_not_special_cased_by_retired_pause(self):
         self.assert_passes(make_process_context(
             ["scripts/task_gate.py", "scripts/test_task_gate.py"],
             paused=True,
@@ -806,10 +812,9 @@ class TaskGateTests(unittest.TestCase):
                     "outside the code-issue skip scope",
                 )
 
-    def test_paused_blocks_code_issue_but_not_process_issue(self):
-        self.assert_fails(
-            make_code_issue_context(["src/runtime.py", "tests/test_runtime.py"], paused=True),
-            "paused",
+    def test_legacy_pause_context_does_not_block_code_or_process_issue(self):
+        self.assert_passes(
+            make_code_issue_context(["src/runtime.py", "tests/test_runtime.py"], paused=True)
         )
         self.assert_passes(
             make_process_context(["scripts/task_gate.py", "scripts/test_task_gate.py"], paused=True)
