@@ -287,5 +287,27 @@ class NightlyWorkflowContractTests(unittest.TestCase):
         self.assertNotIn("gh api --method PATCH", workflow)
         self.assertNotIn('gh api --method POST "$variable_collection"', workflow)
 
+    def test_nightly_t16_restore_and_process_ratio_are_reproducible(self):
+        workflow = Path(".github/workflows/nightly-acceptance.yml").read_text(encoding="utf-8")
+        self.assertIn("T16_EXPECTED_SOURCE_SHA: 9e7dff10fd7c70b1fbd687e49d38093131ca9bdb", workflow)
+        self.assertIn('if ! git cat-file -e "$commit^" 2>/dev/null; then', workflow)
+        self.assertIn('parent="$(git rev-parse --verify "$commit^")"', workflow)
+        self.assertIn('echo "Docs/state file changes: $marked / $total ($percent%)', workflow)
+
+    def test_t05_crash_reconciliation_marker_matches_postgres_test(self):
+        acceptance = Path("acceptance/T05.sh").read_text(encoding="utf-8")
+        postgres = Path("experiments/e002/test_postgres_reference_adapter.py").read_text(encoding="utf-8")
+        self.assertIn("test_commit_then_process_crash_before_response_reconciles", acceptance)
+        self.assertIn("def test_commit_then_process_crash_before_response_reconciles", postgres)
+
+    def test_agent_task_event_admission_runs_inside_validate_job(self):
+        workflow = Path(".github/workflows/agent-task.yml").read_text(encoding="utf-8")
+        validate_job = workflow.split("  validate:", 1)[1].split("  execute:", 1)[0]
+        self.assertNotIn("\\n    if:", validate_job)
+        self.assertIn("Determine whether this event carries an authorized task", validate_job)
+        self.assertIn("id: trigger", validate_job)
+        self.assertIn("EVENT_NAME: ${{ github.event_name }}", validate_job)
+        self.assertIn("if: steps.trigger.outputs.authorized == 'true'", validate_job)
+
 if __name__ == "__main__":
     unittest.main()
