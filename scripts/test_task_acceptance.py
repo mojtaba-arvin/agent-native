@@ -277,16 +277,14 @@ class NightlyWorkflowContractTests(unittest.TestCase):
                 )
 
 
-    def test_nightly_process_health_uses_gateway_managed_pause_state(self):
+    def test_nightly_process_health_is_informational_and_cannot_pause_work(self):
         workflow = Path(".github/workflows/nightly-acceptance.yml").read_text(encoding="utf-8")
-        self.assertIn("  contents: read", workflow)
-        self.assertIn("  issues: write", workflow)
-        self.assertNotIn("  actions: write", workflow)
-        self.assertIn("CURRENT_PAUSE_STATE: ${{ vars.NEW_WORK_PAUSED }}", workflow)
-        self.assertIn('if [[ "$CURRENT_PAUSE_STATE" == "true" ]]; then', workflow)
-        self.assertIn("owner/Gateway must clear it", workflow)
-        self.assertNotIn("gh api --method PATCH", workflow)
-        self.assertNotIn('gh api --method POST "$variable_collection"', workflow)
+        self.assertIn("Report docs/state ratio (informational only)", workflow)
+        self.assertIn("This metric does not pause work or affect task/PR eligibility.", workflow)
+        self.assertNotIn("NEW_WORK_PAUSED", workflow)
+        self.assertNotIn("CURRENT_PAUSE_STATE", workflow)
+        self.assertNotIn("process-alert", workflow)
+        self.assertNotIn("actions: write", workflow.lower())
 
     def test_nightly_t16_restore_and_process_ratio_are_reproducible(self):
         workflow = Path(".github/workflows/nightly-acceptance.yml").read_text(encoding="utf-8")
