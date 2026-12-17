@@ -2,7 +2,7 @@
 
 **Status: Complete**
 
-## Current verified state — 2026-12-17
+## Default-branch migration completion snapshot — 2026-12-17 (historical; current closeout follows)
 
 - GitHub repository metadata independently reports `default_branch=main`.
 - Protected `main` is at `bd59db25d575ec281c1709b1685d23db5012d8ff`; protected `research/reboot-core` is at `580e1d9c6af08c1784b2a9e8f6333f4943670cf0`.
