@@ -60,6 +60,6 @@ This documentation change does not bulk-rename existing Issues. The repository c
 
 ## Research branch conventions
 
-This title convention does not change the repository's research workflow. v1 task branches and pull requests continue to use `research/reboot-core` as their base, following `docs/V1_PLAN.md`. Task IDs remain in Issue bodies and PR bodies (for example, `Task: T43`), not in Issue titles or branch-name prefixes.
+This title convention does not change the repository's research workflow. v1 task branches and pull requests use the canonical integration branch `main`, following `docs/V1_PLAN.md`. Historical references to `research/reboot-core` describe the former integration base and are not instructions for new work. Task IDs remain in Issue bodies and PR bodies (for example, `Task: T43`), not in Issue titles or branch-name prefixes.
 
 The repository's architecture and evidence rules in `AGENTS.md`, `VISION.md`, `DESIGN_SPACE.md`, `EVALUATION.md`, and `DECISIONS.json` remain authoritative.
