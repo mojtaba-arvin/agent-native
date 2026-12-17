@@ -270,8 +270,10 @@ def evaluate_process_issue(ctx: dict[str, Any], issue_number: int) -> list[str]:
         ctx.get("owner_authorized_governance") is True
         and set(files) == GOVERNANCE_PIN_PATHS
     )
-    owner_authorized_main_branch_acceptance = (
-        issue_number == 572
+    # Issue #572 authorized the main-branch migration T19 update; issue #931
+    # may make the same exact-path repair after the full-history metric change.
+    owner_authorized_t19_acceptance = (
+        issue_number in {572, 931}
         and ctx.get("repository_owner_is_pr_author") is True
         and "acceptance/T19.sh" in files
     )
@@ -292,7 +294,7 @@ def evaluate_process_issue(ctx: dict[str, Any], issue_number: int) -> list[str]:
         path for path, file_class in classes.items()
         if file_class not in allowed
         and file_class != "state"
-        and not (owner_authorized_main_branch_acceptance and path == "acceptance/T19.sh")
+        and not (owner_authorized_t19_acceptance and path == "acceptance/T19.sh")
         and not (owner_authorized_t36_acceptance and path == "acceptance/T36.sh")
     )
     if bad:
