@@ -682,6 +682,36 @@ class TaskGateTests(unittest.TestCase):
             "Process PR may not change",
         )
 
+    def test_process_issue_931_allows_only_owner_authorized_t36_acceptance_repair(self):
+        files = ["acceptance/T36.sh", "scripts/task_gate.py", "scripts/test_task_gate.py"]
+        context = make_process_context(files)
+        context["process_issue"]["number"] = 931
+        context["body"] = "Process issue: #931"
+        context["repository_owner_is_pr_author"] = True
+        self.assert_passes(context)
+
+        non_owner = copy.deepcopy(context)
+        non_owner["repository_owner_is_pr_author"] = False
+        self.assert_fails(non_owner, "Process PR may not change: acceptance/T36.sh")
+
+        other_issue = copy.deepcopy(context)
+        other_issue["process_issue"]["number"] = 667
+        other_issue["body"] = "Process issue: #667"
+        self.assert_fails(other_issue, "Process PR may not change: acceptance/T36.sh")
+
+        extra_acceptance = make_process_context(
+            files + ["acceptance/T37.sh"],
+            process_issue={
+                "number": 931,
+                "state": "open",
+                "labels": ["kind:process"],
+                "has_goal": True,
+                "has_acceptance": True,
+            },
+            repository_owner_is_pr_author=True,
+        )
+        self.assert_fails(extra_acceptance, "acceptance/T37.sh")
+
     def test_process_issue_remains_allowed_while_new_work_is_paused(self):
         self.assert_passes(make_process_context(
             ["scripts/task_gate.py", "scripts/test_task_gate.py"],
