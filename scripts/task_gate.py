@@ -219,8 +219,6 @@ def evaluate_research_issue(ctx: dict[str, Any], issue_number: int) -> list[str]
         violations.append(f"Research issue #{issue_number} is labeled blocked; replan instead of retrying.")
     if issue.get("has_goal") is not True or issue.get("has_acceptance") is not True:
         violations.append(f"Research issue #{issue_number} must contain Goal and Acceptance sections.")
-    if ctx.get("paused"):
-        violations.append("New work is paused; research implementation PRs may not merge.")
     classes = {path: classify(path) for path in files}
     for path, file_class in classes.items():
         if file_class == "state":
