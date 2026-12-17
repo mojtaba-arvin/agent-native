@@ -294,6 +294,14 @@ class NightlyWorkflowContractTests(unittest.TestCase):
         self.assertIn('parent="$(git rev-parse --verify "$commit^")"', workflow)
         self.assertIn('echo "Docs/state file changes: $marked / $total ($percent%)', workflow)
 
+    def test_nightly_acceptance_failure_names_are_emitted_to_logs(self):
+        workflow = Path(".github/workflows/nightly-acceptance.yml").read_text(encoding="utf-8")
+        self.assertIn("RUNNING_ACCEPTANCE_SCRIPT=%s", workflow)
+        self.assertIn("PASS_ACCEPTANCE_SCRIPT=%s", workflow)
+        self.assertIn("FAIL_ACCEPTANCE_SCRIPT=%s", workflow)
+        self.assertIn("FAILED_ACCEPTANCE_SCRIPTS=%s", workflow)
+        self.assertIn("steps.acceptance.outputs.failed_scripts", workflow)
+
     def test_t05_crash_reconciliation_marker_matches_postgres_test(self):
         acceptance = Path("acceptance/T05.sh").read_text(encoding="utf-8")
         postgres = Path("experiments/e002/test_postgres_reference_adapter.py").read_text(encoding="utf-8")
