@@ -4,7 +4,7 @@
 **Default branch at snapshot:** `research/reboot-core`  
 **Default SHA at snapshot:** `266b8f19003243c180af443e1dfc5ac77a65ad2f`  
 **Current default branch (2026-12-17):** `main`  
-**Current default SHA (2026-12-17 live read-back):** `7e854f9e33edc63172a3bf8108508a31f5e552ba`
+**Current default SHA (2026-12-17 live read-back):** `f96e88493c98b7e57440c37c8b8033ecd7d64250`
 
 This is a test-backed evidence overlay for the current roadmap. It deliberately does not mutate frozen project-control state, preregistration, decision-event, or run-ledger files.
 
@@ -63,3 +63,10 @@ The repository's task files still show the following snapshot:
 - `research/issue-13-protocol-adapters`: ancestor of PR #902; retained until its content is merged or explicitly resolved.
 
 The obsolete T02 branch and merged PR #913 branch have been deleted. No direct default-branch push, force push, ruleset bypass, or content discard was used.
+
+
+## Live branch lifecycle closeout — 2026-12-17
+
+GitHub read-back after PR #955 and Gateway GH-005 confirms `main` is the protected default at `f96e88493c98b7e57440c37c8b8033ecd7d64250`. The former protected integration ref `research/reboot-core` has been deleted after its active E-007/E-002/M3-007 guidance was migrated by PR #955; Gateway result: [request #7726](https://github.com/mojtaba-arvin/github-agent-gateway/issues/7726), execution [run #49996046570](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/49996046570). The superseded `fix/issue-923-nightly-diagnostics-clean` ref was also deleted after its history was confirmed reachable from `main`; Gateway result: [request #7722](https://github.com/mojtaba-arvin/github-agent-gateway/issues/7722), execution [run #49994689365](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/49994689365).
+
+The only remaining non-default ref is `fix/issue-931-nightly-acceptance-metric`, retained for open PR #956 because it contains the process-health full-history calculation and the narrowly scoped owner-authorized T36 acceptance repair. Do not delete it until PR #956 is merged or explicitly closed and its useful changes are otherwise resolved. The older branch inventory above is a historical snapshot, not the live inventory.

@@ -293,6 +293,9 @@ class NightlyWorkflowContractTests(unittest.TestCase):
         self.assertIn('if ! git cat-file -e "$commit^" 2>/dev/null; then', workflow)
         self.assertIn('parent="$(git rev-parse --verify "$commit^")"', workflow)
         self.assertIn('echo "Docs/state file changes: $marked / $total ($percent%)', workflow)
+        self.assertIn('commits="$(git rev-list --first-parent main)"', workflow)
+        self.assertNotIn("git rev-list --first-parent -n 50 main", workflow)
+        self.assertIn("across the complete first-parent history", workflow)
 
     def test_nightly_acceptance_failure_names_are_emitted_to_logs(self):
         workflow = Path(".github/workflows/nightly-acceptance.yml").read_text(encoding="utf-8")
