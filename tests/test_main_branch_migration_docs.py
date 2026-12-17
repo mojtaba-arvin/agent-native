@@ -4,6 +4,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION_DOC = ROOT / "docs" / "governance" / "main-default-branch-migration.md"
+BRANCH_NAMING_DOC = ROOT / "docs" / "governance" / "branch-naming.md"
 
 
 class MainBranchMigrationDocumentationTests(unittest.TestCase):
@@ -18,6 +19,25 @@ class MainBranchMigrationDocumentationTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertIn(value, document)
 
+    def test_main_is_the_verified_default_and_history_is_reconciled(self):
+        document = MIGRATION_DOC.read_text(encoding="utf-8")
+        for value in (
+            "default_branch=main",
+            "bd59db25d575ec281c1709b1685d23db5012d8ff",
+            "50 commits ahead and 0 behind",
+            "Gateway Issue #7556",
+            "verified",
+            "`research/reboot-core` is no longer the default",
+        ):
+            with self.subTest(value=value):
+                self.assertIn(value, document)
+
+    def test_branch_naming_policy_reports_main_as_current_default(self):
+        document = BRANCH_NAMING_DOC.read_text(encoding="utf-8")
+        self.assertIn("current default branch is `main`", document)
+        self.assertIn("default_branch=main", document)
+        self.assertNotIn("The repository default remains `research/reboot-core`", document)
+
     def test_operational_workflows_and_v1_guidance_target_main(self):
         workflow_root = ROOT / ".github" / "workflows"
         workflow_files = list(workflow_root.glob("*.yml")) + list(workflow_root.glob("*.yaml"))
@@ -31,6 +51,20 @@ class MainBranchMigrationDocumentationTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertIn("main", content)
                 self.assertNotIn("research/reboot-core", content)
+
+    def test_temporary_gate_repair_is_removed_and_standard_gate_targets_main(self):
+        workflow_root = ROOT / ".github" / "workflows"
+        self.assertFalse((workflow_root / "task-gate-repair.yml").exists())
+        gate = (workflow_root / "task-gate.yml").read_text(encoding="utf-8")
+        self.assertIn("pull_request_target", gate)
+        self.assertIn("branches: [main]", gate)
+
+    def test_research_ref_is_retained_only_for_explicit_e007_dependency(self):
+        document = MIGRATION_DOC.read_text(encoding="utf-8")
+        runner = (ROOT / "experiments" / "e007" / "run_factorial_pilot.sh").read_text(encoding="utf-8")
+        self.assertIn("research/reboot-core", runner)
+        self.assertIn("E-007 manual pilot runbook and runner still explicitly target it", document)
+        self.assertIn("Retain it as an active research dependency", document)
 
     def test_t19_acceptance_runner_targets_main(self):
         script = (ROOT / "acceptance" / "T19.sh").read_text(encoding="utf-8")
