@@ -10,7 +10,7 @@ on:
       - "experiments/e002/test_supervisor_lifecycle_parity.py"
   push:
     branches:
-      - research/reboot-core
+      - main
     paths:
       - ".github/workflows/e002-lifecycle-image.yml"
       - "experiments/e002/lifecycle-acceptance/**"
@@ -124,7 +124,7 @@ jobs:
           '
 
   publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/research/reboot-core'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: validate-image
     runs-on: ubuntu-latest
     timeout-minutes: 35

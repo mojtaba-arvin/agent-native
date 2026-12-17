@@ -3,7 +3,7 @@ name: E-002 Go Gate 7 same-source provenance
 on:
   push:
     branches:
-      - research/reboot-core
+      - main
     paths:
       - ".github/workflows/e002-go-gate5.yml"
       - ".github/workflows/e002-go-gate6.yml"
@@ -80,14 +80,14 @@ jobs:
                   owner,
                   repo,
                   workflow_id: target.workflow,
-                  branch: "research/reboot-core",
+                  branch: "main",
                   event: "push",
                   per_page: 100,
                 });
                 const exact = response.data.workflow_runs
                   .filter((run) =>
                     run.head_sha === sha &&
-                    run.head_branch === "research/reboot-core" &&
+                    run.head_branch === "main" &&
                     run.event === "push" &&
                     run.name === target.name
                   )

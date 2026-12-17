@@ -2,7 +2,7 @@ name: T02 standalone controlled-host launcher
 
 on:
   pull_request:
-    branches: [research/reboot-core]
+    branches: [main]
     paths:
       - "experiments/e002/t02/run-t02-local-preflight.sh"
       - "experiments/e002/t02/probe-t02-host.sh"
@@ -21,7 +21,7 @@ on:
       - "experiments/e002/t02/test_no_checkout_host_launcher.py"
       - ".github/workflows/t02-host-launcher.yml"
   push:
-    branches: [research/reboot-core]
+    branches: [main]
     paths:
       - "experiments/e002/t02/run-t02-local-preflight.sh"
       - "experiments/e002/t02/probe-t02-host.sh"
@@ -68,7 +68,7 @@ jobs:
 
   publish:
     name: Publish checksum-verified host launcher bundle
-    if: github.event_name == 'push' && github.ref == 'refs/heads/research/reboot-core'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: validate
     runs-on: ubuntu-24.04
     permissions:

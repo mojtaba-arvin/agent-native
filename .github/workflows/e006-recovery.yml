@@ -2,7 +2,7 @@ name: E-006 recovery evidence
 
 on:
   pull_request:
-    branches: [research/reboot-core]
+    branches: [main]
     paths:
       - "experiments/e006/**"
       - ".github/workflows/e006-recovery.yml"

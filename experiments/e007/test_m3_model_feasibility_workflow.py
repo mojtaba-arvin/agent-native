@@ -24,7 +24,7 @@ class M3ModelFeasibilityWorkflowTests(unittest.TestCase):
         self.assertIn("needs.gateway-dispatch-auth.result == 'success'", self.workflow)
 
     def test_push_path_remains_available_only_on_the_research_branch(self):
-        self.assertIn("branches:\n      - research/reboot-core", self.workflow)
+        self.assertIn("branches:\n      - main", self.workflow)
         self.assertIn("github.event_name == 'push'", self.workflow)
 
     def test_locked_no_network_inference_boundary_is_unchanged(self):

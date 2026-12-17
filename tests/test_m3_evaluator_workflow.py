@@ -185,12 +185,12 @@ class M3WorkflowContractTests(unittest.TestCase):
         trigger = self.workflow.split("jobs:", 1)[0]
         self.assertIn("workflow_dispatch:", trigger)
         self.assertIn("push:", trigger)
-        self.assertIn("research/reboot-core", trigger)
+        self.assertIn("main", trigger)
         self.assertNotIn("pull_request:", trigger)
         self.assertNotIn("schedule:", trigger)
         guard = self._job_block("guard")
         self.assertIn("workflow_dispatch|push", guard)
-        self.assertIn("refs/heads/research/reboot-core", guard)
+        self.assertIn("refs/heads/main", guard)
         self.assertIn("topology-smoke", guard)
 
     def test_agent_job_has_no_oracle_or_evaluator_environment_access(self):

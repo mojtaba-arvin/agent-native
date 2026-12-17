@@ -133,7 +133,7 @@ class M3ModelFeasibilityTests(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "m3-model-feasibility.yml").read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:", workflow)
         self.assertIn("branches:", workflow)
-        self.assertIn("research/reboot-core", workflow)
+        self.assertIn("main", workflow)
         self.assertIn("allowed=false", workflow)
         self.assertIn("needs.guard.outputs.allowed == 'true'", workflow)
         self.assertNotIn("pull_request:", workflow)

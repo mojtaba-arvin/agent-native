@@ -15,7 +15,7 @@ workflow = workflow_path.read_text(encoding="utf-8")
 required = {
     "daily schedule": 'cron: "17 3 * * *"',
     "all acceptance scripts": 'scripts=(acceptance/*.sh)',
-    "first-parent 50-commit window": "git rev-list --first-parent -n 50 research/reboot-core",
+    "first-parent 50-commit window": "git rev-list --first-parent -n 50 main",
     "job-summary pass list": '"## Nightly acceptance" >> "$GITHUB_STEP_SUMMARY"',
     "process-health summary": '"## Process health" >> "$GITHUB_STEP_SUMMARY"',
     "10% process threshold": "ratio > 0.10",
