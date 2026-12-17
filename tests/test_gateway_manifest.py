@@ -39,6 +39,11 @@ class GatewayManifestContractTests(unittest.TestCase):
             "group: agent-task-${{ github.repository }}-${{ (github.event_name == 'workflow_dispatch' && inputs.gateway_request_id) || github.event.issue.number || github.run_id }}-${{ (github.event_name == 'workflow_dispatch' && inputs.gateway_request_id) || github.event.comment.id || github.event.issue.id || github.run_id }}",
             workflow_text,
         )
+        validate_job = workflow_text.split("  validate:", 1)[1].split("  execute:", 1)[0]
+        self.assertNotIn("\\n    if:", validate_job)
+        self.assertIn("Determine whether this event carries an authorized task", validate_job)
+        self.assertIn("id: trigger", validate_job)
+        self.assertIn("if: steps.trigger.outputs.authorized == 'true'", validate_job)
         pending_workflow = (ROOT / ".github/workflows/pending-actions.yml").read_text(encoding="utf-8")
         self.assertIn(
             "run-name: Refresh pending work index / ${{ github.event_name == 'workflow_dispatch' && inputs.gateway_request_id || github.run_id }}",
