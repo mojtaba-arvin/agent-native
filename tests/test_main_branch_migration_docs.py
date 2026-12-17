@@ -23,8 +23,8 @@ class MainBranchMigrationDocumentationTests(unittest.TestCase):
         document = MIGRATION_DOC.read_text(encoding="utf-8")
         for value in (
             "default_branch=main",
-            "bd59db25d575ec281c1709b1685d23db5012d8ff",
-            "50 commits ahead and 0 behind",
+            "556152549bbd52c1a664f3c78867f6131c8a9c6f",
+            "93 commits behind and 0 ahead",
             "Gateway Issue #7556",
             "verified",
             "`research/reboot-core` is no longer the default",
