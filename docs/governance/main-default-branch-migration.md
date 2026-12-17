@@ -41,10 +41,25 @@ No force-push, direct protected-branch update, or protection bypass was used. Th
 
 ## Remaining branch lifecycle
 
-`research/reboot-core` is no longer the default or integration branch. It remains protected temporarily because the E-007 manual pilot runbook and runner still explicitly target it. Retain it as an active research dependency until those research-owned instructions are migrated to `main` or the experiment is formally retired; do not delete it merely because all commits are now reachable from `main`.
+The E-007 manual pilot runbook, dispatch envelope, runner guard, evaluator setup, and regression tests have now been migrated to `main`. The old `research/reboot-core` ref has no unique commits (93 behind, 0 ahead) and no remaining active workflow dependency. It is eligible for exact-SHA Gateway GH-005 retirement after the migration PR is merged and a fresh linked-work/ruleset/active-run preflight passes.
 
 The remaining obsolete migration branches are being audited against the current default SHA, merged PRs, branch-specific file content, open issues, and active workflow references. Delete only refs with no unique useful content or active dependency, using Gateway GH-005 and exact expected SHAs. The superseded operational-alignment attempt contains unmerged E-007 documentation changes and an obsolete Gateway pin; those changes are not to be merged into the process migration.
 
 ## Completion evidence
 
 The default branch migration is complete: current default is `main`, all prior integration history is reachable, required rulesets remain active, Environment policy names `main`, operational CI/docs target `main`, and Gateway GH-026 independently verified the exact default-branch and target-SHA read-back. The remaining work is limited to managed Gateway pin refresh and evidence-based cleanup of superseded branches; neither changes the completed default-branch migration.
+
+
+## E-007 branch-reference migration and legacy-ref retirement — 2026-12-17
+
+The former E-007 branch dependency has been removed from active execution:
+
+- New manual E-007 dispatches use `main`; the previous run record remains historical evidence.
+- The local factorial runner validates `main` as its only accepted ref.
+- The evaluator setup and README describe the Environment policy as `main`, consistent with the live migration closeout record above.
+- The synthetic topology workflow already targets `main`.
+- Regression tests assert the new contract.
+
+The E-007 model cohort remains manual, Gateway-authorized, no-apply, and disabled until the existing owner-controlled gates are satisfied. Changing the ref does not dispatch a model or authorize apply.
+
+At the live inventory checkpoint, `main` was `556152549bbd52c1a664f3c78867f6131c8a9c6f`; `research/reboot-core` was `580e1d9c6af08c1784b2a9e8f6333f4943670cf0`, with 93 commits behind and zero ahead. The ref remains protected pending guarded GH-005 retirement; it is not deleted by this PR. See [the current branch inventory](../../project-control/BRANCH_INVENTORY.md) for the exact disposition and closeout procedure.
