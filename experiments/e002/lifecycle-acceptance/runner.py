@@ -98,7 +98,7 @@ def verify_image_and_build() -> tuple[int, str]:
         raise RuntimeError("baked source marker does not match E002_SOURCE_SHA")
     runs = github_api(
         "GET",
-        "/repos/%s/actions/workflows/e002-lifecycle-image.yml/runs?branch=research/reboot-core&event=push&per_page=50" % REPO,
+        "/repos/%s/actions/workflows/e002-lifecycle-image.yml/runs?branch=main&event=push&per_page=50" % REPO,
     )
     match = next((item for item in runs.get("workflow_runs", [])
                   if item.get("head_sha") == SOURCE_SHA and item.get("status") == "completed"
