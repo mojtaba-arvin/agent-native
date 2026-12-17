@@ -48,6 +48,15 @@ class GatewayManifestContractTests(unittest.TestCase):
             "REQUEST_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.gateway_request_id || github.run_id }}",
             pending_workflow,
         )
+        ci_workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        nightly_workflow = (ROOT / ".github/workflows/nightly-acceptance.yml").read_text(encoding="utf-8")
+        guarded_run_name = (
+            "run-name: ${{ (github.event_name == 'workflow_dispatch' && inputs.gateway_request_id) || github.run_id }}"
+            "${{ github.event_name == 'workflow_dispatch' && inputs.gateway_request_id && ' ' || '' }}"
+            "${{ github.workflow }} · ${{ github.event.schedule || github.event_name }}"
+        )
+        self.assertIn(guarded_run_name, ci_workflow)
+        self.assertIn(guarded_run_name, nightly_workflow)
 
     def test_installed_gateway_child_files_match_manifest_digests(self):
         child = self.manifest["gateway"]["child_bundle"]
