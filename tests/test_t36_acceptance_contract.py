@@ -1,4 +1,5 @@
 from pathlib import Path
+import subprocess
 import unittest
 
 
@@ -24,6 +25,16 @@ class T36AcceptanceContractTests(unittest.TestCase):
             "identity = MemoryIdentityProvider({token: authenticate_demo_operator})",
             acceptance,
         )
+
+    def test_t36_acceptance_script_executes_successfully(self):
+        result = subprocess.run(
+            ["bash", str(ROOT / "acceptance/T36.sh")],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        self.assertIn("T36 acceptance:", result.stdout)
 
 
 if __name__ == "__main__":
