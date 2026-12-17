@@ -565,7 +565,7 @@
         "contracts": {
           "request_protocol": "gateway-request:v1",
           "task_contract": "task-v1",
-          "task_workflow_normalized_sha1": "39a40e21b6a129fc63aa0425441e23c7759d86ec"
+          "task_workflow_normalized_sha1": "54749cd3dd1097f3f0d47724b5ea9844ff657d9d"
         }
       }
     },
@@ -758,7 +758,7 @@
       },
       ".github/workflows/agent-task.yml": {
         "owner": "bootstrap-managed",
-        "sha256": "616ca23746c9c534d5d2e72ce4bbad042c55a0573b10ddb88d446fe2e6e06b1e",
+        "sha256": "2f153c7690a58d8319502d51c9c488d93df445ec4e52588bb0c45d21e07071f1",
         "source_path": ".github/workflows/agent-task.yml"
       },
       ".github/workflows/initialize-template.yml": {
@@ -955,7 +955,7 @@
       },
       ".github/workflows/pending-actions.yml": {
         "owner": "bootstrap-managed",
-        "sha256": "8cbb0b7cc8639369abd503ca2f110b3321a78fb33cfa64de19b52760f75d510f",
+        "sha256": "664c75fc7edd0b82bcbb2b407a72c9adf621bdf7b241e0a68569fead6ae331d8",
         "source_path": ".github/workflows/pending-actions.yml"
       },
       "docs/architecture/canonical-contracts.md": {
