@@ -2,11 +2,7 @@ name: Refresh pending work index
 run-name: Refresh pending work index / ${{ github.event_name == 'workflow_dispatch' && inputs.gateway_request_id || github.run_id }}
 
 on:
-  issues:
-    types: [opened, edited, assigned, unassigned, closed, reopened, labeled, unlabeled, deleted]
-  create:
   push:
-  delete:
   schedule:
     - cron: "17,47 * * * *"
   workflow_dispatch:
@@ -46,33 +42,17 @@ jobs:
           import os
           from pathlib import Path
 
-          event_name = os.environ["EVENT_NAME"]
           event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
-
-          refresh = False
-          if event_name in {"schedule", "workflow_dispatch"}:
-              refresh = True
-          elif event_name == "issues":
-              action = event.get("action")
-              labels = (event.get("issue") or {}).get("labels") or []
-              has_state_label = any(
-                  isinstance(label, dict) and label.get("name") == "bootstrap:state"
-                  for label in labels
+          event_name = os.environ["EVENT_NAME"]
+          ref = event.get("ref") or ""
+          refresh = (
+              event_name in {"schedule", "workflow_dispatch"}
+              or (
+                  event_name == "push"
+                  and ref.startswith("refs/heads/")
+                  and "issue-" in ref
               )
-              refresh = (not has_state_label) or action in {
-                  "closed", "deleted", "edited", "unlabeled"
-              }
-          elif event_name == "create":
-              refresh = (
-                  event.get("ref_type") == "branch"
-                  and "issue-" in str(event.get("ref") or "")
-              )
-          elif event_name == "push":
-              ref = str(event.get("ref") or "")
-              refresh = ref.startswith("refs/heads/") and "issue-" in ref
-          elif event_name == "delete":
-              refresh = event.get("ref_type") == "branch"
-
+          )
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write("refresh=" + ("true" if refresh else "false") + chr(10))
           print(f"Event {event_name}: refresh={'yes' if refresh else 'no'}")
@@ -105,7 +85,8 @@ jobs:
           cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
           ### Pending work index
           - Storage: the open Issue labeled bootstrap:state
-          - Routine state-Issue events are excluded; close/delete/edit/unlabel events are admitted for recovery.
+          - Refresh paths: issue-branch pushes, the 30-minute schedule, and authenticated Gateway workflow dispatch.
+          - Issue/create/delete webhook triggers are intentionally disabled; use Gateway dispatch for immediate refresh.
           - This is an eventually consistent read model, not a real-time event ledger.
           EOF
 

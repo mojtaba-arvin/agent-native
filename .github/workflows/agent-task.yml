@@ -1,12 +1,8 @@
 # Copy this workflow to .github/workflows/agent-task.yml in a target repository.
 # Pin gateway_ref in .github/agent-gateway.json to a reviewed immutable gateway commit.
-run-name: Agent task / ${{ (github.event_name == 'workflow_dispatch' && inputs.gateway_request_id) || github.event.issue.number || github.run_id }}
+run-name: Agent task / ${{ inputs.gateway_request_id || github.run_id }}
 name: Agent task
 on:
-  issues:
-    types: [opened]
-  issue_comment:
-    types: [created]
   workflow_dispatch:
     inputs:
       gateway_request_id:
@@ -34,7 +30,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: agent-task-${{ github.repository }}-${{ (github.event_name == 'workflow_dispatch' && inputs.gateway_request_id) || github.event.issue.number || github.run_id }}-${{ (github.event_name == 'workflow_dispatch' && inputs.gateway_request_id) || github.event.comment.id || github.event.issue.id || github.run_id }}
+  group: agent-task-${{ github.repository }}-${{ inputs.gateway_request_id || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -53,7 +49,6 @@ jobs:
         id: trigger
         env:
           EVENT_NAME: ${{ github.event_name }}
-          EVENT_ACTION: ${{ github.event.action }}
           EVENT_ACTOR: ${{ github.actor }}
           EVENT_REF: ${{ github.ref }}
         shell: bash
@@ -68,43 +63,15 @@ jobs:
           repository = event.get("repository") or {}
           default_branch = repository.get("default_branch")
           expected_ref = f"refs/heads/{default_branch}" if default_branch else ""
-          event_name = os.environ["EVENT_NAME"]
-          action = event.get("action")
-          authorized = os.environ["EVENT_REF"] == expected_ref
-
-          if event_name == "issues":
-              issue = event.get("issue") or {}
-              body = issue.get("body") or ""
-              authorized = (
-                  authorized
-                  and issue.get("pull_request") is None
-                  and not body.startswith("gateway-request:v1")
-                  and action == "opened"
-                  and "agent-task:v1" in body
-              )
-          elif event_name == "issue_comment":
-              issue = event.get("issue") or {}
-              comment = event.get("comment") or {}
-              issue_body = issue.get("body") or ""
-              comment_body = comment.get("body") or ""
-              authorized = (
-                  authorized
-                  and issue.get("pull_request") is None
-                  and not issue_body.startswith("gateway-request:v1")
-                  and action == "created"
-                  and "agent-task:v1" in comment_body
-              )
-          elif event_name == "workflow_dispatch":
-              authorized = (
-                  authorized
-                  and os.environ["EVENT_ACTOR"] == "mojtaba-repository-automation[bot]"
-              )
-          else:
-              authorized = False
+          authorized = (
+              os.environ["EVENT_NAME"] == "workflow_dispatch"
+              and os.environ["EVENT_REF"] == expected_ref
+              and os.environ["EVENT_ACTOR"] == "mojtaba-repository-automation[bot]"
+          )
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write("authorized=" + ("true" if authorized else "false") + chr(10))
-          print(f"Event {event_name}: authorized task trigger={'yes' if authorized else 'no'}")
+          print(f"Event {os.environ['EVENT_NAME']}: authorized task trigger={'yes' if authorized else 'no'}")
           PY
 
       - name: Record non-task event
