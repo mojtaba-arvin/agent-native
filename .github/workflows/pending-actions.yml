@@ -73,7 +73,7 @@ jobs:
               refresh = event.get("ref_type") == "branch"
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"refresh={'true' if refresh else 'false'}\\n")
+              output.write("refresh=" + ("true" if refresh else "false") + chr(10))
           print(f"Event {event_name}: refresh={'yes' if refresh else 'no'}")
           PY
 
@@ -101,12 +101,12 @@ jobs:
       - name: Report snapshot publication
         if: steps.guard.outputs.refresh == 'true'
         run: |
-          {
-            printf '%s\\n' '### Pending work index'
-            printf '%s\\n' "- Storage: the open Issue labeled \`bootstrap:state\`"
-            printf '%s\\n' '- Routine state-Issue events are excluded; close/delete/edit/unlabel events are admitted for recovery.'
-            printf '%s\\n' '- This is an eventually consistent read model, not a real-time event ledger.'
-          } >> "$GITHUB_STEP_SUMMARY"
+          cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          ### Pending work index
+          - Storage: the open Issue labeled bootstrap:state
+          - Routine state-Issue events are excluded; close/delete/edit/unlabel events are admitted for recovery.
+          - This is an eventually consistent read model, not a real-time event ledger.
+          EOF
 
       - name: Record that this event did not require a refresh
         if: steps.guard.outputs.refresh != 'true'
