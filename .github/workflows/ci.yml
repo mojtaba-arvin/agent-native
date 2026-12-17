@@ -380,7 +380,7 @@ jobs:
             --require-test v01_worker_stop_ack_crash_rolls_back_and_retries_after_lease_expiry \
             --require-test reference.test_atomic_admission_and_engine_durability_metadata \
             --require-test reference.test_failure_after_each_precommit_write_rolls_back_all_records \
-            --require-test reference.test_sigkill_after_commit_before_response_reconciles \
+            --require-test reference.test_commit_then_process_crash_before_response_reconciles \
             --require-test reference.test_same_key_replay_conflict_and_tenant_operation_scope \
             --require-test reference.test_outbox_lease_expiry_fences_stale_acknowledgement \
             --require-test reference.test_t06_http_conformance_on_postgres \
