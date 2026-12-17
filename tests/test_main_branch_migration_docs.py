@@ -24,10 +24,10 @@ class MainBranchMigrationDocumentationTests(unittest.TestCase):
         for value in (
             "default_branch=main",
             "556152549bbd52c1a664f3c78867f6131c8a9c6f",
-            "93 commits behind and 0 ahead",
+            "with 93 commits behind and zero ahead",
             "Gateway Issue #7556",
             "verified",
-            "`research/reboot-core` is no longer the default",
+            "E-007 dispatch and runner now target `main`",
         ):
             with self.subTest(value=value):
                 self.assertIn(value, document)
