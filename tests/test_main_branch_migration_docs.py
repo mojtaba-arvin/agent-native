@@ -59,12 +59,14 @@ class MainBranchMigrationDocumentationTests(unittest.TestCase):
         self.assertIn("pull_request_target", gate)
         self.assertIn("branches: [main]", gate)
 
-    def test_research_ref_is_retained_only_for_explicit_e007_dependency(self):
+    def test_e007_dispatch_and_runner_use_main_after_legacy_ref_migration(self):
         document = MIGRATION_DOC.read_text(encoding="utf-8")
         runner = (ROOT / "experiments" / "e007" / "run_factorial_pilot.sh").read_text(encoding="utf-8")
-        self.assertIn("research/reboot-core", runner)
-        self.assertIn("E-007 manual pilot runbook and runner still explicitly target it", document)
-        self.assertIn("Retain it as an active research dependency", document)
+        runbook = (ROOT / "experiments" / "e007" / "manual-pilot-operator-runbook.md").read_text(encoding="utf-8")
+        self.assertIn('REF_NAME" != "main"', runner)
+        self.assertIn('"ref": "main"', runbook)
+        self.assertIn("E-007 dispatch and runner now target `main`", document)
+        self.assertNotIn("research/reboot-core", runner)
 
     def test_t19_acceptance_runner_targets_main(self):
         script = (ROOT / "acceptance" / "T19.sh").read_text(encoding="utf-8")
