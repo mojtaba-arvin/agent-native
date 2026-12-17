@@ -58,7 +58,7 @@ class GatewayManifestContractTests(unittest.TestCase):
         )
         pending_triggers = pending_workflow.split("on:", 1)[1].split("permissions:", 1)[0]
         self.assertIn("push:", pending_triggers)
-        self.assertIn("schedule:", pending_triggers)
+        self.assertNotIn("schedule:", pending_triggers)
         self.assertIn("workflow_dispatch:", pending_triggers)
         self.assertNotIn("issues:", pending_triggers)
         self.assertNotIn("create:", pending_triggers)
