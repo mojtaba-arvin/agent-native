@@ -348,5 +348,16 @@ class NightlyWorkflowContractTests(unittest.TestCase):
             self.assertNotIn("issue_comment:", trigger_block)
             self.assertIn('EVENT_ACTOR"] == "mojtaba-repository-automation[bot]"', validate_job)
         self.assertIn("workflow_dispatch:", trigger_block)
+    def test_t19_acceptance_contract_matches_full_history_metric(self):
+        workflow = Path(".github/workflows/nightly-acceptance.yml").read_text(encoding="utf-8")
+        acceptance = Path("acceptance/T19.sh").read_text(encoding="utf-8")
+        self.assertIn(
+            '"complete first-parent history": "git rev-list --first-parent main"',
+            acceptance,
+        )
+        self.assertNotIn("git rev-list --first-parent -n 50 main", workflow)
+        self.assertIn('commits="$(git rev-list --first-parent main)"', workflow)
+        self.assertIn("across the complete first-parent history", workflow)
+
 if __name__ == "__main__":
     unittest.main()
