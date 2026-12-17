@@ -24,7 +24,7 @@ The migration PR aligns active workflow branch filters, checkout refs, evidence 
 
 The current E-007 dispatch runbook and runner now require `main`. Historical run records that actually used `research/reboot-core` remain unchanged and are labeled as historical evidence.
 
-The installed Agent Native Gateway skill remains pinned to the independently verified `0.1.0-rc.5` source revision. Do not pin an unreleased Gateway feature. The proposed GH-026 default-branch update implementation in Gateway PR #7542 was closed without merge; it is not an available operation in the currently pinned skill. Reopen or reimplement and release it through Gateway's normal protected PR path before attempting the default-branch update.
+The installed Agent Native Gateway skill remains pinned to the independently qualified `0.1.0-rc.5` source revision. GH-026 was subsequently merged through [Gateway PR #7549](https://github.com/mojtaba-arvin/github-agent-gateway/pull/7549), merge commit `e11e3affb8dfa1ec61d2db27e5eb6b257f3c1477`, with Gateway version `0.1.0-rc.7`. The target App installation was requalified against that exact immutable source in [Gateway Issue #7554](https://github.com/mojtaba-arvin/github-agent-gateway/issues/7554): `administration:write`, `actions:read`, `contents:write`, and `pull_requests:write` were verified; attestation digest `f94bd56c53fe2a65b538e54e80d3f002b99f7cb211340a52c10350a128871fdc`. The target files and Bootstrap manifest are still pinned to rc.5; adopt rc.7 in a separate normal PR and independently read back the installed lock before invoking GH-026.
 
 ## Governance and safety invariants
 
