@@ -27,7 +27,7 @@ class MainBranchMigrationDocumentationTests(unittest.TestCase):
             "with 93 commits behind and zero ahead",
             "Gateway Issue #7556",
             "verified",
-            "E-007 dispatch and runner now target `main`",
+            "New manual E-007 dispatches use `main`",
         ):
             with self.subTest(value=value):
                 self.assertIn(value, document)
@@ -65,7 +65,7 @@ class MainBranchMigrationDocumentationTests(unittest.TestCase):
         runbook = (ROOT / "experiments" / "e007" / "manual-pilot-operator-runbook.md").read_text(encoding="utf-8")
         self.assertIn('REF_NAME" != "main"', runner)
         self.assertIn('"ref": "main"', runbook)
-        self.assertIn("E-007 dispatch and runner now target `main`", document)
+        self.assertIn("New manual E-007 dispatches use `main`", document)
         self.assertNotIn("research/reboot-core", runner)
 
     def test_t19_acceptance_runner_targets_main(self):
