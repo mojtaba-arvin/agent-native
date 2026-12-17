@@ -16,10 +16,15 @@ PG_GO="t02-pg-go-$SUFFIX"
 VOL_RUST="t02-pg-rust-$SUFFIX"
 VOL_GO="t02-pg-go-$SUFFIX"
 KEY_HEX="000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+CURRENT_STAGE="initialization"
 TOKEN_KEY_SHA256="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(bytes.fromhex(sys.argv[1])).hexdigest())' "$KEY_HEX")"
 
 cleanup() {
-  local status=$?
+  local status="${1:-$?}" failed_command="${2:-unknown}"
+  if [[ "$status" -ne 0 && -n "$EVIDENCE_DIR" && -d "$EVIDENCE_DIR" ]]; then
+    printf 'stage=%s\nexit_status=%s\ncommand_template=%s\n' "$CURRENT_STAGE" "$status" "$failed_command" | sed -E 's/(password|token|dsn|secret)([^= ]*)?=([^ ]+)/\1\2=[REDACTED]/Ig' > "$EVIDENCE_DIR/failure-diagnostic.txt"
+    chmod 600 "$EVIDENCE_DIR/failure-diagnostic.txt"
+  fi
   if [[ -n "$ACTIVE_CANDIDATE" ]]; then
     if ! docker stop --time 10 "$ACTIVE_CANDIDATE" >/dev/null 2>&1; then
       printf 'WARNING: could not stop candidate probe container %s\n' "$ACTIVE_CANDIDATE" >&2
@@ -45,7 +50,7 @@ cleanup() {
   unset GHCR_TOKEN POSTGRES_PASSWORD PG_PASSWORD RUST_DSN GO_DSN T02_RUST_DSN T02_GO_DSN
   exit "$status"
 }
-trap cleanup EXIT
+trap 'status=$?; failed_command=$BASH_COMMAND; cleanup "$status" "$failed_command"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -54,7 +59,7 @@ fail() { printf 'ERROR: %s\n' "$*" >&2; exit 2; }
 [[ "$IMAGE_REF" =~ ^ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$ ]] || fail "immutable GHCR image digest required"
 [[ "$(uname -s)" == "Linux" && "$(uname -m)" == "x86_64" ]] || fail "Linux amd64 required"
 [[ -r /sys/fs/cgroup/cgroup.controllers ]] || fail "unified cgroup v2 required"
-for utility in docker curl python3 awk findmnt readlink df lscpu free sha256sum find sort xargs getconf grep seq ss; do
+for utility in docker curl python3 awk readlink df lscpu free sha256sum find sort xargs getconf grep seq ss; do
   command -v "$utility" >/dev/null 2>&1 || fail "required host utility missing: $utility"
 done
 docker info >/dev/null 2>&1 || fail "Docker daemon is not reachable"
@@ -171,26 +176,61 @@ capture_cgroup() {
 capture_cgroup "$PG_RUST" "200000 100000" "4294967296" "$EVIDENCE_DIR/cgroup-postgres-rust.txt"
 capture_cgroup "$PG_GO" "200000 100000" "4294967296" "$EVIDENCE_DIR/cgroup-postgres-go.txt"
 
-volume_mount() {
-  docker volume inspect --format '{{.Mountpoint}}' "$1"
+inspect_volume_mount() {
+  local volume="$1"
+  docker run --rm --network none --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=64 \
+    --mount "type=volume,source=$volume,target=/probe,readonly" \
+    --entrypoint python3 "$IMAGE_REF" -c '
+import json, re
+def unescape(value):
+    return re.sub(r"\\([0-7]{3})", lambda match: chr(int(match.group(1), 8)), value)
+with open("/proc/self/mountinfo", encoding="utf-8") as stream:
+    for line in stream:
+        fields = line.rstrip("\n").split()
+        try:
+            separator = fields.index("-")
+        except ValueError:
+            continue
+        if unescape(fields[4]) != "/probe":
+            continue
+        print(json.dumps({
+            "major_minor": fields[2],
+            "root": unescape(fields[3]),
+            "mountpoint": unescape(fields[4]),
+            "mount_options": sorted(fields[5].split(",")),
+            "filesystem_type": fields[separator + 1],
+            "source": unescape(fields[separator + 2]),
+            "super_options": sorted(fields[separator + 3].split(",")),
+        }, sort_keys=True))
+        break
+    else:
+        raise SystemExit("volume_mountpoint_missing_from_mountinfo")
+'
 }
-RUST_MOUNT="$(volume_mount "$VOL_RUST")"
-GO_MOUNT="$(volume_mount "$VOL_GO")"
-# Docker volume mount sources can include different per-volume bind subpaths
-# even when both volumes reside on the same underlying filesystem. Compare the
-# stable mount identity and effective options, while retaining source details
-# for diagnosis instead of treating differing source path strings as a mismatch.
-RUST_FS_ID="$(findmnt -n -o MAJ:MIN,FSTYPE,OPTIONS -T "$RUST_MOUNT")"
-GO_FS_ID="$(findmnt -n -o MAJ:MIN,FSTYPE,OPTIONS -T "$GO_MOUNT")"
-RUST_FS_SOURCE="$(findmnt -n -o SOURCE -T "$RUST_MOUNT")"
-GO_FS_SOURCE="$(findmnt -n -o SOURCE -T "$GO_MOUNT")"
-{
-  printf 'rust_mount=%s\nrust_source=%s\nrust_filesystem=%s\n' "$RUST_MOUNT" "$RUST_FS_SOURCE" "$RUST_FS_ID"
-  printf 'go_mount=%s\ngo_source=%s\ngo_filesystem=%s\n' "$GO_MOUNT" "$GO_FS_SOURCE" "$GO_FS_ID"
-} >> "$EVIDENCE_DIR/postgres-storage-profile.txt"
-[[ "$RUST_FS_ID" == "$GO_FS_ID" ]] || fail "PostgreSQL storage filesystem/device/options differ; see postgres-storage-profile.txt"
-printf 'storage_profile=%s\n' "$RUST_FS_ID" >> "$EVIDENCE_DIR/postgres-storage-profile.txt"
-
+CURRENT_STAGE="postgres-storage-identity"
+RUST_FS_JSON="$(inspect_volume_mount "$VOL_RUST")"
+GO_FS_JSON="$(inspect_volume_mount "$VOL_GO")"
+python3 - "$RUST_FS_JSON" "$GO_FS_JSON" "$EVIDENCE_DIR/postgres-storage-profile.txt" <<'PY'
+import json, pathlib, sys
+rust, go = json.loads(sys.argv[1]), json.loads(sys.argv[2])
+def identity(record):
+    return {
+        "major_minor": record["major_minor"],
+        "filesystem_type": record["filesystem_type"],
+        "mount_options": record["mount_options"],
+        "super_options": record["super_options"],
+    }
+report = {
+    "rust": rust,
+    "go": go,
+    "rust_identity": identity(rust),
+    "go_identity": identity(go),
+    "identity_match": identity(rust) == identity(go),
+}
+pathlib.Path(sys.argv[3]).write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+if not report["identity_match"]:
+    raise SystemExit("postgres_storage_identity_mismatch")
+PY
 probe_candidate() {
   local candidate="$1" dsn="$2" schema="$3" binary="$4" port="$5"
   local name="t02-host-probe-$candidate-$SUFFIX" ready=0
@@ -212,7 +252,9 @@ probe_candidate() {
   docker rm "$name" >/dev/null
   ACTIVE_CANDIDATE=""
 }
+CURRENT_STAGE="rust_candidate_probe"
 probe_candidate rust "$RUST_DSN" e002_t02_rust /opt/t02/bin/agent-native-e002-rust 18080
+CURRENT_STAGE="go_candidate_probe"
 probe_candidate go "$GO_DSN" e002_t02_go /opt/t02/bin/agent-native-e002-go 18081
 
 {
@@ -227,6 +269,7 @@ lscpu >> "$EVIDENCE_DIR/host-fingerprint.txt"
 printf "\\nMemory inventory:\\n" >> "$EVIDENCE_DIR/host-fingerprint.txt"
 free -b >> "$EVIDENCE_DIR/host-fingerprint.txt"
 sha256sum "$EVIDENCE_DIR/host-fingerprint.txt" > "$EVIDENCE_DIR/host-fingerprint.sha256"
+CURRENT_STAGE="host_probe"
 T02_RUST_DSN="$RUST_DSN" T02_GO_DSN="$GO_DSN" T02_IMAGE_REF="$IMAGE_REF" T02_TOKEN_HMAC_KEY_SHA256="$TOKEN_KEY_SHA256" docker run --rm --network host --user "$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 --cpus=2 --memory=2g --memory-swap=2g \
   --tmpfs /tmp:rw,noexec,nosuid,size=128m --env PYTHONDONTWRITEBYTECODE=1 --env T02_RUST_DSN --env T02_GO_DSN --env T02_IMAGE_REF --env T02_TOKEN_HMAC_KEY_SHA256 --tmpfs /var/lib/postgresql/data:rw,size=64m --volume "$EVIDENCE_DIR:/evidence" \
   "$IMAGE_REF" host-probe --output-dir /evidence/host-probe --expected-cpu-max "200000 100000" --expected-memory-max 2147483648
