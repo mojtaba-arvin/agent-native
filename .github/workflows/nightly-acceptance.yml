@@ -28,6 +28,9 @@ jobs:
 
       - name: Run every acceptance script
         id: acceptance
+        env:
+          # Nightly runs have no PR head; use the immutable source SHA bound to the latest archived T16 evidence tag.
+          T16_EXPECTED_SOURCE_SHA: 9e7dff10fd7c70b1fbd687e49d38093131ca9bdb
         shell: bash
         run: |
           set -u
@@ -71,8 +74,10 @@ jobs:
           marked=0
           while IFS= read -r commit; do
             [[ -n "$commit" ]] || continue
-            parent="$(git rev-parse "$commit^" 2>/dev/null || true)"
-            [[ -n "$parent" ]] || continue
+            if ! git cat-file -e "$commit^" 2>/dev/null; then
+              continue
+            fi
+            parent="$(git rev-parse --verify "$commit^")"
             while IFS= read -r path; do
               [[ -n "$path" ]] || continue
               total=$((total + 1))
@@ -87,6 +92,7 @@ jobs:
           echo "docs_state_count=$marked" >> "$GITHUB_OUTPUT"
           echo "total_file_changes=$total" >> "$GITHUB_OUTPUT"
           echo "ratio=$ratio" >> "$GITHUB_OUTPUT"
+          echo "Docs/state file changes: $marked / $total ($percent%) across the last 50 first-parent commits."
           echo "## Process health" >> "$GITHUB_STEP_SUMMARY"
           echo "- Docs/state file changes: $marked / $total ($percent%) across the last 50 first-parent commits." >> "$GITHUB_STEP_SUMMARY"
 
