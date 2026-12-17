@@ -695,8 +695,8 @@ class TaskGateTests(unittest.TestCase):
         self.assert_fails(non_owner, "Process PR may not change: acceptance/T36.sh")
 
         other_issue = copy.deepcopy(context)
-        other_issue["process_issue"]["number"] = 667
-        other_issue["body"] = "Process issue: #667"
+        other_issue["process_issue"]["number"] = 572
+        other_issue["body"] = "Process issue: #572"
         self.assert_fails(other_issue, "Process PR may not change: acceptance/T36.sh")
 
         extra_acceptance = make_process_context(
