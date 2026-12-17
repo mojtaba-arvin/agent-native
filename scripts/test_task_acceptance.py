@@ -293,6 +293,9 @@ class NightlyWorkflowContractTests(unittest.TestCase):
         self.assertIn('if ! git cat-file -e "$commit^" 2>/dev/null; then', workflow)
         self.assertIn('parent="$(git rev-parse --verify "$commit^")"', workflow)
         self.assertIn('echo "Docs/state file changes: $marked / $total ($percent%)', workflow)
+        self.assertIn('commits="$(git rev-list --first-parent main)"', workflow)
+        self.assertNotIn("git rev-list --first-parent -n 50 main", workflow)
+        self.assertIn("across the complete first-parent history", workflow)
 
     def test_nightly_acceptance_failure_names_are_emitted_to_logs(self):
         workflow = Path(".github/workflows/nightly-acceptance.yml").read_text(encoding="utf-8")
@@ -301,6 +304,15 @@ class NightlyWorkflowContractTests(unittest.TestCase):
         self.assertIn("FAIL_ACCEPTANCE_SCRIPT=%s", workflow)
         self.assertIn("FAILED_ACCEPTANCE_SCRIPTS=%s", workflow)
         self.assertIn("steps.acceptance.outputs.failed_scripts", workflow)
+
+    def test_t36_identity_acceptance_matches_demo_host_factory_mapping(self):
+        acceptance = Path("acceptance/T36.sh").read_text(encoding="utf-8")
+        serve = Path("experiments/e009/serve.py").read_text(encoding="utf-8")
+        self.assertIn("identities = {token: authenticate_demo_operator}", serve)
+        self.assertIn("identity = MemoryIdentityProvider(identities)", serve)
+        self.assertIn('identities = {token: authenticate_demo_operator}" not in serve', acceptance)
+        self.assertIn('"identity = MemoryIdentityProvider(identities)" not in serve', acceptance)
+        self.assertNotIn("identity = MemoryIdentityProvider({token: authenticate_demo_operator})", acceptance)
 
     def test_t05_crash_reconciliation_marker_matches_postgres_test(self):
         acceptance = Path("acceptance/T05.sh").read_text(encoding="utf-8")
