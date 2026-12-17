@@ -1,8 +1,12 @@
 # Copy this workflow to .github/workflows/agent-task.yml in a target repository.
 # Pin gateway_ref in .github/agent-gateway.json to a reviewed immutable gateway commit.
-run-name: Agent task / ${{ inputs.gateway_request_id || github.run_id }}
+run-name: Agent task / ${{ inputs.gateway_request_id }}${{ github.event.issue.number && format('issue-{0}', github.event.issue.number) }}
 name: Agent task
 on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
   workflow_dispatch:
     inputs:
       gateway_request_id:
@@ -30,12 +34,19 @@ permissions:
   contents: read
 
 concurrency:
-  group: agent-task-${{ github.repository }}-${{ inputs.gateway_request_id || github.run_id }}
+  group: agent-task-${{ github.repository }}-${{ inputs.gateway_request_id || github.event.issue.number || github.run_id }}-${{ inputs.gateway_request_id || github.event.comment.id || github.event.issue.id || github.run_id }}
   cancel-in-progress: false
 
 jobs:
   validate:
     name: Authenticate and validate task
+    if: >-
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (
+        (github.event.issue.pull_request == null && !startsWith(github.event.issue.body || '', 'gateway-request:v1') && github.event_name == 'issues' && github.event.action == 'opened' && contains(github.event.issue.body, 'agent-task:v1')) ||
+        (github.event.issue.pull_request == null && !startsWith(github.event.issue.body || '', 'gateway-request:v1') && github.event_name == 'issue_comment' && github.event.action == 'created' && contains(github.event.comment.body, 'agent-task:v1')) ||
+        (github.event_name == 'workflow_dispatch' && github.actor == 'mojtaba-repository-automation[bot]')
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -45,41 +56,7 @@ jobs:
       task_ref: ${{ steps.validate.outputs.task_ref }}
       request_id: ${{ steps.validate.outputs.request_id }}
     steps:
-      - name: Determine whether this event carries an authorized task
-        id: trigger
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          EVENT_ACTOR: ${{ github.actor }}
-          EVENT_REF: ${{ github.ref }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          python - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
-          repository = event.get("repository") or {}
-          default_branch = repository.get("default_branch")
-          expected_ref = f"refs/heads/{default_branch}" if default_branch else ""
-          authorized = (
-              os.environ["EVENT_NAME"] == "workflow_dispatch"
-              and os.environ["EVENT_REF"] == expected_ref
-              and os.environ["EVENT_ACTOR"] == "mojtaba-repository-automation[bot]"
-          )
-
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("authorized=" + ("true" if authorized else "false") + chr(10))
-          print(f"Event {os.environ['EVENT_NAME']}: authorized task trigger={'yes' if authorized else 'no'}")
-          PY
-
-      - name: Record non-task event
-        if: steps.trigger.outputs.authorized != 'true'
-        run: echo "No authorized agent-task payload; no task code will be checked out or executed." >> "$GITHUB_STEP_SUMMARY"
-
       - name: Read protected policy and full default-branch history
-        if: steps.trigger.outputs.authorized == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: ${{ github.repository }}
@@ -90,7 +67,6 @@ jobs:
 
       - name: Resolve immutable gateway revision from Gateway component config
         id: gateway
-        if: steps.trigger.outputs.authorized == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -106,7 +82,6 @@ jobs:
           PY
 
       - name: Checkout the pinned public gateway
-        if: steps.trigger.outputs.authorized == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: mojtaba-arvin/github-agent-gateway
@@ -115,7 +90,7 @@ jobs:
           persist-credentials: false
 
       - name: Verify central Gateway dispatch provenance
-        if: steps.trigger.outputs.authorized == 'true' && github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch'
         env:
           GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
           GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
@@ -173,7 +148,6 @@ jobs:
 
       - name: Authenticate actor, validate task, and require a merged source commit
         id: validate
-        if: steps.trigger.outputs.authorized == 'true'
         env:
           GATEWAY_TASK_BODY_JSON: ${{ github.event_name == 'workflow_dispatch' && toJSON(inputs.task_body) || toJSON(github.event.comment.body || github.event.issue.body) }}
           GATEWAY_ACTOR_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.gateway_requester_id || github.actor_id }}
