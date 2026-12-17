@@ -27,7 +27,7 @@ class MainBranchMigrationDocumentationTests(unittest.TestCase):
             "50 commits ahead and 0 behind",
             "Gateway Issue #7556",
             "verified",
-            "research/reboot-core is no longer the default",
+            "`research/reboot-core` is no longer the default",
         ):
             with self.subTest(value=value):
                 self.assertIn(value, document)
