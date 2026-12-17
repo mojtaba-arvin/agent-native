@@ -68,6 +68,20 @@ class MainBranchMigrationDocumentationTests(unittest.TestCase):
         self.assertIn("New manual E-007 dispatches use `main`", document)
         self.assertNotIn("research/reboot-core", runner)
 
+    def test_other_active_runbooks_and_e002_acceptance_use_main(self):
+        alternative = (ROOT / "research" / "M3_007_ALTERNATIVE_COHORT.md").read_text(encoding="utf-8")
+        lifecycle_runner = (ROOT / "experiments" / "e002" / "lifecycle-acceptance" / "runner.py").read_text(encoding="utf-8")
+        lifecycle_readme = (ROOT / "experiments" / "e002" / "lifecycle-acceptance" / "README.md").read_text(encoding="utf-8")
+        preflight = (ROOT / "research" / "M3_PREFLIGHT.md").read_text(encoding="utf-8")
+        checkpoint = (ROOT / "docs" / "M3_EXECUTION_CHECKPOINT.md").read_text(encoding="utf-8")
+        self.assertNotIn("research/reboot-core", alternative)
+        self.assertIn("ref=main", alternative)
+        self.assertIn("branch=main", lifecycle_runner)
+        self.assertNotIn("branch=research/reboot-core", lifecycle_runner)
+        self.assertNotIn("research/reboot-core", lifecycle_readme)
+        self.assertIn("restricted to `main`", preflight)
+        self.assertIn("**Current default branch (2026-12-17):** `main`", checkpoint)
+
     def test_t19_acceptance_runner_targets_main(self):
         script = (ROOT / "acceptance" / "T19.sh").read_text(encoding="utf-8")
         self.assertIn("main", script)
