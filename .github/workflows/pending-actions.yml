@@ -1,5 +1,5 @@
 name: Refresh pending work index
-run-name: Refresh pending work index / ${{ inputs.gateway_request_id || github.run_id }}
+run-name: Refresh pending work index / ${{ github.event_name == 'workflow_dispatch' && inputs.gateway_request_id || github.run_id }}
 
 on:
   issues:
@@ -96,7 +96,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          REQUEST_ID: ${{ inputs.gateway_request_id || github.run_id }}
+          REQUEST_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.gateway_request_id || github.run_id }}
         run: python scripts/github-repository-bootstrap/pending_actions.py
 
       - name: Report snapshot publication
