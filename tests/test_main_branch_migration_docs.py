@@ -79,7 +79,7 @@ class MainBranchMigrationDocumentationTests(unittest.TestCase):
         self.assertIn("branch=main", lifecycle_runner)
         self.assertNotIn("branch=research/reboot-core", lifecycle_runner)
         self.assertNotIn("research/reboot-core", lifecycle_readme)
-        self.assertIn("restricted to `main`", preflight)
+        self.assertIn("accepts only `main`", preflight)
         self.assertIn("**Current default branch (2026-12-17):** `main`", checkpoint)
 
     def test_t19_acceptance_runner_targets_main(self):
