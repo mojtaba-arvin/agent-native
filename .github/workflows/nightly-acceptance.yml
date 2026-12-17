@@ -70,6 +70,7 @@ jobs:
           echo "failed_scripts=$failed_scripts" >> "$GITHUB_OUTPUT"
           printf 'FAILED_ACCEPTANCE_SCRIPTS=%s\n' "${failed_scripts:-none}"
 
+      # Process-health ratio is telemetry only and is never a work-admission or merge gate.
       - name: Report docs/state ratio (informational only)
         id: ratio
         shell: bash
