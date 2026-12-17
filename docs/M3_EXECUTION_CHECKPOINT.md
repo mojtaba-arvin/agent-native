@@ -1,8 +1,10 @@
 # Agent Native execution checkpoint
 
-**Snapshot date:** 2026-12-16 UTC  
-**Default branch:** `research/reboot-core`  
-**Default SHA:** `266b8f19003243c180af443e1dfc5ac77a65ad2f`
+**Snapshot date:** 2026-12-16 UTC (historical snapshot)  
+**Default branch at snapshot:** `research/reboot-core`  
+**Default SHA at snapshot:** `266b8f19003243c180af443e1dfc5ac77a65ad2f`  
+**Current default branch (2026-12-17):** `main`  
+**Current default SHA:** `556152549bbd52c1a664f3c78867f6131c8a9c6f`
 
 This is a test-backed evidence overlay for the current roadmap. It deliberately does not mutate frozen project-control state, preregistration, decision-event, or run-ledger files.
 
@@ -55,8 +57,8 @@ The repository's task files still show the following snapshot:
 
 ## Branch inventory at snapshot
 
-- `research/reboot-core`: protected default, SHA `266b8f19003243c180af443e1dfc5ac77a65ad2f`.
-- `main`: protected legacy branch; retained.
+- `research/reboot-core`: former protected default at the 2026-12-16 snapshot, SHA `266b8f19003243c180af443e1dfc5ac77a65ad2f`; no longer the default. E-007 dispatch and runner dependencies have since moved to `main`; guarded retirement is tracked in `project-control/BRANCH_INVENTORY.md`.
+- `main`: protected legacy branch at the 2026-12-16 snapshot; it became the verified default on 2026-12-17.
 - `docs/issue-13-document-protocol-adapters`: open PR #902 head; retained.
 - `research/issue-13-protocol-adapters`: ancestor of PR #902; retained until its content is merged or explicitly resolved.
 
