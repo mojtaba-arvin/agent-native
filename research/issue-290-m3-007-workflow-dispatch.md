@@ -31,7 +31,7 @@ After this fix merges, dispatch from any directory with repository selection:
 ```sh
 gh workflow run m3-007-alternative-models.yml \
   --repo mojtaba-arvin/agent-native \
-  --ref research/reboot-core \
+  --ref main \
   -f phase=bootstrap
 ```
 
