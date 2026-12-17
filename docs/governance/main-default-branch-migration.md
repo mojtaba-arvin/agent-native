@@ -85,3 +85,12 @@ The `m3-evaluator` Environment has ID `27838139012` and configuration SHA-256 `a
 - GitHub compare reports `main` 114 commits ahead and zero commits behind the legacy ref. The legacy ref contains no unique commits.
 - The active E-007 dispatch/runbook/runner/evaluator instructions and E-002 paired/Rust/Go evidence workflows now target `main`. The nightly/pending-index recovery changes are integrated by PR #953.
 - The legacy ref remains protected pending a separate exact-SHA Gateway GH-005 preflight and deletion. This PR does not delete it.
+
+
+### Current live comparison — 2026-12-17 (after PR #955)
+
+- Default branch: `main`, independently read back at `6bb6d48aab1a7363bf14046d59674d5c0f5a7bf6`.
+- Protected legacy ref: `research/reboot-core`, SHA `580e1d9c6af08c1784b2a9e8f6333f4943670cf0`.
+- GitHub compare reports `main` 146 commits ahead and zero commits behind the legacy ref; the legacy ref contains no unique commits.
+- [PR #955](https://github.com/mojtaba-arvin/agent-native/pull/955) merged the active E-007/E-002/M3-007 guidance migration to `main`.
+- Four unprotected superseded working refs are undergoing exact-SHA GH-005 cleanup. The protected legacy ref is intentionally excluded until its active protection rule is separately authorized for retirement.
