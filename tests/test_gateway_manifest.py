@@ -31,7 +31,23 @@ class GatewayManifestContractTests(unittest.TestCase):
         workflow_text = blob.decode("utf-8")
         self.assertIn("workflow_dispatch:", workflow_text)
         self.assertIn("Verify central Gateway dispatch provenance", workflow_text)
-        self.assertIn("run-name: Agent task / ${{ inputs.gateway_request_id }}", workflow_text)
+        self.assertIn(
+            "run-name: Agent task / ${{ (github.event_name == 'workflow_dispatch' && inputs.gateway_request_id) || github.event.issue.number || github.run_id }}",
+            workflow_text,
+        )
+        self.assertIn(
+            "group: agent-task-${{ github.repository }}-${{ (github.event_name == 'workflow_dispatch' && inputs.gateway_request_id) || github.event.issue.number || github.run_id }}-${{ (github.event_name == 'workflow_dispatch' && inputs.gateway_request_id) || github.event.comment.id || github.event.issue.id || github.run_id }}",
+            workflow_text,
+        )
+        pending_workflow = (ROOT / ".github/workflows/pending-actions.yml").read_text(encoding="utf-8")
+        self.assertIn(
+            "run-name: Refresh pending work index / ${{ github.event_name == 'workflow_dispatch' && inputs.gateway_request_id || github.run_id }}",
+            pending_workflow,
+        )
+        self.assertIn(
+            "REQUEST_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.gateway_request_id || github.run_id }}",
+            pending_workflow,
+        )
 
     def test_installed_gateway_child_files_match_manifest_digests(self):
         child = self.manifest["gateway"]["child_bundle"]
