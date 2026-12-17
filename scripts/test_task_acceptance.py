@@ -299,6 +299,7 @@ class NightlyWorkflowContractTests(unittest.TestCase):
         postgres = Path("experiments/e002/test_postgres_reference_adapter.py").read_text(encoding="utf-8")
         self.assertIn("test_commit_then_process_crash_before_response_reconciles", acceptance)
         self.assertIn("def test_commit_then_process_crash_before_response_reconciles", postgres)
+        self.assertIn("test_sigkill_after_commit_before_response_reconciles", postgres)
         ci_workflow = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
         self.assertIn(
             "--require-test reference.test_commit_then_process_crash_before_response_reconciles",
@@ -313,6 +314,11 @@ class NightlyWorkflowContractTests(unittest.TestCase):
         self.assertIn("id: trigger", validate_job)
         self.assertIn("EVENT_NAME: ${{ github.event_name }}", validate_job)
         self.assertIn("if: steps.trigger.outputs.authorized == 'true'", validate_job)
+        trigger_block = workflow.split("on:", 1)[1].split("permissions:", 1)[0]
+        self.assertIn("workflow_dispatch:", trigger_block)
+        self.assertNotIn("issues:", trigger_block)
+        self.assertNotIn("issue_comment:", trigger_block)
+        self.assertIn('EVENT_ACTOR"] == "mojtaba-repository-automation[bot]"', validate_job)
 
 if __name__ == "__main__":
     unittest.main()
