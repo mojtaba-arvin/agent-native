@@ -2,7 +2,7 @@ from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SITE = ROOT / "deploy" / "agent-native-site"
+SITE = ROOT / "docs" / "agent-native-site"
 
 
 class AgentNativeWebsiteTests(unittest.TestCase):
