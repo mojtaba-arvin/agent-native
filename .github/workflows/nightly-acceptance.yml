@@ -37,9 +37,12 @@ jobs:
           shopt -s nullglob
           scripts=(acceptance/*.sh)
           failed=0
+          failed_scripts=""
           if (( ${#scripts[@]} == 0 )); then
             echo "No acceptance/*.sh scripts found."
             echo "failed=true" >> "$GITHUB_OUTPUT"
+            echo "failed_scripts=none" >> "$GITHUB_OUTPUT"
+            echo "FAIL_ACCEPTANCE_SCRIPT=none"
             echo "## Nightly acceptance" >> "$GITHUB_STEP_SUMMARY"
             echo "- FAIL: no acceptance scripts found" >> "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -60,6 +63,8 @@ jobs:
           else
             echo "failed=false" >> "$GITHUB_OUTPUT"
           fi
+          echo "failed_scripts=$failed_scripts" >> "$GITHUB_OUTPUT"
+          printf 'FAILED_ACCEPTANCE_SCRIPTS=%s\n' "${failed_scripts:-none}"
 
       - name: Compute docs/state ratio in the last 50 first-parent commits
         id: ratio
@@ -128,4 +133,6 @@ jobs:
 
       - name: Fail if any acceptance script failed
         if: steps.acceptance.outputs.failed == 'true'
-        run: exit 1
+        run: |
+          echo "Failed acceptance scripts: ${{ steps.acceptance.outputs.failed_scripts }}"
+          exit 1
