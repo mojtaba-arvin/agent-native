@@ -66,7 +66,7 @@ An acceptance PR may touch only `acceptance/Txx*`.
 
 An implementation PR is rejected if `acceptance/Txx.sh` is not already on the base branch.
 
-If docs and state files exceed 10% of the last 50 merged commits, variable `NEW_WORK_PAUSED=true` is set. Then only `kind:process` PRs merge until the ratio falls.
+The docs/state change ratio is reported as an informational engineering metric only. It never pauses work, blocks a task or PR, or changes merge eligibility. No threshold-triggered pause or reactivation mechanism is planned.
 
 ## 6. Not getting stuck
 
