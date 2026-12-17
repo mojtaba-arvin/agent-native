@@ -23,7 +23,7 @@ fi
 [[ "$(uname -s)" == "Linux" && "$(uname -m)" == "x86_64" ]] || fail "Linux amd64 required; macOS/Docker Desktop is not accepted"
 [[ -r /sys/fs/cgroup/cgroup.controllers ]] || fail "unified cgroup v2 required"
 
-for utility in docker curl python3 awk df getconf grep ss sha256sum find sort xargs readlink findmnt lscpu free seq mktemp date; do
+for utility in docker curl python3 awk df getconf grep ss sha256sum find sort xargs readlink lscpu free seq mktemp date; do
   command -v "$utility" >/dev/null 2>&1 || fail "required host utility missing: $utility"
 done
 docker info >/dev/null 2>&1 || fail "Docker daemon is not reachable"
