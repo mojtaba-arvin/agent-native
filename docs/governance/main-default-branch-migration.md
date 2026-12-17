@@ -1,6 +1,6 @@
 # Main Default-Branch Migration
 
-<badge color="success">Default branch migration complete</badge>
+**Status: Complete**
 
 ## Current verified state — 2026-12-17
 
