@@ -76,3 +76,12 @@ The machine-maintained `project-control/BRANCH_INVENTORY.md` and `project-contro
 ### Environment policy read-back — 2026-12-17 (GH-019)
 
 The `m3-evaluator` Environment has ID `27838139012` and configuration SHA-256 `aa59680da08ca16646cbbeb4c1eebce4aa9a34c41c49f5d3f7662e9825d45773`. Its branch-policy rule (ID `76443400`) uses custom deployment branch policies; the active policy ID `71303783` is named `main`. `can_admins_bypass=false`; no wait timer or required reviewers are configured. GitHub does not expose branch-versus-tag policy type in read-back (`branch_policy_types_read_back=false`), so that dimension remains explicitly unverified.
+
+
+### Current live comparison — 2026-12-17 (after PR #953)
+
+- Default branch: `main`, independently read back at `7e854f9e33edc63172a3bf8108508a31f5e552ba`.
+- Protected legacy ref: `research/reboot-core`, SHA `580e1d9c6af08c1784b2a9e8f6333f4943670cf0`.
+- GitHub compare reports `main` 114 commits ahead and zero commits behind the legacy ref. The legacy ref contains no unique commits.
+- The active E-007 dispatch/runbook/runner/evaluator instructions and E-002 paired/Rust/Go evidence workflows now target `main`. The nightly/pending-index recovery changes are integrated by PR #953.
+- The legacy ref remains protected pending a separate exact-SHA Gateway GH-005 preflight and deletion. This PR does not delete it.
