@@ -51,11 +51,15 @@ jobs:
           echo "## Nightly acceptance" >> "$GITHUB_STEP_SUMMARY"
           for script in "${scripts[@]}"; do
             echo "### $script" >> "$GITHUB_STEP_SUMMARY"
+            printf 'RUNNING_ACCEPTANCE_SCRIPT=%s\n' "$script"
             if bash "$script"; then
-              echo "- PASS: \`$script\`" >> "$GITHUB_STEP_SUMMARY"
+              printf 'PASS_ACCEPTANCE_SCRIPT=%s\n' "$script"
+              echo "- PASS: `$script`" >> "$GITHUB_STEP_SUMMARY"
             else
-              echo "- FAIL: \`$script\`" >> "$GITHUB_STEP_SUMMARY"
+              printf 'FAIL_ACCEPTANCE_SCRIPT=%s\n' "$script"
+              echo "- FAIL: `$script`" >> "$GITHUB_STEP_SUMMARY"
               failed=1
+              failed_scripts="${failed_scripts}${failed_scripts:+,}$script"
             fi
           done
           if (( failed )); then
