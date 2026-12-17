@@ -320,16 +320,22 @@ class NightlyWorkflowContractTests(unittest.TestCase):
     def test_agent_task_event_admission_runs_inside_validate_job(self):
         workflow = Path(".github/workflows/agent-task.yml").read_text(encoding="utf-8")
         validate_job = workflow.split("  validate:", 1)[1].split("  execute:", 1)[0]
-        self.assertNotIn("\n    if:", validate_job)
-        self.assertIn("Determine whether this event carries an authorized task", validate_job)
-        self.assertIn("id: trigger", validate_job)
-        self.assertIn("EVENT_NAME: ${{ github.event_name }}", validate_job)
-        self.assertIn("if: steps.trigger.outputs.authorized == 'true'", validate_job)
+        self.assertIn("\n    if: >-", validate_job)
+        self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", validate_job)
+        self.assertIn("github.event.issue.pull_request == null", validate_job)
+        self.assertIn("!startsWith(github.event.issue.body || '', 'gateway-request:v1')", validate_job)
+        self.assertIn("github.event_name == 'issues'", validate_job)
+        self.assertIn("github.event_name == 'issue_comment'", validate_job)
+        self.assertIn("github.actor == 'mojtaba-repository-automation[bot]'", validate_job)
+        self.assertNotIn("Determine whether this event carries an authorized task", validate_job)
+        self.assertNotIn("id: trigger", validate_job)
+        self.assertIn("if: github.event_name == 'workflow_dispatch'", validate_job)
         trigger_block = workflow.split("on:", 1)[1].split("permissions:", 1)[0]
         self.assertIn("workflow_dispatch:", trigger_block)
-        self.assertNotIn("issues:", trigger_block)
-        self.assertNotIn("issue_comment:", trigger_block)
-        self.assertIn('EVENT_ACTOR"] == "mojtaba-repository-automation[bot]"', validate_job)
+        self.assertIn("issues:", trigger_block)
+        self.assertIn("types: [opened]", trigger_block)
+        self.assertIn("issue_comment:", trigger_block)
+        self.assertIn("types: [created]", trigger_block)
 
 if __name__ == "__main__":
     unittest.main()
