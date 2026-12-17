@@ -763,7 +763,7 @@
       },
       ".github/workflows/agent-task.yml": {
         "owner": "bootstrap-managed",
-        "sha256": "d75e53033c98e5621637efbe28fd5e97a8c42e56ea7e58eb892331ed59875c18",
+        "sha256": "7e802955d0f19e14ebc67bf51010becbcb3e112a0e283c5ec5404702837cb8d4",
         "source_path": ".github/workflows/agent-task.yml"
       },
       ".github/workflows/initialize-template.yml": {
