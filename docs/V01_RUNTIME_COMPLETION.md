@@ -6,7 +6,7 @@
 
 ## Current gate status
 
-- **#514 — durable execution lifecycle and observability:** closed. Its ten canonical children, including Rust #556, Go #565, and parity/observability #566, are complete and merged into `research/reboot-core`.
+- **#514 — durable execution lifecycle and observability:** closed. Its ten canonical children, including Rust #556, Go #565, and parity/observability #566, are complete and were originally integrated into the former `research/reboot-core` base; their history is reachable from current default `main` through the history-preserving migration in PR #934.
 - **#483 — fresh matched Rust/Go product workload:** closed. It remains a distinct seven-gate workload acceptance from #514; do not reuse exhausted T32/#209 work or evidence.
 - **#484 — decision-grade T02 cohort:** open and blocked until the accepted source artifacts, controlled host, PostgreSQL instances, calibrated load generator, and immutable preregistration are ready.
 - **#571 — controlled host and cohort preregistration:** open and the only remaining T02 entry prerequisite. The complete external launcher and image are published; owner-controlled Linux host preflight, cgroup-v2 and PostgreSQL verification, generator calibration, and frozen preregistration remain outstanding. Its contract explicitly forbids installing or registering a GitHub Actions runner on the controlled host.
