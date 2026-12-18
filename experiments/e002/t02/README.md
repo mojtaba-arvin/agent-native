@@ -125,7 +125,7 @@ The latest verified source SHA, Release URL, archive digest, and execution detai
 Run this single command from any working directory on the dedicated Linux amd64 host:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/mojtaba-arvin/agent-native/main/experiments/e002/t02/install-t02-host.sh | bash
+curl -fsSL https://raw.githubusercontent.com/mojtaba-arvin/agent-native/621c22a1a552203d4505f57dbb7269aec975ee82/experiments/e002/t02/install-t02-host.sh | bash
 ```
 
 The installer discovers the latest complete published, non-draft, non-prerelease full-SHA launcher Release; downloads the archive and checksum sidecar; verifies SHA-256 before extraction; rejects unsafe paths, links, special files, unknown/duplicate/empty payloads; checks every required payload file; safely stages the bundle in a private temporary directory; and invokes `run-t02-complete.sh`. The orchestrator reuses the single existing protected host-state record when one is present (including a previously published host/preregistration receipt), avoiding duplicate PostgreSQL containers and occupied host ports. If no state exists, it performs the required host/image/volume validation inside this same invocation. Multiple existing run-state directories fail closed unless one exact `T02_RUNTIME_STATE_DIR` is supplied. It then verifies the frozen preregistration and authenticated receipt, displays the exact preregistration SHA, and requests confirmation bound to that SHA. On confirmation, it automatically runs the measured cohort, publishes its complete evidence, verifies authenticated asset read-back, and performs ownership-checked cleanup. All of this occurs in the same command invocation.
