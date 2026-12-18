@@ -3,6 +3,9 @@
 import hashlib
 import json
 import os
+import pty
+import select
+import signal
 from pathlib import Path
 import subprocess
 import tempfile
@@ -83,15 +86,52 @@ printf 'started\n' > "$MEASURED_SENTINEL"
         env = self.env.copy()
         if extra:
             env.update(extra)
-        return subprocess.run(
+        pid, master = pty.fork()
+        if pid == 0:
+            os.chdir(self.base)
+            os.execve("/bin/bash", ["bash", str(self.script)], env)
+        output = bytearray()
+        deadline = __import__("time").monotonic() + 30
+        status = None
+        try:
+            # Queue the test response on the controlling PTY before the shell
+            # reaches read(</dev/tty). Canonical terminal input remains queued
+            # until the launcher consumes it; this avoids depending on prompt
+            # output timing or buffering in nested test subprocesses.
+            if approval:
+                os.write(master, approval.encode())
+            while __import__("time").monotonic() < deadline:
+                ready, _, _ = select.select([master], [], [], 0.2)
+                if ready:
+                    try:
+                        chunk = os.read(master, 65536)
+                    except OSError:
+                        break
+                    if not chunk:
+                        break
+                    output.extend(chunk)
+                waited, child_status = os.waitpid(pid, os.WNOHANG)
+                if waited:
+                    status = child_status
+                    break
+            if status is None:
+                waited, child_status = os.waitpid(pid, os.WNOHANG)
+                if waited:
+                    status = child_status
+                else:
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    _, status = os.waitpid(pid, 0)
+                    raise AssertionError("T02 command exceeded the 30-second test timeout")
+        finally:
+            os.close(master)
+        return subprocess.CompletedProcess(
             ["bash", str(self.script)],
-            input=approval,
-            cwd=self.base,
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=30,
+            os.waitstatus_to_exitcode(status),
+            output.decode(errors="replace"),
+            "",
         )
 
     def test_runs_preflight_then_dispatches_only_after_exact_sha_approval(self):
@@ -138,15 +178,31 @@ printf 'started\n' > "$MEASURED_SENTINEL"
         self._create_existing_state("20261218T110000Z-abcdef012345")
         result = self.run_command("")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Multiple T02 host-state runs exist", result.stderr)
+        self.assertIn("Multiple T02 host-state runs exist", result.stdout)
         self.assertFalse(self.preflight_sentinel.exists())
         self.assertFalse(self.sentinel.exists())
 
     def test_wrong_approval_retains_state_and_never_dispatches(self):
         result = self.run_command("NO\n")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("approval did not match", result.stderr)
+        self.assertIn("approval did not match", result.stdout)
         self.assertTrue((self.state / "preregistration.json").is_file())
+        self.assertFalse(self.sentinel.exists())
+
+    def test_missing_controlling_terminal_fails_closed_before_dispatch(self):
+        env = self.env.copy()
+        result = subprocess.run(
+            ["bash", str(self.script)],
+            cwd=self.base,
+            env=env,
+            input="",
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("interactive terminal unavailable", result.stderr)
         self.assertFalse(self.sentinel.exists())
 
     def test_preflight_failure_never_dispatches(self):
@@ -157,13 +213,13 @@ printf 'started\n' > "$MEASURED_SENTINEL"
     def test_missing_receipt_never_dispatches(self):
         result = self.run_command("RUN-T02:unused\n", {"PREFLIGHT_MODE": "missing-receipt"})
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("preflight-publication-receipt.json", result.stderr)
+        self.assertIn("preflight-publication-receipt.json", result.stdout)
         self.assertFalse(self.sentinel.exists())
 
     def test_reported_digest_mismatch_never_dispatches(self):
         result = self.run_command("RUN-T02:unused\n", {"PREFLIGHT_MODE": "bad-digest"})
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("does not match the protected file", result.stderr)
+        self.assertIn("does not match the protected file", result.stdout)
         self.assertFalse(self.sentinel.exists())
 
 
