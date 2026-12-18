@@ -116,7 +116,7 @@ class StandaloneLauncherTests(unittest.TestCase):
 
     def test_release_contains_complete_checksum_verified_payload(self):
         step = WORKFLOW.split("Package and publish standalone launcher", 1)[1]
-        for name in ("run-t02-local-preflight.sh", "probe-t02-host.sh", "publish-preflight-evidence.py", "run-t02-external.sh", "run-t02-measured.sh", "run-t02-complete.sh", "publish-measured-evidence.py"):
+        for name in ("run-t02-local-preflight.sh", "probe-t02-host.sh", "compare_volume_mounts.py", "publish-preflight-evidence.py", "run-t02-external.sh", "run-t02-measured.sh", "run-t02-complete.sh", "publish-measured-evidence.py"):
             self.assertIn(name, step)
         self.assertIn("sha256sum", step)
         self.assertIn("t02-host-launcher-$SOURCE_SHA", step)
@@ -127,6 +127,7 @@ class StandaloneLauncherTests(unittest.TestCase):
         self.assertIn('install -m 755 experiments/e002/t02/run-t02-measured.sh', step)
         self.assertIn('install -m 755 experiments/e002/t02/run-t02-complete.sh', step)
         self.assertIn('install -m 644 experiments/e002/t02/publish-measured-evidence.py', step)
+        self.assertIn('install -m 644 experiments/e002/t02/compare_volume_mounts.py', step)
 
     def test_publisher_and_cleanup_contract_suites(self):
         for name in ("test_publish_preflight_evidence.py", "test_publish_measured_evidence.py", "test_run_t02_measured.py", "test_run_t02_complete.py", "test_launcher_mock.py"):
