@@ -113,9 +113,16 @@ printf 'started\n' > "$MEASURED_SENTINEL"
                     status = child_status
                     break
             if status is None:
-                os.kill(pid, signal.SIGKILL)
-                _, status = os.waitpid(pid, 0)
-                raise AssertionError("T02 command exceeded the 30-second test timeout")
+                waited, child_status = os.waitpid(pid, os.WNOHANG)
+                if waited:
+                    status = child_status
+                else:
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    _, status = os.waitpid(pid, 0)
+                    raise AssertionError("T02 command exceeded the 30-second test timeout")
         finally:
             os.close(master)
         return subprocess.CompletedProcess(
