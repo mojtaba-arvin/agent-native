@@ -97,122 +97,39 @@ that produced it. Candidate-level pins alone are not sufficient evidence for a
 cohort run.
 
 
-## Preflight evidence publication and visibility
+## Evidence publication and visibility
 
-The controlled-host preflight publishes its evidence automatically to a per-run
-GitHub Release in this repository. This repository is public; therefore every
-Release and attached asset is public. These assets are **not private storage**.
+The single-command host acceptance run publishes two authenticated, read-back-verified evidence records as internal steps of the same invocation: a redacted host/preregistration receipt before measured execution, and the complete measured-run evidence after the cohort. Neither record is a standalone acceptance result, and no operator has to return later to start a second command.
 
-The publisher accepts only the following files:
+This repository is public; every GitHub Release and attached asset is public, not private storage. The host/preregistration publisher allows only:
 - `image-source.json`
 - `image-lock.json` (immutable image digest, build run ID, SBOM digest, and attestation type)
 - `host-probe/host-probe.json`
 - `preregistration.json`
 - `preregistration.sha256`
 
-It rejects unknown files and credential-like fields, builds a checksum-manifested
-archive, uploads it under a unique `t02-preflight-<run-id>` Release, downloads the
-asset again, and verifies its exact byte size and SHA-256 before reporting success.
-The public preregistration is a redacted projection: host/database identifiers,
-instance addresses, stable host fingerprints, and token-key fingerprints are
-removed before archiving. Each preflight Release publishes both the evidence
-archive and a separate receipt JSON asset. The receipt and evidence manifest
-retain the SHA-256 of the exact private frozen preregistration, and separately
-record the SHA-256 of the published redacted projection. The Release body also
-records the archive and receipt SHA-256 values. The original preregistration and raw host
-probe remain only in the protected runtime-state directory for the measured
-launcher. The measured ten-pair cohort is never dispatched by preflight.
+It rejects unknown files and credential-like fields, builds a checksum-manifested archive, uploads it to a unique per-run Release, downloads it again, and verifies exact byte size and SHA-256. The public preregistration is a redacted projection: host/database identifiers, instance addresses, stable host fingerprints, and token-key fingerprints are removed. The receipt binds the private frozen preregistration digest and separately records the redacted projection digest. The raw preregistration, raw host probe, DSNs, PostgreSQL credentials, Docker auth, private keys, and raw host inventory remain only in protected local runtime state and are never uploaded.
 
-A GitHub token with repository Contents: write permission is required for Release
-creation and asset upload. Supply it as `GH_TOKEN` through a protected environment
-or the hidden terminal prompt. Never put it in a command argument, shell history,
-or log. The helper does not upload DSNs, PostgreSQL credentials, Docker auth,
-private keys, or the host's raw inventory/fingerprint files.
+A GitHub token with repository Contents: write permission is required for Release creation and asset upload. The launcher uses an existing `gh auth` session when available; otherwise it prompts for `GH_TOKEN` without echoing it. Never put the token in command arguments, shell history, logs, or chat.
 
-After successful read-back verification, the temporary evidence directory
-and publication staging files are removed from the host. The PostgreSQL
-credential/container-state files, raw host-probe/fingerprint/cgroup files, and
-original frozen preregistration are moved to a separate mode-0700 runtime-state
-directory under the user's home directory. This directory is not part of the
-evidence archive and must not be shared. If publication fails, the command
-exits nonzero and preserves the local evidence/runtime state for a safe retry.
-No cohort may proceed until a verified publication receipt exists.
+After successful measured-evidence read-back, the publisher removes the evidence workspace, private preregistration/host evidence, the two T02 PostgreSQL containers and their dedicated volumes, and protected credential/state files. If exact ownership checks fail or publication/read-back/cleanup fails, the command exits nonzero and preserves the minimum recovery material needed for a safe retry. No raw or secret-bearing evidence is published.
 
-The measured-run publisher must follow the same public-safe allow-list,
-per-run Release naming, authenticated read-back verification, and post-verification
-cleanup rules before any measured cohort is authorized.
+## One-command controlled-host T02 acceptance
 
+The dedicated Linux amd64 host is an execution boundary, not a repository workspace. Do not clone, checkout, pull, or create a worktree on it. The launcher and every host-side helper are distributed as a versioned, checksum-verified bundle built by GitHub Actions and attached to a GitHub Release.
 
-## One-command controlled-host preflight
+The bundle contains `run-t02-complete.sh`, `run-t02-local-preflight.sh` (internal validation helper only), `run-t02-measured.sh`, `run-t02-external.sh`, `probe-t02-host.sh`, `compare_volume_mounts.py`, `publish-preflight-evidence.py`, and `publish-measured-evidence.py`, plus the associated cleanup logic. The internal validation is not a separate user-facing stage or acceptance result. The command automatically continues into the measured ten-pair cohort after the operator confirms the exact frozen preregistration SHA within the same invocation.
 
-The dedicated Linux amd64 host is an execution boundary, not a repository workspace.
-Do not clone, checkout, pull, or create a worktree on it. The launcher and every
-host-side helper are distributed as a versioned, checksum-verified bundle built
-by GitHub Actions and attached to a GitHub Release. The complete bundle contains
-the preflight launcher, measured-run launcher, host probe, Docker-volume mount
-comparator, and both evidence publishers; it is not a source archive.
-
-### Published complete two-phase launcher
-
-The latest verified source SHA, Release URL, archive digest, and exact execution command are maintained in [Issue #571](https://github.com/mojtaba-arvin/agent-native/issues/571). Always use that issue's current bundle reference; older 604a, 8b6ac, and 1708c89 bundles are superseded.
-
-The bundle includes `run-t02-local-preflight.sh`, `probe-t02-host.sh`, `compare_volume_mounts.py`, `publish-preflight-evidence.py`, `run-t02-external.sh`, `run-t02-measured.sh`, `run-t02-complete.sh`, and `publish-measured-evidence.py`.
+The latest verified source SHA, Release URL, archive digest, and execution details are maintained in [Issue #571](https://github.com/mojtaba-arvin/agent-native/issues/571). Use the current complete full-SHA release, not older launcher bundles.
 
 Run this single command from any working directory on the dedicated Linux amd64 host:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/mojtaba-arvin/agent-native/main/experiments/e002/t02/install-host-preflight.sh | bash
+curl -fsSL https://raw.githubusercontent.com/mojtaba-arvin/agent-native/621c22a1a552203d4505f57dbb7269aec975ee82/experiments/e002/t02/install-t02-host.sh | bash
 ```
 
-The installer discovers the latest complete full-SHA T02 launcher Release,
-downloads the archive and checksum sidecar, verifies SHA-256 before extraction,
-checks that all eight required runtime files are present, and runs only
-`run-t02-local-preflight.sh`. Its temporary download and extraction directory
-is removed on exit. It never clones, checks out, pulls, or creates a Git worktree.
-The preflight separately verifies the immutable T02 image lock and SBOM, probes
-the host, creates the frozen preregistration, and publishes the public-safe
-allow-listed evidence. It does not dispatch the measured cohort.
+The installer discovers the latest complete published, non-draft, non-prerelease full-SHA launcher Release; downloads the archive and checksum sidecar; verifies SHA-256 before extraction; rejects unsafe paths, links, special files, unknown/duplicate/empty payloads; checks every required payload file; safely stages the bundle in a private temporary directory; and invokes `run-t02-complete.sh`. The orchestrator reuses the single existing protected host-state record when one is present (including a previously published host/preregistration receipt), avoiding duplicate PostgreSQL containers and occupied host ports. If no state exists, it performs the required host/image/volume validation inside this same invocation. Multiple existing run-state directories fail closed unless one exact `T02_RUNTIME_STATE_DIR` is supplied. It then verifies the frozen preregistration and authenticated receipt, displays the exact preregistration SHA, and requests confirmation bound to that SHA. On confirmation, it automatically runs the measured cohort, publishes its complete evidence, verifies authenticated asset read-back, and performs ownership-checked cleanup. All of this occurs in the same command invocation.
 
-A GitHub token with repository Contents: write permission is required for
-evidence Release creation. The launcher uses an existing `gh auth` session when
-available; otherwise it prompts for `GH_TOKEN` without echoing it. Never put
-the token in command arguments, shell history, logs, or chat.
+The confirmation is an authorization guard inside the one run, not a second phase or a separate command. A declined or incorrect confirmation, failed validation, workload failure, publication failure, or cleanup failure exits nonzero; no success or runtime selection is claimed. The exact benchmark contract, candidates, thresholds, ten matched repetitions, and D-0015/D-0016 decision rule remain unchanged. D-0016 remains **No Selection** until the complete registered analysis passes.
 
-After successful authenticated read-back and exact size/SHA-256 verification,
-the evidence workspace and temporary bundle are removed. Only protected
-PostgreSQL runtime state needed for a later measured run remains, outside the
-temporary workspace with mode 0700/0600 permissions. A failed publication exits
-nonzero and preserves only the minimum recovery state needed for a safe retry.
-
-
-## One-command end-to-end T02 execution
-
-The complete host command runs the preparation-only preflight, validates its protected frozen preregistration and authenticated publication receipt, and then asks the operator to approve the exact preregistration SHA before dispatching the measured ten-pair cohort. The preflight script itself never dispatches a cohort. A wrong or declined approval, any preflight error, or any state-validation error exits without dispatch and retains protected recovery state.
-
-The command uses the same checksum-verified bundle for both phases. It does not require manually exporting `T02_RUNTIME_STATE_DIR`, `T02_HOST_PROBE_DIR`, `T02_PREREGISTRATION`, or `IMAGE_REF`, and it obtains `GH_TOKEN` once from `gh auth token` or a hidden prompt:
-
-```bash
-(
-  set -euo pipefail
-  umask 077
-  LAUNCHER_SHA="<exact-reviewed-merge-commit-sha>"
-  work="$(mktemp -d)"
-  trap 'rm -rf "$work"' EXIT
-  base="https://github.com/mojtaba-arvin/agent-native/releases/download/t02-host-launcher-$LAUNCHER_SHA"
-  archive="t02-host-launcher-$LAUNCHER_SHA.tar.gz"
-  curl -fsSL "$base/$archive" -o "$work/$archive"
-  curl -fsSL "$base/$archive.sha256" -o "$work/$archive.sha256"
-  (cd "$work" && sha256sum -c "$archive.sha256")
-  mkdir "$work/payload"
-  tar -xzf "$work/$archive" -C "$work/payload"
-  bash "$work/payload/run-t02-complete.sh"
-)
-```
-
-The operator must type `RUN-T02:<exact-preregistration-sha256>` shown by the command to approve that exact frozen preregistration and start the measured cohort. No measured work starts before that confirmation. If the operator declines, the preflight state remains available for a later measured-only retry.
-
-The bundle also includes `run-t02-measured.sh` for a standalone retry after a previously successful preflight. It automatically discovers exactly one valid protected state directory; if more than one exists, set `T02_RUNTIME_STATE_DIR` to the intended exact directory. It verifies ownership/modes, preregistration checksum, host/image/source pins, immutable image lock, and the durable authenticated preflight publication receipt before dispatch. It loads DSNs only inside its own process and invokes the existing measured launcher with the immutable preregistered digest.
-
-The measured launcher independently rechecks the release lock, exact host evidence, accepted integration pin, and candidate prerequisites before running the preregistered ten matched pairs. It publishes sanitized attempt evidence and a separate receipt to a unique public Release, verifies authenticated asset read-back by exact byte size and SHA-256, and preserves recovery material if publication fails.
-
-After verified measured-evidence publication, the launcher removes the evidence workspace, private preflight evidence/preregistration copy, the two T02 PostgreSQL containers and their dedicated volumes, and protected credential/state files. If exact container/volume identity cannot be verified or cleanup fails, remaining state is retained and the command exits nonzero. No candidate is selected and D-0016 remains **No Selection**.
+The host command does not install a GitHub Actions runner, provision paid infrastructure, or use a managed database. The controlled host must satisfy the registered Linux amd64, cgroup-v2, CPU, memory, disk, Docker, and PostgreSQL requirements. macOS/Docker Desktop and GitHub-hosted runners are not substitutes.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Download, verify, and run the latest complete T02 controlled-host preflight bundle.
+# Download, verify, and run the complete T02 controlled-host acceptance bundle.
 set -Eeuo pipefail
 umask 077
 
@@ -30,6 +30,8 @@ for release in releases:
     if not match or release.get("draft") or release.get("prerelease"):
         continue
     sha = match.group(1)
+    if release.get("target_commitish") != sha:
+        continue
     archive_name = f"t02-host-launcher-{sha}.tar.gz"
     checksum_name = archive_name + ".sha256"
     assets = {asset.get("name"): asset for asset in release.get("assets", [])}
@@ -59,11 +61,46 @@ curl -fsSL --retry 3 --retry-delay 1 --connect-timeout 15 --max-time 300 "$ARCHI
 curl -fsSL --retry 3 --retry-delay 1 --connect-timeout 15 --max-time 120 "$CHECKSUM_URL" -o "$WORK_DIR/$ARCHIVE_NAME.sha256"
 (cd "$WORK_DIR" && sha256sum -c "$ARCHIVE_NAME.sha256")
 
-tar -tzf "$WORK_DIR/$ARCHIVE_NAME" > "$WORK_DIR/archive-files.txt"
-for required in run-t02-local-preflight.sh probe-t02-host.sh compare_volume_mounts.py publish-preflight-evidence.py run-t02-external.sh run-t02-measured.sh run-t02-complete.sh publish-measured-evidence.py; do
-  grep -Fxq "./$required" "$WORK_DIR/archive-files.txt" || { printf 'ERROR: verified launcher archive is incomplete: %s\n' "$required" >&2; exit 2; }
-done
+python3 - "$WORK_DIR/$ARCHIVE_NAME" <<'PY'
+import sys
+import tarfile
+from pathlib import PurePosixPath
+
+required = {
+    "run-t02-local-preflight.sh",
+    "probe-t02-host.sh",
+    "compare_volume_mounts.py",
+    "publish-preflight-evidence.py",
+    "run-t02-external.sh",
+    "run-t02-measured.sh",
+    "run-t02-complete.sh",
+    "publish-measured-evidence.py",
+}
+seen = set()
+with tarfile.open(sys.argv[1], "r:gz") as bundle:
+    for member in bundle.getmembers():
+        raw = member.name
+        if "\\" in raw:
+            raise SystemExit("ERROR: launcher archive contains a non-portable path")
+        normalized = raw[2:] if raw.startswith("./") else raw
+        path = PurePosixPath(normalized)
+        if path.is_absolute() or any(part in ("..", "") for part in path.parts):
+            if normalized not in ("", ".") or not member.isdir():
+                raise SystemExit("ERROR: launcher archive contains an unsafe path")
+        if member.issym() or member.islnk() or member.isdev() or member.isfifo():
+            raise SystemExit("ERROR: launcher archive contains a link or special file")
+        if member.isdir():
+            continue
+        if not member.isfile() or normalized not in required or member.size <= 0:
+            raise SystemExit("ERROR: launcher archive contains an unexpected or empty payload file")
+        if normalized in seen:
+            raise SystemExit("ERROR: launcher archive contains a duplicate payload path")
+        seen.add(normalized)
+missing = required - seen
+if missing:
+    raise SystemExit("ERROR: verified launcher archive is incomplete: " + ", ".join(sorted(missing)))
+PY
 
 mkdir -m 700 "$WORK_DIR/payload"
 tar -xzf "$WORK_DIR/$ARCHIVE_NAME" -C "$WORK_DIR/payload"
-bash "$WORK_DIR/payload/run-t02-local-preflight.sh" "$@"
+bash "$WORK_DIR/payload/run-t02-complete.sh" "$@"

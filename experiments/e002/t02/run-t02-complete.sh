@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# End-to-end T02 host run with an explicit preregistration approval gate.
-# Preflight remains preparation-only; this orchestrator dispatches only after approval.
+# Single-command T02 host acceptance run.
+# Internal host/artifact checks and preregistration continue into the measured cohort in this invocation.
 set -Eeuo pipefail
 umask 077
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 TMP_DIR=""
 GH_TOKEN="${GH_TOKEN:-}"
+REQUESTED_STATE="${T02_RUNTIME_STATE_DIR:-}"
 
 fail() {
   printf 'ERROR: %s\n' "$*" >&2
@@ -47,10 +48,69 @@ export GH_TOKEN
 
 TMP_DIR="$(mktemp -d)"
 chmod 700 "$TMP_DIR"
-PREFLIGHT_LOG="$TMP_DIR/preflight.log"
+PREFLIGHT_LOG="$TMP_DIR/host-validation.log"
+STATE_ROOT="$HOME/.local/state/agent-native/t02"
 
-printf 'Starting T02 preparation-only preflight. No measured cohort is dispatched by this phase.\n'
-bash "$SCRIPT_DIR/run-t02-local-preflight.sh" 2>&1 | tee "$PREFLIGHT_LOG"
+EXISTING_STATE="$(python3 - "$STATE_ROOT" "$REQUESTED_STATE" <<'PY'
+import os
+import re
+import stat
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+requested = sys.argv[2]
+run_id = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$")
+uid = os.getuid()
+
+def check_root():
+    if root.is_symlink():
+        raise SystemExit("T02 protected state root must not be a symlink")
+    if not root.exists():
+        return False
+    info = root.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid or stat.S_IMODE(info.st_mode) != 0o700:
+        raise SystemExit("T02 protected state root ownership or permissions are invalid")
+    return True
+
+if requested:
+    path = Path(requested).expanduser()
+    if not path.is_absolute():
+        raise SystemExit("T02_RUNTIME_STATE_DIR must be an absolute path")
+    if not check_root():
+        raise SystemExit("Requested T02 protected state root does not exist")
+    if path.parent.resolve(strict=True) != root.resolve(strict=True) or not run_id.fullmatch(path.name):
+        raise SystemExit("T02_RUNTIME_STATE_DIR must identify one direct child run directory")
+    if path.is_symlink() or not path.is_dir():
+        raise SystemExit("Requested T02 runtime state is not a real directory")
+    print(path.resolve(strict=True))
+    raise SystemExit(0)
+
+if not check_root():
+    raise SystemExit(0)
+candidates = []
+for child in root.iterdir():
+    if run_id.fullmatch(child.name):
+        if child.is_symlink() or not child.is_dir():
+            raise SystemExit("A T02 run-state entry is not a real directory; refusing ambiguous reuse")
+        candidates.append(child)
+if len(candidates) > 1:
+    names = ", ".join(sorted(path.name for path in candidates))
+    raise SystemExit("Multiple T02 host-state runs exist; set T02_RUNTIME_STATE_DIR to one exact run: " + names)
+if candidates:
+    print(candidates[0].resolve(strict=True))
+PY
+)" || fail "could not select one safe T02 host-state record"
+
+if [[ -n "$EXISTING_STATE" ]]; then
+  printf 'Reusing the existing protected T02 host-state record in this complete run.\n'
+  printf 'export T02_RUNTIME_STATE_DIR=%q\n' "$EXISTING_STATE" > "$PREFLIGHT_LOG"
+  EXISTING_PREREG_SHA="$(sha256sum "$EXISTING_STATE/preregistration.json" | awk '{print $1}')"
+  printf 'PREREGISTRATION_SHA256=%s\n' "$EXISTING_PREREG_SHA" >> "$PREFLIGHT_LOG"
+else
+  printf 'No prior T02 host-state record exists; creating host evidence inside this complete run.\n'
+  bash "$SCRIPT_DIR/run-t02-local-preflight.sh" 2>&1 | tee "$PREFLIGHT_LOG"
+fi
 
 PARSED="$(python3 - "$PREFLIGHT_LOG" "$HOME/.local/state/agent-native/t02" <<'PY'
 import hashlib
@@ -120,15 +180,15 @@ STATE_PATH="${PARSED%%$'\n'*}"
 PREREG_SHA="${PARSED#*$'\n'}"
 [[ -n "$STATE_PATH" && -n "$PREREG_SHA" && "$STATE_PATH" != "$PARSED" ]] || fail "preflight state path/digest output is malformed"
 
-printf '\nPreflight publication and read-back are verified.\n'
+printf '\nInternal validation, preregistration publication, and authenticated read-back are verified.\n'
 printf 'Protected runtime state: %s\n' "$(basename "$STATE_PATH")"
 printf 'Frozen preregistration SHA-256: %s\n' "$PREREG_SHA"
-printf 'The measured ten-pair cohort has not started.\n'
-printf 'To approve this exact preregistration and start the measured cohort, type RUN-T02:%s\n' "$PREREG_SHA"
+printf 'The measured ten-pair cohort is the next operation in this same command.\n'
+printf 'Confirm this exact preregistration to continue the same run; type RUN-T02:%s\n' "$PREREG_SHA"
 printf 'Approval: '
 IFS= read -r APPROVAL || fail "approval input unavailable; no measured cohort was dispatched"
 [[ "$APPROVAL" == "RUN-T02:$PREREG_SHA" ]] || fail "approval did not match the exact preregistration SHA; no measured cohort was dispatched and protected state was retained"
 
 export T02_RUNTIME_STATE_DIR="$STATE_PATH"
-printf 'Approval matched. Starting the measured launcher.\n'
+printf 'Exact preregistration approved. Continuing the same acceptance run with the measured cohort.\n'
 bash "$SCRIPT_DIR/run-t02-measured.sh"

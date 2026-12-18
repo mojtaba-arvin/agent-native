@@ -25,6 +25,7 @@ class T02CompleteCommandTests(unittest.TestCase):
         self.script.chmod(0o755)
         self.state = self.home / ".local/state/agent-native/t02/20261215T120000Z-012345abcdef"
         self.sentinel = self.base / "measured-started"
+        self.preflight_sentinel = self.base / "preflight-started"
         self.expected_token = "test-token-that-must-not-be-printed"
         self.preflight = self.bundle / "run-t02-local-preflight.sh"
         self.measured = self.bundle / "run-t02-measured.sh"
@@ -32,6 +33,7 @@ class T02CompleteCommandTests(unittest.TestCase):
             r"""#!/usr/bin/env bash
 set -euo pipefail
 state="$HOME/.local/state/agent-native/t02/20261215T120000Z-012345abcdef"
+printf started > "$PREFLIGHT_SENTINEL"
 mkdir -m 700 -p "$state"
 printf '{"status":"frozen","image_ref":"%s"}\n' "$EXPECTED_IMAGE_REF" > "$state/preregistration.json"
 chmod 600 "$state/preregistration.json"
@@ -71,6 +73,7 @@ printf 'started\n' > "$MEASURED_SENTINEL"
             "EXPECTED_IMAGE_REF": IMAGE,
             "EXPECTED_STATE": str(self.state),
             "MEASURED_SENTINEL": str(self.sentinel),
+            "PREFLIGHT_SENTINEL": str(self.preflight_sentinel),
         })
 
     def tearDown(self):
@@ -97,9 +100,47 @@ printf 'started\n' > "$MEASURED_SENTINEL"
         result = self.run_command(f"RUN-T02:{prereg_sha}\n")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue(self.sentinel.exists())
-        self.assertIn("Approval matched", result.stdout)
+        self.assertIn("Exact preregistration approved", result.stdout)
+        self.assertTrue(self.preflight_sentinel.exists())
         self.assertIn(prereg_sha, result.stdout)
         self.assertNotIn(self.expected_token, result.stdout + result.stderr)
+
+
+    def _create_existing_state(self, run_id: str = "20261218T105702Z-545ca2d4ab23") -> tuple[Path, str]:
+        state = self.home / ".local/state/agent-native/t02" / run_id
+        state.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        state.parent.chmod(0o700)
+        state.mkdir(mode=0o700)
+        prereg = json.dumps({"status": "frozen", "image_ref": IMAGE}, separators=(",", ":")) + "\n"
+        (state / "preregistration.json").write_text(prereg, encoding="utf-8")
+        (state / "preregistration.json").chmod(0o600)
+        digest = hashlib.sha256(prereg.encode()).hexdigest()
+        (state / "preregistration.sha256").write_text(f"{digest}  preregistration.json\n", encoding="ascii")
+        (state / "preregistration.sha256").chmod(0o600)
+        (state / "preflight-publication-receipt.json").write_text(
+            json.dumps({"status": "verified", "preregistration_sha256": digest}) + "\n",
+            encoding="utf-8",
+        )
+        (state / "preflight-publication-receipt.json").chmod(0o600)
+        return state, digest
+
+    def test_reuses_existing_verified_host_state_without_restarting_preparation(self):
+        state, digest = self._create_existing_state()
+        result = self.run_command(f"RUN-T02:{digest}\n", {"EXPECTED_STATE": str(state)})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Reusing the existing protected T02 host-state record", result.stdout)
+        self.assertFalse(self.preflight_sentinel.exists())
+        self.assertTrue(self.sentinel.exists())
+        self.assertTrue((state / "preregistration.json").is_file())
+
+    def test_multiple_existing_host_states_fail_closed_before_workload(self):
+        self._create_existing_state()
+        self._create_existing_state("20261218T110000Z-abcdef012345")
+        result = self.run_command("")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Multiple T02 host-state runs exist", result.stderr)
+        self.assertFalse(self.preflight_sentinel.exists())
+        self.assertFalse(self.sentinel.exists())
 
     def test_wrong_approval_retains_state_and_never_dispatches(self):
         result = self.run_command("NO\n")

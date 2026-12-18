@@ -7,7 +7,7 @@ on:
       - "experiments/e002/t02/run-t02-local-preflight.sh"
       - "experiments/e002/t02/probe-t02-host.sh"
       - "experiments/e002/t02/compare_volume_mounts.py"
-      - "experiments/e002/t02/install-host-preflight.sh"
+      - "experiments/e002/t02/install-t02-host.sh"
       - "experiments/e002/t02/test_install_host_preflight.py"
       - "tests/test_t02_controlled_host_acceptance_plan.py"
       - "experiments/e002/t02/publish-preflight-evidence.py"
@@ -18,6 +18,7 @@ on:
       - "experiments/e002/t02/test_publish_measured_evidence.py"
       - "experiments/e002/t02/test_run_t02_measured.py"
       - "experiments/e002/t02/test_run_t02_complete.py"
+      - "experiments/e002/t02/README.md"
       - "experiments/e002/t02/test_launcher_mock.py"
       - "schemas/t02-measured-evidence-receipt-v1.schema.json"
       - "schemas/t02-preflight-evidence-receipt-v1.schema.json"
@@ -31,6 +32,7 @@ on:
       - "experiments/e002/t02/probe-t02-host.sh"
       - "experiments/e002/t02/compare_volume_mounts.py"
       - "experiments/e002/t02/publish-preflight-evidence.py"
+      - "experiments/e002/t02/install-t02-host.sh"
       - "experiments/e002/t02/run-t02-external.sh"
       - "experiments/e002/t02/run-t02-measured.sh"
       - "experiments/e002/t02/run-t02-complete.sh"
@@ -38,6 +40,7 @@ on:
       - "experiments/e002/t02/test_publish_measured_evidence.py"
       - "experiments/e002/t02/test_run_t02_measured.py"
       - "experiments/e002/t02/test_run_t02_complete.py"
+      - "experiments/e002/t02/README.md"
       - "experiments/e002/t02/test_launcher_mock.py"
       - "schemas/t02-measured-evidence-receipt-v1.schema.json"
       - "schemas/t02-preflight-evidence-receipt-v1.schema.json"
@@ -64,7 +67,7 @@ jobs:
           bash -n experiments/e002/t02/run-t02-external.sh
           bash -n experiments/e002/t02/run-t02-measured.sh
           bash -n experiments/e002/t02/run-t02-complete.sh
-          bash -n experiments/e002/t02/install-host-preflight.sh
+          bash -n experiments/e002/t02/install-t02-host.sh
           python3 -m py_compile experiments/e002/t02/compare_volume_mounts.py
           python3 -m py_compile experiments/e002/t02/publish-preflight-evidence.py
           python3 -m py_compile experiments/e002/t02/publish-measured-evidence.py
