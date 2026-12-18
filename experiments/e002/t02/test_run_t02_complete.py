@@ -189,6 +189,22 @@ printf 'started\n' > "$MEASURED_SENTINEL"
         self.assertTrue((self.state / "preregistration.json").is_file())
         self.assertFalse(self.sentinel.exists())
 
+    def test_missing_controlling_terminal_fails_closed_before_dispatch(self):
+        env = self.env.copy()
+        result = subprocess.run(
+            ["bash", str(self.script)],
+            cwd=self.base,
+            env=env,
+            input="",
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("interactive terminal unavailable", result.stderr)
+        self.assertFalse(self.sentinel.exists())
+
     def test_preflight_failure_never_dispatches(self):
         result = self.run_command("", {"PREFLIGHT_MODE": "fail"})
         self.assertNotEqual(result.returncode, 0)
