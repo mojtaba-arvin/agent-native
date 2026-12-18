@@ -18,6 +18,7 @@ on:
       - "experiments/e002/t02/test_publish_measured_evidence.py"
       - "experiments/e002/t02/test_run_t02_measured.py"
       - "experiments/e002/t02/test_run_t02_complete.py"
+      - "experiments/e002/t02/README.md"
       - "experiments/e002/t02/test_launcher_mock.py"
       - "schemas/t02-measured-evidence-receipt-v1.schema.json"
       - "schemas/t02-preflight-evidence-receipt-v1.schema.json"
