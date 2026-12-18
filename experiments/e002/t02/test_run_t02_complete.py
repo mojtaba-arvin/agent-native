@@ -126,7 +126,7 @@ printf 'started\n' > "$MEASURED_SENTINEL"
 
     def test_reuses_existing_verified_host_state_without_restarting_preparation(self):
         state, digest = self._create_existing_state()
-        result = self.run_command(f"RUN-T02:{digest}\n")
+        result = self.run_command(f"RUN-T02:{digest}\n", {"EXPECTED_STATE": str(state)})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("Reusing the existing protected T02 host-state record", result.stdout)
         self.assertFalse(self.preflight_sentinel.exists())
