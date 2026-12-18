@@ -171,19 +171,23 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
                 self.assertIn(expected, self.text)
 
 
-    def test_published_two_phase_launcher_instructions_match_verified_release(self):
+    def test_published_single_command_launcher_instructions_match_verified_release(self):
         readme = (ROOT / "experiments/e002/t02/README.md").read_text(encoding="utf-8")
         self.assertEqual(readme.count("raw.githubusercontent.com"), 1)
         for expected in (
-            "curl -fsSL https://raw.githubusercontent.com/mojtaba-arvin/agent-native/main/experiments/e002/t02/install-host-preflight.sh | bash",
-            "latest complete full-SHA T02 launcher Release",
-            "all eight required runtime files are present",
+            "curl -fsSL https://raw.githubusercontent.com/mojtaba-arvin/agent-native/main/experiments/e002/t02/install-t02-host.sh | bash",
+            "latest complete published, non-draft, non-prerelease full-SHA launcher Release",
+            "checks every required payload file",
+            "run-t02-complete.sh",
             "run-t02-external.sh",
             "publish-measured-evidence.py",
+            "same command invocation",
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, readme)
         self.assertNotIn("t02-host-preflight-$LAUNCHER_SHA.tar.gz", readme)
+        self.assertNotIn("install-host-preflight.sh", readme)
+        self.assertNotIn("preparation-only command", readme)
         self.assertNotIn("Do not run the measured command until #894 is merged", readme)
 
 
