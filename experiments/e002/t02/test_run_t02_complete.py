@@ -111,14 +111,14 @@ printf 'started\n' > "$MEASURED_SENTINEL"
         state.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         state.parent.chmod(0o700)
         state.mkdir(mode=0o700)
-        prereg = json.dumps({"status": "frozen", "image_ref": IMAGE}, separators=(",", ":")) + "\\n"
+        prereg = json.dumps({"status": "frozen", "image_ref": IMAGE}, separators=(",", ":")) + "\n"
         (state / "preregistration.json").write_text(prereg, encoding="utf-8")
         (state / "preregistration.json").chmod(0o600)
         digest = hashlib.sha256(prereg.encode()).hexdigest()
-        (state / "preregistration.sha256").write_text(f"{digest}  preregistration.json\\n", encoding="ascii")
+        (state / "preregistration.sha256").write_text(f"{digest}  preregistration.json\n", encoding="ascii")
         (state / "preregistration.sha256").chmod(0o600)
         (state / "preflight-publication-receipt.json").write_text(
-            json.dumps({"status": "verified", "preregistration_sha256": digest}) + "\\n",
+            json.dumps({"status": "verified", "preregistration_sha256": digest}) + "\n",
             encoding="utf-8",
         )
         (state / "preflight-publication-receipt.json").chmod(0o600)
@@ -126,7 +126,7 @@ printf 'started\n' > "$MEASURED_SENTINEL"
 
     def test_reuses_existing_verified_host_state_without_restarting_preparation(self):
         state, digest = self._create_existing_state()
-        result = self.run_command(f"RUN-T02:{digest}\\n")
+        result = self.run_command(f"RUN-T02:{digest}\n")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("Reusing the existing protected T02 host-state record", result.stdout)
         self.assertFalse(self.preflight_sentinel.exists())
