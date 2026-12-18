@@ -97,7 +97,7 @@ printf 'started\n' > "$MEASURED_SENTINEL"
         result = self.run_command(f"RUN-T02:{prereg_sha}\n")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue(self.sentinel.exists())
-        self.assertIn("Approval matched", result.stdout)
+        self.assertIn("Exact preregistration approved", result.stdout)
         self.assertIn(prereg_sha, result.stdout)
         self.assertNotIn(self.expected_token, result.stdout + result.stderr)
 
