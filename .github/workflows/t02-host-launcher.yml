@@ -7,6 +7,8 @@ on:
       - "experiments/e002/t02/run-t02-local-preflight.sh"
       - "experiments/e002/t02/probe-t02-host.sh"
       - "experiments/e002/t02/compare_volume_mounts.py"
+      - "experiments/e002/t02/install-host-preflight.sh"
+      - "experiments/e002/t02/test_install_host_preflight.py"
       - "experiments/e002/t02/publish-preflight-evidence.py"
       - "experiments/e002/t02/run-t02-external.sh"
       - "experiments/e002/t02/run-t02-measured.sh"
@@ -61,6 +63,7 @@ jobs:
           bash -n experiments/e002/t02/run-t02-external.sh
           bash -n experiments/e002/t02/run-t02-measured.sh
           bash -n experiments/e002/t02/run-t02-complete.sh
+          bash -n experiments/e002/t02/install-host-preflight.sh
           python3 -m py_compile experiments/e002/t02/compare_volume_mounts.py
           python3 -m py_compile experiments/e002/t02/publish-preflight-evidence.py
           python3 -m py_compile experiments/e002/t02/publish-measured-evidence.py
@@ -68,6 +71,7 @@ jobs:
           python3 experiments/e002/t02/test_run_t02_measured.py -v
           python3 experiments/e002/t02/test_run_t02_complete.py -v
           python3 experiments/e002/t02/test_no_checkout_host_launcher.py -v
+          python3 experiments/e002/t02/test_install_host_preflight.py -v
       - name: Build and inspect the exact standalone release payload
         shell: bash
         run: |
