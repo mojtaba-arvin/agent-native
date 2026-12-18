@@ -128,7 +128,8 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
                 self.assertIn(expected, self.text)
         self.assertIn(".github/workflows/t02-host-launcher.yml", self.text)
         self.assertIn("checksum-verified bundle", self.text)
-        self.assertNotIn("raw.githubusercontent.com", self.text)
+        self.assertEqual(self.text.count("raw.githubusercontent.com"), 1)
+        self.assertIn("curl -fsSL https://raw.githubusercontent.com/mojtaba-arvin/agent-native/main/experiments/e002/t02/install-host-preflight.sh | bash", self.text)
     def test_t02_image_workflow_only_rebuilds_for_image_inputs(self):
         workflow = (ROOT / ".github/workflows/t02-image.yml").read_text(encoding="utf-8")
         for required in (
@@ -173,9 +174,9 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
     def test_published_two_phase_launcher_instructions_match_verified_release(self):
         readme = (ROOT / "experiments/e002/t02/README.md").read_text(encoding="utf-8")
         for expected in (
-            "t02-host-launcher-604a5146bce484f5d0a9ff700d09067d1c0d91a7",
-            "t02-host-launcher-$LAUNCHER_SHA.tar.gz",
-            "bedd4160f05f265a2adac824c5e5dc75275f065c20c2d6544e09bbe97fb91193",
+            "curl -fsSL https://raw.githubusercontent.com/mojtaba-arvin/agent-native/main/experiments/e002/t02/install-host-preflight.sh | bash",
+            "latest complete full-SHA T02 launcher Release",
+            "all eight required runtime files are present",
             "run-t02-external.sh",
             "publish-measured-evidence.py",
         ):
