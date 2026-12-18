@@ -10,7 +10,7 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-for utility in curl python3 sha256sum tar grep; do
+for utility in curl python3 sha256sum tar grep sed; do
   command -v "$utility" >/dev/null 2>&1 || { printf 'ERROR: required installer utility missing: %s\n' "$utility" >&2; exit 2; }
 done
 
@@ -66,4 +66,4 @@ done
 
 mkdir -m 700 "$WORK_DIR/payload"
 tar -xzf "$WORK_DIR/$ARCHIVE_NAME" -C "$WORK_DIR/payload"
-exec bash "$WORK_DIR/payload/run-t02-local-preflight.sh" "$@"
+bash "$WORK_DIR/payload/run-t02-local-preflight.sh" "$@"
