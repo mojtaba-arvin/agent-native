@@ -28,7 +28,7 @@ FILES = (
 
 
 class OneCurlInstallerTests(unittest.TestCase):
-    def _case(self, include_helper: bool, include_complete: bool = True) -> tuple[subprocess.CompletedProcess[str], Path]:
+    def _case(self, include_helper: bool, include_complete: bool = True, unsafe: bool = False) -> tuple[subprocess.CompletedProcess[str], Path]:
         temp = tempfile.TemporaryDirectory(prefix="t02-installer-test-")
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
@@ -43,6 +43,12 @@ class OneCurlInstallerTests(unittest.TestCase):
         with tarfile.open(archive, "w:gz") as bundle:
             for name in selected:
                 bundle.add(payload / name, arcname="./" + name)
+        if unsafe:
+            import io
+            with tarfile.open(archive, "a:gz") as bundle:
+                info = tarfile.TarInfo("../outside.txt")
+                info.size = 7
+                bundle.addfile(info, io.BytesIO(b"escape!"))
         checksum = fixtures / (ARCHIVE_NAME + ".sha256")
         checksum.write_text(
             hashlib.sha256(archive.read_bytes()).hexdigest() + "  " + ARCHIVE_NAME + "\n",
@@ -53,6 +59,7 @@ class OneCurlInstallerTests(unittest.TestCase):
             "tag_name": tag,
             "draft": False,
             "prerelease": False,
+            "target_commitish": SHA,
             "assets": [
                 {"name": ARCHIVE_NAME, "browser_download_url": f"https://github.com/mojtaba-arvin/agent-native/releases/download/{tag}/{ARCHIVE_NAME}"},
                 {"name": ARCHIVE_NAME + ".sha256", "browser_download_url": f"https://github.com/mojtaba-arvin/agent-native/releases/download/{tag}/{ARCHIVE_NAME}.sha256"},
@@ -103,6 +110,12 @@ printf '%s\\n' "$@" > "$T02_LAUNCHER_CALLED"
         self.assertTrue(called.is_file())
         self.assertIn("run-t02-complete.sh", called.read_text(encoding="utf-8"))
         self.assertNotIn("run-t02-local-preflight.sh", called.read_text(encoding="utf-8"))
+
+    def test_archive_path_traversal_fails_before_extraction_or_launch(self) -> None:
+        result, called = self._case(include_helper=True, unsafe=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unsafe path", result.stdout)
+        self.assertFalse(called.exists())
 
     def test_archive_missing_runtime_helper_fails_before_launch(self) -> None:
         result, called = self._case(include_helper=False)
