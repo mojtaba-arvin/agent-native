@@ -98,7 +98,8 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             with self.subTest(expected=expected):
                 self.assertIn(expected, launcher)
         self.assertIn("run-t02-local-preflight.sh", self.text)
-        self.assertIn('bash "$work/payload/run-t02-local-preflight.sh"', self.text)
+        installer = (ROOT / "experiments/e002/t02/install-host-preflight.sh").read_text(encoding="utf-8")
+        self.assertIn('bash "$WORK_DIR/payload/run-t02-local-preflight.sh" "$@"', installer)
         self.assertNotIn("Settings → Actions → Runners", self.text)
         self.assertFalse((ROOT / ".github/workflows/t02-controlled-host.yml").exists())
 
