@@ -78,7 +78,7 @@ shutil.copyfile(source, out)
 """, encoding="utf-8")
         fake_curl.chmod(0o755)
         fake_bash = fakebin / "bash"
-        fake_bash.write_text("""#!/usr/bin/env bash
+        fake_bash.write_text("""#!/bin/sh
 printf '%s\\n' "$@" > "$T02_LAUNCHER_CALLED"
 """, encoding="utf-8")
         fake_bash.chmod(0o755)
