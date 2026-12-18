@@ -604,7 +604,7 @@ class EvalRunnerTests(unittest.TestCase):
 
             def fake_run(command, **kwargs):
                 if command[0] == "git":
-                    output = "mock-revision\\n" if command[1] == "rev-parse" else ""
+                    output = "mock-revision\n" if command[1] == "rev-parse" else ""
                     return subprocess.CompletedProcess(command, 0, stdout=output, stderr="")
                 invocation_count["agent"] += 1
                 raise AssertionError("agent process must not start after failed aggregate preflight")
