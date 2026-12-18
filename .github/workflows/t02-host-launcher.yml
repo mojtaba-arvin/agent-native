@@ -9,6 +9,7 @@ on:
       - "experiments/e002/t02/compare_volume_mounts.py"
       - "experiments/e002/t02/install-host-preflight.sh"
       - "experiments/e002/t02/test_install_host_preflight.py"
+      - "tests/test_t02_controlled_host_acceptance_plan.py"
       - "experiments/e002/t02/publish-preflight-evidence.py"
       - "experiments/e002/t02/run-t02-external.sh"
       - "experiments/e002/t02/run-t02-measured.sh"
@@ -72,6 +73,7 @@ jobs:
           python3 experiments/e002/t02/test_run_t02_complete.py -v
           python3 experiments/e002/t02/test_no_checkout_host_launcher.py -v
           python3 experiments/e002/t02/test_install_host_preflight.py -v
+          python3 tests/test_t02_controlled_host_acceptance_plan.py -v
       - name: Build and inspect the exact standalone release payload
         shell: bash
         run: |
