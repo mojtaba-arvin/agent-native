@@ -175,7 +175,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
         readme = (ROOT / "experiments/e002/t02/README.md").read_text(encoding="utf-8")
         self.assertEqual(readme.count("raw.githubusercontent.com"), 1)
         for expected in (
-            "curl -fsSL https://raw.githubusercontent.com/mojtaba-arvin/agent-native/main/experiments/e002/t02/install-t02-host.sh | bash",
+            "curl -fsSL https://raw.githubusercontent.com/mojtaba-arvin/agent-native/621c22a1a552203d4505f57dbb7269aec975ee82/experiments/e002/t02/install-t02-host.sh | bash",
             "latest complete published, non-draft, non-prerelease full-SHA launcher Release",
             "checks every required payload file",
             "run-t02-complete.sh",
