@@ -176,14 +176,14 @@ printf 'started\n' > "$MEASURED_SENTINEL"
         self._create_existing_state("20261218T110000Z-abcdef012345")
         result = self.run_command("")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Multiple T02 host-state runs exist", result.stderr)
+        self.assertIn("Multiple T02 host-state runs exist", result.stdout)
         self.assertFalse(self.preflight_sentinel.exists())
         self.assertFalse(self.sentinel.exists())
 
     def test_wrong_approval_retains_state_and_never_dispatches(self):
         result = self.run_command("NO\n")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("approval did not match", result.stderr)
+        self.assertIn("approval did not match", result.stdout)
         self.assertTrue((self.state / "preregistration.json").is_file())
         self.assertFalse(self.sentinel.exists())
 
@@ -195,13 +195,13 @@ printf 'started\n' > "$MEASURED_SENTINEL"
     def test_missing_receipt_never_dispatches(self):
         result = self.run_command("RUN-T02:unused\n", {"PREFLIGHT_MODE": "missing-receipt"})
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("preflight-publication-receipt.json", result.stderr)
+        self.assertIn("preflight-publication-receipt.json", result.stdout)
         self.assertFalse(self.sentinel.exists())
 
     def test_reported_digest_mismatch_never_dispatches(self):
         result = self.run_command("RUN-T02:unused\n", {"PREFLIGHT_MODE": "bad-digest"})
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("does not match the protected file", result.stderr)
+        self.assertIn("does not match the protected file", result.stdout)
         self.assertFalse(self.sentinel.exists())
 
 
