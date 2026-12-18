@@ -118,7 +118,7 @@ After successful measured-evidence read-back, the publisher removes the evidence
 
 The dedicated Linux amd64 host is an execution boundary, not a repository workspace. Do not clone, checkout, pull, or create a worktree on it. The launcher and every host-side helper are distributed as a versioned, checksum-verified bundle built by GitHub Actions and attached to a GitHub Release.
 
-The bundle contains the internal host/image/database validation helper, measured runner, evidence publishers, and cleanup logic. The internal validation is not a separate user-facing stage or acceptance result. The command automatically continues into the measured ten-pair cohort after the operator confirms the exact frozen preregistration SHA within the same invocation.
+The bundle contains `run-t02-complete.sh`, `run-t02-local-preflight.sh` (internal validation helper only), `run-t02-measured.sh`, `run-t02-external.sh`, `probe-t02-host.sh`, `compare_volume_mounts.py`, `publish-preflight-evidence.py`, and `publish-measured-evidence.py`, plus the associated cleanup logic. The internal validation is not a separate user-facing stage or acceptance result. The command automatically continues into the measured ten-pair cohort after the operator confirms the exact frozen preregistration SHA within the same invocation.
 
 The latest verified source SHA, Release URL, archive digest, and execution details are maintained in [Issue #571](https://github.com/mojtaba-arvin/agent-native/issues/571). Use the current complete full-SHA release, not older launcher bundles.
 
