@@ -67,7 +67,7 @@ class OneCurlInstallerTests(unittest.TestCase):
 import os, shutil, sys
 args = sys.argv[1:]
 out = args[args.index("-o") + 1]
-url = args[-1]
+url = next(arg for arg in args if arg.startswith("https://"))
 if "api.github.com" in url:
     source = os.environ["T02_FIXTURE_RELEASES"]
 elif url.endswith(".sha256"):
