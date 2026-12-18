@@ -158,32 +158,20 @@ The latest verified source SHA, Release URL, archive digest, and exact execution
 
 The bundle includes `run-t02-local-preflight.sh`, `probe-t02-host.sh`, `compare_volume_mounts.py`, `publish-preflight-evidence.py`, `run-t02-external.sh`, `run-t02-measured.sh`, `run-t02-complete.sh`, and `publish-measured-evidence.py`.
 
-Use this exact merged source SHA for both host commands below:
+Run this single command from any working directory on the dedicated Linux amd64 host:
 
 ```bash
-(
-  set -euo pipefail
-  umask 077
-  LAUNCHER_SHA="<reviewed-merge-commit-sha>"
-  work="$(mktemp -d)"
-  trap 'rm -rf "$work"' EXIT
-  base="https://github.com/mojtaba-arvin/agent-native/releases/download/t02-host-launcher-$LAUNCHER_SHA"
-  archive="t02-host-launcher-$LAUNCHER_SHA.tar.gz"
-  curl -fsSL "$base/$archive" -o "$work/$archive"
-  curl -fsSL "$base/$archive.sha256" -o "$work/$archive.sha256"
-  (cd "$work" && sha256sum -c "$archive.sha256")
-  mkdir "$work/payload"
-  tar -xzf "$work/$archive" -C "$work/payload"
-  bash "$work/payload/run-t02-local-preflight.sh"
-)
+curl -fsSL https://raw.githubusercontent.com/mojtaba-arvin/agent-native/main/experiments/e002/t02/install-host-preflight.sh | bash
 ```
 
-This command downloads only the exact launcher bundle from a full-SHA release,
-verifies the bundle checksum before extraction, executes it from a temporary
-directory, and removes that directory on exit. It never fetches or retains a
-repository checkout. The launcher separately verifies the immutable T02 image
-lock and SBOM, probes the host, creates the frozen preregistration, and publishes
-the public-safe allow-listed evidence. It does not dispatch the measured cohort.
+The installer discovers the latest complete full-SHA T02 launcher Release,
+downloads the archive and checksum sidecar, verifies SHA-256 before extraction,
+checks that all eight required runtime files are present, and runs only
+`run-t02-local-preflight.sh`. Its temporary download and extraction directory
+is removed on exit. It never clones, checks out, pulls, or creates a Git worktree.
+The preflight separately verifies the immutable T02 image lock and SBOM, probes
+the host, creates the frozen preregistration, and publishes the public-safe
+allow-listed evidence. It does not dispatch the measured cohort.
 
 A GitHub token with repository Contents: write permission is required for
 evidence Release creation. The launcher uses an existing `gh auth` session when
