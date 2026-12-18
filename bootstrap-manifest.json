@@ -1403,8 +1403,8 @@
       "rulesets": "PRESERVE_EXISTING"
     },
     "observed": {
-      "status": "PARTIAL",
-      "observed_at": "2026-12-17T04:05:07Z",
+      "status": "OBSERVED",
+      "observed_at": "2026-12-18T08:59:02.515218Z",
       "settings": {
         "allow_auto_merge": true,
         "delete_branch_on_merge": true,
@@ -1412,13 +1412,35 @@
         "allow_rebase_merge": true,
         "allow_squash_merge": true
       },
-      "rulesets": "UNVERIFIED"
+      "rulesets": "PRESERVED",
+      "evidence": {
+        "source_merged_pr_number": 979,
+        "source_merge_sha": "8b06b25e59e2bb45bbed78ed8c9c559b760fba24",
+        "audit_request_id": "gateway-20261218-audit-agent-native-pr979-01",
+        "audit_idempotency_key": "995bcf6c3f40a32c642e484f25728a22d735653c070eeeca9e9137bb8c145507",
+        "manifest_blob_sha": "69564e5ececcd5a2eae16c6ef2b1a82dccef2d92",
+        "target_repository_id": 1459775151,
+        "gateway_sha": "40ffa11a5c91d1dd7407064de4d9466378336bda",
+        "rulesets_sha256": "f8c236566432d61d583da67dee1aa53afbe1f282d5589d2cd688ff28fdf51ed6",
+        "branch_protection_state": "NOT_CONFIGURED"
+      }
     },
     "reconciliation": {
       "status": "APPLIED_VERIFIED",
       "gateway_operation": "GH-024",
       "request_id": "agent-native-auto-merge-enable-20261217-01",
-      "readback": "MATCH"
+      "readback": "MATCH",
+      "terminal_evidence": {
+        "request_id": "agent-native-auto-merge-enable-20261217-01",
+        "issue_number": 7588,
+        "terminal_status": "ok",
+        "run_url": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/49972762611",
+        "result_url": "https://github.com/mojtaba-arvin/github-agent-gateway/issues/7588#issuecomment-7794674005",
+        "result_sha256": "344d7789039b110c356059bd7c81c2a816014dcc644a4342a46107320ccc0e33",
+        "readback_value": true,
+        "readback_at": "2026-12-18T09:06:56.889479Z",
+        "authorization_issue_number": 7588
+      }
     }
   }
 }
