@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 from eval_runner import (
     score_run, _wilson, _eligible, _failure_categories, _budget_can_start_next,
-    _budget_snapshot, _estimate_cost_usd, run_eval, _e007_events, load_service_ir,
+    _aggregate_input_budget_preflight, _budget_snapshot, _estimate_cost_usd, run_eval, _e007_events, load_service_ir,
     E009_ROOT, _canonical_hash, materialize_add_operation, _run_agent_process,
 )
 from metrics import summarize
@@ -498,6 +498,25 @@ class EvalRunnerTests(unittest.TestCase):
             self.assertIn("validation_rejection",categories)
             self.assertIn("repeated_tool_or_repair",categories)
 
+    def test_aggregate_input_budget_preflight_reports_exact_required_and_available_tokens(self):
+        insufficient = _aggregate_input_budget_preflight(
+            3, 100, {"max_total_input_tokens": 150}
+        )
+        self.assertEqual(insufficient, {
+            "status": "insufficient",
+            "resource": "input_tokens",
+            "repetitions": 3,
+            "max_input_tokens_per_repetition": 100,
+            "required_input_tokens": 300,
+            "available_input_tokens": 150,
+            "shortfall_input_tokens": 150,
+        })
+        sufficient = _aggregate_input_budget_preflight(
+            3, 100, {"max_total_input_tokens": 300}
+        )
+        self.assertEqual(sufficient["status"], "ready")
+        self.assertEqual(sufficient["shortfall_input_tokens"], 0)
+
     def test_budget_reserves_worst_case_and_fails_fast_when_remaining_budget_is_insufficient(self):
         budget={"max_total_input_tokens":300,"max_total_output_tokens":90,"max_total_wall_seconds":30,
                 "cost_pricing_mode":"per_token","input_price_per_million_usd":1.0,
@@ -552,7 +571,7 @@ class EvalRunnerTests(unittest.TestCase):
             {"cost_pricing_mode":"per_token","input_price_per_million_usd":0.5,"output_price_per_million_usd":1.0}),0.07)
 
 
-    def test_mock_runner_stops_before_next_repetition_when_aggregate_budget_would_be_exceeded(self):
+    def test_mock_runner_preflights_aggregate_input_budget_before_any_repetition(self):
         from pathlib import Path
         source_case = Path(__file__).parent / "evals" / "e009-readonly-proposal.eval.json"
         with tempfile.TemporaryDirectory() as temporary:
@@ -588,24 +607,7 @@ class EvalRunnerTests(unittest.TestCase):
                     output = "mock-revision\n" if command[1] == "rev-parse" else ""
                     return subprocess.CompletedProcess(command, 0, stdout=output, stderr="")
                 invocation_count["agent"] += 1
-                results_dir = Path(command[command.index("--results-dir") + 1])
-                run_id = "mock-first-run"
-                run_dir = results_dir / run_id
-                run_dir.mkdir(parents=True)
-                record = {
-                    "run_id": run_id, "task_id": case["task_id"], "model": "qwen3:8b",
-                    "status": "failed", "failure": "AgentRunError:agent_task_failed",
-                    "duration_ms": 1000.0, "input_tokens": 95, "output_tokens": 20,
-                    "tool_calls": 1, "candidate_path": None,
-                }
-                (run_dir / "run.json").write_text(json.dumps(record), encoding="utf-8")
-                (run_dir / "provider-responses.jsonl").write_text(
-                    json.dumps({"prompt_eval_count": 95, "eval_count": 20}) + "\n",
-                    encoding="utf-8",
-                )
-                return subprocess.CompletedProcess(
-                    command, 0, stdout=json.dumps(record), stderr=""
-                )
+                raise AssertionError("agent process must not start after failed aggregate preflight")
 
             with (
                 patch("eval_runner.subprocess.run", side_effect=fake_run),
@@ -613,16 +615,25 @@ class EvalRunnerTests(unittest.TestCase):
             ):
                 result = run_eval(args)
 
-            self.assertEqual(invocation_count["agent"], 1)
-            self.assertEqual(len(result["runs"]), 3)
-            self.assertEqual(result["runs"][0]["failure"], "AgentRunError:agent_task_failed")
-            self.assertEqual(result["runs"][1]["status"], "not_started")
-            self.assertEqual(result["runs"][2]["status"], "not_started")
-            self.assertEqual(result["eligible_runs"], 1)
-            self.assertEqual(result["budget"]["actual"]["input_tokens"], 95)
-            self.assertEqual(result["failure_categories"]["resource_budget_exceeded"], 2)
-            self.assertFalse(result["runs"][1]["eligible_for_acceptance"])
-            self.assertNotIn("agent_or_runner_failure", result["runs"][1]["failure_categories"])
+            self.assertEqual(invocation_count["agent"], 0)
+            self.assertEqual(result["status"], "preflight_failed")
+            self.assertEqual(result["failure_class"], "aggregate_input_token_budget")
+            self.assertEqual(result["failure"], "eval_budget_preflight_failed:aggregate_input_token_budget")
+            self.assertEqual(result["runs"], [])
+            self.assertEqual(result["accepted_runs"], 0)
+            self.assertEqual(result["eligible_runs"], 0)
+            self.assertEqual(result["budget_preflight"], {
+                "status": "insufficient",
+                "resource": "input_tokens",
+                "repetitions": 3,
+                "max_input_tokens_per_repetition": 100,
+                "required_input_tokens": 300,
+                "available_input_tokens": 150,
+                "shortfall_input_tokens": 150,
+            })
+            self.assertFalse((Path(result["output_directory"]) / "agent-runs").exists())
+            self.assertIsNone(result["budget"]["actual"]["input_tokens"])
+            self.assertFalse(result["budget"]["actual"]["usage_complete"])
 
 
     def test_runner_process_failure_keeps_metadata_only_command_context(self):

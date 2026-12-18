@@ -579,6 +579,21 @@ def _budget_can_start_next(run_results: list[dict], budget: dict, per_run: dict)
     return True, None
 
 
+def _aggregate_input_budget_preflight(repetitions: int, max_input_tokens: int, budget: dict) -> dict:
+    required = repetitions * max_input_tokens
+    available = budget["max_total_input_tokens"]
+    shortfall = max(0, required - available)
+    return {
+        "status": "ready" if shortfall == 0 else "insufficient",
+        "resource": "input_tokens",
+        "repetitions": repetitions,
+        "max_input_tokens_per_repetition": max_input_tokens,
+        "required_input_tokens": required,
+        "available_input_tokens": available,
+        "shortfall_input_tokens": shortfall,
+    }
+
+
 def _eligible(run_record: dict) -> bool:
     failure = _failure_class(run_record)
     return not failure or not failure.startswith(INFRA_FAILURE_PREFIXES)
@@ -891,6 +906,74 @@ def run_eval(args: argparse.Namespace) -> dict:
     eval_id = f"{case['eval_id']}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{uuid.uuid4().hex[:8]}"
     eval_dir = output_root / eval_id
     eval_dir.mkdir(mode=0o700, exist_ok=False)
+    budget_preflight = _aggregate_input_budget_preflight(
+        args.repetitions, args.max_input_tokens, budget
+    )
+    if budget_preflight["status"] == "insufficient":
+        actual_budget = _budget_snapshot([], budget)
+        actual_budget.update({
+            "usage_complete": False,
+            "input_tokens": None,
+            "output_tokens": None,
+        })
+        result = {
+            "schema_version": 1,
+            "status": "preflight_failed",
+            "failure": "eval_budget_preflight_failed:aggregate_input_token_budget",
+            "failure_class": "aggregate_input_token_budget",
+            "eval_id": case["eval_id"],
+            "eval_run_id": eval_id,
+            "task_id": case["task_id"],
+            "candidate_id": case["candidate_id"],
+            "model": args.model,
+            "model_settings": {
+                "temperature": args.temperature,
+                "top_p": args.top_p,
+                "seed": args.seed,
+                "num_ctx": args.num_ctx,
+                "num_predict": args.num_predict,
+                "max_input_tokens": args.max_input_tokens,
+                "max_output_tokens": args.max_output_tokens,
+                "max_tool_calls": args.max_tool_calls,
+                "max_wall_seconds": args.max_wall_seconds,
+            },
+            "source": _source_manifest(case_path),
+            "arm": args.arm,
+            "proposal_mode": case["proposal_mode"],
+            "base_disclosure": case["base_disclosure"],
+            "repetitions": args.repetitions,
+            "accepted_runs": 0,
+            "eligible_runs": 0,
+            "acceptance_rate": None,
+            "wilson_95": _wilson(0, 0),
+            "duration_ms": _describe([]),
+            "input_tokens": _describe([]),
+            "output_tokens": _describe([]),
+            "tool_calls": _describe([]),
+            "failure_classes": {"aggregate_input_token_budget": 1},
+            "failure_categories": {"resource_budget_exceeded": 1},
+            "budget_preflight": budget_preflight,
+            "budget": {
+                "limits": budget,
+                "actual": actual_budget,
+                "cost_basis": "local Ollama inference API charge estimate; electricity, hardware depreciation, and runner-hosting cost are excluded",
+            },
+            "metrics": summarize([]),
+            "runs": [],
+            "claims_boundary": (
+                "No model repetition was started because the aggregate worst-case input-token "
+                "reservation exceeded the configured budget. This is a preflight result, not an "
+                "agent task failure or an acceptance result."
+            ),
+        }
+        _write_json(eval_dir / "runs.json", [])
+        (eval_dir / "runs.jsonl").write_text("", encoding="utf-8")
+        (eval_dir / "trace.jsonl").write_text("", encoding="utf-8")
+        _write_json(eval_dir / "result.json", result)
+        print(json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2))
+        result["output_directory"] = str(eval_dir)
+        return result
+
     agent_root = eval_dir / "agent-runs"
     agent_root.mkdir(mode=0o700)
 
