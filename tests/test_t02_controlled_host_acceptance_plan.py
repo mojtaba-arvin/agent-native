@@ -129,8 +129,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
                 self.assertIn(expected, self.text)
         self.assertIn(".github/workflows/t02-host-launcher.yml", self.text)
         self.assertIn("checksum-verified bundle", self.text)
-        self.assertEqual(self.text.count("raw.githubusercontent.com"), 1)
-        self.assertIn("curl -fsSL https://raw.githubusercontent.com/mojtaba-arvin/agent-native/main/experiments/e002/t02/install-host-preflight.sh | bash", self.text)
+        self.assertNotIn("raw.githubusercontent.com", self.text)
     def test_t02_image_workflow_only_rebuilds_for_image_inputs(self):
         workflow = (ROOT / ".github/workflows/t02-image.yml").read_text(encoding="utf-8")
         for required in (
@@ -174,6 +173,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
 
     def test_published_two_phase_launcher_instructions_match_verified_release(self):
         readme = (ROOT / "experiments/e002/t02/README.md").read_text(encoding="utf-8")
+        self.assertEqual(readme.count("raw.githubusercontent.com"), 1)
         for expected in (
             "curl -fsSL https://raw.githubusercontent.com/mojtaba-arvin/agent-native/main/experiments/e002/t02/install-host-preflight.sh | bash",
             "latest complete full-SHA T02 launcher Release",
