@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# End-to-end T02 host run with an explicit preregistration approval gate.
-# Preflight remains preparation-only; this orchestrator dispatches only after approval.
+# Single-command T02 host acceptance run.
+# Internal host/artifact checks and preregistration continue into the measured cohort in this invocation.
 set -Eeuo pipefail
 umask 077
 
@@ -49,7 +49,7 @@ TMP_DIR="$(mktemp -d)"
 chmod 700 "$TMP_DIR"
 PREFLIGHT_LOG="$TMP_DIR/preflight.log"
 
-printf 'Starting T02 preparation-only preflight. No measured cohort is dispatched by this phase.\n'
+printf 'Starting the complete T02 acceptance run; internal host and artifact checks continue into the measured cohort after exact preregistration approval.\n'
 bash "$SCRIPT_DIR/run-t02-local-preflight.sh" 2>&1 | tee "$PREFLIGHT_LOG"
 
 PARSED="$(python3 - "$PREFLIGHT_LOG" "$HOME/.local/state/agent-native/t02" <<'PY'
@@ -120,15 +120,15 @@ STATE_PATH="${PARSED%%$'\n'*}"
 PREREG_SHA="${PARSED#*$'\n'}"
 [[ -n "$STATE_PATH" && -n "$PREREG_SHA" && "$STATE_PATH" != "$PARSED" ]] || fail "preflight state path/digest output is malformed"
 
-printf '\nPreflight publication and read-back are verified.\n'
+printf '\nInternal validation, preregistration publication, and authenticated read-back are verified.\n'
 printf 'Protected runtime state: %s\n' "$(basename "$STATE_PATH")"
 printf 'Frozen preregistration SHA-256: %s\n' "$PREREG_SHA"
-printf 'The measured ten-pair cohort has not started.\n'
-printf 'To approve this exact preregistration and start the measured cohort, type RUN-T02:%s\n' "$PREREG_SHA"
+printf 'The measured ten-pair cohort is the next operation in this same command.\n'
+printf 'Confirm this exact preregistration to continue the same run; type RUN-T02:%s\n' "$PREREG_SHA"
 printf 'Approval: '
 IFS= read -r APPROVAL || fail "approval input unavailable; no measured cohort was dispatched"
 [[ "$APPROVAL" == "RUN-T02:$PREREG_SHA" ]] || fail "approval did not match the exact preregistration SHA; no measured cohort was dispatched and protected state was retained"
 
 export T02_RUNTIME_STATE_DIR="$STATE_PATH"
-printf 'Approval matched. Starting the measured launcher.\n'
+printf 'Exact preregistration approved. Continuing the same acceptance run with the measured cohort.\n'
 bash "$SCRIPT_DIR/run-t02-measured.sh"
