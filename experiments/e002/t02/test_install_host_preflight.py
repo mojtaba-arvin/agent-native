@@ -12,7 +12,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parent
-INSTALLER = ROOT / "install-host-preflight.sh"
+INSTALLER = ROOT / "install-t02-host.sh"
 SHA = "a" * 40
 ARCHIVE_NAME = f"t02-host-launcher-{SHA}.tar.gz"
 FILES = (
@@ -28,7 +28,7 @@ FILES = (
 
 
 class OneCurlInstallerTests(unittest.TestCase):
-    def _case(self, include_helper: bool) -> tuple[subprocess.CompletedProcess[str], Path]:
+    def _case(self, include_helper: bool, include_complete: bool = True) -> tuple[subprocess.CompletedProcess[str], Path]:
         temp = tempfile.TemporaryDirectory(prefix="t02-installer-test-")
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
@@ -36,7 +36,7 @@ class OneCurlInstallerTests(unittest.TestCase):
         fixtures.mkdir()
         payload = root / "payload"
         payload.mkdir()
-        selected = FILES if include_helper else tuple(name for name in FILES if name != "compare_volume_mounts.py")
+        selected = tuple(name for name in FILES if (include_helper or name != "compare_volume_mounts.py") and (include_complete or name != "run-t02-complete.sh"))
         for name in selected:
             (payload / name).write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
         archive = fixtures / ARCHIVE_NAME
@@ -101,12 +101,19 @@ printf '%s\\n' "$@" > "$T02_LAUNCHER_CALLED"
         result, called = self._case(include_helper=True)
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertTrue(called.is_file())
-        self.assertIn("run-t02-local-preflight.sh", called.read_text(encoding="utf-8"))
+        self.assertIn("run-t02-complete.sh", called.read_text(encoding="utf-8"))
+        self.assertNotIn("run-t02-local-preflight.sh", called.read_text(encoding="utf-8"))
 
     def test_archive_missing_runtime_helper_fails_before_launch(self) -> None:
         result, called = self._case(include_helper=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("compare_volume_mounts.py", result.stdout)
+        self.assertFalse(called.exists())
+
+    def test_archive_missing_complete_runner_fails_before_launch(self) -> None:
+        result, called = self._case(include_helper=True, include_complete=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("run-t02-complete.sh", result.stdout)
         self.assertFalse(called.exists())
 
 
