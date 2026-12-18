@@ -3,6 +3,9 @@
 import hashlib
 import json
 import os
+import pty
+import select
+import signal
 from pathlib import Path
 import subprocess
 import tempfile
@@ -83,15 +86,43 @@ printf 'started\n' > "$MEASURED_SENTINEL"
         env = self.env.copy()
         if extra:
             env.update(extra)
-        return subprocess.run(
+        pid, master = pty.fork()
+        if pid == 0:
+            os.chdir(self.base)
+            os.execve("/bin/bash", ["bash", str(self.script)], env)
+        output = bytearray()
+        sent = False
+        deadline = __import__("time").monotonic() + 30
+        status = None
+        try:
+            while __import__("time").monotonic() < deadline:
+                ready, _, _ = select.select([master], [], [], 0.2)
+                if ready:
+                    try:
+                        chunk = os.read(master, 65536)
+                    except OSError:
+                        break
+                    if not chunk:
+                        break
+                    output.extend(chunk)
+                    if not sent and b"Approval: " in output:
+                        os.write(master, approval.encode())
+                        sent = True
+                waited, child_status = os.waitpid(pid, os.WNOHANG)
+                if waited:
+                    status = child_status
+                    break
+            if status is None:
+                os.kill(pid, signal.SIGKILL)
+                _, status = os.waitpid(pid, 0)
+                raise AssertionError("T02 command exceeded the 30-second test timeout")
+        finally:
+            os.close(master)
+        return subprocess.CompletedProcess(
             ["bash", str(self.script)],
-            input=approval,
-            cwd=self.base,
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=30,
+            os.waitstatus_to_exitcode(status),
+            output.decode(errors="replace"),
+            "",
         )
 
     def test_runs_preflight_then_dispatches_only_after_exact_sha_approval(self):
