@@ -187,7 +187,9 @@ printf 'The measured ten-pair cohort is the next operation in this same command.
 printf 'Confirm this exact preregistration to continue the same run; type RUN-T02:%s\n' "$PREREG_SHA"
 printf 'Approval: '
 [[ -r /dev/tty ]] || fail "interactive terminal unavailable; rerun this command from a terminal; no measured cohort was dispatched"
-IFS= read -r APPROVAL </dev/tty || fail "approval input unavailable; no measured cohort was dispatched"
+if ! IFS= read -r APPROVAL </dev/tty 2>/dev/null; then
+  fail "interactive terminal unavailable; rerun this command from a terminal; no measured cohort was dispatched"
+fi
 [[ "$APPROVAL" == "RUN-T02:$PREREG_SHA" ]] || fail "approval did not match the exact preregistration SHA; no measured cohort was dispatched and protected state was retained"
 
 export T02_RUNTIME_STATE_DIR="$STATE_PATH"
