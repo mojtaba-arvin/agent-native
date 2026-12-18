@@ -91,10 +91,15 @@ printf 'started\n' > "$MEASURED_SENTINEL"
             os.chdir(self.base)
             os.execve("/bin/bash", ["bash", str(self.script)], env)
         output = bytearray()
-        sent = False
         deadline = __import__("time").monotonic() + 30
         status = None
         try:
+            # Queue the test response on the controlling PTY before the shell
+            # reaches read(</dev/tty). Canonical terminal input remains queued
+            # until the launcher consumes it; this avoids depending on prompt
+            # output timing or buffering in nested test subprocesses.
+            if approval:
+                os.write(master, approval.encode())
             while __import__("time").monotonic() < deadline:
                 ready, _, _ = select.select([master], [], [], 0.2)
                 if ready:
@@ -105,9 +110,6 @@ printf 'started\n' > "$MEASURED_SENTINEL"
                     if not chunk:
                         break
                     output.extend(chunk)
-                    if not sent and b"Approval: " in output:
-                        os.write(master, approval.encode())
-                        sent = True
                 waited, child_status = os.waitpid(pid, os.WNOHANG)
                 if waited:
                     status = child_status
