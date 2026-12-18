@@ -7,6 +7,7 @@ umask 077
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 TMP_DIR=""
 GH_TOKEN="${GH_TOKEN:-}"
+REQUESTED_STATE="${T02_RUNTIME_STATE_DIR:-}"
 
 fail() {
   printf 'ERROR: %s\n' "$*" >&2
@@ -47,10 +48,69 @@ export GH_TOKEN
 
 TMP_DIR="$(mktemp -d)"
 chmod 700 "$TMP_DIR"
-PREFLIGHT_LOG="$TMP_DIR/preflight.log"
+PREFLIGHT_LOG="$TMP_DIR/host-validation.log"
+STATE_ROOT="$HOME/.local/state/agent-native/t02"
 
-printf 'Starting the complete T02 acceptance run; internal host and artifact checks continue into the measured cohort after exact preregistration approval.\n'
-bash "$SCRIPT_DIR/run-t02-local-preflight.sh" 2>&1 | tee "$PREFLIGHT_LOG"
+EXISTING_STATE="$(python3 - "$STATE_ROOT" "$REQUESTED_STATE" <<'PY'
+import os
+import re
+import stat
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+requested = sys.argv[2]
+run_id = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$")
+uid = os.getuid()
+
+def check_root():
+    if root.is_symlink():
+        raise SystemExit("T02 protected state root must not be a symlink")
+    if not root.exists():
+        return False
+    info = root.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid or stat.S_IMODE(info.st_mode) != 0o700:
+        raise SystemExit("T02 protected state root ownership or permissions are invalid")
+    return True
+
+if requested:
+    path = Path(requested).expanduser()
+    if not path.is_absolute():
+        raise SystemExit("T02_RUNTIME_STATE_DIR must be an absolute path")
+    if not check_root():
+        raise SystemExit("Requested T02 protected state root does not exist")
+    if path.parent.resolve(strict=True) != root.resolve(strict=True) or not run_id.fullmatch(path.name):
+        raise SystemExit("T02_RUNTIME_STATE_DIR must identify one direct child run directory")
+    if path.is_symlink() or not path.is_dir():
+        raise SystemExit("Requested T02 runtime state is not a real directory")
+    print(path.resolve(strict=True))
+    raise SystemExit(0)
+
+if not check_root():
+    raise SystemExit(0)
+candidates = []
+for child in root.iterdir():
+    if run_id.fullmatch(child.name):
+        if child.is_symlink() or not child.is_dir():
+            raise SystemExit("A T02 run-state entry is not a real directory; refusing ambiguous reuse")
+        candidates.append(child)
+if len(candidates) > 1:
+    names = ", ".join(sorted(path.name for path in candidates))
+    raise SystemExit("Multiple T02 host-state runs exist; set T02_RUNTIME_STATE_DIR to one exact run: " + names)
+if candidates:
+    print(candidates[0].resolve(strict=True))
+PY
+)" || fail "could not select one safe T02 host-state record"
+
+if [[ -n "$EXISTING_STATE" ]]; then
+  printf 'Reusing the existing protected T02 host-state record in this complete run.\n'
+  printf 'export T02_RUNTIME_STATE_DIR=%q\n' "$EXISTING_STATE" > "$PREFLIGHT_LOG"
+  EXISTING_PREREG_SHA="$(sha256sum "$EXISTING_STATE/preregistration.json" | awk '{print $1}')"
+  printf 'PREREGISTRATION_SHA256=%s\n' "$EXISTING_PREREG_SHA" >> "$PREFLIGHT_LOG"
+else
+  printf 'No prior T02 host-state record exists; creating host evidence inside this complete run.\n'
+  bash "$SCRIPT_DIR/run-t02-local-preflight.sh" 2>&1 | tee "$PREFLIGHT_LOG"
+fi
 
 PARSED="$(python3 - "$PREFLIGHT_LOG" "$HOME/.local/state/agent-native/t02" <<'PY'
 import hashlib
