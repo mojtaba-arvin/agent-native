@@ -68,6 +68,27 @@ jobs:
           python3 experiments/e002/t02/test_run_t02_measured.py -v
           python3 experiments/e002/t02/test_run_t02_complete.py -v
           python3 experiments/e002/t02/test_no_checkout_host_launcher.py -v
+      - name: Build and inspect the exact standalone release payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle_dir="$RUNNER_TEMP/t02-host-preflight-validation"
+          archive="$RUNNER_TEMP/t02-host-launcher-validation.tar.gz"
+          mkdir -m 700 -p "$bundle_dir"
+          install -m 755 experiments/e002/t02/run-t02-local-preflight.sh "$bundle_dir/run-t02-local-preflight.sh"
+          install -m 755 experiments/e002/t02/probe-t02-host.sh "$bundle_dir/probe-t02-host.sh"
+          install -m 644 experiments/e002/t02/compare_volume_mounts.py "$bundle_dir/compare_volume_mounts.py"
+          install -m 644 experiments/e002/t02/publish-preflight-evidence.py "$bundle_dir/publish-preflight-evidence.py"
+          install -m 755 experiments/e002/t02/run-t02-external.sh "$bundle_dir/run-t02-external.sh"
+          install -m 755 experiments/e002/t02/run-t02-measured.sh "$bundle_dir/run-t02-measured.sh"
+          install -m 755 experiments/e002/t02/run-t02-complete.sh "$bundle_dir/run-t02-complete.sh"
+          install -m 644 experiments/e002/t02/publish-measured-evidence.py "$bundle_dir/publish-measured-evidence.py"
+          tar --sort=name --mtime="@0" --owner=0 --group=0 --numeric-owner -czf "$archive" -C "$bundle_dir" .
+          for required in run-t02-local-preflight.sh probe-t02-host.sh compare_volume_mounts.py publish-preflight-evidence.py run-t02-external.sh run-t02-measured.sh run-t02-complete.sh publish-measured-evidence.py; do
+            tar -tzf "$archive" | grep -Fxq "./$required" || { echo "Missing release payload file: $required" >&2; exit 1; }
+          done
+          sha256sum "$archive" > "$archive.sha256"
+          sha256sum -c "$archive.sha256"
 
   publish:
     name: Publish checksum-verified host launcher bundle
