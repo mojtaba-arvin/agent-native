@@ -43,9 +43,8 @@ class OneCurlInstallerTests(unittest.TestCase):
         with tarfile.open(archive, "w:gz") as bundle:
             for name in selected:
                 bundle.add(payload / name, arcname="./" + name)
-        if unsafe:
-            import io
-            with tarfile.open(archive, "a:gz") as bundle:
+            if unsafe:
+                import io
                 info = tarfile.TarInfo("../outside.txt")
                 info.size = 7
                 bundle.addfile(info, io.BytesIO(b"escape!"))
