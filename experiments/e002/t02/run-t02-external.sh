@@ -369,7 +369,7 @@ run_candidate() {
   [[ -r "$pg_cgroup_dir/io.stat" ]] || fail "$candidate PostgreSQL io.stat unavailable"
   awk '{print}' "$pg_cgroup_dir/memory.events" > "$EVIDENCE_DIR/$pair_id/.pg-$candidate-memory-events-before"
   AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --rm --network host --user "$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 --cpus=2 --memory=2g --memory-swap=2g \
-    --tmpfs /tmp:rw,noexec,nosuid,size=128m --tmpfs /var/lib/postgresql/data:rw,size=64m --env PYTHONDONTWRITEBYTECODE=1 \
+    --tmpfs /tmp:rw,noexec,nosuid,size=128m --tmpfs /var/lib/postgresql/data:rw,size=64m --env PYTHONDONTWRITEBYTECODE=1 --env AGENT_NATIVE_E002_POSTGRES_DSN \
     --volume "$EVIDENCE_DIR:/evidence" --volume "$T02_PREREGISTRATION:/preregistration.json:ro" --volume "$HOST_PROBE_JSON:/host-probe.json:ro" \
     --entrypoint python3 "$IMAGE_REF" /opt/t02/experiments/e002/t02/runner.py \
     --candidate "$candidate" --pair-id "$pair_id" --binary /opt/t02/bin/t02-openloop \
@@ -381,7 +381,7 @@ run_candidate() {
   printf '%s\n' "$pg_cpu_before" > "$EVIDENCE_DIR/$pair_id/.pg-$candidate-cpu-before"
   cp "$pg_cgroup_dir/io.stat" "$EVIDENCE_DIR/$pair_id/.pg-$candidate-io-before"
   AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --rm --network host --user "$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 --cpus=2 --memory=2g --memory-swap=2g \
-    --tmpfs /tmp:rw,noexec,nosuid,size=128m --tmpfs /var/lib/postgresql/data:rw,size=64m --env PYTHONDONTWRITEBYTECODE=1 \
+    --tmpfs /tmp:rw,noexec,nosuid,size=128m --tmpfs /var/lib/postgresql/data:rw,size=64m --env PYTHONDONTWRITEBYTECODE=1 --env AGENT_NATIVE_E002_POSTGRES_DSN \
     --volume "$EVIDENCE_DIR:/evidence" --volume "$T02_PREREGISTRATION:/preregistration.json:ro" --volume "$HOST_PROBE_JSON:/host-probe.json:ro" \
     --entrypoint python3 "$IMAGE_REF" /opt/t02/experiments/e002/t02/runner.py \
     --candidate "$candidate" --pair-id "$pair_id" --binary /opt/t02/bin/t02-openloop \
