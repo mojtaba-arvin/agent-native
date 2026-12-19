@@ -342,6 +342,8 @@ def build_evaluator_command(
     ):
         raise AdapterError("evaluator_output_must_be_separate_from_workspace")
     output_resolved.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if any(output_resolved.iterdir()):
+        raise AdapterError("evaluator_output_must_be_empty")
     if os.name == "posix":
         os.chmod(output_resolved, 0o700)
 
