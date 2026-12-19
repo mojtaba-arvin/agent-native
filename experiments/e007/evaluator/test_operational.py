@@ -16,7 +16,11 @@ try:
     from evaluator.repeated_trials import TrialError, aggregate_trials
     from evaluator.telemetry import TelemetryError, normalize_ollama, normalize_openai_compatible, normalize_usage, preserve_raw_trace
 except ModuleNotFoundError:
-    from adapter import AdapterError, SandboxLimits, build_evaluator_command, classify_trial_failure, run_evaluator, validate_run_lock
+    from adapter import (
+        AdapterError, SandboxLimits, build_evaluator_command, classify_trial_failure,
+        run_evaluator, validate_candidate_task_membership,
+        validate_public_score_summary, validate_run_lock,
+    )
     from repeated_trials import TrialError, aggregate_trials
     from telemetry import TelemetryError, normalize_ollama, normalize_openai_compatible, normalize_usage, preserve_raw_trace
 
