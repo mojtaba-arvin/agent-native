@@ -796,6 +796,17 @@ class TaskGateTests(unittest.TestCase):
             "research/e002-worker-observability-contract.md",
         ]))
 
+    def test_code_issue_classifies_t02_launcher_scripts_as_product(self):
+        self.assert_passes(make_code_issue_context([
+            "experiments/e002/t02/run-t02-external.sh",
+            "tests/test_t02_protected_postgres_lifecycle.py",
+        ]))
+        self.assert_fails(
+            make_code_issue_context(["experiments/e002/t02/run-t02-external.sh"]),
+            "both product and test",
+        )
+        self.assertEqual(gate.classify("experiments/e002/t02/run-t02-external.sh"), "research")
+
     def test_code_issue_requires_scope_acceptance_product_and_test(self):
         context = make_code_issue_context(
             ["src/runtime.py", "tests/test_runtime.py"],
