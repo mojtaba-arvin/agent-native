@@ -1,0 +1,290 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from postgres_preflight_entrypoint import (
+    COHORT_RELATIVE_PATH,
+    REGISTRY_RELATIVE_PATH,
+    PreflightError,
+    run_preflight,
+)
+from postgres_reference import ReferenceStoreError
+
+
+class FakeCursor:
+    def __init__(self):
+        self.calls = []
+        self.closed = False
+
+    def execute(self, query, params=None):
+        self.calls.append((query, params))
+
+    def fetchone(self):
+        if len(self.calls) == 1:
+            return ("m3_evaluator", "private-db", 160000, True, False, False, False, False, False)
+        if len(self.calls) == 2:
+            return (False,)
+        return (True, False, True, False, False, False, False, False, False)
+
+    def fetchall(self):
+        return [("schema-v1", "dataset-v1", "d" * 64)]
+
+    def close(self):
+        self.closed = True
+
+
+class FakeConnection:
+    def __init__(self):
+        self._cursor = FakeCursor()
+        self.closed = False
+
+    def cursor(self):
+        return self._cursor
+
+    def close(self):
+        self.closed = True
+
+
+def sha256(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()
+
+
+def git_blob_sha1(raw: bytes) -> str:
+    return hashlib.sha1(f"blob {len(raw)}\0".encode("ascii") + raw).hexdigest()
+
+
+class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.e007 = self.root / "experiments" / "e007"
+        self.tasks = self.e007 / "tasks"
+        self.locks = self.e007 / "evaluator" / "run-locks"
+        self.control = self.root / "project-control"
+        self.tasks.mkdir(parents=True)
+        self.locks.mkdir(parents=True)
+        self.control.mkdir(parents=True)
+        for task_id in ("task-a", "task-b", "task-c"):
+            (self.tasks / f"{task_id}.md").write_text(f"# {task_id}\n", encoding="utf-8")
+        corpus_raw = b'{"tasks":["task-a","task-b","task-c"]}\n'
+        trace_raw = b'{"type":"object"}\n'
+        (self.e007 / "corpus.json").write_bytes(corpus_raw)
+        (self.e007 / "trace.schema.json").write_bytes(trace_raw)
+
+        reference_store = {
+            "engine": "postgresql",
+            "provisioned": True,
+            "schema": "m3_reference",
+            "manifest_table": "dataset_manifest",
+            "schema_revision": "schema-v1",
+            "dataset_revision": "dataset-v1",
+            "dataset_sha256": "d" * 64,
+            "connection_secret_name": "M3_POSTGRES_DSN",
+            "agent_network_access": False,
+            "evaluator_role": "m3_evaluator",
+        }
+        self.cohort = {
+            "schema_version": 1,
+            "cohort_id": "M3-AGENT-CAPABILITY-2026-12-V1",
+            "status": "ready_for_manual_dispatch",
+            "preregistered": True,
+            "execution_allowed": False,
+            "no_apply": True,
+            "tasks": [
+                {"task_id": task_id, "public_task": f"experiments/e007/tasks/{task_id}.md"}
+                for task_id in ("task-a", "task-b", "task-c")
+            ],
+            "model_tiers": {
+                tier: {"model_id": f"{tier}-model", "model_revision": f"{tier}-revision"}
+                for tier in ("strong", "medium", "weak")
+            },
+            "model_provider": "ollama",
+            "immutable_model_versions": {
+                tier: f"{tier}-revision" for tier in ("strong", "medium", "weak")
+            },
+            "repetitions_per_cell": 2,
+            "randomization_seed": 42,
+            "randomized_order": [
+                f"{task_id}:{tier}"
+                for tier in ("weak", "strong", "medium")
+                for task_id in ("task-c", "task-a", "task-b")
+            ],
+            "sampling_parameters": {"temperature": 0.0, "top_p": 1.0, "seed": 42},
+            "token_tool_wall_time_budgets": {
+                "max_input_tokens": 1000,
+                "max_output_tokens": 200,
+                "max_tool_calls": 10,
+                "max_wall_seconds": 300,
+            },
+            "per_run_cost_ceiling_usd": 0,
+            "cohort_cost_ceiling_usd": 0,
+            "runner": {
+                "kind": "ephemeral-container",
+                "image_digest": "registry.example/runner@sha256:" + "f" * 64,
+                "hardware": "1 vCPU / 2 GiB",
+            },
+            "evaluator_isolation": {
+                "implemented": True,
+                "required": True,
+                "agent_reference_data_separation_required": True,
+                "reference_store": reference_store,
+                "owner_setup_required": [],
+            },
+            "candidate_hash_continuity": {"proposal_validation_plan_required": True},
+            "raw_artifact_policy": {
+                "preserve_failures": True,
+                "preserve_timeouts": True,
+                "preserve_ineligible": True,
+                "unknown_cost_is_not_zero": True,
+            },
+            "run_lock_sha256_by_tier": {},
+        }
+
+        for tier in ("strong", "medium", "weak"):
+            lock = {
+                "schema_version": 2,
+                "provider": "ollama",
+                "model_id": f"{tier}-model",
+                "model_revision": f"{tier}-revision",
+                "tool_policy_sha256": "a" * 64,
+                "tool_catalog_version": "e009-next-actions-advisory-v1",
+                "context_limit": 8192,
+                "agent_image": "registry.example/agent@sha256:" + "b" * 64,
+                "evaluator_image": "registry.example/evaluator@sha256:" + "c" * 64,
+                "corpus_sha256": sha256(corpus_raw),
+                "trace_schema_sha256": sha256(trace_raw),
+                "postgres_reference": {
+                    "connection_secret_env": "M3_POSTGRES_DSN",
+                    "evaluator_role": "m3_evaluator",
+                    "schema": "m3_reference",
+                    "manifest_table": "dataset_manifest",
+                    "schema_revision": "schema-v1",
+                    "dataset_revision": "dataset-v1",
+                    "dataset_sha256": "d" * 64,
+                    "require_tls": True,
+                },
+                "evaluator_command": ["python", "-m", "private_evaluator"],
+                "randomization_seed": 42,
+                "repetitions": 2,
+                "limits": {"cpus": 1.0, "memory": "2g", "pids": 64, "wall_seconds": 300},
+            }
+            lock_raw = json.dumps(lock, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            (self.locks / f"{tier}.json").write_bytes(lock_raw)
+            self.cohort["run_lock_sha256_by_tier"][tier] = sha256(lock_raw)
+
+        cohort_raw = json.dumps(self.cohort, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        cohort_path = self.root / COHORT_RELATIVE_PATH
+        cohort_path.parent.mkdir(parents=True, exist_ok=True)
+        cohort_path.write_bytes(cohort_raw)
+        registry = {
+            "schema_version": 1,
+            "records": [{
+                "record_id": "M3-AGENT-CAPABILITY-2026-12-V1",
+                "kind": "cohort_manifest",
+                "path": COHORT_RELATIVE_PATH,
+                "git_blob_sha1": git_blob_sha1(cohort_raw),
+                "status": "ready_for_manual_dispatch",
+                "no_apply": True,
+                "decision_event_id": "DECISION-M3-COHORT-2026-12-19",
+            }],
+        }
+        (self.root / REGISTRY_RELATIVE_PATH).write_text(
+            json.dumps(registry), encoding="utf-8"
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_preflight_validates_frozen_registry_lock_and_database(self):
+        connection = FakeConnection()
+        captured = {}
+
+        def connect(dsn, **kwargs):
+            captured.update({"dsn": dsn, **kwargs})
+            return connection
+
+        result = run_preflight(
+            self.root,
+            tier="strong",
+            environ={"M3_POSTGRES_DSN": "postgresql://private-user:private-pass@db/private"},
+            connect=connect,
+        )
+        self.assertEqual(result["status"], "verified")
+        self.assertEqual(result["tier"], "strong")
+        self.assertFalse(result["execution_allowed"])
+        self.assertTrue(result["no_apply"])
+        self.assertEqual(captured["sslmode"], "verify-full")
+        self.assertNotIn("private-pass", json.dumps(result))
+        self.assertNotIn("private-db", json.dumps(result))
+        self.assertTrue(connection.closed)
+        self.assertTrue(connection._cursor.closed)
+
+    def test_draft_cohort_fails_before_database_connection(self):
+        self.cohort["status"] = "draft"
+        self._rewrite_cohort()
+        with self.assertRaisesRegex(PreflightError, "m3_cohort_not_preregistered"):
+            run_preflight(
+                self.root, tier="strong", environ={"M3_POSTGRES_DSN": "unused"},
+                connect=lambda *args, **kwargs: self.fail("must not connect"),
+            )
+
+    def test_unregistered_cohort_fails_before_database_connection(self):
+        registry_path = self.root / REGISTRY_RELATIVE_PATH
+        registry_path.write_text('{"schema_version":1,"records":[]}', encoding="utf-8")
+        with self.assertRaisesRegex(PreflightError, "m3_cohort_not_registered"):
+            run_preflight(
+                self.root, tier="strong", environ={"M3_POSTGRES_DSN": "unused"},
+                connect=lambda *args, **kwargs: self.fail("must not connect"),
+            )
+
+    def test_run_lock_digest_mismatch_fails_before_database_connection(self):
+        path = self.locks / "strong.json"
+        path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(PreflightError, "m3_run_lock_digest_mismatch"):
+            run_preflight(
+                self.root, tier="strong", environ={"M3_POSTGRES_DSN": "unused"},
+                connect=lambda *args, **kwargs: self.fail("must not connect"),
+            )
+
+    def test_missing_secret_fails_closed_without_connection(self):
+        with self.assertRaisesRegex(ReferenceStoreError, "postgres_connection_secret_missing"):
+            run_preflight(
+                self.root, tier="strong", environ={},
+                connect=lambda *args, **kwargs: self.fail("must not connect"),
+            )
+
+    def test_database_connection_errors_are_redacted(self):
+        with self.assertRaisesRegex(
+            ReferenceStoreError, "reference_store_connection_failed"
+        ):
+            run_preflight(
+                self.root,
+                tier="strong",
+                environ={"M3_POSTGRES_DSN": "postgresql://private-user:private-pass@db/private"},
+                connect=lambda *args, **kwargs: (_ for _ in ()).throw(
+                    RuntimeError("postgresql://private-user:private-pass@db/private")
+                ),
+            )
+
+    def test_invalid_tier_fails_before_file_or_database_access(self):
+        with self.assertRaisesRegex(PreflightError, "m3_model_tier_invalid"):
+            run_preflight(
+                self.root, tier="admin", environ={},
+                connect=lambda *args, **kwargs: self.fail("must not connect"),
+            )
+
+    def _rewrite_cohort(self):
+        raw = json.dumps(self.cohort, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        (self.root / COHORT_RELATIVE_PATH).write_bytes(raw)
+        registry_path = self.root / REGISTRY_RELATIVE_PATH
+        registry = json.loads(registry_path.read_text(encoding="utf-8"))
+        registry["records"][0]["git_blob_sha1"] = git_blob_sha1(raw)
+        registry_path.write_text(json.dumps(registry), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    unittest.main()
