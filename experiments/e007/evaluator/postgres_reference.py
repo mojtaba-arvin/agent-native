@@ -56,18 +56,37 @@ def verify_reference_store(
         cursor.execute(
             "SELECT current_user, current_database(), "
             "current_setting('server_version_num')::integer, "
-            "COALESCE((SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()), false), (SELECT rolsuper FROM pg_roles WHERE rolname = current_user), (SELECT rolcreatedb FROM pg_roles WHERE rolname = current_user), (SELECT rolcreaterole FROM pg_roles WHERE rolname = current_user)"
+            "COALESCE((SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()), false), "
+            "(SELECT rolsuper FROM pg_roles WHERE rolname = current_user), "
+            "(SELECT rolcreatedb FROM pg_roles WHERE rolname = current_user), "
+            "(SELECT rolcreaterole FROM pg_roles WHERE rolname = current_user), "
+            "(SELECT rolreplication FROM pg_roles WHERE rolname = current_user), "
+            "(SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user)"
         )
         identity = cursor.fetchone()
-        if not identity or len(identity) != 7:
+        if not identity or len(identity) != 9:
             raise ReferenceStoreError("connection_identity_unavailable")
-        actual_role, database, server_version, tls_active, is_superuser, can_create_db, can_create_role = identity
+        (actual_role, database, server_version, tls_active, is_superuser,
+         can_create_db, can_create_role, can_replicate, can_bypass_rls) = identity
         if actual_role != role:
             raise ReferenceStoreError("evaluator_role_mismatch")
-        if is_superuser is not False or can_create_db is not False or can_create_role is not False:
+        if any(value is not False for value in (
+            is_superuser, can_create_db, can_create_role, can_replicate, can_bypass_rls
+        )):
             raise ReferenceStoreError("evaluator_role_is_privileged")
         if require_tls and tls_active is not True:
             raise ReferenceStoreError("tls_required")
+
+        cursor.execute(
+            "SELECT EXISTS (SELECT 1 FROM pg_roles r "
+            "WHERE r.rolname <> current_user "
+            "AND pg_has_role(current_user, r.oid, 'MEMBER'))"
+        )
+        membership = cursor.fetchone()
+        if not membership or len(membership) != 1:
+            raise ReferenceStoreError("role_membership_probe_unavailable")
+        if membership[0] is not False:
+            raise ReferenceStoreError("evaluator_role_has_memberships")
 
         cursor.execute(
             "SELECT "
