@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 try:
-    from evaluator.adapter import AdapterError, SandboxLimits, build_evaluator_command, classify_trial_failure, run_evaluator, validate_run_lock
+    from evaluator.adapter import AdapterError, SandboxLimits, build_evaluator_command, classify_trial_failure, run_evaluator, validate_candidate_task_membership, validate_run_lock
     from evaluator.repeated_trials import TrialError, aggregate_trials
     from evaluator.telemetry import TelemetryError, normalize_ollama, normalize_openai_compatible, normalize_usage, preserve_raw_trace
 except ModuleNotFoundError:
@@ -294,6 +294,31 @@ class EvaluatorAdapterTests(unittest.TestCase):
             outside.write_bytes(real.read_bytes())
             with self.assertRaisesRegex(AdapterError, "candidate_must_be_inside_workspace"):
                 self.build(root, outside)
+
+    def test_candidate_must_belong_to_frozen_cohort(self):
+        candidate = {"task_id": "task-a"}
+        cohort = {"tasks": [{"task_id": "task-a"}, {"task_id": "task-b"}]}
+        validate_candidate_task_membership(candidate, cohort)
+        with self.assertRaisesRegex(AdapterError, "candidate_task_not_in_preregistered_cohort"):
+            validate_candidate_task_membership({"task_id": "unregistered-task"}, cohort)
+
+    def test_candidate_schema_and_private_material_are_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workspace = root / "workspace"
+            workspace.mkdir()
+            candidate = self.write_candidate(workspace)
+            document = json.loads(candidate.read_text(encoding="utf-8"))
+            document["schema_version"] = "m3-candidate-v0"
+            candidate.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaisesRegex(AdapterError, "candidate_schema_invalid"):
+                self.build(root, candidate)
+
+            document["schema_version"] = "m3-candidate-v1"
+            document["postgres_dsn"] = "postgresql://secret"
+            candidate.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaisesRegex(AdapterError, "private_material_in_candidate"):
+                self.build(root, candidate)
 
     def test_candidate_payload_changed_after_hashing_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
