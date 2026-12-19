@@ -1,0 +1,112 @@
+from __future__ import annotations
+
+import unittest
+
+from postgres_reference import ReferenceStoreError, verify_reference_store
+
+
+class FakeCursor:
+    def __init__(self, identity=("m3_evaluator", "m3_reference", 160000, True),
+                 privileges=(True, False, True, False, False, False, False, False, False),
+                 rows=(("schema-v1", "dataset-v1", "a" * 64),), error=None):
+        self.identity = identity
+        self.privileges = privileges
+        self.rows = rows
+        self.error = error
+        self.calls = []
+        self.closed = False
+
+    def execute(self, query, params=None):
+        self.calls.append((query, params))
+        if self.error:
+            raise self.error
+
+    def fetchone(self):
+        if len(self.calls) == 1:
+            return self.identity
+        return self.privileges
+
+    def fetchall(self):
+        return self.rows
+
+    def close(self):
+        self.closed = True
+
+
+class FakeConnection:
+    def __init__(self, cursor):
+        self._cursor = cursor
+
+    def cursor(self):
+        return self._cursor
+
+
+class PostgreSQLReferenceTests(unittest.TestCase):
+    def verify(self, cursor, **overrides):
+        args = {
+            "expected_role": "m3_evaluator",
+            "schema": "m3_reference",
+            "manifest_table": "dataset_manifest",
+            "schema_revision": "schema-v1",
+            "dataset_revision": "dataset-v1",
+            "dataset_sha256": "a" * 64,
+        }
+        args.update(overrides)
+        return verify_reference_store(FakeConnection(cursor), **args)
+
+    def test_accepts_exact_tls_read_only_dataset(self):
+        cursor = FakeCursor()
+        result = self.verify(cursor)
+        self.assertEqual(result["status"], "verified")
+        self.assertTrue(result["tls_verified"])
+        self.assertTrue(result["read_only_privileges_verified"])
+        self.assertTrue(cursor.closed)
+
+    def test_rejects_wrong_role(self):
+        with self.assertRaisesRegex(ReferenceStoreError, "evaluator_role_mismatch"):
+            self.verify(FakeCursor(identity=("postgres", "m3_reference", 160000, True)))
+
+    def test_rejects_missing_tls(self):
+        with self.assertRaisesRegex(ReferenceStoreError, "tls_required"):
+            self.verify(FakeCursor(identity=("m3_evaluator", "m3_reference", 160000, False)))
+
+    def test_rejects_any_write_or_ddl_privilege(self):
+        for index in range(1, 9):
+            privileges = [True, False, True, False, False, False, False, False, False]
+            privileges[index] = True
+            with self.subTest(privilege=index), self.assertRaises(ReferenceStoreError):
+                self.verify(FakeCursor(privileges=tuple(privileges)))
+
+    def test_rejects_missing_select_or_usage(self):
+        for privileges in (
+            (False, False, True, False, False, False, False, False, False),
+            (True, False, False, False, False, False, False, False, False),
+        ):
+            with self.subTest(privileges=privileges), self.assertRaises(ReferenceStoreError):
+                self.verify(FakeCursor(privileges=privileges))
+
+    def test_rejects_missing_duplicate_or_mismatched_manifest(self):
+        for rows in ((), (("schema-v1", "dataset-v1", "a" * 64),) * 2,
+                     (("schema-v2", "dataset-v1", "a" * 64),),
+                     (("schema-v1", "dataset-v2", "a" * 64),),
+                     (("schema-v1", "dataset-v1", "b" * 64),)):
+            with self.subTest(rows=rows), self.assertRaises(ReferenceStoreError):
+                self.verify(FakeCursor(rows=rows))
+
+    def test_rejects_invalid_identifiers_and_digest(self):
+        for overrides in (
+            {"schema": "m3_reference; DROP SCHEMA public"},
+            {"manifest_table": "x.y"},
+            {"expected_role": "postgres"},
+            {"dataset_sha256": "not-a-digest"},
+        ):
+            with self.subTest(overrides=overrides), self.assertRaises(ReferenceStoreError):
+                self.verify(FakeCursor(), **overrides)
+
+    def test_database_errors_are_redacted(self):
+        with self.assertRaisesRegex(ReferenceStoreError, "^reference_store_preflight_failed$"):
+            self.verify(FakeCursor(error=RuntimeError("postgres://secret-password")))
+
+
+if __name__ == "__main__":
+    unittest.main()
