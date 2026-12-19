@@ -195,6 +195,10 @@ jobs:
       contents: read
     env:
       M3_POSTGRES_DSN: ${{ secrets.M3_POSTGRES_DSN }}
+      M3_EVALUATOR_WIREGUARD_CONFIG: ${{ secrets.M3_EVALUATOR_WIREGUARD_CONFIG }}
+      M3_EVALUATOR_NETWORK_POLICY: m3-evaluator-wireguard-v1
+      M3_EVALUATOR_NETWORK_INTERFACE: wg0
+      M3_EVALUATOR_DATABASE_CIDR: ${{ vars.M3_EVALUATOR_DATABASE_CIDR }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -206,6 +210,26 @@ jobs:
 
       - name: Install the pinned PostgreSQL driver
         run: python -m pip install "psycopg[binary]==3.2.9"
+
+      - name: Install WireGuard tools when absent
+        run: |
+          set -euo pipefail
+          if ! command -v wg-quick >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y wireguard-tools
+          fi
+
+      - name: Validate the evaluator-only WireGuard route without exposing secrets
+        run: python experiments/e007/evaluator/validate_wireguard_config.py
+
+      - name: Establish the evaluator-only private database route
+        run: |
+          set -euo pipefail
+          set +x
+          printf '%s' "$M3_EVALUATOR_WIREGUARD_CONFIG" | sudo tee /etc/wireguard/wg0.conf >/dev/null
+          sudo chmod 600 /etc/wireguard/wg0.conf
+          sudo wg-quick up wg0
+          test -d /sys/class/net/wg0
 
       - name: Validate the append-only preregistration registry
         run: python scripts/check_preregistrations.py
@@ -219,4 +243,11 @@ jobs:
 
       - name: Publish only the sanitized custody attestation
         run: |
-          echo "PostgreSQL custody preflight passed. No model trial or cohort was dispatched." >> "$GITHUB_STEP_SUMMARY"
+          echo "PostgreSQL custody and evaluator-only WireGuard preflight passed. No model trial or cohort was dispatched." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Tear down evaluator-only private database route
+        if: always()
+        run: |
+          set +e
+          sudo wg-quick down wg0 >/dev/null 2>&1
+          sudo rm -f /etc/wireguard/wg0.conf
