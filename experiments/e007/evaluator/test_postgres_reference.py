@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import unittest
 
-from postgres_reference import ReferenceStoreError, verify_reference_store, verify_reference_store_from_environment
+try:
+    from .postgres_reference import ReferenceStoreError, verify_reference_store, verify_reference_store_from_environment
+except ImportError:  # direct test-module execution
+    from postgres_reference import ReferenceStoreError, verify_reference_store, verify_reference_store_from_environment
 
 
 class FakeCursor:
