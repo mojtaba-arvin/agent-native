@@ -284,6 +284,18 @@ class EvaluatorAdapterTests(unittest.TestCase):
             with self.assertRaisesRegex(AdapterError, "postgres_dsn_host_outside_database_cidr"):
                 self.build(root, candidate, environ=environment)
 
+    def test_evaluator_output_must_be_empty_before_container_start(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workspace = root / "workspace"
+            workspace.mkdir()
+            candidate = self.write_candidate(workspace)
+            output = root / "output"
+            output.mkdir()
+            (output / "stale-score.json").write_text("{}", encoding="utf-8")
+            with self.assertRaisesRegex(AdapterError, "evaluator_output_must_be_empty"):
+                self.build(root, candidate)
+
     def test_candidate_symlink_and_outside_workspace_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
