@@ -57,13 +57,20 @@
       "backup_or_snapshot_digest": null,
       "connection_secret_name": "M3_POSTGRES_DSN",
       "agent_network_access": false,
-      "evaluator_role": "m3_evaluator"
+      "evaluator_role": "m3_evaluator",
+      "network_mode": "host",
+      "agent_network_mode": "none",
+      "network_policy_id": "m3-evaluator-wireguard-v1",
+      "network_interface": "wg0",
+      "wireguard_secret_name": "M3_EVALUATOR_WIREGUARD_CONFIG",
+      "database_cidr": null
     },
     "owner_setup_required": [
       "owner-provisioned PostgreSQL reference store, immutable dataset revision, schema, manifest table, and dedicated read-only evaluator role",
-      "network policy that permits PostgreSQL access only from the protected evaluator runner and denies it from the agent runner",
-      "M3_POSTGRES_DSN configured only as a secret in the m3-evaluator GitHub Environment",
-      "isolated ephemeral evaluator runner/container image with a pinned digest",
+      "a WireGuard gateway and a private database CIDR; the peer AllowedIPs route must contain only that database CIDR and must not install a default route or shell hooks",
+      "M3_EVALUATOR_WIREGUARD_CONFIG and M3_POSTGRES_DSN configured only as secrets in the m3-evaluator GitHub Environment",
+      "M3_EVALUATOR_DATABASE_CIDR configured as an Environment variable and pinned identically in the cohort and all run locks",
+      "isolated GitHub-hosted evaluator job using the protected Environment and WireGuard tunnel; the agent job receives neither secret and its sandbox has no network",
       "three exact model identities and immutable revisions, sampling parameters, repetition count, randomized order, and all per-tier run locks"
     ]
   },
