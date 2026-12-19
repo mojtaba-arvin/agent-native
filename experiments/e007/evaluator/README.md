@@ -106,10 +106,17 @@ non-executable draft.
   task/candidate, reports Wilson 95% acceptance intervals and deterministic
   percentile bootstrap intervals for observed numeric metrics. Missing
   observations remain explicitly incomplete.
-- `run-lock.schema.json` requires exact model/revision, provider, tool-policy
+- `run-lock.schema.json` v2 requires exact model/revision, provider, tool-policy
   digest, tool catalog version, context limit, agent/evaluator image digests,
-  corpus/schema hashes, reference dataset version/hash, randomization seed,
-  repetitions, and resource limits.
+  corpus/schema hashes, PostgreSQL secret-variable name, evaluator role,
+  schema/manifest identifiers, immutable schema and dataset revisions, dataset
+  SHA-256, TLS requirement, randomization seed, repetitions, and resource limits.
+- `postgres_reference.py` uses only the named Environment-scoped secret, forces
+  TLS certificate/hostname verification (`sslmode=verify-full`), rejects
+  privileged evaluator roles and excess grants, and checks exactly one active
+  manifest against the frozen revisions and digest. Database diagnostics and
+  reference rows are never returned. Unit tests use a DB-API fake; no live
+  PostgreSQL integration has been run.
 
 These are preparation/evaluation primitives, not authorization to run an agent
 cohort. Real evaluation remains blocked until PostgreSQL reference custody, a
