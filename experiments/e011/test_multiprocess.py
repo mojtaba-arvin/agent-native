@@ -97,43 +97,34 @@ class MultiProcessFailureModelTests(unittest.TestCase):
         self.assertEqual(effect_count(self.db_path), 1)
 
     def test_tenant_assertion_and_capability_are_not_caller_authority(self):
-        status, body = invoke(
-            self.url,
-            tenant="tenant-a",
-            operation="ledger.post",
-            key="tenant-mismatch",
-            payload={"amount": 1},
-            principal="service-a",
-        )
+        # Trusted fixture policy binds service-a to tenant-a and ledger.write.
+        status, body = self.call()
         self.assertEqual(status, 200)
         self.assertEqual(body["accepted"], True)
 
-        # A caller cannot assert a different tenant in the request body.
-        from urllib.request import Request, urlopen
-        from urllib.error import HTTPError
-        import json
-        request = Request(
-            f"{self.url}/invoke",
-            data=json.dumps({
-                "tenant_id": "tenant-b",
-                "operation": "ledger.post",
-                "payload": {"amount": 1},
-            }).encode(),
-            headers={
-                "Content-Type": "application/json",
-                "X-Principal": "service-a",
-                "X-Tenant": "tenant-a",
-                "X-Capability": "ledger.write",
-                "Idempotency-Key": "forged-tenant",
-            },
-            method="POST",
+        denied_status, denied = invoke(
+            self.url,
+            tenant="tenant-b",
+            operation="ledger.post",
+            key="forged-tenant",
+            payload={"amount": 1},
+            principal="service-a",
         )
-        with self.assertRaises(HTTPError) as caught:
-            urlopen(request, timeout=5)
-        self.assertEqual(caught.exception.code, 403)
-        self.assertEqual(effect_count(self.db_path), 1)
+        self.assertEqual(denied_status, 403)
+        self.assertEqual(denied["error"], "capability_denied")
 
-        denied_status, denied = self.call(key="no-capability", capability="ledger.read")
+        denied_status, denied = invoke(
+            self.url,
+            tenant="tenant-a",
+            operation="ledger.post",
+            key="unknown-principal",
+            payload={"amount": 1},
+            principal="service-unregistered",
+        )
+        self.assertEqual(denied_status, 403)
+        self.assertEqual(denied["error"], "capability_denied")
+
+        denied_status, denied = self.call(key="forged-capability", capability="ledger.admin")
         self.assertEqual(denied_status, 403)
         self.assertEqual(denied["error"], "capability_denied")
         self.assertEqual(effect_count(self.db_path), 1)
