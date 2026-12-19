@@ -6,13 +6,22 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from postgres_preflight_entrypoint import (
-    COHORT_RELATIVE_PATH,
-    REGISTRY_RELATIVE_PATH,
-    PreflightError,
-    run_preflight,
-)
-from postgres_reference import ReferenceStoreError
+try:
+    from .postgres_preflight_entrypoint import (
+        COHORT_RELATIVE_PATH,
+        REGISTRY_RELATIVE_PATH,
+        PreflightError,
+        run_preflight,
+    )
+    from .postgres_reference import ReferenceStoreError
+except ImportError:
+    from postgres_preflight_entrypoint import (
+        COHORT_RELATIVE_PATH,
+        REGISTRY_RELATIVE_PATH,
+        PreflightError,
+        run_preflight,
+    )
+    from postgres_reference import ReferenceStoreError
 
 
 class FakeCursor:
