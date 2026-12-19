@@ -6,7 +6,7 @@ from postgres_reference import ReferenceStoreError, verify_reference_store
 
 
 class FakeCursor:
-    def __init__(self, identity=("m3_evaluator", "m3_reference", 160000, True),
+    def __init__(self, identity=("m3_evaluator", "m3_reference", 160000, True, False, False, False),
                  privileges=(True, False, True, False, False, False, False, False, False),
                  rows=(("schema-v1", "dataset-v1", "a" * 64),), error=None):
         self.identity = identity
@@ -64,14 +64,14 @@ class PostgreSQLReferenceTests(unittest.TestCase):
 
     def test_rejects_wrong_role(self):
         with self.assertRaisesRegex(ReferenceStoreError, "evaluator_role_mismatch"):
-            self.verify(FakeCursor(identity=("postgres", "m3_reference", 160000, True)))
+            self.verify(FakeCursor(identity=("postgres", "m3_reference", 160000, True, True, True, True)))
 
     def test_rejects_missing_tls(self):
         with self.assertRaisesRegex(ReferenceStoreError, "tls_required"):
-            self.verify(FakeCursor(identity=("m3_evaluator", "m3_reference", 160000, False)))
+            self.verify(FakeCursor(identity=("m3_evaluator", "m3_reference", 160000, False, False, False, False)))
 
     def test_rejects_any_write_or_ddl_privilege(self):
-        for index in range(1, 9):
+        for index in (1, 3, 4, 5, 6, 7, 8):
             privileges = [True, False, True, False, False, False, False, False, False]
             privileges[index] = True
             with self.subTest(privilege=index), self.assertRaises(ReferenceStoreError):
