@@ -168,9 +168,10 @@ class MeasuredEvidenceTests(unittest.TestCase):
             )
             cleanup = RuntimeCleanupTests()
             runtime_root, resources = cleanup.make_state(temp)
+            cohort_evidence = cleanup.make_complete_cohort(temp, runtime_root)
             calls, fake_run = cleanup.fake_docker(resources)
             with patch.object(MODULE.subprocess, "run", side_effect=fake_run):
-                MODULE.cleanup_host_state(runtime_root, runtime_root / "preregistration.json", runtime_root, IMAGE)
+                MODULE.cleanup_host_state(runtime_root, runtime_root / "preregistration.json", runtime_root, IMAGE, cohort_evidence)
             self.assertFalse(runtime_root.exists())
             self.assertEqual(calls[-2][1:3], ["rm", "-f"])
             self.assertEqual(calls[-1][1:3], ["volume", "rm"])
@@ -298,6 +299,59 @@ class RuntimeCleanupTests(unittest.TestCase):
         root.chmod(0o700)
         return root, resources
 
+    def make_complete_cohort(self, parent, runtime_root):
+        evidence = Path(parent) / "complete-cohort"
+        evidence.mkdir()
+        prereg = json.loads((runtime_root / "preregistration.json").read_text(encoding="utf-8"))
+        pairs = []
+        for index in range(1, 11):
+            pair_id = f"pair-{index:02d}"
+            order = ["rust", "go"] if index % 2 else ["go", "rust"]
+            runs = {}
+            for candidate in ("rust", "go"):
+                run_dir = evidence / pair_id / candidate
+                run_dir.mkdir(parents=True)
+                manifest = {"status": "pass", "pair_id": pair_id, "candidate": candidate}
+                cgroup = {"status": "pass", "cpu_seconds_per_5000": 5.0}
+                pg_cgroup = {"status": "pass", "cpu_seconds": 4.0}
+                manifest_path = run_dir / "run_manifest.json"
+                candidate_path = run_dir / "candidate_cgroup.json"
+                postgres_path = run_dir / "postgres_cgroup.json"
+                manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+                candidate_path.write_text(json.dumps(cgroup), encoding="utf-8")
+                postgres_path.write_text(json.dumps(pg_cgroup), encoding="utf-8")
+                runs[candidate] = {
+                    "run_manifest_sha256": MODULE.sha256_file(manifest_path),
+                    "raw_trace_sha256": "a" * 64,
+                    "candidate_cgroup_sha256": MODULE.sha256_file(candidate_path),
+                    "postgres_cgroup_sha256": MODULE.sha256_file(postgres_path),
+                }
+            pairs.append({
+                "pair_id": pair_id,
+                "seed": f"unique-t02-seed-{index}",
+                "candidate_order": order,
+                "runs": runs,
+            })
+        cohort = {
+            "schema_version": 1,
+            "status": "collected",
+            "controlled_host": True,
+            "source_sha": prereg["source_sha"],
+            "image_ref": IMAGE,
+            "preregistration_sha256": MODULE.sha256_file(runtime_root / "preregistration.json"),
+            "pair_count": 10,
+            "candidate_run_count": 20,
+            "capacity_evidence_authorized": False,
+            "selection_authorized": False,
+            "pairs": pairs,
+        }
+        manifest_path = evidence / "cohort_manifest.json"
+        manifest_path.write_text(json.dumps(cohort, sort_keys=True), encoding="utf-8")
+        (evidence / "cohort_manifest.sha256").write_text(
+            MODULE.sha256_file(manifest_path) + "  cohort_manifest.json\n", encoding="ascii"
+        )
+        return evidence
+
     def fake_docker(self, resources, wrong_image=False, wrong_volume=False):
         calls = []
         def run(args, **kwargs):
@@ -317,6 +371,7 @@ class RuntimeCleanupTests(unittest.TestCase):
     def test_verified_cleanup_removes_exact_state_and_only_owned_resources(self):
         with tempfile.TemporaryDirectory() as temp:
             root, resources = self.make_state(temp)
+            cohort_evidence = self.make_complete_cohort(temp, root)
             source_manifest = json.loads((root / "image-source.json").read_text(encoding="utf-8"))
             image_lock = json.loads((root / "image-lock.json").read_text(encoding="utf-8"))
             self.assertNotIn("image_ref", source_manifest)
@@ -324,7 +379,7 @@ class RuntimeCleanupTests(unittest.TestCase):
             self.assertEqual(image_lock["image_ref"], IMAGE)
             calls, fake_run = self.fake_docker(resources)
             with patch.object(MODULE.subprocess, "run", side_effect=fake_run):
-                MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE)
+                MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE, cohort_evidence)
             self.assertFalse(root.exists())
             self.assertEqual(calls[-2], ["docker", "rm", "-f", resources["PG_RUST"], resources["PG_GO"]])
             self.assertEqual(calls[-1], ["docker", "volume", "rm", resources["VOL_RUST"], resources["VOL_GO"]])
@@ -332,16 +387,18 @@ class RuntimeCleanupTests(unittest.TestCase):
     def test_image_mismatch_preserves_state_and_removes_nothing(self):
         with tempfile.TemporaryDirectory() as temp:
             root, resources = self.make_state(temp)
+            cohort_evidence = self.make_complete_cohort(temp, root)
             calls, fake_run = self.fake_docker(resources, wrong_image=True)
             with patch.object(MODULE.subprocess, "run", side_effect=fake_run):
                 with self.assertRaisesRegex(ValueError, "image_mismatch"):
-                    MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE)
+                    MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE, cohort_evidence)
             self.assertTrue(root.exists())
             self.assertFalse(any(call[:3] == ["docker", "rm", "-f"] for call in calls))
 
     def test_image_lock_digest_mismatch_preserves_state_and_removes_nothing(self):
         with tempfile.TemporaryDirectory() as temp:
             root, resources = self.make_state(temp)
+            cohort_evidence = self.make_complete_cohort(temp, root)
             lock_path = root / "image-lock.json"
             lock = json.loads(lock_path.read_text(encoding="utf-8"))
             lock["image_ref"] = "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:" + "b" * 64
@@ -350,17 +407,41 @@ class RuntimeCleanupTests(unittest.TestCase):
             calls, fake_run = self.fake_docker(resources)
             with patch.object(MODULE.subprocess, "run", side_effect=fake_run):
                 with self.assertRaisesRegex(ValueError, "image_lock_identity_mismatch"):
-                    MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE)
+                    MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE, cohort_evidence)
             self.assertTrue(root.exists())
             self.assertFalse(any(call[:3] == ["docker", "rm", "-f"] for call in calls))
 
     def test_unexpected_file_fails_closed(self):
         with tempfile.TemporaryDirectory() as temp:
             root, resources = self.make_state(temp)
+            cohort_evidence = self.make_complete_cohort(temp, root)
             (root / "operator-file.txt").write_text("retain")
             with self.assertRaisesRegex(ValueError, "allow_list_mismatch"):
-                MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE)
+                MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE, cohort_evidence)
             self.assertTrue(root.exists())
+
+
+    def test_incomplete_cohort_manifest_prevents_destructive_cleanup(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root, resources = self.make_state(temp)
+            evidence = Path(temp) / "incomplete-cohort"
+            evidence.mkdir()
+            (evidence / "cohort_manifest.json").write_text(json.dumps({
+                "schema_version": 1, "status": "collected", "controlled_host": True,
+                "source_sha": "c" * 40, "image_ref": IMAGE,
+                "preregistration_sha256": MODULE.sha256_file(root / "preregistration.json"),
+                "pair_count": 9, "candidate_run_count": 18, "pairs": [],
+            }), encoding="utf-8")
+            manifest = evidence / "cohort_manifest.json"
+            (evidence / "cohort_manifest.sha256").write_text(
+                MODULE.sha256_file(manifest) + "  cohort_manifest.json\\n", encoding="ascii"
+            )
+            calls, fake_run = self.fake_docker(resources)
+            with patch.object(MODULE.subprocess, "run", side_effect=fake_run):
+                with self.assertRaisesRegex(ValueError, "pair_or_run_count_mismatch"):
+                    MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE, evidence)
+            self.assertTrue(root.exists())
+            self.assertFalse(any(call[:3] == ["docker", "rm", "-f"] for call in calls))
 
 
 if __name__ == "__main__":
