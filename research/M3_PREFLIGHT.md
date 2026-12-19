@@ -57,3 +57,18 @@ No paid API/GPU workload has been started. No hidden-oracle cohort or real LLM r
 - Build isolated baseline fixtures and hidden evaluator contracts for the three task drafts without exposing assertions or oracle data to agent workspaces.
 - Implement a separate manual-only real-cohort dispatch workflow and validate its fail-closed manifest/approval gate.
 - Do not request or incur paid spend; only proceed with a no-cost path that meets the same isolation and evidence standards.
+
+## 2026-12-19 implementation update
+
+This addendum supersedes older draft-path and oracle-custody statements above.
+
+- `experiments/e007/m3-cohort-draft.json` is the immutable historical snapshot pinned by `project-control/PREREGISTRATIONS.json`. Its Git blob hash must not change.
+- The current PostgreSQL design is kept separately in `experiments/e007/m3-cohort-draft-postgres.json`. It remains unregistered, `status=draft`, `preregistered=false`, `execution_allowed=false`, and `no_apply=true`.
+- PR #998 merged the PostgreSQL reference-store preflight helper, run-lock schema v2, TLS enforcement, exact manifest checks, and least-privilege role checks. It also rejects privileged PostgreSQL role attributes and membership in any other role.
+- PR #999 merged a manual, main-only `postgres-preflight` mode bound to the `m3-evaluator` GitHub Environment. It is preflight-only and does not dispatch a model or score a candidate. The agent and synthetic evaluator jobs remain credential-free.
+- The E-007 CI suite now includes disposable local PostgreSQL integration coverage for read-only access, role-membership rejection, write-grant rejection, and manifest-digest mismatch. This is not a test against the owner-provisioned M3 database.
+- PR #1000 restores the historical snapshot byte-for-byte, moves the PostgreSQL draft to its own unregistered path, and adds preregistration-integrity regression checks.
+
+The `m3-evaluator` Environment branch policy is configured for `main` and was verified with no required reviewers, no wait timer, and administrator bypass disabled. No `M3_POSTGRES_DSN` secret, owner-provisioned PostgreSQL dataset, evaluator-only private network, or ephemeral private evaluator runner has been provisioned.
+
+The full real scoring workflow is still incomplete: it must consume a real agent candidate artifact, invoke the PostgreSQL preflight before any reference-data query, execute the evaluator in a network-isolated protected job, and publish only public score summaries. Exact strong/medium/weak model identities, immutable revisions, sampling parameters, repetitions, randomized order, and zero-cost runner details remain unselected. No model cohort or paid workload has been dispatched.

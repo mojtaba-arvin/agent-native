@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DRAFT_PATH = ROOT / "experiments" / "e007" / "m3-cohort-draft.json"
+DRAFT_PATH = ROOT / "experiments" / "e007" / "m3-cohort-draft-postgres.json"
 
 
 class M3DraftSafetyTests(unittest.TestCase):
@@ -41,11 +41,14 @@ class M3DraftSafetyTests(unittest.TestCase):
         store = isolation["reference_store"]
         self.assertEqual(store["engine"], "postgresql")
         self.assertFalse(store["provisioned"])
+        self.assertEqual(store["schema"], "m3_reference")
+        self.assertEqual(store["manifest_table"], "dataset_manifest")
         self.assertIsNone(store["schema_revision"])
         self.assertIsNone(store["dataset_revision"])
-        self.assertIsNone(store["connection_secret_name"])
+        self.assertIsNone(store["dataset_sha256"])
+        self.assertEqual(store["connection_secret_name"], "M3_POSTGRES_DSN")
         self.assertFalse(store["agent_network_access"])
-        self.assertEqual(store["evaluator_role"], "dedicated read-only role with least-privilege access to the M3 reference schema")
+        self.assertEqual(store["evaluator_role"], "m3_evaluator")
         self.assertFalse(isolation["implemented"])
         self.assertTrue(isolation["required"])
         self.assertTrue(isolation["agent_reference_data_separation_required"])
