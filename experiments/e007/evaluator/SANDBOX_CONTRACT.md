@@ -40,9 +40,12 @@ M3_EVALUATOR_WIREGUARD_CONFIG secret in the protected m3-evaluator
 Environment. The peer must have exactly one AllowedIPs route equal to the
 pinned private PostgreSQL CIDR; default routes, extra routes, DNS overrides,
 and shell hooks are rejected. The M3_POSTGRES_DSN host must be an IP literal
-inside that CIDR. The workflow validates the configuration before bringing up
-wg0, checks the interface after setup, performs TLS and PostgreSQL privilege
-preflight, and tears the tunnel down in an always() cleanup step.
+inside that CIDR. The protected job serializes access to the shared peer key
+with a repository-wide concurrency group; parallel evaluator jobs require
+separate per-run WireGuard peers rather than reusing one key. The workflow
+validates the configuration before bringing up wg0, checks the interface after
+setup, performs TLS and PostgreSQL privilege preflight, and tears the tunnel
+down in an always() cleanup step.
 
 The agent job runs on a separate GitHub-hosted runner, has neither secret, and
 runs the agent container with --network=none. It cannot access the private
