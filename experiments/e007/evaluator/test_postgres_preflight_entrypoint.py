@@ -23,6 +23,16 @@ except ImportError:
     )
     from postgres_reference import ReferenceStoreError
 
+VALID_WIREGUARD_CONFIG = """[Interface]
+PrivateKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+Address = 10.77.0.2/32
+[Peer]
+PublicKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+Endpoint = 198.51.100.10:51820
+AllowedIPs = 10.77.0.10/32
+"""
+VALID_DSN = "postgresql://private-user:private-pass@10.77.0.10:5432/private-db?sslmode=verify-full"
+
 
 class FakeCursor:
     def __init__(self):
@@ -95,6 +105,12 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
             "connection_secret_name": "M3_POSTGRES_DSN",
             "agent_network_access": False,
             "evaluator_role": "m3_evaluator",
+            "network_mode": "host",
+            "agent_network_mode": "none",
+            "network_policy_id": "m3-evaluator-wireguard-v1",
+            "network_interface": "wg0",
+            "wireguard_secret_env": "M3_EVALUATOR_WIREGUARD_CONFIG",
+            "database_cidr": "10.77.0.10/32",
         }
         self.cohort = {
             "schema_version": 1,
@@ -155,7 +171,7 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
 
         for tier in ("strong", "medium", "weak"):
             lock = {
-                "schema_version": 2,
+                "schema_version": 3,
                 "provider": "ollama",
                 "model_id": f"{tier}-model",
                 "model_revision": f"{tier}-revision",
@@ -168,6 +184,12 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
                 "trace_schema_sha256": sha256(trace_raw),
                 "postgres_reference": {
                     "connection_secret_env": "M3_POSTGRES_DSN",
+                    "wireguard_secret_env": "M3_EVALUATOR_WIREGUARD_CONFIG",
+                    "network_policy_id": "m3-evaluator-wireguard-v1",
+                    "network_interface": "wg0",
+                    "network_mode": "host",
+                    "agent_network_mode": "none",
+                    "database_cidr": "10.77.0.10/32",
                     "evaluator_role": "m3_evaluator",
                     "schema": "m3_reference",
                     "manifest_table": "dataset_manifest",
@@ -208,6 +230,25 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+
+    def environ(self):
+        return {
+            "M3_POSTGRES_DSN": VALID_DSN,
+            "M3_EVALUATOR_WIREGUARD_CONFIG": VALID_WIREGUARD_CONFIG,
+            "M3_EVALUATOR_NETWORK_POLICY": "m3-evaluator-wireguard-v1",
+            "M3_EVALUATOR_NETWORK_INTERFACE": "wg0",
+            "M3_EVALUATOR_DATABASE_CIDR": "10.77.0.10/32",
+        }
+
+    def _run(self, *, tier, environ, connect, network_interface_exists=None):
+        return run_preflight(
+            self.root,
+            tier=tier,
+            environ=environ,
+            connect=connect,
+            network_interface_exists=network_interface_exists or (lambda name: name == "wg0"),
+        )
+
     def test_preflight_validates_frozen_registry_lock_and_database(self):
         connection = FakeConnection()
         captured = {}
@@ -216,19 +257,23 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
             captured.update({"dsn": dsn, **kwargs})
             return connection
 
-        result = run_preflight(
+        result = self._run(
             self.root,
             tier="strong",
-            environ={"M3_POSTGRES_DSN": "postgresql://private-user:private-pass@db/private"},
+            environ=self.environ(),
             connect=connect,
         )
         self.assertEqual(result["status"], "verified")
         self.assertEqual(result["tier"], "strong")
         self.assertFalse(result["execution_allowed"])
         self.assertTrue(result["no_apply"])
+        self.assertTrue(result["network_policy_verified"])
+        self.assertTrue(result["private_network_verified"])
         self.assertEqual(captured["sslmode"], "verify-full")
         self.assertNotIn("private-pass", json.dumps(result))
         self.assertNotIn("private-db", json.dumps(result))
+        self.assertNotIn("10.77.0.10", json.dumps(result))
+        self.assertNotIn("PrivateKey", json.dumps(result))
         self.assertTrue(connection.closed)
         self.assertTrue(connection._cursor.closed)
 
@@ -236,8 +281,8 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
         self.cohort["status"] = "draft"
         self._rewrite_cohort()
         with self.assertRaisesRegex(PreflightError, "m3_cohort_not_preregistered"):
-            run_preflight(
-                self.root, tier="strong", environ={"M3_POSTGRES_DSN": "unused"},
+            self._run(
+                self.root, tier="strong", environ=self.environ(),
                 connect=lambda *args, **kwargs: self.fail("must not connect"),
             )
 
@@ -245,8 +290,8 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
         registry_path = self.root / REGISTRY_RELATIVE_PATH
         registry_path.write_text('{"schema_version":1,"records":[]}', encoding="utf-8")
         with self.assertRaisesRegex(PreflightError, "m3_cohort_not_registered"):
-            run_preflight(
-                self.root, tier="strong", environ={"M3_POSTGRES_DSN": "unused"},
+            self._run(
+                self.root, tier="strong", environ=self.environ(),
                 connect=lambda *args, **kwargs: self.fail("must not connect"),
             )
 
@@ -254,22 +299,22 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
         path = self.locks / "strong.json"
         path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
         with self.assertRaisesRegex(PreflightError, "m3_run_lock_digest_mismatch"):
-            run_preflight(
-                self.root, tier="strong", environ={"M3_POSTGRES_DSN": "unused"},
+            self._run(
+                self.root, tier="strong", environ=self.environ(),
                 connect=lambda *args, **kwargs: self.fail("must not connect"),
             )
 
     def test_missing_unselected_tier_lock_fails_before_database_connection(self):
         (self.locks / "weak.json").unlink()
         with self.assertRaisesRegex(PreflightError, "m3_run_lock_missing"):
-            run_preflight(
-                self.root, tier="strong", environ={"M3_POSTGRES_DSN": "unused"},
+            self._run(
+                self.root, tier="strong", environ=self.environ(),
                 connect=lambda *args, **kwargs: self.fail("must not connect"),
             )
 
     def test_missing_secret_fails_closed_without_connection(self):
         with self.assertRaisesRegex(ReferenceStoreError, "postgres_connection_secret_missing"):
-            run_preflight(
+            self._run(
                 self.root, tier="strong", environ={},
                 connect=lambda *args, **kwargs: self.fail("must not connect"),
             )
@@ -278,10 +323,10 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
         with self.assertRaisesRegex(
             ReferenceStoreError, "reference_store_connection_failed"
         ):
-            run_preflight(
+            self._run(
                 self.root,
                 tier="strong",
-                environ={"M3_POSTGRES_DSN": "postgresql://private-user:private-pass@db/private"},
+                environ=self.environ(),
                 connect=lambda *args, **kwargs: (_ for _ in ()).throw(
                     RuntimeError("postgresql://private-user:private-pass@db/private")
                 ),
@@ -289,8 +334,51 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
 
     def test_invalid_tier_fails_before_file_or_database_access(self):
         with self.assertRaisesRegex(PreflightError, "m3_model_tier_invalid"):
-            run_preflight(
+            self._run(
                 self.root, tier="admin", environ={},
+                connect=lambda *args, **kwargs: self.fail("must not connect"),
+            )
+
+
+    def test_missing_wireguard_secret_fails_before_database_connection(self):
+        environment = self.environ()
+        environment.pop("M3_EVALUATOR_WIREGUARD_CONFIG")
+        with self.assertRaisesRegex(PreflightError, "wireguard_config_missing"):
+            self._run(
+                tier="strong", environ=environment,
+                connect=lambda *args, **kwargs: self.fail("must not connect"),
+            )
+
+    def test_missing_or_mismatched_private_network_fails_before_database_connection(self):
+        environment = self.environ()
+        environment["M3_EVALUATOR_NETWORK_POLICY"] = "other-policy"
+        with self.assertRaisesRegex(PreflightError, "m3_evaluator_network_policy_mismatch"):
+            self._run(
+                tier="strong", environ=environment,
+                connect=lambda *args, **kwargs: self.fail("must not connect"),
+            )
+        with self.assertRaisesRegex(PreflightError, "wireguard_interface_missing"):
+            self._run(
+                tier="strong", environ=self.environ(),
+                connect=lambda *args, **kwargs: self.fail("must not connect"),
+                network_interface_exists=lambda name: False,
+            )
+
+    def test_full_tunnel_and_public_database_route_are_rejected(self):
+        environment = self.environ()
+        environment["M3_EVALUATOR_WIREGUARD_CONFIG"] = VALID_WIREGUARD_CONFIG.replace(
+            "10.77.0.10/32", "0.0.0.0/0"
+        )
+        with self.assertRaisesRegex(PreflightError, "wireguard_allowed_ips_must_be_private"):
+            self._run(
+                tier="strong", environ=environment,
+                connect=lambda *args, **kwargs: self.fail("must not connect"),
+            )
+        environment = self.environ()
+        environment["M3_POSTGRES_DSN"] = VALID_DSN.replace("10.77.0.10", "8.8.8.8")
+        with self.assertRaisesRegex(PreflightError, "postgres_dsn_host_outside_database_cidr"):
+            self._run(
+                tier="strong", environ=environment,
                 connect=lambda *args, **kwargs: self.fail("must not connect"),
             )
 
