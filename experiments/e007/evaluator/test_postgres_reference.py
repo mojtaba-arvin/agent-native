@@ -54,11 +54,11 @@ class FakeCursor:
 
     def fetchall(self):
         call_count = len(self.calls)
-        if call_count == 5:
+        if call_count == 4:
             return self.relation_grants
-        if call_count == 6:
+        if call_count == 5:
             return self.sequence_grants
-        if call_count == 7:
+        if call_count == 6:
             return self.create_schemas
         return self.rows
 
