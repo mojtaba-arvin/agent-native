@@ -117,6 +117,10 @@ non-executable draft.
 
 ## Issue #15 operational evaluator components
 
+- `public-score.schema.json` defines the only evaluator output that may leave
+  the protected boundary. The adapter rejects extra files, unknown fields,
+  hidden diagnostics, and mismatches against the pinned cohort, candidate,
+  model, and dataset.
 - `adapter.py` validates a complete immutable run lock, the private
   WireGuard route, the DSN host, candidate-hash continuity, and no-apply
   evidence before constructing a PostgreSQL-backed OCI evaluator invocation.
