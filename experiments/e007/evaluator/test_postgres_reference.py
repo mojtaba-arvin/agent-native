@@ -11,12 +11,27 @@ except ImportError:  # direct test-module execution
 
 
 class FakeCursor:
-    def __init__(self, identity=("m3_evaluator", "m3_reference", 160000, True, False, False, False, False, False),
-                 privileges=(True, False, True, False, False, False, False, False, False),
-                 rows=(("schema-v1", "dataset-v1", "a" * 64),), error=None, membership=False):
+    def __init__(
+        self,
+        identity=("m3_evaluator", "m3_reference", 160000, True, False, False, False, False, False),
+        privileges=(True, False, True, False, False, False, False, False, False),
+        rows=(("schema-v1", "dataset-v1", "a" * 64),),
+        error=None,
+        membership=False,
+        database_privileges=(True, False, False),
+        relation_grants=None,
+        sequence_grants=(),
+        create_schemas=(),
+    ):
         self.identity = identity
         self.privileges = privileges
         self.membership = membership
+        self.database_privileges = database_privileges
+        self.relation_grants = relation_grants if relation_grants is not None else (
+            ("m3_reference", "dataset_manifest", "r", True, False, False, False, False, False, False),
+        )
+        self.sequence_grants = sequence_grants
+        self.create_schemas = create_schemas
         self.rows = rows
         self.error = error
         self.calls = []
@@ -28,13 +43,23 @@ class FakeCursor:
             raise self.error
 
     def fetchone(self):
-        if len(self.calls) == 1:
+        call_count = len(self.calls)
+        if call_count == 1:
             return self.identity
-        if len(self.calls) == 2:
+        if call_count == 2:
             return (self.membership,)
+        if call_count == 3:
+            return self.database_privileges
         return self.privileges
 
     def fetchall(self):
+        call_count = len(self.calls)
+        if call_count == 5:
+            return self.relation_grants
+        if call_count == 6:
+            return self.sequence_grants
+        if call_count == 7:
+            return self.create_schemas
         return self.rows
 
     def close(self):
@@ -95,6 +120,32 @@ class PostgreSQLReferenceTests(unittest.TestCase):
             privileges[index] = True
             with self.subTest(privilege=index), self.assertRaises(ReferenceStoreError):
                 self.verify(FakeCursor(privileges=tuple(privileges)))
+
+    def test_rejects_database_create_or_temp_privileges(self):
+        for privileges in ((True, True, False), (True, False, True), (False, False, False)):
+            with self.subTest(privileges=privileges), self.assertRaises(ReferenceStoreError):
+                self.verify(FakeCursor(database_privileges=privileges))
+
+    def test_rejects_select_on_any_other_relation_including_public_grants(self):
+        for relation in (
+            ("public", "unrelated", "r", True, False, False, False, False, False, False),
+            ("m3_reference", "another_table", "r", True, False, False, False, False, False, False),
+        ):
+            with self.subTest(relation=relation), self.assertRaisesRegex(
+                ReferenceStoreError, "evaluator_role_can_read_other_relation"
+            ):
+                self.verify(FakeCursor(relation_grants=(
+                    ("m3_reference", "dataset_manifest", "r", True, False, False, False, False, False, False),
+                    relation,
+                )))
+
+    def test_rejects_sequence_privileges(self):
+        with self.assertRaisesRegex(ReferenceStoreError, "evaluator_role_has_sequence_privileges"):
+            self.verify(FakeCursor(sequence_grants=(("m3_reference", "private_seq", True, False, False),)))
+
+    def test_rejects_schema_create_privilege(self):
+        with self.assertRaisesRegex(ReferenceStoreError, "evaluator_role_has_schema_create"):
+            self.verify(FakeCursor(create_schemas=(("m3_reference",),)))
 
     def test_rejects_missing_select_or_usage(self):
         for privileges in (
