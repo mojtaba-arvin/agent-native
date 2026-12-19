@@ -275,6 +275,14 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertIn("needs: guard", job)
         self.assertIn("environment: m3-evaluator", job)
         self.assertIn("M3_POSTGRES_DSN: ${{ secrets.M3_POSTGRES_DSN }}", job)
+        self.assertIn("M3_EVALUATOR_WIREGUARD_CONFIG: ${{ secrets.M3_EVALUATOR_WIREGUARD_CONFIG }}", job)
+        self.assertIn("M3_EVALUATOR_DATABASE_CIDR: ${{ vars.M3_EVALUATOR_DATABASE_CIDR }}", job)
+        self.assertIn("M3_EVALUATOR_NETWORK_POLICY: m3-evaluator-wireguard-v1", job)
+        self.assertIn("M3_EVALUATOR_NETWORK_INTERFACE: wg0", job)
+        self.assertIn("validate_wireguard_config.py --tier", job)
+        self.assertIn("wg-quick up wg0", job)
+        self.assertIn("wg-quick down wg0", job)
+        self.assertIn("runs-on: ubuntu-latest", job)
         self.assertIn("python scripts/check_preregistrations.py", job)
         self.assertIn("postgres_preflight_entrypoint.py --tier", job)
         self.assertNotIn("needs: agent", job)
@@ -283,6 +291,7 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertIn("No model trial or cohort was dispatched", job)
         agent_job = self._job_block("agent")
         self.assertNotIn("M3_POSTGRES_DSN", agent_job)
+        self.assertNotIn("M3_EVALUATOR_WIREGUARD_CONFIG", agent_job)
         self.assertNotIn("secrets.", agent_job)
 
 
