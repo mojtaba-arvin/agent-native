@@ -24,6 +24,9 @@ import re
 import sys
 
 releases = json.load(open(sys.argv[1], encoding="utf-8"))
+# GitHub’s releases API is not guaranteed to return newest-first.
+# Sort explicitly so an older valid launcher cannot shadow the latest one.
+releases.sort(key=lambda release: release.get("published_at") or release.get("created_at") or "", reverse=True)
 for release in releases:
     tag = release.get("tag_name", "")
     match = re.fullmatch(r"t02-host-launcher-([0-9a-f]{40})", tag)
