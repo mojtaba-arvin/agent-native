@@ -784,6 +784,20 @@ class TaskGateTests(unittest.TestCase):
             "tests/test_runtime.py",
         ]))
 
+    def test_code_issue_classifies_only_t02_external_launcher_as_product(self):
+        self.assert_passes(make_code_issue_context([
+            "experiments/e002/t02/run-t02-external.sh",
+            "tests/test_t02_protected_postgres_lifecycle.py",
+            "experiments/e002/t02/preregistration.schema.json",
+        ]))
+        self.assert_fails(
+            make_code_issue_context([
+                "experiments/e002/t02/another-tool.sh",
+                "tests/test_t02_protected_postgres_lifecycle.py",
+            ]),
+            "both product and test",
+        )
+
     def test_code_issue_classifies_e002_runtime_sources_as_product(self):
         self.assert_passes(make_code_issue_context([
             "experiments/e002/go/worker_observability.go",
