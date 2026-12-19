@@ -226,7 +226,6 @@ printf 'export T02_PREREGISTRATION=%q\n' "$RUNTIME_STATE_DIR/preregistration.jso
 printf 'export IMAGE_REF=%q\n' "$IMAGE_REF"
 printf 'RUNTIME_STATE_DIR=%s (contains protected DB credentials, container metadata, and raw host evidence; do not upload or share)\n' "$RUNTIME_STATE_DIR"
 printf 'PostgreSQL containers and volumes remain available for the later measured cohort.\n'
-; then fail "one of the temporary T02 candidate-probe ports is already in use"; fi
 
 [[ ! -e "$EVIDENCE_DIR" ]] || fail "evidence directory already exists: $EVIDENCE_DIR"
 
@@ -415,7 +414,6 @@ printf 'export T02_PREREGISTRATION=%q\n' "$RUNTIME_STATE_DIR/preregistration.jso
 printf 'export IMAGE_REF=%q\n' "$IMAGE_REF"
 printf 'RUNTIME_STATE_DIR=%s (contains protected DB credentials, container metadata, and raw host evidence; do not upload or share)\n' "$RUNTIME_STATE_DIR"
 printf 'PostgreSQL containers and volumes remain available for the later measured cohort.\n'
-; then fail "one of the temporary T02 candidate-probe ports is already in use"; fi
 
 [[ ! -e "$EVIDENCE_DIR" ]] || fail "evidence directory already exists: $EVIDENCE_DIR"
 
@@ -604,7 +602,6 @@ printf 'export T02_PREREGISTRATION=%q\n' "$RUNTIME_STATE_DIR/preregistration.jso
 printf 'export IMAGE_REF=%q\n' "$IMAGE_REF"
 printf 'RUNTIME_STATE_DIR=%s (contains protected DB credentials, container metadata, and raw host evidence; do not upload or share)\n' "$RUNTIME_STATE_DIR"
 printf 'PostgreSQL containers and volumes remain available for the later measured cohort.\n'
-; then fail "one of the temporary T02 candidate-probe ports is already in use"; fi
 
 [[ ! -e "$EVIDENCE_DIR" ]] || fail "evidence directory already exists: $EVIDENCE_DIR"
 
