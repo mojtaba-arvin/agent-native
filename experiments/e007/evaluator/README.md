@@ -3,7 +3,7 @@
 This directory contains evaluator boundary contracts and tests. It contains no
 private M3 reference fixtures, provider credentials, or hidden expected answers.
 
-## Required execution topology
+## Target real-evaluation topology
 
 1. The agent job receives public task prompts and writes a candidate artifact.
 2. The agent job has no PostgreSQL credential, database route, evaluator
@@ -97,7 +97,7 @@ PostgreSQL, model-budget, preregistration, and preflight checklist.
   back as `main`, with no required reviewers or wait timer and no admin bypass.
   The synthetic smoke and its agent job do not bind to this Environment.
 - Provision the PostgreSQL reference store and a dedicated read-only evaluator
-  role; scope its connection credential only to the real evaluator job.
+  role; scope its connection credential only to the protected preflight/evaluator job.
 - Keep the smoke image pinned by digest and separately pin any future real
   evaluator runtime.
 - Select free/open-weight model identities, versions, repetitions, and sampling
