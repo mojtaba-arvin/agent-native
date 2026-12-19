@@ -240,9 +240,9 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
             "M3_EVALUATOR_DATABASE_CIDR": "10.77.0.10/32",
         }
 
-    def _run(self, *, tier, environ, connect, network_interface_exists=None):
+    def _run(self, root=None, *, tier, environ, connect, network_interface_exists=None):
         return run_preflight(
-            self.root,
+            root or self.root,
             tier=tier,
             environ=environ,
             connect=connect,
