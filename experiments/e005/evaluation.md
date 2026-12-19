@@ -90,3 +90,10 @@ The tests in this PR validate representation equivalence, disclosure fixture con
 ## Decision rule
 
 Do not rank or select a protocol from schema size, synthetic fixtures, or deterministic unit tests. A protocol may be recommended only after all cohorts and disclosure sizes have adequate paired trials, security gates pass, failures remain in the denominator, and uncertainty/limitations are reported. Any security invariant failure blocks a recommendation regardless of average performance.
+
+
+## Machine-validated preregistration gate
+
+A preparation-only manifest contract is defined in `preregistration.schema.json` and cross-field invariants are checked by `validate_manifest.py`. Each paired comparison must differ in exactly one dimension (protocol or disclosure), while cohort, pinned model and tokenizer revisions, generation settings, budgets, randomization seed, and stopping rule remain equal. Source, fixture, task-set, and catalog identities are content-pinned. Duplicate trial IDs, incomplete pairs, hidden-oracle fields, and non-provider token metrics are rejected. When provider token usage cannot be obtained exactly, the manifest must mark it unavailable with an explicit reason; serialized bytes are never promoted to token counts.
+
+This gate validates metadata only and requires `execution_allowed=false`. The unit fixture's model/tokenizer labels are placeholders; they do not represent a selected provider or an executed cohort. No model invocation, trial dispatch, score, or protocol selection is produced by this validator.
