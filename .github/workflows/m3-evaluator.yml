@@ -16,7 +16,17 @@ on:
         type: choice
         options:
           - topology-smoke
+          - postgres-preflight
         default: topology-smoke
+      tier:
+        description: "Model tier whose frozen run lock is checked; this never dispatches a model trial"
+        required: true
+        type: choice
+        options:
+          - strong
+          - medium
+          - weak
+        default: strong
 
 permissions:
   contents: read
@@ -46,9 +56,13 @@ jobs:
             *) echo "Unsupported event: $EVENT_NAME" >&2; exit 1 ;;
           esac
           test "$REF_NAME" = "refs/heads/main"
-          test "$MODE" = "topology-smoke"
+          case "$MODE" in
+            topology-smoke|postgres-preflight) ;;
+            *) echo "Unsupported mode: $MODE" >&2; exit 1 ;;
+          esac
 
   agent:
+    if: github.event_name == 'push' || inputs.mode == 'topology-smoke'
     needs: guard
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -96,6 +110,7 @@ jobs:
           retention-days: 1
 
   evaluator:
+    if: github.event_name == 'push' || inputs.mode == 'topology-smoke'
     needs: agent
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -163,3 +178,38 @@ jobs:
           path: ${{ runner.temp }}/m3-evaluator-output/score.json
           if-no-files-found: error
           retention-days: 1
+
+  postgres-custody-preflight:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'postgres-preflight'
+    runs-on: ubuntu-latest
+    environment: m3-evaluator
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      M3_POSTGRES_DSN: ${{ secrets.M3_POSTGRES_DSN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+
+      - name: Install the pinned PostgreSQL driver
+        run: python -m pip install "psycopg[binary]==3.2.9"
+
+      - name: Validate the append-only preregistration registry
+        run: python scripts/check_preregistrations.py
+
+      - name: Verify the selected frozen cohort lock and PostgreSQL custody
+        env:
+          MODEL_TIER: ${{ inputs.tier }}
+        run: |
+          set -euo pipefail
+          python experiments/e007/evaluator/postgres_preflight_entrypoint.py --tier "$MODEL_TIER"
+
+      - name: Publish only the sanitized custody attestation
+        run: |
+          echo "PostgreSQL custody preflight passed. No model trial or cohort was dispatched." >> "$GITHUB_STEP_SUMMARY"
