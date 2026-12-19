@@ -264,6 +264,51 @@ class MeasuredEvidenceTests(unittest.TestCase):
             archive_asset = state["release"]["assets"][0]
             self.assertEqual(hashlib.sha256(state["data"][archive_asset["id"]]).hexdigest(), receipt["asset_sha256"])
 
+    def test_remote_disconnect_before_acceptance_retries_after_release_refresh(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "evidence"
+            root.mkdir()
+            prereg_sha = self.make_evidence(root)
+            state = {"release": None, "data": {}, "uploads": 0, "disconnected": False}
+            def fake_request(method, url, token, payload=None, content_type="application/vnd.github+json"):
+                if method == "GET" and "/releases/tags/" in url:
+                    if state["release"] is None:
+                        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+                    return json.dumps(state["release"]).encode(), {}
+                if method == "POST" and url.endswith("/releases"):
+                    state["release"] = {
+                        "id": 29, "upload_url": "https://uploads.github.com/x/assets{?name,label}",
+                        "html_url": "https://github.com/x/release", "assets": [],
+                    }
+                    return json.dumps(state["release"]).encode(), {}
+                if method == "GET" and url.endswith("/releases/29"):
+                    return json.dumps(state["release"]).encode(), {}
+                if method == "POST" and "uploads.github.com" in url:
+                    state["uploads"] += 1
+                    if not state["disconnected"]:
+                        state["disconnected"] = True
+                        raise MODULE.http.client.RemoteDisconnected("connection lost before asset acceptance")
+                    asset_id = 29 + state["uploads"]
+                    name = url.split("name=", 1)[1]
+                    state["data"][asset_id] = payload
+                    asset = {
+                        "id": asset_id, "name": name, "state": "uploaded",
+                        "size": len(payload), "browser_download_url": "https://github.com/x/asset/" + str(asset_id),
+                    }
+                    state["release"]["assets"].append(asset)
+                    return json.dumps(asset).encode(), {}
+                if method == "GET" and "/releases/assets/" in url:
+                    return state["data"][int(url.rsplit("/", 1)[1])], {}
+                if method == "PATCH" and url.endswith("/releases/29"):
+                    state["release"]["body"] = payload["body"]
+                    return json.dumps(state["release"]).encode(), {}
+                raise AssertionError((method, url))
+            with patch.dict(os.environ, {"GH_TOKEN": "test-token"}), patch.object(MODULE, "request", side_effect=fake_request), patch.object(MODULE.time, "sleep"):
+                receipt = MODULE.publish(root, SOURCE, IMAGE, prereg_sha, "failed", "candidate_failed")
+            self.assertEqual(receipt["status"], "verified")
+            self.assertEqual(state["uploads"], 3)
+            self.assertEqual(len(state["release"]["assets"]), 2)
+
     def test_readback_mismatch_fails_closed(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "evidence"
