@@ -23,7 +23,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": 2
+      "const": 3
     },
     "provider": {
       "type": "string",
@@ -69,7 +69,14 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "connection_secret_env", "evaluator_role",
+        "connection_secret_env",
+        "wireguard_secret_env",
+        "network_policy_id",
+        "network_interface",
+        "network_mode",
+        "agent_network_mode",
+        "database_cidr",
+        "evaluator_role",
         "schema",
         "manifest_table",
         "schema_revision",
@@ -79,8 +86,30 @@
       ],
       "properties": {
         "connection_secret_env": {
+          "const": "M3_POSTGRES_DSN"
+        },
+        "wireguard_secret_env": {
+          "const": "M3_EVALUATOR_WIREGUARD_CONFIG"
+        },
+        "network_policy_id": {
+          "const": "m3-evaluator-wireguard-v1"
+        },
+        "network_interface": {
+          "const": "wg0"
+        },
+        "network_mode": {
+          "const": "host"
+        },
+        "agent_network_mode": {
+          "const": "none"
+        },
+        "database_cidr": {
           "type": "string",
-          "pattern": "^[A-Z][A-Z0-9_]{2,127}$"
+          "pattern": "^(10\\.(?:[0-9]{1,3}\\.){2}[0-9]{1,3}|172\\.(?:1[6-9]|2[0-9]|3[01])\\.(?:[0-9]{1,3}\\.)[0-9]{1,3}|192\\.168\\.(?:[0-9]{1,3}\\.)[0-9]{1,3})/(?:[0-9]|[12][0-9]|3[0-2])$"
+        },
+        "evaluator_role": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_]{0,62}$"
         },
         "schema": {
           "type": "string",
