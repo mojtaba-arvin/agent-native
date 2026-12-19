@@ -89,6 +89,7 @@ if [[ "$T02_TEST_MODE" != "1" ]]; then
   [[ -n "$T02_RUNTIME_STATE_DIR" && -d "$T02_RUNTIME_STATE_DIR" ]] || fail "T02_RUNTIME_STATE_DIR must point to the protected PostgreSQL state directory printed by preflight"
   T02_RUNTIME_STATE_DIR="$(cd "$T02_RUNTIME_STATE_DIR" && pwd)"
   [[ -f "$T02_RUNTIME_STATE_DIR/pg-credentials.env" && -f "$T02_RUNTIME_STATE_DIR/postgres-containers.env" ]] || fail "protected PostgreSQL runtime state files are missing"
+  source "$T02_RUNTIME_STATE_DIR/postgres-containers.env"
 fi
 [[ -n "${T02_HOST_PROBE_DIR:-}" && -f "$T02_HOST_PROBE_DIR/host-probe/host-probe.json" ]] || fail "T02_HOST_PROBE_DIR must point to a successful host preflight evidence directory"
 if [[ "$T02_TEST_MODE" != "1" ]]; then
@@ -225,10 +226,36 @@ cp "$T02_PREREGISTRATION" "$EVIDENCE_DIR/preregistration.json"
 PG_RUST_CONTAINER="$(awk -F= '$1=="postgres_rust_container" {print $2}' "$T02_HOST_PROBE_DIR/host-fingerprint.txt")"
 PG_GO_CONTAINER="$(awk -F= '$1=="postgres_go_container" {print $2}' "$T02_HOST_PROBE_DIR/host-fingerprint.txt")"
 [[ -n "$PG_RUST_CONTAINER" && -n "$PG_GO_CONTAINER" && "$PG_RUST_CONTAINER" != "$PG_GO_CONTAINER" ]] || fail "PostgreSQL container names missing from host fingerprint"
-for pg_container in "$PG_RUST_CONTAINER" "$PG_GO_CONTAINER"; do
-  [[ "$(docker inspect --format '{{.State.Running}}' "$pg_container")" == "true" ]] || fail "PostgreSQL container is not running: $pg_container"
-  [[ "$(docker inspect --format '{{.Config.Image}}' "$pg_container")" == "$IMAGE_REF" ]] || fail "PostgreSQL container image digest mismatch: $pg_container"
-done
+if [[ "$T02_TEST_MODE" == "1" ]]; then
+  for pg_container in "$PG_RUST_CONTAINER" "$PG_GO_CONTAINER"; do
+    [[ "$(docker inspect --format '{{.State.Running}}' "$pg_container")" == "true" ]] || fail "PostgreSQL container is not running: $pg_container"
+    [[ "$(docker inspect --format '{{.Config.Image}}' "$pg_container")" == "$IMAGE_REF" ]] || fail "PostgreSQL container image digest mismatch: $pg_container"
+  done
+else
+  for pg_role in rust go; do
+    if [[ "$pg_role" == "rust" ]]; then
+      pg_container="$PG_RUST_CONTAINER"; pg_volume="$VOL_RUST"; pg_port=5433
+    else
+      pg_container="$PG_GO_CONTAINER"; pg_volume="$VOL_GO"; pg_port=5434
+    fi
+    [[ "$pg_container" == "t02-pg-$pg_role-"* && "$pg_volume" == "$pg_container" ]] || fail "protected PostgreSQL container/volume identity mismatch for $pg_role"
+    docker inspect "$pg_container" >/dev/null 2>&1 || fail "protected PostgreSQL container is missing: $pg_container"
+    [[ "$(docker inspect --format '{{.Config.Image}}' "$pg_container")" == "$IMAGE_REF" ]] || fail "PostgreSQL container image digest mismatch: $pg_container"
+    actual_volume="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination \"/var/lib/postgresql/data\"}}{{.Name}}{{end}}{{end}}' "$pg_container")"
+    [[ "$actual_volume" == "$pg_volume" ]] || fail "PostgreSQL container volume identity mismatch: $pg_container"
+    if [[ "$(docker inspect --format '{{.State.Running}}' "$pg_container")" != "true" ]]; then
+      printf 'Restarting the verified stopped PostgreSQL container: %s\\n' "$pg_container"
+      docker start "$pg_container" >/dev/null || fail "could not restart protected PostgreSQL container: $pg_container"
+    fi
+    pg_ready=0
+    for _ in $(seq 1 120); do
+      if docker exec "$pg_container" pg_isready -h 127.0.0.1 -p "$pg_port" -U postgres -d agent_native >/dev/null 2>&1; then pg_ready=1; break; fi
+      if [[ "$(docker inspect --format '{{.State.Running}}' "$pg_container")" != "true" ]]; then break; fi
+      sleep 1
+    done
+    [[ "$pg_ready" == "1" ]] || fail "verified PostgreSQL container did not become ready: $pg_container"
+  done
+fi
 
 
 container_cgroup_dir() {
