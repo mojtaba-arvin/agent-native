@@ -60,3 +60,16 @@ All four adapters in `adapters.py` delegate to the same `AgentInterface`; they d
 The deterministic disclosure fixture covers catalog sizes of 6, 32, 128, and 512 entries. At each size, it compares the UTF-8 byte length of a compact summary catalog plus one selected full schema against the byte length of delivering every full schema up front. The regression test also verifies that the fixture cardinality is exact and that compact-summary size increases monotonically with catalog size.
 
 These byte-length comparisons are a stable serialization-size proxy only. They are not tokenizer measurements, model-context measurements, or evidence of lower inference cost or improved agent performance. The fixture entries are synthetic and are never registered as callable dispatcher tools.
+
+
+## Preparation-only preregistration manifest
+
+Before any future agent cohort is run, create a manifest conforming to `preregistration.schema.json` and validate its paired-trial invariants:
+
+```sh
+python -m unittest discover -s experiments/e005 -v
+```
+
+The pure-Python `validate_manifest.py` validator rejects unpinned source/content hashes, incomplete model or tokenizer identity, mismatched paired-run settings, duplicate trial IDs, hidden-oracle material, and token metrics that are not provider-exact. If exact provider token usage is unavailable, the manifest must say `unavailable` and give a reason; UTF-8 bytes are not a substitute. Every comparison pair must vary exactly one of protocol or disclosure while holding cohort, model, tokenizer, generation settings, budgets, randomization seed, and stopping rule constant.
+
+This is preregistration validation only. The schema requires `execution_allowed: false`; the validator makes no model calls, dispatches no cohort, and does not authorize mutation. Model identities in unit fixtures are synthetic placeholders, not approved providers or evidence of executed trials. All real-agent outcome metrics remain unmeasured.
