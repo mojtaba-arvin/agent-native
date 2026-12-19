@@ -41,7 +41,7 @@ class T02ProtectedPostgresLifecycleTests(unittest.TestCase):
         self.assertIsNotNone(loop)
         installed = set(loop.group(1).split())
         installed.update(
-            re.findall(r'install -m 600 [^\n]*?"\$RUNTIME_STATE_DIR/([^"$]+)"', preflight)
+            re.findall(r'(?:install -m 600|mv) [^\n]*?"\$RUNTIME_STATE_DIR/([^"$]+)"', preflight)
         )
         self.assertEqual(allow_list, installed)
         self.assertIn("preflight-publication-receipt.json", allow_list)
