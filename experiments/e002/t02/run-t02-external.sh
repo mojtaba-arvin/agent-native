@@ -48,11 +48,15 @@ cleanup() {
     if [[ "$status" -eq 130 || "$status" -eq 143 ]]; then attempt_status="interrupted"; fi
     if python3 "$SCRIPT_DIR/publish-measured-evidence.py" --evidence-dir "$EVIDENCE_DIR" --source-sha "$SOURCE_SHA" --image-ref "$IMAGE_REF" --prereg-sha256 "$PREREG_SHA256" --status "$attempt_status" --diagnostic-code "$DIAGNOSTIC_CODE"; then
       rm -rf "$EVIDENCE_DIR"
-      if python3 "$SCRIPT_DIR/publish-measured-evidence.py" --cleanup-host-state --runtime-state-dir "$T02_RUNTIME_STATE_DIR" --preregistration "$T02_PREREGISTRATION" --host-probe-dir "$T02_HOST_PROBE_DIR" --image-ref "$IMAGE_REF"; then
-        :
+      if [[ "$attempt_status" == "completed" && "$status" -eq 0 ]]; then
+        if python3 "$SCRIPT_DIR/publish-measured-evidence.py" --cleanup-host-state --runtime-state-dir "$T02_RUNTIME_STATE_DIR" --preregistration "$T02_PREREGISTRATION" --host-probe-dir "$T02_HOST_PROBE_DIR" --image-ref "$IMAGE_REF"; then
+          :
+        else
+          printf 'WARNING: completed cohort was published, but protected PostgreSQL runtime cleanup failed; state retained at %s\\n' "$T02_RUNTIME_STATE_DIR" >&2
+          status=2
+        fi
       else
-        printf 'WARNING: publication verified, but protected PostgreSQL runtime cleanup failed; state retained at %s\\n' "$T02_RUNTIME_STATE_DIR" >&2
-        if [[ "$status" -eq 0 ]]; then status=2; fi
+        printf 'Retaining protected PostgreSQL containers and host state because the measured cohort did not complete successfully.\\n' >&2
       fi
     else
       printf 'ERROR: measured evidence publication failed; recovery evidence retained at %s\n' "$EVIDENCE_DIR" >&2
@@ -225,9 +229,24 @@ cp "$T02_PREREGISTRATION" "$EVIDENCE_DIR/preregistration.json"
 PG_RUST_CONTAINER="$(awk -F= '$1=="postgres_rust_container" {print $2}' "$T02_HOST_PROBE_DIR/host-fingerprint.txt")"
 PG_GO_CONTAINER="$(awk -F= '$1=="postgres_go_container" {print $2}' "$T02_HOST_PROBE_DIR/host-fingerprint.txt")"
 [[ -n "$PG_RUST_CONTAINER" && -n "$PG_GO_CONTAINER" && "$PG_RUST_CONTAINER" != "$PG_GO_CONTAINER" ]] || fail "PostgreSQL container names missing from host fingerprint"
-for pg_container in "$PG_RUST_CONTAINER" "$PG_GO_CONTAINER"; do
-  [[ "$(docker inspect --format '{{.State.Running}}' "$pg_container")" == "true" ]] || fail "PostgreSQL container is not running: $pg_container"
+for index in 0 1; do
+  pg_container="${PG_RUST_CONTAINER:-}"
+  pg_port=5433
+  if [[ "$index" == "1" ]]; then pg_container="$PG_GO_CONTAINER"; pg_port=5434; fi
+  if ! docker inspect "$pg_container" >/dev/null 2>&1; then
+    fail "PostgreSQL container is missing: $pg_container; the protected preflight state cannot be repaired automatically"
+  fi
+  if [[ "$(docker inspect --format '{{.State.Running}}' "$pg_container")" != "true" ]]; then
+    printf 'Restarting the existing preregistered PostgreSQL container: %s\\n' "$pg_container"
+    docker start "$pg_container" >/dev/null || fail "could not restart PostgreSQL container: $pg_container"
+  fi
   [[ "$(docker inspect --format '{{.Config.Image}}' "$pg_container")" == "$IMAGE_REF" ]] || fail "PostgreSQL container image digest mismatch: $pg_container"
+  ready=0
+  for _ in $(seq 1 60); do
+    if docker exec "$pg_container" pg_isready -h 127.0.0.1 -p "$pg_port" -U postgres -d agent_native >/dev/null 2>&1; then ready=1; break; fi
+    sleep 1
+  done
+  [[ "$ready" == "1" ]] || fail "PostgreSQL container did not become ready after restart: $pg_container"
 done
 
 
