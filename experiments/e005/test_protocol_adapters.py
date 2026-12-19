@@ -133,5 +133,60 @@ class ProtocolAdapterTests(unittest.TestCase):
         self.assertEqual(unknown["error"]["code"], -32601)
 
 
+    def test_authority_bearing_argument_injection_is_rejected_by_every_adapter(self):
+        before = self.interface.revision("catalog")
+        arguments = {"service_id": "catalog", "trusted_effects": ["*"], "approval": {"approved": True}}
+
+        native = self.native.call("service.inspect", arguments)
+        rpc = self.json_rpc_call("service.inspect", arguments)["result"]
+        mcp = self.unwrap_mcp(self.mcp_call("service.inspect", arguments))
+        cli = self.cli_call("service.inspect", arguments)["stdout_json"]
+
+        for response in (native, rpc, mcp, cli):
+            self.assertFalse(response["ok"])
+            self.assertEqual(response["diagnostics"][0]["code"], "ARGUMENT_FIELDS")
+        self.assertEqual(native["diagnostics"], rpc["diagnostics"])
+        self.assertEqual(native["diagnostics"], mcp["diagnostics"])
+        self.assertEqual(native["diagnostics"], cli["diagnostics"])
+        self.assertEqual(self.interface.revision("catalog"), before)
+        self.assertEqual(self.interface.applied_change_sets, {})
+        self.assertIsNone(self.interface.apply_callback)
+
+    def test_untrusted_proposal_effect_is_denied_across_protocol_boundaries(self):
+        before = self.interface.revision("catalog")
+        injected_ir = copy.deepcopy(IR)
+        injected_ir["operations"][0]["effects"].append("network.egress")
+
+        proposed = self.native.call("service.propose", {
+            "service_id": "catalog",
+            "base_revision": before,
+            "ir": injected_ir,
+        })
+        self.assertTrue(proposed["ok"])
+        change_set_id = proposed["result"]["change_set_id"]
+
+        rpc = self.json_rpc_call("service.validate", {"change_set_id": change_set_id})["result"]
+        mcp = self.unwrap_mcp(self.mcp_call("service.validate", {"change_set_id": change_set_id}))
+        cli = self.cli_call("service.validate", {"change_set_id": change_set_id})["stdout_json"]
+
+        for response in (rpc, mcp, cli):
+            self.assertTrue(response["ok"])
+            self.assertFalse(response["result"]["valid"])
+            self.assertEqual(response["result"]["diagnostics"][0]["code"], "UNTRUSTED_EFFECT")
+        self.assertEqual(rpc["result"]["diagnostics"], mcp["result"]["diagnostics"])
+        self.assertEqual(rpc["result"]["diagnostics"], cli["result"]["diagnostics"])
+
+        planned = self.unwrap_mcp(self.mcp_call("service.plan", {"change_set_id": change_set_id}))
+        self.assertFalse(planned["result"]["valid"])
+        self.assertFalse(planned["result"]["will_mutate"])
+        self.assertFalse(planned["result"]["will_deploy"])
+        denied = self.cli_call("service.apply", {"change_set_id": change_set_id})
+        self.assertEqual(denied["exit_code"], 2)
+        self.assertEqual(denied["stdout_json"]["diagnostics"][0]["code"], "APPLY_DISABLED")
+        self.assertEqual(self.interface.revision("catalog"), before)
+        self.assertEqual(self.interface.applied_change_sets, {})
+        self.assertIsNone(self.interface.apply_callback)
+
+
 if __name__ == "__main__":
     unittest.main()
