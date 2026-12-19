@@ -176,3 +176,8 @@ retained only in that owner-private directory (directory mode `0700`, files
 mode `0600` on POSIX); the adapter returns stable status, byte counts, and
 SHA-256 digests, not log contents or absolute paths. Keep this directory on the
 protected evaluator runner and do not upload it to agent-visible artifacts.
+
+
+## Effective PostgreSQL privilege audit
+
+The reference-store preflight verifies effective database and object privileges, not only direct grants on the pinned manifest table. It requires database CONNECT while rejecting database CREATE/TEMP, checks effective privileges (including PUBLIC grants) across non-system relations and sequences, permits SELECT only on the exact pinned manifest table, and rejects schema CREATE privileges. Disposable PostgreSQL integration tests exercise unrelated-table grants, PUBLIC SELECT, sequence access, and database TEMP grants. This remains a testable policy contract; it does not establish custody or privileges on the owner's protected database.
