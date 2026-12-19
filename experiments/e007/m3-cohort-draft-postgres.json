@@ -62,8 +62,8 @@
       "agent_network_mode": "none",
       "network_policy_id": "m3-evaluator-wireguard-v1",
       "network_interface": "wg0",
-      "wireguard_secret_name": "M3_EVALUATOR_WIREGUARD_CONFIG",
-      "database_cidr": null
+      "database_cidr": null,
+      "wireguard_secret_env": "M3_EVALUATOR_WIREGUARD_CONFIG"
     },
     "owner_setup_required": [
       "owner-provisioned PostgreSQL reference store, immutable dataset revision, schema, manifest table, and dedicated read-only evaluator role",
