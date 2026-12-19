@@ -246,6 +246,20 @@ def _candidate_evidence(workspace: Path, candidate_path: Path) -> tuple[Path, st
     return candidate_resolved, actual_digest, document
 
 
+def validate_candidate_task_membership(candidate_document: dict[str, Any], cohort: dict[str, Any]) -> None:
+    if not isinstance(candidate_document, dict) or not isinstance(cohort, dict):
+        raise AdapterError("candidate_cohort_binding_invalid")
+    tasks = cohort.get("tasks")
+    if not isinstance(tasks, list):
+        raise AdapterError("cohort_tasks_invalid")
+    allowed_task_ids = {
+        task.get("task_id") for task in tasks
+        if isinstance(task, dict) and isinstance(task.get("task_id"), str)
+    }
+    if candidate_document.get("task_id") not in allowed_task_ids:
+        raise AdapterError("candidate_task_not_in_preregistered_cohort")
+
+
 def _validate_private_network(
     reference: dict[str, Any],
     environ: Mapping[str, str],
@@ -508,12 +522,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     cohort_path = args.root / "experiments" / "e007" / "m3-cohort-preregistration.json"
     cohort = json.loads(cohort_path.read_text(encoding="utf-8"))
-    allowed_task_ids = {
-        task.get("task_id") for task in cohort.get("tasks", [])
-        if isinstance(task, dict) and isinstance(task.get("task_id"), str)
-    }
-    if candidate_document["task_id"] not in allowed_task_ids:
-        raise AdapterError("candidate_task_not_in_preregistered_cohort")
+    validate_candidate_task_membership(candidate_document, cohort)
     prepared = {
         "status": "prepared_not_executed",
         "cohort_id": preflight["cohort_id"],
