@@ -19,7 +19,11 @@ This decision does not make reference data public and does not relax the E-007 i
 - Use a dedicated database or isolated schema for M3 reference data; do not share application/test credentials.
 - Create separate owner/migration and evaluator roles. The workflow uses only the evaluator role; it must not own tables, create objects, alter schema, write, or grant privileges. The evaluator role must have no membership in any other role and must not have SUPERUSER, CREATEDB, CREATEROLE, REPLICATION, or BYPASSRLS attributes.
 - Revoke default PUBLIC access and explicitly grant only required CONNECT, USAGE, and SELECT privileges. Do not rely on row-level security as the sole isolation boundary.
-- Keep the database network-private and allow connections only from the evaluator execution boundary. The agent job has no route to the database.
+- Keep the database network-private and allow connections only through the evaluator-only WireGuard route. The agent job has no WireGuard configuration, no database credential, and no route to the database.
+- Use an ephemeral GitHub-hosted runner for the protected evaluator job. This public repository must not use a persistent self-hosted runner for untrusted workflow content; GitHub documents private networking for hosted runners, including WireGuard overlays ([private networking docs](https://docs.github.com/en/actions/concepts/runners/private-networking), [secure-use guidance](https://docs.github.com/en/actions/reference/security/secure-use)).
+- Store the WireGuard peer configuration only as the `M3_EVALUATOR_WIREGUARD_CONFIG` secret in the protected `m3-evaluator` Environment. Store the database CIDR as the `M3_EVALUATOR_DATABASE_CIDR` Environment variable. The peer must have exactly one `AllowedIPs` route equal to that CIDR; reject default routes, additional routes, DNS overrides, and shell hooks.
+- Require the `M3_POSTGRES_DSN` host to be a private IP literal inside the pinned database CIDR. The evaluator job validates the WireGuard configuration and DSN route before bringing up `wg0`, verifies the interface and PostgreSQL connection, and tears the tunnel down in an `always()` cleanup step.
+- The evaluator container uses host networking only after the protected runner has established and validated the private route. It receives the database DSN by environment-variable name, but never receives the WireGuard private key/config. The agent container remains `--network=none` on a separate runner.
 - Require TLS with certificate verification for remote connections. Do not disable certificate checks.
 - Pin schema revision, dataset revision, and a deterministic digest of the exported canonical reference dataset in the preregistration. The digest is evidence metadata, not a substitute for access control.
 - Preserve a recoverable, immutable snapshot or backup for each frozen cohort. Never mutate a dataset revision after cohort dispatch; corrections require a new revision and preregistration.
@@ -50,8 +54,10 @@ The PostgreSQL service, roles, private dataset, TLS configuration, and network p
 - [ ] Provision the PostgreSQL instance/database and a dedicated private reference schema.
 - [ ] Load the reviewed M3 expected outcomes and fixtures; freeze a dataset revision and canonical digest.
 - [ ] Create separate owner/migration and read-only evaluator roles; verify negative write/DDL/grant permissions.
+- [ ] Provision the WireGuard gateway and choose one private database CIDR; ensure the peer's only AllowedIPs route is exactly that CIDR, with no default route, extra routes, DNS overrides, or shell hooks.
+- [ ] Set the `M3_EVALUATOR_DATABASE_CIDR` Environment variable to the same CIDR pinned in the cohort and all run locks.
+- [ ] Add `M3_EVALUATOR_WIREGUARD_CONFIG` and `M3_POSTGRES_DSN` only as secrets in the protected `m3-evaluator` Environment.
 - [ ] Configure private networking and TLS certificate verification.
-- [ ] Add the connection secret to `m3-evaluator` only after the workflow defines and tests its exact secret name.
 - [ ] Verify agent-job network isolation and evaluator-only database access.
 - [ ] Record engine/version, schema revision, dataset revision, digest, role grants, and backup identity in the preregistration evidence.
 - [ ] Complete model-tier, immutable-version, repetition, budget, runner-image, and trial-order fields before freezing the cohort.
