@@ -114,11 +114,11 @@ start_postgres() {
   local name="$1" volume="$2" port="$3"
   POSTGRES_PASSWORD="$PG_PASSWORD" POSTGRES_USER=postgres POSTGRES_DB=agent_native \
   POSTGRES_INITDB_ARGS="--data-checksums" PGDATA=/var/lib/postgresql/data/pgdata PGPORT="$port" \
-  docker run --detach --name "$name" --network host --cpus=2 --memory=4g --memory-swap=4g \
+  docker run --detach --name "$name" --network bridge --publish "127.0.0.1:$port:$port" --cpus=2 --memory=4g --memory-swap=4g \
     --volume "$volume:/var/lib/postgresql/data" \
     --env POSTGRES_PASSWORD --env POSTGRES_USER --env POSTGRES_DB --env POSTGRES_INITDB_ARGS --env PGDATA --env PGPORT \
     --entrypoint /opt/t02/bin/t02-entrypoint "$IMAGE_REF" postgres \
-    -c "port=$port" -c listen_addresses=127.0.0.1 -c fsync=on -c synchronous_commit=on \
+    -c "port=$port" -c listen_addresses=0.0.0.0 -c fsync=on -c synchronous_commit=on \
     -c wal_level=replica -c max_connections=100 -c shared_buffers=512MB -c work_mem=4MB \
     -c max_wal_size=1GB -c checkpoint_timeout=5min -c full_page_writes=on -c track_io_timing=on \
     -c effective_cache_size=2GB -c random_page_cost=4 -c effective_io_concurrency=1 >/dev/null
@@ -136,6 +136,14 @@ wait_postgres() {
 }
 wait_postgres "$PG_RUST" 5433
 wait_postgres "$PG_GO" 5434
+verify_postgres_identity() {
+  local name="$1" port="$2" expected actual
+  expected="$(docker exec --user postgres "$name" pg_controldata /var/lib/postgresql/data/pgdata | awk -F: '/Database system identifier/ {gsub(/[[:space:]]/, "", $2); print $2}')"
+  actual="$(docker exec "$name" psql -h 127.0.0.1 -p "$port" -U postgres -d agent_native -Atqc 'SELECT system_identifier FROM pg_control_system()')"
+  [[ "$expected" =~ ^[0-9]+$ && "$actual" == "$expected" ]] || fail "$name readiness resolved to a different PostgreSQL cluster; refusing to accept host-port aliasing"
+}
+verify_postgres_identity "$PG_RUST" 5433
+verify_postgres_identity "$PG_GO" 5434
 for name in "$PG_RUST" "$PG_GO"; do
   checksum_version="$(docker exec "$name" pg_controldata /var/lib/postgresql/data/pgdata | awk -F: '/Data page checksum version/ {gsub(/[[:space:]]/, "", $2); print $2}')"
   [[ "$checksum_version" == "1" ]] || fail "$name data checksums are not enabled"

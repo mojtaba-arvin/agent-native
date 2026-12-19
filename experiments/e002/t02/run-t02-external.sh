@@ -51,7 +51,7 @@ cleanup() {
       if python3 "$SCRIPT_DIR/publish-measured-evidence.py" --cleanup-host-state --runtime-state-dir "$T02_RUNTIME_STATE_DIR" --preregistration "$T02_PREREGISTRATION" --host-probe-dir "$T02_HOST_PROBE_DIR" --image-ref "$IMAGE_REF"; then
         :
       else
-        printf 'WARNING: publication verified, but protected PostgreSQL runtime cleanup failed; state retained at %s\\n' "$T02_RUNTIME_STATE_DIR" >&2
+        printf 'WARNING: publication verified, but protected PostgreSQL runtime cleanup failed; state retained at %s\n' "$T02_RUNTIME_STATE_DIR" >&2
         if [[ "$status" -eq 0 ]]; then status=2; fi
       fi
     else
@@ -244,7 +244,16 @@ else
     actual_volume="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' "$pg_container")"
     [[ "$actual_volume" == "$pg_volume" ]] || fail "PostgreSQL container volume identity mismatch: $pg_container"
     if [[ "$(docker inspect --format '{{.State.Running}}' "$pg_container")" != "true" ]]; then
-      printf 'Restarting the verified stopped PostgreSQL container: %s\\n' "$pg_container"
+      network_mode="$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$pg_container")"
+      if [[ "$network_mode" == "host" ]]; then
+        occupied_port="$(ss -H -ltnp "sport = :$pg_port" 2>/dev/null || true)"
+        if [[ -n "$occupied_port" ]]; then
+          printf 'Refusing to restart legacy host-network PostgreSQL container; host port %s is already owned by another listener:\n' "$pg_port" >&2
+          printf '%s\n' "$occupied_port" >&2
+          fail "protected PostgreSQL host port $pg_port is occupied; no container or volume was changed"
+        fi
+      fi
+      printf 'Restarting the verified stopped PostgreSQL container: %s\n' "$pg_container"
       docker start "$pg_container" >/dev/null || fail "could not restart protected PostgreSQL container: $pg_container"
     fi
     pg_ready=0
@@ -259,6 +268,14 @@ else
       printf '%s\n' 'Recent PostgreSQL container logs (last 100 lines):' >&2
       docker logs --tail 100 "$pg_container" >&2 || true
       fail "verified PostgreSQL container did not become ready; diagnostics are shown above and protected state was retained"
+    fi
+    expected_system_id="$(docker exec --user postgres "$pg_container" pg_controldata /var/lib/postgresql/data/pgdata | awk -F: '/Database system identifier/ {gsub(/[[:space:]]/, "", $2); print $2}')"
+    actual_system_id="$(docker exec "$pg_container" psql -h 127.0.0.1 -p "$pg_port" -U postgres -d agent_native -Atqc 'SELECT system_identifier FROM pg_control_system()')"
+    if [[ ! "$expected_system_id" =~ ^[0-9]+$ || "$actual_system_id" != "$expected_system_id" ]]; then
+      printf 'ERROR: PostgreSQL readiness for %s resolved to a different cluster.\n' "$pg_container" >&2
+      printf 'Expected protected-volume system identifier: %s\n' "$expected_system_id" >&2
+      printf 'Connected server system identifier: %s\n' "$actual_system_id" >&2
+      fail "refusing host-port aliasing; protected PostgreSQL state was retained"
     fi
   done
 fi

@@ -62,5 +62,28 @@ class T02ProtectedPostgresLifecycleTests(unittest.TestCase):
         self.assertIn("protected state was retained", measured)
 
 
+    def test_new_postgres_instances_use_isolated_network_and_loopback_publication(self):
+        probe = (ROOT / "experiments/e002/t02/probe-t02-host.sh").read_text(encoding="utf-8")
+        self.assertIn('--network bridge --publish "127.0.0.1:$port:$port"', probe)
+        self.assertIn('-c listen_addresses=0.0.0.0', probe)
+        self.assertIn("verify_postgres_identity", probe)
+        self.assertIn("pg_control_system()", probe)
+
+    def test_legacy_host_network_restart_fails_closed_on_occupied_host_port(self):
+        measured = EXTERNAL.read_text(encoding="utf-8")
+        self.assertIn("{{.HostConfig.NetworkMode}}", measured)
+        self.assertIn('ss -H -ltnp "sport = :$pg_port"', measured)
+        self.assertIn("no container or volume was changed", measured)
+        self.assertIn("pg_control_system()", measured)
+
+    def test_ci_postgres_instances_use_same_isolated_network_topology(self):
+        workflow = (ROOT / ".github/workflows/t02-image.yml").read_text(encoding="utf-8")
+        block = workflow.split("Start two equivalent PostgreSQL instances from the exact image", 1)[1].split(
+            "Verify paired PostgreSQL equivalence", 1
+        )[0]
+        self.assertIn('--network bridge --publish "127.0.0.1:$port:$port"', block)
+        self.assertIn('-c listen_addresses=0.0.0.0', block)
+
+
 if __name__ == "__main__":
     unittest.main()
