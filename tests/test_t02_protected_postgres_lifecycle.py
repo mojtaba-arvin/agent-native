@@ -64,7 +64,7 @@ class T02ProtectedPostgresLifecycleTests(unittest.TestCase):
 
     def test_new_postgres_instances_use_isolated_network_and_loopback_publication(self):
         probe = (ROOT / "experiments/e002/t02/probe-t02-host.sh").read_text(encoding="utf-8")
-        self.assertIn('--network bridge --publish "127.0.0.1:$port:$port"', probe)
+        self.assertIn('--network bridge --publish "127.0.0.1::$port"', probe)
         self.assertIn('-c listen_addresses=0.0.0.0', probe)
         self.assertIn("verify_postgres_identity", probe)
         self.assertIn("pg_control_system()", probe)
@@ -98,7 +98,7 @@ class T02ProtectedPostgresLifecycleTests(unittest.TestCase):
         cleanup = measured.split("cleanup() {", 1)[1].split("trap cleanup EXIT", 1)[0]
         self.assertIn('if [[ "$status" -eq 0 && "$ATTEMPT_STATUS" == "completed" ]]; then', cleanup)
         self.assertIn("--cleanup-host-state", cleanup)
-        self.assertIn("protected PostgreSQL containers, volumes, preregistration, and runtime state retained", cleanup)
+        self.assertIn("protected PostgreSQL containers, volumes, preregistration, runtime state, and recovery evidence retained", cleanup)
         self.assertIn('cohort["pair_count"]!=10 or cohort["candidate_run_count"]!=20', measured)
         self.assertLess(measured.index('cohort["pair_count"]!=10'), measured.index('ATTEMPT_STATUS="completed"'))
 
@@ -112,7 +112,8 @@ class T02ProtectedPostgresLifecycleTests(unittest.TestCase):
         self.assertIn("127.0.0.1:$RUST_HOST_PORT", probe)
         self.assertIn("127.0.0.1:$GO_HOST_PORT", probe)
         self.assertNotIn(":(5433|5434|18080|18081)", preflight)
-        self.assertIn(":(18080|18081)", preflight)
+        self.assertIn("sport = :18080", preflight)
+        self.assertIn("sport = :18081", preflight)
 
     def test_measured_launcher_validates_bridge_port_binding_against_protected_dsn(self):
         measured = EXTERNAL.read_text(encoding="utf-8")
