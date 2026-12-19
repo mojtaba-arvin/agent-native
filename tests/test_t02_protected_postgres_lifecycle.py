@@ -85,5 +85,13 @@ class T02ProtectedPostgresLifecycleTests(unittest.TestCase):
         self.assertIn('-c listen_addresses=0.0.0.0', block)
 
 
+    def test_measured_launcher_binds_live_volume_to_frozen_probe_identity_before_dispatch(self):
+        measured = EXTERNAL.read_text(encoding="utf-8")
+        self.assertIn('prereg["postgres_by_candidate"][sys.argv[2]]["system_identifier"]', measured)
+        self.assertIn("frozen_system_id", measured)
+        self.assertIn("preregistration is stale for the protected PostgreSQL volume", measured)
+        self.assertLess(measured.index("frozen_system_id"), measured.index("run_candidate() {"))
+
+
 if __name__ == "__main__":
     unittest.main()
