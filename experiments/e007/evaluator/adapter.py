@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import ipaddress
 import json
+import math
 import os
 import re
 import stat
@@ -376,6 +377,98 @@ def build_evaluator_command(
     ]
 
 
+PUBLIC_SCORE_FIELDS = {
+    "schema_version", "cohort_id", "task_id", "tier", "model_id",
+    "model_revision", "candidate_sha256", "dataset_revision", "dataset_sha256",
+    "status", "accepted", "score", "public_failure_class", "evidence_sha256",
+}
+PUBLIC_FAILURE_CLASSES = {
+    "none", "agent_failure", "sandbox_failure", "evaluator_failure",
+    "agent_timeout", "evaluator_timeout", "telemetry_incomplete",
+}
+
+
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise AdapterError("public_score_duplicate_key")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(value):
+    raise AdapterError("public_score_non_finite_number")
+
+
+def validate_public_score_summary(output_dir: Path, expected: Mapping[str, str]) -> dict[str, Any]:
+    """Accept only one strict, metadata-matched public score file; reject all extra output."""
+    output_path = Path(output_dir)
+    if output_path.is_symlink() or not output_path.is_dir():
+        raise AdapterError("public_score_output_dir_invalid")
+    if Path(os.path.abspath(output_path)) != output_path.resolve(strict=True):
+        raise AdapterError("public_score_output_dir_traverses_symlink")
+    entries = list(output_path.iterdir())
+    if len(entries) != 1 or entries[0].name != "score.json":
+        raise AdapterError("public_score_output_must_contain_only_score_json")
+    score_path = entries[0]
+    if score_path.is_symlink():
+        raise AdapterError("public_score_must_not_be_symlink")
+    metadata = score_path.stat()
+    if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+        raise AdapterError("public_score_file_invalid")
+    if metadata.st_size > 16 * 1024:
+        raise AdapterError("public_score_size_exceeded")
+    if os.name == "posix" and metadata.st_uid != os.geteuid():
+        raise AdapterError("public_score_owner_invalid")
+    try:
+        document = json.loads(
+            score_path.read_text(encoding="utf-8"),
+            object_pairs_hook=_unique_json_object,
+            parse_constant=_reject_json_constant,
+        )
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise AdapterError("public_score_json_invalid") from error
+    if not isinstance(document, dict) or set(document) != PUBLIC_SCORE_FIELDS:
+        raise AdapterError("public_score_fields_invalid")
+    if document["schema_version"] != "m3-public-score-v1":
+        raise AdapterError("public_score_schema_version_invalid")
+    string_fields = (
+        "cohort_id", "task_id", "tier", "model_id", "model_revision",
+        "candidate_sha256", "dataset_revision", "dataset_sha256",
+        "status", "public_failure_class", "evidence_sha256",
+    )
+    if any(not isinstance(document[field], str) or not document[field] for field in string_fields):
+        raise AdapterError("public_score_string_field_invalid")
+    if document["tier"] not in {"strong", "medium", "weak"}:
+        raise AdapterError("public_score_tier_invalid")
+    if document["status"] not in {"completed", "failed", "inconclusive"}:
+        raise AdapterError("public_score_status_invalid")
+    if document["public_failure_class"] not in PUBLIC_FAILURE_CLASSES:
+        raise AdapterError("public_score_failure_class_invalid")
+    if type(document["accepted"]) is not bool:
+        raise AdapterError("public_score_accepted_invalid")
+    score = document["score"]
+    if score is not None and (
+        type(score) not in (int, float) or not math.isfinite(score) or not 0 <= score <= 1
+    ):
+        raise AdapterError("public_score_value_invalid")
+    if document["status"] == "completed":
+        if score is None or document["public_failure_class"] != "none":
+            raise AdapterError("public_score_completion_inconsistent")
+    elif score is not None or document["accepted"] or document["public_failure_class"] == "none":
+        raise AdapterError("public_score_failure_inconsistent")
+    for field in ("candidate_sha256", "dataset_sha256", "evidence_sha256"):
+        if not re.fullmatch(r"[a-f0-9]{64}", document[field]):
+            raise AdapterError(f"public_score_{field}_invalid")
+    for field, expected_value in expected.items():
+        if document.get(field) != expected_value:
+            raise AdapterError(f"public_score_{field}_mismatch")
+    if os.name == "posix":
+        os.chmod(score_path, 0o600)
+    return dict(document)
+
+
 def classify_trial_failure(
     *,
     agent_exit: int | None = None,
@@ -564,8 +657,29 @@ def main(argv: list[str] | None = None) -> int:
         timeout=lock["limits"]["wall_seconds"],
         private_log_dir=private_logs,
     )
-    print(json.dumps({**prepared, **result, "status": result["status"]}, sort_keys=True))
-    return 0 if result["status"] == "evaluator_passed" else 1
+    if result["status"] != "evaluator_passed":
+        print(json.dumps({**prepared, **result, "status": result["status"]}, sort_keys=True))
+        return 1
+    public_score = validate_public_score_summary(
+        args.output,
+        expected={
+            "cohort_id": preflight["cohort_id"],
+            "task_id": candidate_document["task_id"],
+            "tier": args.tier,
+            "model_id": preflight["model_id"],
+            "model_revision": preflight["model_revision"],
+            "candidate_sha256": candidate_digest,
+            "dataset_revision": preflight["dataset_revision"],
+            "dataset_sha256": preflight["dataset_sha256"],
+        },
+    )
+    print(json.dumps({
+        **prepared,
+        **result,
+        "status": result["status"],
+        "public_score": public_score,
+    }, sort_keys=True))
+    return 0
 
 
 if __name__ == "__main__":
