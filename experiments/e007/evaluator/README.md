@@ -33,8 +33,10 @@ runs only on `main` and binds the `m3-evaluator` Environment and its
 preflight job. The `M3_EVALUATOR_DATABASE_CIDR` Environment variable must match
 the frozen cohort and run locks. The job validates a single private WireGuard
 route to that CIDR before bringing up `wg0`, then verifies the database TLS
-and read-only custody. The agent and synthetic evaluator jobs do not run in
-this mode and receive no database or WireGuard secret or Environment access. The preflight entrypoint requires a frozen, registered
+and read-only custody. The protected job serializes use of its shared WireGuard
+peer key; parallel evaluator jobs require separate per-run peers. The agent
+and synthetic evaluator jobs do not run in this mode and receive no database
+or WireGuard secret or Environment access. The preflight entrypoint requires a frozen, registered
 M3 cohort manifest plus digest-pinned per-tier run locks before it opens a
 database connection. It emits only a sanitized custody attestation.
 
