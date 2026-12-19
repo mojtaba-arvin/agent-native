@@ -10,7 +10,7 @@ spending, or enable dispatch.
 - [x] Do not configure required reviewers; reviewer approval is not part of this acceptance.
 - [x] Restrict deployment branches to `main` with the GH-019 custom branch policy.
 - [x] Set `can_admins_bypass=false`.
-- [ ] Keep the environment unavailable to the agent-generation job.
+- [x] Keep the synthetic agent-generation job unavailable to the Environment; only the protected PostgreSQL preflight job binds it.
 - [x] Record the environment protection configuration as reviewable evidence.
 
 ## 2. PostgreSQL reference-data custody
@@ -22,7 +22,7 @@ spending, or enable dispatch.
 - [ ] Revoke default PUBLIC access and do not rely on row-level security as the sole isolation boundary.
 - [ ] Restrict network access to the evaluator execution boundary; the agent job must have no database route.
 - [ ] Require TLS certificate verification for remote connections.
-- [ ] Add the PostgreSQL connection credential only as an Environment-scoped secret in `m3-evaluator`, after the real workflow defines and tests its exact secret name. Never place it in repository secrets, workflow inputs, Gateway requests, artifacts, or chat.
+- [ ] Add `M3_POSTGRES_DSN` only as an Environment-scoped secret in `m3-evaluator` after the database and read-only role are provisioned. Never place it in repository secrets, workflow inputs, Gateway requests, artifacts, or chat.
 - [ ] Verify the evaluator can read the pinned dataset while the agent job cannot connect, enumerate, mount, or read it.
 - [ ] Preserve an immutable snapshot/backup and rotate credentials after the cohort.
 
@@ -31,7 +31,7 @@ spending, or enable dispatch.
 - [x] Initial topology smoke run #44493638711 passed separate ephemeral GitHub-hosted agent/evaluator jobs; do not reuse a persistent self-hosted runner shared with the agent job.
 - [x] Rerun after runtime probes were added and verify non-root, read-only root, noexec tmpfs, no-new-privileges, zero capabilities, blocked network, and cgroup limits — [run #46981151958](https://github.com/mojtaba-arvin/agent-native/actions/runs/46981151958).
 - [x] Pin the topology-smoke Python container image by immutable multi-platform digest.
-- [x] Verify the synthetic smoke has no m3-evaluator Environment binding or Environment-secret reference; reserve that Environment for the future real evaluator job.
+- [x] Verify the synthetic smoke has no m3-evaluator Environment binding or Environment-secret reference; only the protected preflight-only job currently binds that Environment.
 - [x] Configure and verify the Environment branch restriction: exactly `main`, no required reviewers, and no admin bypass. Gateway read-back: policy ID `71303783`, config SHA-256 `aa59680da08ca16646cbbeb4c1eebce4aa9a34c41c49f5d3f7662e9825d45773`.
 - [ ] Pin the OS, Python/runtime versions, evaluator dependencies, and scoring code revision.
 - [ ] Disable unnecessary network egress from the evaluator job.
@@ -64,13 +64,15 @@ spending, or enable dispatch.
 - [x] Initial smoke run #44493638711 completed successfully; agent artifact contained only candidate/trace and evaluator artifact contained only score.json.
 - [x] Run the updated sandbox-attestation version after merge and preserve its score artifact — score artifact `15659493637`; agent artifact `15659356881`.
 - [x] Implement the PostgreSQL preflight contract and DB-API unit tests for role identity, privileged attributes and memberships, TLS, privilege denial, manifest pinning, secret handling, and diagnostic redaction.
+- [x] Add disposable local-PostgreSQL CI integration tests for least-privilege success, role-membership rejection, write-grant rejection, and manifest-digest mismatch.
+- [ ] Merge and verify the protected manual preflight-only workflow mode; it must not dispatch a model cohort.
 - [ ] Verify protected Environment configuration, live PostgreSQL custody, and separate runner trust zones.
 - [x] Run automated checks for the workflow, Environment boundary, artifact handling, and zero-cost controls; preserve their evidence. A separate reviewer approval is not required.
 - [ ] Keep the real model cohort disabled until every required checkbox has evidence; paid execution is not authorized.
 
 ## Current status
 
-The integrated synthetic topology smoke completed successfully on the research branch in [run #46981151958](https://github.com/mojtaba-arvin/agent-native/actions/runs/46981151958). Its agent and evaluator jobs ran on separate ephemeral GitHub-hosted runners and both runtime probes reported non-root UID 1001, read-only root, noexec `/tmp`, no-new-privileges, zero effective capabilities, blocked outbound networking, 2 GiB memory, one CPU, and 64 PIDs. The agent artifact contained only `candidate.json` and `trace.jsonl`; the evaluator artifact contained only `score.json`. This is synthetic topology evidence only. The `m3-evaluator` Environment branch restriction is configured and read back as `main`, no required reviewers, no wait timer, and `can_admins_bypass=false`; GitHub does not return branch/tag type in the policy list. The PostgreSQL preflight code and fake-connection unit tests are implemented, but PostgreSQL itself, its private dataset, evaluator role, network policy, and connection secret are not yet provisioned or integration-tested. The run-lock schema v2 now pins PostgreSQL secret-variable name, evaluator role, schema/manifest, dataset revision and digest, and TLS requirement. The protected real-evaluator workflow still needs to invoke the preflight. Qualifying model tiers, frozen preregistration, and real cohort execution also remain incomplete. The owner-approved spend ceiling is zero paid spend. Keep `execution_allowed=false` until the remaining owner gates above are verified.
+The live Environment branch policy is already configured and read back as `main`, no required reviewers, no wait timer, and `can_admins_bypass=false`. The integrated synthetic topology smoke completed successfully on the research branch in [run #46981151958](https://github.com/mojtaba-arvin/agent-native/actions/runs/46981151958). Its agent and evaluator jobs ran on separate ephemeral GitHub-hosted runners and both runtime probes reported non-root UID 1001, read-only root, noexec `/tmp`, no-new-privileges, zero effective capabilities, blocked outbound networking, 2 GiB memory, one CPU, and 64 PIDs. The agent artifact contained only `candidate.json` and `trace.jsonl`; the evaluator artifact contained only `score.json`. This is synthetic topology evidence only. The `m3-evaluator` Environment branch restriction is configured and read back as `main`, no required reviewers, no wait timer, and `can_admins_bypass=false`; GitHub does not return branch/tag type in the policy list. The PostgreSQL preflight code has DB-API fake tests and disposable local-PostgreSQL CI integration tests. The owner-provisioned M3 database, private dataset, evaluator role, network policy, and Environment secret are not yet provisioned or tested. The run-lock schema v2 pins the PostgreSQL secret-variable name, evaluator role, schema/manifest, dataset revision and digest, and TLS requirement. The protected preflight-only workflow mode is implemented in the follow-up PR, but it does not run an agent or score a candidate; the real evaluator scoring workflow still needs to consume agent output and invoke preflight before reference-data queries. Qualifying model tiers, frozen preregistration, and real cohort execution also remain incomplete. The owner-approved spend ceiling is zero paid spend. Keep `execution_allowed=false` until the remaining owner gates above are verified.
 
 ## Runtime-attestation regression coverage
 

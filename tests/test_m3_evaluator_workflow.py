@@ -181,7 +181,7 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertIsNotNone(match, f"missing workflow job: {name}")
         return match.group(1)
 
-    def test_workflow_is_limited_to_research_push_or_manual_smoke(self):
+    def test_workflow_is_limited_to_main_push_or_manual_preflight_modes(self):
         trigger = self.workflow.split("jobs:", 1)[0]
         self.assertIn("workflow_dispatch:", trigger)
         self.assertIn("push:", trigger)
@@ -191,7 +191,7 @@ class M3WorkflowContractTests(unittest.TestCase):
         guard = self._job_block("guard")
         self.assertIn("workflow_dispatch|push", guard)
         self.assertIn("refs/heads/main", guard)
-        self.assertIn("topology-smoke", guard)
+        self.assertIn("topology-smoke|postgres-preflight", guard)
 
     def test_agent_job_has_no_oracle_or_evaluator_environment_access(self):
         agent_job = self._job_block("agent")
@@ -233,28 +233,58 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertIn("no required reviewers", owner_setup)
         self.assertIn("Keep `execution_allowed=false`", owner_setup)
 
-    def test_topology_smoke_has_no_provider_or_oracle_secrets(self):
-        for secret_name in ("M3_ORACLE_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "secrets."):
-            self.assertNotIn(secret_name, self.workflow)
-        self.assertEqual(self.workflow.count("environment:"), 0)
+    def test_topology_agent_and_synthetic_evaluator_have_no_database_or_provider_secrets(self):
+        agent_job = self._job_block("agent")
+        evaluator_job = self._job_block("evaluator")
+        for secret_name in ("M3_ORACLE_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "M3_POSTGRES_DSN", "secrets."):
+            self.assertNotIn(secret_name, agent_job)
+            self.assertNotIn(secret_name, evaluator_job)
+        self.assertNotIn("environment:", agent_job)
+        self.assertNotIn("environment:", evaluator_job)
+        self.assertEqual(self.workflow.count("environment:"), 1)
 
+    def test_postgres_custody_preflight_is_manual_protected_and_preflight_only(self):
+        job = self._job_block("postgres-custody-preflight")
+        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.mode == 'postgres-preflight'", job)
+        self.assertIn("needs: guard", job)
+        self.assertIn("environment: m3-evaluator", job)
+        self.assertIn("M3_POSTGRES_DSN: ${{ secrets.M3_POSTGRES_DSN }}", job)
+        self.assertIn("python scripts/check_preregistrations.py", job)
+        self.assertIn("postgres_preflight_entrypoint.py --tier", job)
+        self.assertNotIn("needs: agent", job)
+        self.assertNotIn("ollama", job.lower())
+        self.assertNotIn("OPENAI_API_KEY", job)
+        self.assertIn("No model trial or cohort was dispatched", job)
+        agent_job = self._job_block("agent")
+        self.assertNotIn("M3_POSTGRES_DSN", agent_job)
+        self.assertNotIn("secrets.", agent_job)
+
+
+    def test_postgres_preflight_mode_is_a_manual_dispatch_choice(self):
+        trigger = self.workflow.split("jobs:", 1)[0]
+        self.assertIn("- postgres-preflight", trigger)
+        self.assertIn("tier:", trigger)
+        self.assertIn("- strong", trigger)
+        self.assertIn("- medium", trigger)
+        self.assertIn("- weak", trigger)
 
     def test_evaluator_docs_match_live_environment_and_smoke_status(self):
         readme = (EVALUATOR_DIR / "README.md").read_text(encoding="utf-8")
         owner_setup = (EVALUATOR_DIR / "OWNER_SETUP.md").read_text(encoding="utf-8")
         for expected in (
             "run #46981151958",
-            "policy ID `70796353`",
             "can_admins_bypass=false",
             "no required reviewers",
             "GitHub's",
+            "Protected PostgreSQL preflight mode",
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, readme)
         self.assertNotIn("integrated rerun of these probes is still pending", readme)
         self.assertNotIn("its protection rules and real oracle secret are not configured", readme)
         self.assertIn("The live Environment branch policy is already configured", owner_setup)
-        self.assertIn("Real hidden-oracle provisioning", owner_setup)
+        self.assertIn("PostgreSQL reference-data custody", owner_setup)
+        self.assertIn("M3_POSTGRES_DSN", owner_setup)
 
 
 
