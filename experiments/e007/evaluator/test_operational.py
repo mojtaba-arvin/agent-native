@@ -8,7 +8,10 @@ import unittest
 from pathlib import Path
 
 try:
-    from evaluator.adapter import AdapterError, SandboxLimits, build_evaluator_command, classify_trial_failure, run_evaluator, validate_candidate_task_membership, validate_run_lock
+    from evaluator.adapter import (
+        AdapterError, SandboxLimits, build_evaluator_command, classify_trial_failure,
+        run_evaluator, validate_candidate_task_membership, validate_run_lock,
+    )
     from evaluator.repeated_trials import TrialError, aggregate_trials
     from evaluator.telemetry import TelemetryError, normalize_ollama, normalize_openai_compatible, normalize_usage, preserve_raw_trace
 except ModuleNotFoundError:
