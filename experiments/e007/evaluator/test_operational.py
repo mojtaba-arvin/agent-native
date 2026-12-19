@@ -10,7 +10,7 @@ from pathlib import Path
 try:
     from evaluator.adapter import (
         AdapterError, SandboxLimits, build_evaluator_command, classify_trial_failure,
-        run_evaluator, validate_candidate_task_membership, validate_run_lock,
+        run_evaluator, validate_candidate_task_membership, validate_public_score_summary, validate_run_lock,
     )
     from evaluator.repeated_trials import TrialError, aggregate_trials
     from evaluator.telemetry import TelemetryError, normalize_ollama, normalize_openai_compatible, normalize_usage, preserve_raw_trace
@@ -334,6 +334,89 @@ class EvaluatorAdapterTests(unittest.TestCase):
             candidate.write_text(json.dumps(document), encoding="utf-8")
             with self.assertRaisesRegex(AdapterError, "candidate_payload_hash_mismatch"):
                 self.build(root, candidate)
+
+    def public_score(self):
+        return {
+            "schema_version": "m3-public-score-v1",
+            "cohort_id": "M3-TEST-COHORT",
+            "task_id": "task-a",
+            "tier": "strong",
+            "model_id": "provider/model",
+            "model_revision": "sha256:" + "d" * 64,
+            "candidate_sha256": "a" * 64,
+            "dataset_revision": "dataset-v1",
+            "dataset_sha256": "c" * 64,
+            "status": "completed",
+            "accepted": True,
+            "score": 0.9,
+            "public_failure_class": "none",
+            "evidence_sha256": "b" * 64,
+        }
+
+    def public_score_expected(self):
+        score = self.public_score()
+        return {
+            key: score[key]
+            for key in (
+                "cohort_id", "task_id", "tier", "model_id", "model_revision",
+                "candidate_sha256", "dataset_revision", "dataset_sha256",
+            )
+        }
+
+    def test_public_score_accepts_only_expected_sanitized_summary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "output"
+            output.mkdir(mode=0o700)
+            score_path = output / "score.json"
+            score_path.write_text(json.dumps(self.public_score()), encoding="utf-8")
+            score_path.chmod(0o644)
+            summary = validate_public_score_summary(output, self.public_score_expected())
+            self.assertEqual(summary["score"], 0.9)
+            self.assertEqual(score_path.stat().st_mode & 0o777, 0o600)
+
+    def test_public_score_rejects_private_fields_extra_files_and_mismatched_hashes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "output"
+            output.mkdir(mode=0o700)
+            score_path = output / "score.json"
+            document = self.public_score()
+            document["private_diagnostic"] = "hidden assertion"
+            score_path.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaisesRegex(AdapterError, "public_score_fields_invalid"):
+                validate_public_score_summary(output, self.public_score_expected())
+
+            document = self.public_score()
+            document["candidate_sha256"] = "f" * 64
+            score_path.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaisesRegex(AdapterError, "public_score_candidate_sha256_mismatch"):
+                validate_public_score_summary(output, self.public_score_expected())
+
+            score_path.write_text(json.dumps(self.public_score()), encoding="utf-8")
+            (output / "unexpected.txt").write_text("private", encoding="utf-8")
+            with self.assertRaisesRegex(AdapterError, "public_score_output_must_contain_only_score_json"):
+                validate_public_score_summary(output, self.public_score_expected())
+
+    def test_public_score_rejects_inconsistent_failure_and_non_finite_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "output"
+            output.mkdir(mode=0o700)
+            score_path = output / "score.json"
+            document = self.public_score()
+            document.update({
+                "status": "failed",
+                "accepted": False,
+                "score": 0.9,
+                "public_failure_class": "agent_failure",
+            })
+            score_path.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaisesRegex(AdapterError, "public_score_failure_inconsistent"):
+                validate_public_score_summary(output, self.public_score_expected())
+            score_path.write_text(
+                json.dumps(self.public_score()).replace("0.9", "NaN"),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(AdapterError, "public_score_non_finite_number"):
+                validate_public_score_summary(output, self.public_score_expected())
 
     def test_failure_domains_are_distinct(self):
         self.assertEqual(classify_trial_failure(sandbox_ok=False), "sandbox_failure")
