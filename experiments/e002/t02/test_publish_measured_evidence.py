@@ -317,6 +317,11 @@ class RuntimeCleanupTests(unittest.TestCase):
     def test_verified_cleanup_removes_exact_state_and_only_owned_resources(self):
         with tempfile.TemporaryDirectory() as temp:
             root, resources = self.make_state(temp)
+            source_manifest = json.loads((root / "image-source.json").read_text(encoding="utf-8"))
+            image_lock = json.loads((root / "image-lock.json").read_text(encoding="utf-8"))
+            self.assertNotIn("image_ref", source_manifest)
+            self.assertEqual(source_manifest["source_sha"], "c" * 40)
+            self.assertEqual(image_lock["image_ref"], IMAGE)
             calls, fake_run = self.fake_docker(resources)
             with patch.object(MODULE.subprocess, "run", side_effect=fake_run):
                 MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE)
@@ -330,6 +335,21 @@ class RuntimeCleanupTests(unittest.TestCase):
             calls, fake_run = self.fake_docker(resources, wrong_image=True)
             with patch.object(MODULE.subprocess, "run", side_effect=fake_run):
                 with self.assertRaisesRegex(ValueError, "image_mismatch"):
+                    MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE)
+            self.assertTrue(root.exists())
+            self.assertFalse(any(call[:3] == ["docker", "rm", "-f"] for call in calls))
+
+    def test_image_lock_digest_mismatch_preserves_state_and_removes_nothing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root, resources = self.make_state(temp)
+            lock_path = root / "image-lock.json"
+            lock = json.loads(lock_path.read_text(encoding="utf-8"))
+            lock["image_ref"] = "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:" + "b" * 64
+            lock_path.write_text(json.dumps(lock), encoding="utf-8")
+            lock_path.chmod(0o600)
+            calls, fake_run = self.fake_docker(resources)
+            with patch.object(MODULE.subprocess, "run", side_effect=fake_run):
+                with self.assertRaisesRegex(ValueError, "image_lock_identity_mismatch"):
                     MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE)
             self.assertTrue(root.exists())
             self.assertFalse(any(call[:3] == ["docker", "rm", "-f"] for call in calls))
