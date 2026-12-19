@@ -322,6 +322,12 @@ def run_preflight(
         locks[model_tier] = (lock, lock_raw)
     lock, lock_raw = locks[tier]
     reference = lock["postgres_reference"]
+    dsn = environ.get(reference["connection_secret_env"])
+    wireguard_config = environ.get(reference["wireguard_secret_env"])
+    if not dsn:
+        raise ReferenceStoreError("postgres_connection_secret_missing")
+    if not wireguard_config:
+        raise PreflightError("wireguard_config_missing")
     expected_network_values = {
         "M3_EVALUATOR_NETWORK_POLICY": reference["network_policy_id"],
         "M3_EVALUATOR_NETWORK_INTERFACE": reference["network_interface"],
@@ -330,12 +336,6 @@ def run_preflight(
     for key, expected_value in expected_network_values.items():
         if environ.get(key) != expected_value:
             raise PreflightError(f"{key.lower()}_mismatch")
-    dsn = environ.get(reference["connection_secret_env"])
-    wireguard_config = environ.get(reference["wireguard_secret_env"])
-    if not dsn:
-        raise ReferenceStoreError("postgres_connection_secret_missing")
-    if not wireguard_config:
-        raise PreflightError("wireguard_config_missing")
     try:
         validate_wireguard_config(
             wireguard_config,
