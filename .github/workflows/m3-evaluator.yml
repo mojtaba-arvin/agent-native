@@ -12,6 +12,10 @@ on:
       - "tests/test_m3_evaluator_workflow.py"
   workflow_dispatch:
     inputs:
+      gateway_request_id:
+        description: "Reserved Gateway correlation identifier; not an authorization signal"
+        required: false
+        type: string
       mode:
         description: "Only topology smoke and protected PostgreSQL custody preflight are enabled; no model cohort is dispatched"
         required: true
