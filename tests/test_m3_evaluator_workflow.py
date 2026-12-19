@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import tempfile
@@ -180,6 +181,31 @@ class M3WorkflowContractTests(unittest.TestCase):
         match = re.search(rf"(?ms)^  {re.escape(name)}:\n(.*?)(?=^  [a-zA-Z0-9_-]+:\n|\Z)", self.workflow)
         self.assertIsNotNone(match, f"missing workflow job: {name}")
         return match.group(1)
+
+    def test_postgres_design_preserves_historical_preregistration_snapshot(self):
+        historical_path = ROOT / "experiments" / "e007" / "m3-cohort-draft.json"
+        historical_raw = historical_path.read_bytes()
+        registry = json.loads((ROOT / "project-control" / "PREREGISTRATIONS.json").read_text(encoding="utf-8"))
+        records = [
+            record for record in registry["records"]
+            if record.get("path") == "experiments/e007/m3-cohort-draft.json"
+        ]
+        self.assertEqual(len(records), 1)
+        blob_header = f"blob {len(historical_raw)}\\0".encode("ascii")
+        self.assertEqual(hashlib.sha1(blob_header + historical_raw).hexdigest(), records[0]["git_blob_sha1"])
+
+        postgres_draft = json.loads(
+            (ROOT / "experiments" / "e007" / "m3-cohort-draft-postgres.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(postgres_draft["status"], "draft")
+        self.assertFalse(postgres_draft["preregistered"])
+        self.assertFalse(postgres_draft["execution_allowed"])
+        self.assertTrue(postgres_draft["no_apply"])
+        self.assertEqual(postgres_draft["evaluator_isolation"]["reference_store"]["engine"], "postgresql")
+        self.assertNotIn(
+            "experiments/e007/m3-cohort-draft-postgres.json",
+            [record.get("path") for record in registry["records"]],
+        )
 
     def test_workflow_is_limited_to_main_push_or_manual_preflight_modes(self):
         trigger = self.workflow.split("jobs:", 1)[0]
