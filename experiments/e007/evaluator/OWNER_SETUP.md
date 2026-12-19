@@ -17,7 +17,7 @@ spending, or enable dispatch.
 
 - [ ] Provision a dedicated PostgreSQL database or isolated M3 reference schema.
 - [ ] Load reviewed expected outcomes, fixtures, and scoring inputs; assign an immutable dataset revision and canonical digest.
-- [ ] Create separate owner/migration and evaluator roles. The workflow must use only the evaluator role.
+- [ ] Create separate owner/migration and evaluator roles. The workflow must use only the evaluator role, with no membership in any other role and no SUPERUSER, CREATEDB, CREATEROLE, REPLICATION, or BYPASSRLS attributes.
 - [ ] Grant the evaluator role only required CONNECT, USAGE, and SELECT privileges; verify it cannot write, alter schema, create objects, or grant privileges.
 - [ ] Revoke default PUBLIC access and do not rely on row-level security as the sole isolation boundary.
 - [ ] Restrict network access to the evaluator execution boundary; the agent job must have no database route.
@@ -63,7 +63,7 @@ spending, or enable dispatch.
 - [x] Implement a synthetic topology smoke with no paid provider calls.
 - [x] Initial smoke run #44493638711 completed successfully; agent artifact contained only candidate/trace and evaluator artifact contained only score.json.
 - [x] Run the updated sandbox-attestation version after merge and preserve its score artifact — score artifact `15659493637`; agent artifact `15659356881`.
-- [x] Implement the PostgreSQL preflight contract and DB-API unit tests for role identity, TLS, privilege denial, manifest pinning, secret handling, and diagnostic redaction.
+- [x] Implement the PostgreSQL preflight contract and DB-API unit tests for role identity, privileged attributes and memberships, TLS, privilege denial, manifest pinning, secret handling, and diagnostic redaction.
 - [ ] Verify protected Environment configuration, live PostgreSQL custody, and separate runner trust zones.
 - [x] Run automated checks for the workflow, Environment boundary, artifact handling, and zero-cost controls; preserve their evidence. A separate reviewer approval is not required.
 - [ ] Keep the real model cohort disabled until every required checkbox has evidence; paid execution is not authorized.
