@@ -38,8 +38,14 @@ def _private_network(value: str, code: str) -> ipaddress.IPv4Network | ipaddress
         network = ipaddress.ip_network(value, strict=False)
     except ValueError as error:
         raise WireGuardConfigError(code) from error
+    private_ranges = (
+        ipaddress.ip_network("10.0.0.0/8"),
+        ipaddress.ip_network("172.16.0.0/12"),
+        ipaddress.ip_network("192.168.0.0/16"),
+    )
     if (
-        not network.is_private
+        not isinstance(network, ipaddress.IPv4Network)
+        or not any(network.subnet_of(private_range) for private_range in private_ranges)
         or network.is_loopback
         or network.is_link_local
         or network.is_multicast
@@ -94,7 +100,10 @@ def validate_wireguard_config(config: str, *, database_cidr: str) -> WireGuardRo
         address = ipaddress.ip_interface(interface["Address"])
     except ValueError as error:
         raise WireGuardConfigError("wireguard_interface_address_invalid") from error
-    if not address.ip.is_private or address.ip.is_loopback or address.ip.is_link_local:
+    if not any(
+        address.ip in ipaddress.ip_network(private_range)
+        for private_range in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+    ):
         raise WireGuardConfigError("wireguard_interface_address_invalid")
 
     database_network = _private_network(database_cidr, "wireguard_database_cidr_invalid")
