@@ -69,7 +69,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "connection_secret_env",
+        "connection_secret_env", "evaluator_role",
         "schema",
         "manifest_table",
         "schema_revision",
