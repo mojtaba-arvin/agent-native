@@ -358,7 +358,7 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
 
 HOST_STATE_FILES = {
     "pg-credentials.env", "postgres-containers.env", "host-fingerprint.txt",
-    "host-fingerprint.sha256", "image-source.json", "image-lock.json", "cgroup-candidate-rust.txt",
+    "host-fingerprint.sha256", "image-source.json", "image-lock.json", "preflight-publication-receipt.json", "cgroup-candidate-rust.txt",
     "cgroup-candidate-go.txt", "cgroup-postgres-rust.txt", "cgroup-postgres-go.txt",
     "postgres-storage-profile.txt", "preregistration.json", "preregistration.sha256",
     "host-probe/host-probe.json", "host-probe/loadgen-calibration/calibration.json",
