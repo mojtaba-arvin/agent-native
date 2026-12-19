@@ -131,3 +131,39 @@ def verify_reference_store(
                 cursor.close()
             except Exception:
                 pass
+
+
+def verify_reference_store_from_environment(reference: dict[str, Any], *, environ: Any, connect: Any) -> dict[str, Any]:
+    """Open a TLS-verified connection using only the named protected env secret."""
+    if not isinstance(reference, dict):
+        raise ReferenceStoreError("postgres_reference_invalid")
+    secret_name = reference.get("connection_secret_env")
+    if not isinstance(secret_name, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{2,127}", secret_name):
+        raise ReferenceStoreError("postgres_secret_env_name_invalid")
+    dsn = environ.get(secret_name)
+    if not isinstance(dsn, str) or not dsn.strip():
+        raise ReferenceStoreError("postgres_connection_secret_missing")
+    connection = None
+    try:
+        # Explicit keyword overrides any weaker sslmode in the connection string.
+        connection = connect(dsn, sslmode="verify-full")
+        return verify_reference_store(
+            connection,
+            expected_role=reference.get("evaluator_role", "m3_evaluator"),
+            schema=reference["schema"],
+            manifest_table=reference["manifest_table"],
+            schema_revision=reference["schema_revision"],
+            dataset_revision=reference["dataset_revision"],
+            dataset_sha256=reference["dataset_sha256"],
+            require_tls=True,
+        )
+    except ReferenceStoreError:
+        raise
+    except Exception as error:
+        raise ReferenceStoreError("reference_store_connection_failed") from error
+    finally:
+        if connection is not None:
+            try:
+                connection.close()
+            except Exception:
+                pass
