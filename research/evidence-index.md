@@ -28,7 +28,7 @@
 ### Branch and PR lifecycle
 
 - The `main` default-branch migration is complete; the current integration branch is `main`.
-- The 19 December lifecycle pass exhausted branch pagination and open-PR search. After merging #1004, only `main` remains; the merged source branch was auto-deleted. There are zero open PRs at the end of this pass.
+- The initial 19 December lifecycle pass exhausted branch pagination and open-PR search. Immediately after merging #1004, only `main` remained and the merged source branch was auto-deleted. PR [#1005](https://github.com/mojtaba-arvin/agent-native/pull/1005) is a new, focused evidence-index reconciliation branch; it is the sole active non-default branch/open PR, not stale leftover work. Its exact-head checks must pass before merge.
 - No protected ref was rewritten, no branch was force-pushed, and no required check was bypassed. The machine-maintained `bootstrap:state` Issue is excluded from project-work classification and was not edited.
 
 ---
