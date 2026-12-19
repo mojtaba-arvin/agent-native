@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "M3 public score summary",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "cohort_id",
+    "task_id",
+    "tier",
+    "model_id",
+    "model_revision",
+    "candidate_sha256",
+    "dataset_revision",
+    "dataset_sha256",
+    "status",
+    "accepted",
+    "score",
+    "public_failure_class",
+    "evidence_sha256"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "m3-public-score-v1"
+    },
+    "cohort_id": {
+      "type": "string",
+      "pattern": "^M3-[A-Z0-9-]{1,120}$"
+    },
+    "task_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+    },
+    "tier": {
+      "enum": [
+        "strong",
+        "medium",
+        "weak"
+      ]
+    },
+    "model_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "model_revision": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "candidate_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "dataset_revision": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "dataset_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "status": {
+      "enum": [
+        "completed",
+        "failed",
+        "inconclusive"
+      ]
+    },
+    "accepted": {
+      "type": "boolean"
+    },
+    "score": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "public_failure_class": {
+      "enum": [
+        "none",
+        "agent_failure",
+        "sandbox_failure",
+        "evaluator_failure",
+        "agent_timeout",
+        "evaluator_timeout",
+        "telemetry_incomplete"
+      ]
+    },
+    "evidence_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "completed"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "score": {
+            "type": "number"
+          },
+          "public_failure_class": {
+            "const": "none"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "failed",
+              "inconclusive"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "score": {
+            "type": "null"
+          },
+          "accepted": {
+            "const": false
+          },
+          "public_failure_class": {
+            "not": {
+              "const": "none"
+            }
+          }
+        }
+      }
+    }
+  ]
+}
