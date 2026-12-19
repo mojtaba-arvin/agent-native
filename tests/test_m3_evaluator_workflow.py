@@ -224,6 +224,8 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertNotIn("environment:", agent_job)
         self.assertNotIn("secrets.", agent_job)
         self.assertNotIn("oracle", agent_job.lower())
+        self.assertNotIn("M3_POSTGRES_DSN", agent_job)
+        self.assertNotIn("M3_EVALUATOR_WIREGUARD_CONFIG", agent_job)
         self.assertIn("candidate.json", agent_job)
         self.assertIn("trace.jsonl", agent_job)
         self.assertIn("dst=/evaluator,readonly", agent_job)
@@ -262,7 +264,7 @@ class M3WorkflowContractTests(unittest.TestCase):
     def test_topology_agent_and_synthetic_evaluator_have_no_database_or_provider_secrets(self):
         agent_job = self._job_block("agent")
         evaluator_job = self._job_block("evaluator")
-        for secret_name in ("M3_ORACLE_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "M3_POSTGRES_DSN", "secrets."):
+        for secret_name in ("M3_ORACLE_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "M3_POSTGRES_DSN", "M3_EVALUATOR_WIREGUARD_CONFIG", "secrets."):
             self.assertNotIn(secret_name, agent_job)
             self.assertNotIn(secret_name, evaluator_job)
         self.assertNotIn("environment:", agent_job)
