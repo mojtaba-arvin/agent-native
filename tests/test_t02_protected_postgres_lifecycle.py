@@ -48,5 +48,19 @@ class T02ProtectedPostgresLifecycleTests(unittest.TestCase):
         self.assertIn("image-lock.json", allow_list)
 
 
+    def test_cleanup_validates_image_digest_through_lock_not_embedded_source_manifest(self):
+        publisher = PUBLISHER.read_text(encoding="utf-8")
+        self.assertIn('if image_source.get("source_sha") != prereg.get("source_sha"):', publisher)
+        self.assertNotIn('image_source.get("image_ref")', publisher)
+        self.assertIn('image_lock.get("source_sha") != prereg.get("source_sha") or image_lock.get("image_ref") != image_ref', publisher)
+        self.assertIn('image_lock_identity_mismatch', publisher)
+        self.assertIn('image_lock_provenance_mismatch', publisher)
+
+    def test_postgres_restart_failure_emits_bounded_container_diagnostics(self):
+        measured = EXTERNAL.read_text(encoding="utf-8")
+        self.assertIn("docker logs --tail 100 \"$pg_container\"", measured)
+        self.assertIn("protected state was retained", measured)
+
+
 if __name__ == "__main__":
     unittest.main()
