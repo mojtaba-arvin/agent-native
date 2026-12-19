@@ -9,17 +9,17 @@
     {
       "task_id": "m3-operation-add-v1",
       "public_task": "experiments/e007/tasks/operation-addition.md",
-      "oracle_location": "separate evaluator sandbox; not stored in agent-visible repository"
+      "reference_data": "PostgreSQL-backed evaluator-only reference store"
     },
     {
       "task_id": "m3-compatible-field-add-v1",
       "public_task": "experiments/e007/tasks/compatible-field-addition.md",
-      "oracle_location": "separate evaluator sandbox; not stored in agent-visible repository"
+      "reference_data": "PostgreSQL-backed evaluator-only reference store"
     },
     {
       "task_id": "m3-tenant-isolation-v1",
       "public_task": "experiments/e007/tasks/tenant-isolation.md",
-      "oracle_location": "separate evaluator sandbox; not stored in agent-visible repository"
+      "reference_data": "PostgreSQL-backed evaluator-only reference store"
     }
   ],
   "model_tiers": {
@@ -43,12 +43,23 @@
   "evaluator_isolation": {
     "implemented": false,
     "required": true,
-    "agent_oracle_separation_required": true,
+    "agent_reference_data_separation_required": true,
     "scaffolded": true,
-    "architecture": "separate protected evaluator job with an owner-only oracle file outside the agent workspace",
+    "architecture": "separate protected evaluator job connecting to a PostgreSQL reference store with evaluator-only read access; no reference data or database credentials enter the agent job",
+    "reference_store": {
+      "engine": "postgresql",
+      "provisioned": false,
+      "schema_revision": null,
+      "dataset_revision": null,
+      "backup_or_snapshot_digest": null,
+      "connection_secret_name": null,
+      "agent_network_access": false,
+      "evaluator_role": "dedicated read-only role with least-privilege access to the M3 reference schema"
+    },
     "owner_setup_required": [
       "protected GitHub Environment named m3-evaluator",
-      "oracle decryption key available only to the evaluator job",
+      "owner-provisioned PostgreSQL reference store and immutable dataset revision",
+      "PostgreSQL connection secret scoped only to the protected evaluator job",
       "isolated ephemeral runner/container image with a pinned digest"
     ]
   },
@@ -63,7 +74,8 @@
   },
   "notes": [
     "This is a planning draft, not a frozen preregistration.",
-    "Do not add this draft to PREREGISTRATIONS.json until all model, task, repetition, cost, runner, and evaluator-isolation fields are fixed.",
-    "No provider credentials or hidden oracle material belongs in the public repository."
+    "PostgreSQL is the authoritative private reference-data store for M3; no external oracle service or encrypted oracle package is required.",
+    "Do not add this draft to PREREGISTRATIONS.json until model, task, repetition, cost, runner, PostgreSQL dataset, and evaluator-isolation fields are fixed.",
+    "No database credentials or hidden reference data belongs in the public repository, agent workspace, artifacts, or logs."
   ]
 }
