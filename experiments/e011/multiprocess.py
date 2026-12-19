@@ -45,6 +45,12 @@ def initialize(path: str) -> None:
         connection.close()
 
 
+# Trusted fixture-side identity policy. Request headers are assertions, not authority.
+_IDENTITIES = {
+    "service-a": {"tenant_id": "tenant-a", "capabilities": frozenset({"ledger.write"})},
+}
+
+
 def effect_count(path: str) -> int:
     connection = sqlite3.connect(path, timeout=10)
     try:
@@ -75,7 +81,13 @@ class _Handler(BaseHTTPRequestHandler):
         tenant = self.headers.get("X-Tenant", "")
         capability = self.headers.get("X-Capability", "")
         key = self.headers.get("Idempotency-Key", "")
-        if not principal.strip() or not tenant.strip() or capability != "ledger.write":
+        identity = _IDENTITIES.get(principal)
+        if (
+            identity is None
+            or not tenant.strip()
+            or tenant != identity["tenant_id"]
+            or capability not in identity["capabilities"]
+        ):
             self._respond(403, {"error": "capability_denied"})
             return
         if not key.strip():
