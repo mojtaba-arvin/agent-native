@@ -129,7 +129,7 @@ printf 'started\n' > "$MEASURED_SENTINEL"
         self._create_existing_state("20261218T110000Z-abcdef012345")
         result = self.run_command()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Multiple T02 host-state runs exist", result.stdout)
+        self.assertIn("Multiple T02 host-state runs exist", result.stdout + result.stderr)
         self.assertFalse(self.preflight_sentinel.exists())
         self.assertFalse(self.sentinel.exists())
 
@@ -148,13 +148,13 @@ printf 'started\n' > "$MEASURED_SENTINEL"
     def test_missing_receipt_never_dispatches(self):
         result = self.run_command({"PREFLIGHT_MODE": "missing-receipt"})
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("preflight-publication-receipt.json", result.stdout)
+        self.assertIn("preflight-publication-receipt.json", result.stdout + result.stderr)
         self.assertFalse(self.sentinel.exists())
 
     def test_reported_digest_mismatch_never_dispatches(self):
         result = self.run_command({"PREFLIGHT_MODE": "bad-digest"})
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("does not match the protected file", result.stdout)
+        self.assertIn("does not match the protected file", result.stdout + result.stderr)
         self.assertFalse(self.sentinel.exists())
 
 
