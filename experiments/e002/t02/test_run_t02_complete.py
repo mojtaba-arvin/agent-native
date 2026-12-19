@@ -121,14 +121,14 @@ printf 'started\n' > "$MEASURED_SENTINEL"
         self.assertTrue(self.sentinel.exists())
         self.assertTrue((state / "preregistration.json").is_file())
 
-    def test_multiple_existing_host_states_fail_closed_before_workload(self):
+    def test_selects_newest_verified_host_state_without_prompt(self):
         self._create_existing_state()
-        self._create_existing_state("20261218T110000Z-abcdef012345")
-        result = self.run_command()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Multiple T02 host-state runs exist", result.stdout + result.stderr)
+        newest, _ = self._create_existing_state("20261218T110000Z-abcdef012345")
+        result = self.run_command({"EXPECTED_STATE": str(newest)})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Reusing the existing protected T02 host-state record", result.stdout)
         self.assertFalse(self.preflight_sentinel.exists())
-        self.assertFalse(self.sentinel.exists())
+        self.assertTrue(self.sentinel.exists())
 
     def test_no_second_approval_prompt_or_interactive_terminal_is_required(self):
         result = self.run_command()
