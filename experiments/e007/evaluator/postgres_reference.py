@@ -56,14 +56,16 @@ def verify_reference_store(
         cursor.execute(
             "SELECT current_user, current_database(), "
             "current_setting('server_version_num')::integer, "
-            "COALESCE((SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()), false)"
+            "COALESCE((SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()), false), (SELECT rolsuper FROM pg_roles WHERE rolname = current_user), (SELECT rolcreatedb FROM pg_roles WHERE rolname = current_user), (SELECT rolcreaterole FROM pg_roles WHERE rolname = current_user)"
         )
         identity = cursor.fetchone()
-        if not identity or len(identity) != 4:
+        if not identity or len(identity) != 7:
             raise ReferenceStoreError("connection_identity_unavailable")
-        actual_role, database, server_version, tls_active = identity
+        actual_role, database, server_version, tls_active, is_superuser, can_create_db, can_create_role = identity
         if actual_role != role:
             raise ReferenceStoreError("evaluator_role_mismatch")
+        if is_superuser is not False or can_create_db is not False or can_create_role is not False:
+            raise ReferenceStoreError("evaluator_role_is_privileged")
         if require_tls and tls_active is not True:
             raise ReferenceStoreError("tls_required")
 
