@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
-"""Hermetic tests for the gated end-to-end T02 host command."""
+"""Hermetic tests for automatic single-command T02 host execution."""
 import hashlib
 import json
 import os
-import pty
-import select
-import signal
 from pathlib import Path
 import subprocess
 import tempfile
