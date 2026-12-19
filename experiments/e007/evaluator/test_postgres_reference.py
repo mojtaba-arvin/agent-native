@@ -229,11 +229,14 @@ class PostgreSQLLiveIntegrationTests(unittest.TestCase):
                 )
                 cursor.execute("CREATE ROLE m3_evaluator_parent_test NOLOGIN")
                 cursor.execute("CREATE SCHEMA m3_reference_test")
+                cursor.execute("REVOKE CREATE, TEMP ON DATABASE " + cursor.connection.info.dbname + " FROM PUBLIC")
                 cursor.execute(
                     "CREATE TABLE m3_reference_test.dataset_manifest ("
                     "schema_revision text NOT NULL, dataset_revision text NOT NULL, "
                     "dataset_sha256 text NOT NULL, active boolean NOT NULL)"
                 )
+                cursor.execute("CREATE TABLE m3_reference_test.unrelated_reference (secret text NOT NULL)")
+                cursor.execute("CREATE SEQUENCE m3_reference_test.private_sequence")
                 cursor.execute(
                     "INSERT INTO m3_reference_test.dataset_manifest "
                     "VALUES ('schema-v1', 'dataset-v1', %s, TRUE)",
@@ -319,6 +322,86 @@ class PostgreSQLLiveIntegrationTests(unittest.TestCase):
                         "REVOKE INSERT ON TABLE m3_reference_test.dataset_manifest "
                         "FROM m3_evaluator_test"
                     )
+
+    def test_live_postgres_rejects_select_granted_on_another_table(self):
+        with self.psycopg.connect(self.dsn) as admin:
+            with admin.cursor() as cursor:
+                cursor.execute(
+                    "GRANT SELECT ON TABLE m3_reference_test.unrelated_reference "
+                    "TO m3_evaluator_test"
+                )
+        try:
+            with self.assertRaisesRegex(
+                ReferenceStoreError, "evaluator_role_can_read_other_relation"
+            ):
+                self.verify_live()
+        finally:
+            with self.psycopg.connect(self.dsn) as admin:
+                with admin.cursor() as cursor:
+                    cursor.execute(
+                        "REVOKE SELECT ON TABLE m3_reference_test.unrelated_reference "
+                        "FROM m3_evaluator_test"
+                    )
+
+    def test_live_postgres_rejects_public_select_on_another_table(self):
+        with self.psycopg.connect(self.dsn) as admin:
+            with admin.cursor() as cursor:
+                cursor.execute(
+                    "GRANT SELECT ON TABLE m3_reference_test.unrelated_reference TO PUBLIC"
+                )
+        try:
+            with self.assertRaisesRegex(
+                ReferenceStoreError, "evaluator_role_can_read_other_relation"
+            ):
+                self.verify_live()
+        finally:
+            with self.psycopg.connect(self.dsn) as admin:
+                with admin.cursor() as cursor:
+                    cursor.execute(
+                        "REVOKE SELECT ON TABLE m3_reference_test.unrelated_reference FROM PUBLIC"
+                    )
+
+    def test_live_postgres_rejects_sequence_usage(self):
+        with self.psycopg.connect(self.dsn) as admin:
+            with admin.cursor() as cursor:
+                cursor.execute(
+                    "GRANT USAGE ON SEQUENCE m3_reference_test.private_sequence "
+                    "TO m3_evaluator_test"
+                )
+        try:
+            with self.assertRaisesRegex(
+                ReferenceStoreError, "evaluator_role_has_sequence_privileges"
+            ):
+                self.verify_live()
+        finally:
+            with self.psycopg.connect(self.dsn) as admin:
+                with admin.cursor() as cursor:
+                    cursor.execute(
+                        "REVOKE USAGE ON SEQUENCE m3_reference_test.private_sequence "
+                        "FROM m3_evaluator_test"
+                    )
+
+    def test_live_postgres_rejects_database_temp_privilege(self):
+        with self.psycopg.connect(self.dsn) as admin:
+            with admin.cursor() as cursor:
+                database = admin.info.dbname
+                statement = self.psycopg.sql.SQL(
+                    "GRANT TEMP ON DATABASE {} TO m3_evaluator_test"
+                ).format(self.psycopg.sql.Identifier(database))
+                cursor.execute(statement)
+        try:
+            with self.assertRaisesRegex(
+                ReferenceStoreError, "evaluator_role_database_privileged"
+            ):
+                self.verify_live()
+        finally:
+            with self.psycopg.connect(self.dsn) as admin:
+                with admin.cursor() as cursor:
+                    database = admin.info.dbname
+                    statement = self.psycopg.sql.SQL(
+                        "REVOKE TEMP ON DATABASE {} FROM m3_evaluator_test"
+                    ).format(self.psycopg.sql.Identifier(database))
+                    cursor.execute(statement)
 
     def test_live_postgres_rejects_manifest_digest_mismatch(self):
         with self.psycopg.connect(self.dsn) as admin:
