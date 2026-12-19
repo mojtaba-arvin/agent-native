@@ -32,7 +32,7 @@ spending, or enable dispatch.
 - [x] Rerun after runtime probes were added and verify non-root, read-only root, noexec tmpfs, no-new-privileges, zero capabilities, blocked network, and cgroup limits — [run #46981151958](https://github.com/mojtaba-arvin/agent-native/actions/runs/46981151958).
 - [x] Pin the topology-smoke Python container image by immutable multi-platform digest.
 - [x] Verify the synthetic smoke has no m3-evaluator Environment binding or Environment-secret reference; reserve that Environment for the future real evaluator job.
-- [x] Configure and verify the Environment branch restriction: exactly `main`, no required reviewers, and no admin bypass. Gateway read-back: policy ID `70796383`, config SHA-256 `aa59680da08ca16646cbbeb4c1eebce4aa9a34c41c49f5d3f7662e9825d45773`.
+- [x] Configure and verify the Environment branch restriction: exactly `main`, no required reviewers, and no admin bypass. Gateway read-back: policy ID `71303783`, config SHA-256 `aa59680da08ca16646cbbeb4c1eebce4aa9a34c41c49f5d3f7662e9825d45773`.
 - [ ] Pin the OS, Python/runtime versions, evaluator dependencies, and scoring code revision.
 - [ ] Disable unnecessary network egress from the evaluator job.
 - [ ] Confirm the agent job and evaluator job do not share writable volumes, caches, home directories, or process namespaces.
