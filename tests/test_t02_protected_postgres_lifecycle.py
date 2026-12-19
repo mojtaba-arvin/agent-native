@@ -64,7 +64,7 @@ class T02ProtectedPostgresLifecycleTests(unittest.TestCase):
 
     def test_new_postgres_instances_use_isolated_network_and_loopback_publication(self):
         probe = (ROOT / "experiments/e002/t02/probe-t02-host.sh").read_text(encoding="utf-8")
-        self.assertIn('--network bridge --publish "127.0.0.1:$port:$port"', probe)
+        self.assertIn('--network bridge --publish "127.0.0.1::$port"', probe)
         self.assertIn('-c listen_addresses=0.0.0.0', probe)
         self.assertIn("verify_postgres_identity", probe)
         self.assertIn("pg_control_system()", probe)
@@ -91,6 +91,60 @@ class T02ProtectedPostgresLifecycleTests(unittest.TestCase):
         self.assertIn("frozen_system_id", measured)
         self.assertIn("preregistration is stale for the protected PostgreSQL volume", measured)
         self.assertLess(measured.index("frozen_system_id"), measured.index("run_candidate() {"))
+
+
+    def test_failed_or_interrupted_attempt_retains_protected_postgres_state(self):
+        measured = EXTERNAL.read_text(encoding="utf-8")
+        cleanup = measured.split("cleanup() {", 1)[1].split("trap cleanup EXIT", 1)[0]
+        self.assertIn('if [[ "$status" -eq 0 && "$ATTEMPT_STATUS" == "completed" ]]; then', cleanup)
+        self.assertIn("--cleanup-host-state", cleanup)
+        self.assertIn("protected PostgreSQL containers, volumes, preregistration, runtime state, and recovery evidence retained", cleanup)
+        self.assertIn('cohort["pair_count"]!=10 or cohort["candidate_run_count"]!=20', measured)
+        self.assertLess(measured.index('cohort["pair_count"]!=10'), measured.index('ATTEMPT_STATUS="completed"'))
+
+    def test_new_postgres_host_ports_are_ephemeral_and_loopback_only(self):
+        probe = (ROOT / "experiments/e002/t02/probe-t02-host.sh").read_text(encoding="utf-8")
+        preflight = PREFLIGHT.read_text(encoding="utf-8")
+        self.assertIn('--publish "127.0.0.1::$port"', probe)
+        self.assertIn('docker port "$name" "$container_port/tcp"', probe)
+        self.assertIn('RUST_HOST_PORT', probe)
+        self.assertIn('GO_HOST_PORT', probe)
+        self.assertIn("127.0.0.1:$RUST_HOST_PORT", probe)
+        self.assertIn("127.0.0.1:$GO_HOST_PORT", probe)
+        self.assertNotIn(":(5433|5434|18080|18081)", preflight)
+        self.assertIn("sport = :18080", preflight)
+        self.assertIn("sport = :18081", preflight)
+
+    def test_measured_launcher_validates_bridge_port_binding_against_protected_dsn(self):
+        measured = EXTERNAL.read_text(encoding="utf-8")
+        self.assertIn('{{.HostConfig.NetworkMode}}', measured)
+        self.assertIn('{{json .HostConfig.PortBindings}}', measured)
+        self.assertIn('binding.get("HostIp")!="127.0.0.1"', measured)
+        self.assertIn('binding.get("HostPort")!=sys.argv[3]', measured)
+        self.assertIn("protected PostgreSQL DSN must target a numeric loopback host port", measured)
+
+    def test_complete_launcher_does_not_reuse_legacy_host_network_state(self):
+        complete = (ROOT / "experiments/e002/t02/run-t02-complete.sh").read_text(encoding="utf-8")
+        self.assertIn('inspect_value(container, "{{.HostConfig.NetworkMode}}") != "bridge"', complete)
+        self.assertIn("legacy or non-bridge PostgreSQL state is not automatically reusable", complete)
+        self.assertIn("state_is_reusable(candidate, prereg)", complete)
+        self.assertIn("No compatible protected bridge-network T02 state exists", complete)
+
+    def test_complete_inline_runtime_state_selector_is_valid_python(self):
+        complete = (ROOT / "experiments/e002/t02/run-t02-complete.sh").read_text(encoding="utf-8")
+        start = 'EXISTING_STATE="$(python3 - "$STATE_ROOT" "$REQUESTED_STATE" <<\'PY\'\n'
+        self.assertIn(start, complete)
+        selector = complete.split(start, 1)[1].split("\nPY\n)", 1)[0]
+        ast.parse(selector)
+
+    def test_host_cleanup_helper_requires_verified_complete_cohort_evidence(self):
+        publisher = PUBLISHER.read_text(encoding="utf-8")
+        measured = EXTERNAL.read_text(encoding="utf-8")
+        self.assertIn("def validate_completed_cohort", publisher)
+        self.assertIn('cohort.get("pair_count") != 10 or cohort.get("candidate_run_count") != 20', publisher)
+        self.assertIn("--cohort-evidence-dir", publisher)
+        self.assertIn('--cohort-evidence-dir "$EVIDENCE_DIR"', measured)
+        self.assertIn("complete ten-pair evidence independently verified", measured)
 
 
 if __name__ == "__main__":

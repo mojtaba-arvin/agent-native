@@ -112,23 +112,25 @@ printf 'started\n' > "$MEASURED_SENTINEL"
         (state / "preflight-publication-receipt.json").chmod(0o600)
         return state, digest
 
-    def test_reuses_existing_verified_host_state_without_restarting_preparation(self):
-        state, digest = self._create_existing_state()
-        result = self.run_command({"EXPECTED_STATE": str(state)})
+    def test_legacy_host_network_state_is_not_reused_and_fresh_preflight_runs(self):
+        legacy_state, _ = self._create_existing_state()
+        result = self.run_command({"EXPECTED_STATE": str(self.state)})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("Reusing the existing protected T02 host-state record", result.stdout)
-        self.assertFalse(self.preflight_sentinel.exists())
+        self.assertIn("No compatible protected bridge-network T02 state exists", result.stdout)
+        self.assertTrue(self.preflight_sentinel.exists())
         self.assertTrue(self.sentinel.exists())
-        self.assertTrue((state / "preregistration.json").is_file())
+        self.assertTrue((legacy_state / "preregistration.json").is_file())
 
-    def test_selects_newest_verified_host_state_without_prompt(self):
-        self._create_existing_state()
-        newest, _ = self._create_existing_state("20261218T110000Z-abcdef012345")
-        result = self.run_command({"EXPECTED_STATE": str(newest)})
+    def test_multiple_legacy_states_are_ignored_without_selecting_the_newest(self):
+        older, _ = self._create_existing_state()
+        newer, _ = self._create_existing_state("20261218T110000Z-abcdef012345")
+        result = self.run_command({"EXPECTED_STATE": str(self.state)})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("Reusing the existing protected T02 host-state record", result.stdout)
-        self.assertFalse(self.preflight_sentinel.exists())
+        self.assertIn("No compatible protected bridge-network T02 state exists", result.stdout)
+        self.assertTrue(self.preflight_sentinel.exists())
         self.assertTrue(self.sentinel.exists())
+        self.assertTrue((older / "preregistration.json").is_file())
+        self.assertTrue((newer / "preregistration.json").is_file())
 
     def test_no_second_approval_prompt_or_interactive_terminal_is_required(self):
         result = self.run_command()

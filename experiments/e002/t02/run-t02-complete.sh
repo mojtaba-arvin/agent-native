@@ -52,11 +52,16 @@ PREFLIGHT_LOG="$TMP_DIR/host-validation.log"
 STATE_ROOT="$HOME/.local/state/agent-native/t02"
 
 EXISTING_STATE="$(python3 - "$STATE_ROOT" "$REQUESTED_STATE" <<'PY'
+import json
 import os
 import re
+import shlex
+import shutil
 import stat
+import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 root = Path(sys.argv[1])
 requested = sys.argv[2]
@@ -73,6 +78,93 @@ def check_root():
         raise SystemExit("T02 protected state root ownership or permissions are invalid")
     return True
 
+def read_env_file(path):
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != uid or stat.S_IMODE(info.st_mode) != 0o600:
+        raise ValueError(f"protected runtime file ownership or permissions are invalid: {path.name}")
+    values = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line:
+            continue
+        match = re.fullmatch(r"(?:export )?([A-Z_]+)=(.*)", line)
+        if not match:
+            raise ValueError(f"unexpected protected runtime assignment in {path.name}")
+        parsed = shlex.split(match.group(2))
+        if len(parsed) != 1:
+            raise ValueError(f"ambiguous protected runtime assignment in {path.name}")
+        values[match.group(1)] = parsed[0]
+    return values
+
+def inspect_value(container, template):
+    result = subprocess.run(
+        ["docker", "inspect", "--format", template, container],
+        capture_output=True, text=True, timeout=15, check=False,
+    )
+    if result.returncode != 0:
+        raise ValueError(f"protected PostgreSQL container is unavailable: {container}")
+    return result.stdout.strip()
+
+def state_is_reusable(candidate, prereg):
+    containers = read_env_file(candidate / "postgres-containers.env")
+    credentials = read_env_file(candidate / "pg-credentials.env")
+    expected_names = {
+        "PG_RUST": "t02-pg-rust-",
+        "PG_GO": "t02-pg-go-",
+        "VOL_RUST": "t02-pg-rust-",
+        "VOL_GO": "t02-pg-go-",
+    }
+    for key, prefix in expected_names.items():
+        value = containers.get(key, "")
+        if not value.startswith(prefix) or "/" in value or "\\x00" in value:
+            raise ValueError(f"protected runtime resource identity is invalid: {key}")
+    pairs = (
+        ("rust", "PG_RUST", "VOL_RUST", 5433, "T02_RUST_DSN"),
+        ("go", "PG_GO", "VOL_GO", 5434, "T02_GO_DSN"),
+    )
+    host_ports = set()
+    for role, container_key, volume_key, internal_port, dsn_key in pairs:
+        container = containers[container_key]
+        volume = containers[volume_key]
+        if container != volume:
+            raise ValueError(f"protected {role} container/volume identity mismatch")
+        if inspect_value(container, "{{.Config.Image}}") != prereg.get("image_ref"):
+            raise ValueError(f"protected {role} container image does not match preregistration")
+        if inspect_value(container, "{{.HostConfig.NetworkMode}}") != "bridge":
+            raise ValueError(f"legacy or non-bridge PostgreSQL state is not automatically reusable: {container}")
+        mount = inspect_value(
+            container,
+            '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}',
+        )
+        if mount != volume:
+            raise ValueError(f"protected {role} volume mount identity mismatch")
+        dsn = credentials.get(dsn_key, "")
+        parsed = urlsplit(dsn)
+        if parsed.scheme not in ("postgres", "postgresql") or parsed.hostname != "127.0.0.1" or parsed.port is None:
+            raise ValueError(f"protected {role} DSN must target a numeric loopback port")
+        host_port = parsed.port
+        if host_port in host_ports:
+            raise ValueError("Rust and Go PostgreSQL host ports are not distinct")
+        host_ports.add(host_port)
+        bindings = json.loads(inspect_value(container, "{{json .HostConfig.PortBindings}}") or "{}")
+        entries = bindings.get(f"{internal_port}/tcp")
+        if not isinstance(entries, list) or len(entries) != 1:
+            raise ValueError(f"protected {role} PostgreSQL port binding is missing or ambiguous")
+        binding = entries[0]
+        if binding.get("HostIp") != "127.0.0.1" or binding.get("HostPort") != str(host_port):
+            raise ValueError(f"protected {role} PostgreSQL binding does not match its DSN")
+        running = inspect_value(container, "{{.State.Running}}")
+        if running != "true":
+            ss = shutil.which("ss")
+            if not ss:
+                raise ValueError("ss is required to validate a stopped protected PostgreSQL port")
+            listener = subprocess.run(
+                [ss, "-H", "-ltn", f"sport = :{host_port}"],
+                capture_output=True, text=True, timeout=10, check=False,
+            )
+            if listener.returncode != 0 or listener.stdout.strip():
+                raise ValueError(f"stopped protected PostgreSQL host port is not safely reusable: {host_port}")
+    return True
+
 if requested:
     path = Path(requested).expanduser()
     if not path.is_absolute():
@@ -83,6 +175,11 @@ if requested:
         raise SystemExit("T02_RUNTIME_STATE_DIR must identify one direct child run directory")
     if path.is_symlink() or not path.is_dir():
         raise SystemExit("Requested T02 runtime state is not a real directory")
+    try:
+        prereg = __import__("json").loads((path / "preregistration.json").read_text(encoding="utf-8"))
+        state_is_reusable(path, prereg)
+    except (OSError, ValueError, KeyError, TypeError, __import__("json").JSONDecodeError) as error:
+        raise SystemExit(f"Requested T02 state is not a compatible protected bridge-network state: {error}")
     print(path.resolve(strict=True))
     raise SystemExit(0)
 
@@ -121,6 +218,7 @@ for candidate in candidates:
             raise ValueError("preregistration is not a frozen immutable-image record")
         if receipt.get("status") != "verified" or receipt.get("preregistration_sha256") != prereg_sha:
             raise ValueError("publication receipt does not verify this preregistration")
+        state_is_reusable(candidate, prereg)
         verified.append(candidate)
     except (OSError, ValueError, KeyError, TypeError, __import__("json").JSONDecodeError):
         continue
@@ -140,7 +238,7 @@ if [[ -n "$EXISTING_STATE" ]]; then
   EXISTING_PREREG_SHA="$(sha256sum "$EXISTING_STATE/preregistration.json" | awk '{print $1}')"
   printf 'PREREGISTRATION_SHA256=%s\n' "$EXISTING_PREREG_SHA" >> "$PREFLIGHT_LOG"
 else
-  printf 'No prior T02 host-state record exists; creating host evidence inside this complete run.\n'
+  printf 'No compatible protected bridge-network T02 state exists; creating a fresh isolated preflight in this complete run.\n'
   bash "$SCRIPT_DIR/run-t02-local-preflight.sh" 2>&1 | tee "$PREFLIGHT_LOG"
 fi
 

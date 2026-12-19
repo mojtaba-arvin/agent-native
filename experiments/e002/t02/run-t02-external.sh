@@ -44,15 +44,19 @@ cleanup() {
     find "$EVIDENCE_DIR" -type f -name '.pg-*' -delete || true
     find "$EVIDENCE_DIR" -type f -name '*.log' -delete || true
     local attempt_status="$ATTEMPT_STATUS"
-    if [[ "$status" -eq 0 ]]; then attempt_status="completed"; fi
+    if [[ "$status" -eq 0 && "$ATTEMPT_STATUS" == "completed" ]]; then attempt_status="completed"; fi
     if [[ "$status" -eq 130 || "$status" -eq 143 ]]; then attempt_status="interrupted"; fi
     if python3 "$SCRIPT_DIR/publish-measured-evidence.py" --evidence-dir "$EVIDENCE_DIR" --source-sha "$SOURCE_SHA" --image-ref "$IMAGE_REF" --prereg-sha256 "$PREREG_SHA256" --status "$attempt_status" --diagnostic-code "$DIAGNOSTIC_CODE"; then
-      rm -rf "$EVIDENCE_DIR"
-      if python3 "$SCRIPT_DIR/publish-measured-evidence.py" --cleanup-host-state --runtime-state-dir "$T02_RUNTIME_STATE_DIR" --preregistration "$T02_PREREGISTRATION" --host-probe-dir "$T02_HOST_PROBE_DIR" --image-ref "$IMAGE_REF"; then
-        :
+      if [[ "$status" -eq 0 && "$ATTEMPT_STATUS" == "completed" ]]; then
+        if python3 "$SCRIPT_DIR/publish-measured-evidence.py" --cleanup-host-state --runtime-state-dir "$T02_RUNTIME_STATE_DIR" --preregistration "$T02_PREREGISTRATION" --host-probe-dir "$T02_HOST_PROBE_DIR" --image-ref "$IMAGE_REF" --cohort-evidence-dir "$EVIDENCE_DIR"; then
+          rm -rf "$EVIDENCE_DIR"
+          printf 'PASS: complete ten-pair evidence independently verified; protected PostgreSQL containers, volumes, and host state removed.\n'
+        else
+          printf 'WARNING: measured evidence was published, but the complete-cohort cleanup gate failed; protected state and recovery evidence retained at %s and %s\n' "$T02_RUNTIME_STATE_DIR" "$EVIDENCE_DIR" >&2
+          status=2
+        fi
       else
-        printf 'WARNING: publication verified, but protected PostgreSQL runtime cleanup failed; state retained at %s\n' "$T02_RUNTIME_STATE_DIR" >&2
-        if [[ "$status" -eq 0 ]]; then status=2; fi
+        printf 'Measured attempt status=%s; protected PostgreSQL containers, volumes, preregistration, runtime state, and recovery evidence retained at %s and %s\n' "$attempt_status" "$T02_RUNTIME_STATE_DIR" "$EVIDENCE_DIR" >&2
       fi
     else
       printf 'ERROR: measured evidence publication failed; recovery evidence retained at %s\n' "$EVIDENCE_DIR" >&2
@@ -243,9 +247,32 @@ else
     [[ "$(docker inspect --format '{{.Config.Image}}' "$pg_container")" == "$IMAGE_REF" ]] || fail "PostgreSQL container image digest mismatch: $pg_container"
     actual_volume="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' "$pg_container")"
     [[ "$actual_volume" == "$pg_volume" ]] || fail "PostgreSQL container volume identity mismatch: $pg_container"
-    if [[ "$(docker inspect --format '{{.State.Running}}' "$pg_container")" != "true" ]]; then
-      network_mode="$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$pg_container")"
-      if [[ "$network_mode" == "host" ]]; then
+    network_mode="$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$pg_container")"
+    if [[ "$pg_role" == "rust" ]]; then pg_dsn="$T02_RUST_DSN"; else pg_dsn="$T02_GO_DSN"; fi
+    host_port="$(python3 - "$pg_dsn" <<'PY'
+import sys
+from urllib.parse import urlsplit
+parsed=urlsplit(sys.argv[1])
+if parsed.scheme not in ("postgres", "postgresql") or parsed.hostname != "127.0.0.1" or parsed.port is None:
+    raise SystemExit("protected PostgreSQL DSN must target a numeric loopback host port")
+print(parsed.port)
+PY
+)" || fail "could not validate the protected $pg_role PostgreSQL DSN endpoint"
+    if [[ "$network_mode" == "bridge" ]]; then
+      port_bindings="$(docker inspect --format '{{json .HostConfig.PortBindings}}' "$pg_container")"
+      python3 - "$port_bindings" "$pg_port" "$host_port" "$pg_container" <<'PY' || fail "protected $pg_role PostgreSQL loopback port binding does not match its DSN"
+import json,sys
+bindings=json.loads(sys.argv[1])
+items=bindings.get(f"{sys.argv[2]}/tcp")
+if not isinstance(items,list) or len(items)!=1:
+    raise SystemExit(f"expected exactly one published binding for {sys.argv[3]}")
+binding=items[0]
+if binding.get("HostIp")!="127.0.0.1" or binding.get("HostPort")!=sys.argv[3]:
+    raise SystemExit(f"published binding is not the exact loopback DSN endpoint for {sys.argv[4]}")
+PY
+    elif [[ "$network_mode" == "host" ]]; then
+      [[ "$host_port" == "$pg_port" ]] || fail "legacy host-network PostgreSQL DSN port does not match the protected container port"
+      if [[ "$(docker inspect --format '{{.State.Running}}' "$pg_container")" != "true" ]]; then
         occupied_port="$(ss -H -ltnp "sport = :$pg_port" 2>/dev/null || true)"
         if [[ -n "$occupied_port" ]]; then
           printf 'Refusing to restart legacy host-network PostgreSQL container; host port %s is already owned by another listener:\n' "$pg_port" >&2
@@ -253,6 +280,10 @@ else
           fail "protected PostgreSQL host port $pg_port is occupied; no container or volume was changed"
         fi
       fi
+    else
+      fail "unsupported protected PostgreSQL network mode for $pg_container: $network_mode"
+    fi
+    if [[ "$(docker inspect --format '{{.State.Running}}' "$pg_container")" != "true" ]]; then
       printf 'Restarting the verified stopped PostgreSQL container: %s\n' "$pg_container"
       docker start "$pg_container" >/dev/null || fail "could not restart protected PostgreSQL container: $pg_container"
     fi

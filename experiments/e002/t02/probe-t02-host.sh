@@ -74,7 +74,7 @@ FREE_DISK_KB="$(df -Pk "$DOCKER_ROOT" | awk 'NR==2 {print $4}')"
 (( HOST_MEM_BYTES >= 15032385536 )) || fail "at least 14 GiB RAM required"
 (( HOST_AVAILABLE_BYTES >= 8589934592 )) || fail "at least 8 GiB currently available RAM required"
 (( FREE_DISK_KB >= 10485760 )) || fail "at least 10 GiB free disk space required"
-if ss -ltn | grep -Eq ":(5433|5434|18080|18081)$"; then fail "one of required T02 host ports is already in use"; fi
+if ss -ltn | grep -Eq ":(18080|18081)$"; then fail "one of the temporary T02 candidate-probe ports is already in use"; fi
 
 mkdir -p "$EVIDENCE_DIR"
 EVIDENCE_DIR="$(cd "$EVIDENCE_DIR" && pwd)"
@@ -103,18 +103,13 @@ SOURCE_SHA="$(docker image inspect --format '{{ index .Config.Labels "org.openco
 docker run --rm --entrypoint cat "$IMAGE_REF" /opt/t02/source.json > "$EVIDENCE_DIR/image-source.json"
 
 PG_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
-RUST_DSN="postgresql://postgres:$PG_PASSWORD@127.0.0.1:5433/agent_native?sslmode=disable"
-GO_DSN="postgresql://postgres:$PG_PASSWORD@127.0.0.1:5434/agent_native?sslmode=disable"
-printf 'export T02_RUST_DSN=%q\nexport T02_GO_DSN=%q\n' "$RUST_DSN" "$GO_DSN" > "$EVIDENCE_DIR/pg-credentials.env"
-chmod 600 "$EVIDENCE_DIR/pg-credentials.env"
-
 docker volume create "$VOL_RUST" >/dev/null
 docker volume create "$VOL_GO" >/dev/null
 start_postgres() {
   local name="$1" volume="$2" port="$3"
   POSTGRES_PASSWORD="$PG_PASSWORD" POSTGRES_USER=postgres POSTGRES_DB=agent_native \
   POSTGRES_INITDB_ARGS="--data-checksums" PGDATA=/var/lib/postgresql/data/pgdata PGPORT="$port" \
-  docker run --detach --name "$name" --network bridge --publish "127.0.0.1:$port:$port" --cpus=2 --memory=4g --memory-swap=4g \
+  docker run --detach --name "$name" --network bridge --publish "127.0.0.1::$port" --cpus=2 --memory=4g --memory-swap=4g \
     --volume "$volume:/var/lib/postgresql/data" \
     --env POSTGRES_PASSWORD --env POSTGRES_USER --env POSTGRES_DB --env POSTGRES_INITDB_ARGS --env PGDATA --env PGPORT \
     --entrypoint /opt/t02/bin/t02-entrypoint "$IMAGE_REF" postgres \
@@ -123,8 +118,23 @@ start_postgres() {
     -c max_wal_size=1GB -c checkpoint_timeout=5min -c full_page_writes=on -c track_io_timing=on \
     -c effective_cache_size=2GB -c random_page_cost=4 -c effective_io_concurrency=1 >/dev/null
 }
+host_port_for() {
+  local name="$1" container_port="$2" binding
+  binding="$(docker port "$name" "$container_port/tcp")"
+  [[ "$binding" =~ ^127\.0\.0\.1:([1-9][0-9]{0,4})$ ]] || fail "$name must publish $container_port/tcp on one IPv4 loopback host port; got: $binding"
+  local port="${BASH_REMATCH[1]}"
+  (( port <= 65535 )) || fail "$name published an invalid host port"
+  printf '%s' "$port"
+}
 start_postgres "$PG_RUST" "$VOL_RUST" 5433
 start_postgres "$PG_GO" "$VOL_GO" 5434
+RUST_HOST_PORT="$(host_port_for "$PG_RUST" 5433)"
+GO_HOST_PORT="$(host_port_for "$PG_GO" 5434)"
+[[ "$RUST_HOST_PORT" != "$GO_HOST_PORT" ]] || fail "Rust and Go PostgreSQL host ports must be distinct"
+RUST_DSN="postgresql://postgres:$PG_PASSWORD@127.0.0.1:$RUST_HOST_PORT/agent_native?sslmode=disable"
+GO_DSN="postgresql://postgres:$PG_PASSWORD@127.0.0.1:$GO_HOST_PORT/agent_native?sslmode=disable"
+printf 'export T02_RUST_DSN=%q\nexport T02_GO_DSN=%q\n' "$RUST_DSN" "$GO_DSN" > "$EVIDENCE_DIR/pg-credentials.env"
+chmod 600 "$EVIDENCE_DIR/pg-credentials.env"
 
 wait_postgres() {
   local name="$1" port="$2" ready=0
