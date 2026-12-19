@@ -52,6 +52,7 @@ PREFLIGHT_LOG="$TMP_DIR/host-validation.log"
 STATE_ROOT="$HOME/.local/state/agent-native/t02"
 
 EXISTING_STATE="$(python3 - "$STATE_ROOT" "$REQUESTED_STATE" <<'PY'
+import json
 import os
 import re
 import shlex
