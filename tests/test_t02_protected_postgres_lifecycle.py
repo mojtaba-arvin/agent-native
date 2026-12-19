@@ -15,7 +15,7 @@ class T02ProtectedPostgresLifecycleTests(unittest.TestCase):
         measured = EXTERNAL.read_text(encoding="utf-8")
         self.assertEqual(measured.count("--env AGENT_NATIVE_E002_POSTGRES_DSN"), 3)
         runner_invocations = re.findall(
-            r'(?m)^  AGENT_NATIVE_E002_POSTGRES_DSN="\\$dsn" docker run --rm.*?^    --entrypoint python3 "\\$IMAGE_REF" /opt/t02/experiments/e002/t02/runner.py \\\\',
+            r'(?m)^  AGENT_NATIVE_E002_POSTGRES_DSN="\$dsn" docker run --rm.*?^    --entrypoint python3 "\$IMAGE_REF" /opt/t02/experiments/e002/t02/runner.py',
             measured,
             re.DOTALL,
         )
