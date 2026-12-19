@@ -440,9 +440,19 @@ def cleanup_host_state(runtime_dir: Path, preregistration: Path, host_probe_dir:
     fingerprint_sidecar = (runtime_dir / "host-fingerprint.sha256").read_text(encoding="ascii").strip().split()
     if len(fingerprint_sidecar) != 2 or Path(fingerprint_sidecar[1]).name != "host-fingerprint.txt" or fingerprint_sidecar[0] != sha256_file(fingerprint) or sha256_file(fingerprint) != prereg.get("host_fingerprint_sha256"):
         raise ValueError("host_fingerprint_checksum_mismatch")
+    # The image-embedded source manifest is created before the final OCI digest
+    # exists. It intentionally contains source provenance, not image_ref. Bind the
+    # immutable digest through the separately published image lock instead.
     image_source = json.loads((runtime_dir / "image-source.json").read_text(encoding="utf-8"))
-    if image_source.get("source_sha") != prereg.get("source_sha") or image_source.get("image_ref") != image_ref:
+    if image_source.get("source_sha") != prereg.get("source_sha"):
         raise ValueError("image_source_identity_mismatch")
+    image_lock = json.loads((runtime_dir / "image-lock.json").read_text(encoding="utf-8"))
+    if image_lock.get("source_sha") != prereg.get("source_sha") or image_lock.get("image_ref") != image_ref:
+        raise ValueError("image_lock_identity_mismatch")
+    if image_lock.get("platform") != "linux/amd64" or image_lock.get("provenance") != "GitHub artifact attestation":
+        raise ValueError("image_lock_provenance_mismatch")
+    if not re.fullmatch(r"[0-9a-f]{64}", str(image_lock.get("sbom_sha256", ""))):
+        raise ValueError("image_lock_sbom_digest_invalid")
     if probe.get("token_hmac_key_sha256") != prereg.get("token_hmac_key_sha256"):
         raise ValueError("token_key_fingerprint_mismatch")
     if sha256_file(runtime_dir / "postgres-storage-profile.txt") != prereg.get("postgres_storage_profile_sha256"):
