@@ -391,7 +391,74 @@ def inspect_postgres_container(container: str, template: str) -> str:
     return result.stdout.strip()
 
 
-def cleanup_host_state(runtime_dir: Path, preregistration: Path, host_probe_dir: Path, image_ref: str) -> None:
+def validate_completed_cohort(evidence_dir: Path, source_sha: str, image_ref: str, prereg_sha256: str) -> None:
+    if evidence_dir.is_symlink() or not evidence_dir.is_dir():
+        raise ValueError("completed_cohort_evidence_directory_missing_or_unsafe")
+    evidence_dir = evidence_dir.resolve(strict=True)
+    manifest_path = evidence_dir / "cohort_manifest.json"
+    sidecar_path = evidence_dir / "cohort_manifest.sha256"
+    for path in (manifest_path, sidecar_path):
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("completed_cohort_manifest_or_sidecar_missing")
+    sidecar = sidecar_path.read_text(encoding="ascii").strip().split()
+    if len(sidecar) != 2 or Path(sidecar[1]).name != "cohort_manifest.json" or sidecar[0] != sha256_file(manifest_path):
+        raise ValueError("completed_cohort_manifest_checksum_mismatch")
+    cohort = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if cohort.get("schema_version") != 1 or cohort.get("status") != "collected":
+        raise ValueError("completed_cohort_status_mismatch")
+    if cohort.get("controlled_host") is not True:
+        raise ValueError("completed_cohort_is_not_controlled_host")
+    if cohort.get("source_sha") != source_sha or cohort.get("image_ref") != image_ref:
+        raise ValueError("completed_cohort_source_or_image_mismatch")
+    if cohort.get("preregistration_sha256") != prereg_sha256:
+        raise ValueError("completed_cohort_preregistration_mismatch")
+    if cohort.get("pair_count") != 10 or cohort.get("candidate_run_count") != 20:
+        raise ValueError("completed_cohort_pair_or_run_count_mismatch")
+    if cohort.get("capacity_evidence_authorized") is not False or cohort.get("selection_authorized") is not False:
+        raise ValueError("completed_cohort_authorization_flags_invalid")
+    pairs = cohort.get("pairs")
+    if not isinstance(pairs, list) or len(pairs) != 10:
+        raise ValueError("completed_cohort_pair_list_invalid")
+    seen_ids = set()
+    seen_seeds = set()
+    for index, pair in enumerate(pairs, 1):
+        pair_id = f"pair-{index:02d}"
+        if pair.get("pair_id") != pair_id or pair_id in seen_ids:
+            raise ValueError("completed_cohort_pair_ids_invalid")
+        seen_ids.add(pair_id)
+        seed = pair.get("seed")
+        if not isinstance(seed, str) or not seed or seed in seen_seeds:
+            raise ValueError("completed_cohort_pair_seeds_invalid")
+        seen_seeds.add(seed)
+        order = pair.get("candidate_order")
+        if not isinstance(order, list) or len(order) != 2 or set(order) != set(CANDIDATES):
+            raise ValueError(f"completed_cohort_candidate_order_invalid:{pair_id}")
+        runs = pair.get("runs")
+        if not isinstance(runs, dict) or set(runs) != set(CANDIDATES):
+            raise ValueError(f"completed_cohort_candidate_runs_missing:{pair_id}")
+        for candidate in CANDIDATES:
+            run_dir = evidence_dir / pair_id / candidate
+            manifest_file = run_dir / "run_manifest.json"
+            candidate_cgroup_file = run_dir / "candidate_cgroup.json"
+            postgres_cgroup_file = run_dir / "postgres_cgroup.json"
+            for path in (manifest_file, candidate_cgroup_file, postgres_cgroup_file):
+                if path.is_symlink() or not path.is_file():
+                    raise ValueError(f"completed_cohort_run_evidence_missing:{pair_id}:{candidate}:{path.name}")
+            run_manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+            record = runs[candidate]
+            if run_manifest.get("status") != "pass" or run_manifest.get("pair_id") != pair_id or run_manifest.get("candidate") != candidate:
+                raise ValueError(f"completed_cohort_run_manifest_invalid:{pair_id}:{candidate}")
+            if record.get("run_manifest_sha256") != sha256_file(manifest_file):
+                raise ValueError(f"completed_cohort_run_manifest_hash_mismatch:{pair_id}:{candidate}")
+            if record.get("candidate_cgroup_sha256") != sha256_file(candidate_cgroup_file):
+                raise ValueError(f"completed_cohort_candidate_cgroup_hash_mismatch:{pair_id}:{candidate}")
+            if record.get("postgres_cgroup_sha256") != sha256_file(postgres_cgroup_file):
+                raise ValueError(f"completed_cohort_postgres_cgroup_hash_mismatch:{pair_id}:{candidate}")
+            if not re.fullmatch(r"[0-9a-f]{64}", str(record.get("raw_trace_sha256", ""))):
+                raise ValueError(f"completed_cohort_raw_trace_digest_invalid:{pair_id}:{candidate}")
+
+
+def cleanup_host_state(runtime_dir: Path, preregistration: Path, host_probe_dir: Path, image_ref: str, cohort_evidence: Path) -> None:
     if not IMAGE_RE.fullmatch(image_ref):
         raise ValueError("invalid_immutable_image_ref")
     if runtime_dir.is_symlink() or not runtime_dir.is_dir():
@@ -421,6 +488,10 @@ def cleanup_host_state(runtime_dir: Path, preregistration: Path, host_probe_dir:
             raise ValueError("runtime_state_file_permissions_or_type_mismatch")
     prereg = json.loads(preregistration.read_text(encoding="utf-8"))
     probe = json.loads((host_probe / "host-probe.json").read_text(encoding="utf-8"))
+    prereg_sidecar = (runtime_dir / "preregistration.sha256").read_text(encoding="ascii").strip().split()
+    if len(prereg_sidecar) != 2 or Path(prereg_sidecar[1]).name != "preregistration.json" or sha256_file(preregistration) != prereg_sidecar[0]:
+        raise ValueError("frozen_preregistration_checksum_mismatch")
+    validate_completed_cohort(cohort_evidence, str(prereg.get("source_sha", "")), image_ref, prereg_sidecar[0])
     if prereg.get("status") != "frozen" or prereg.get("image_ref") != image_ref or probe.get("image_ref") != image_ref or prereg.get("source_sha") != probe.get("source_sha"):
         raise ValueError("frozen_preregistration_identity_mismatch")
     if probe.get("status") != "pass" or probe.get("candidate_benchmark_dispatched") is not False or probe.get("preregistration_frozen") is not False:
@@ -431,9 +502,6 @@ def cleanup_host_state(runtime_dir: Path, preregistration: Path, host_probe_dir:
         raise ValueError("candidate_source_pin_mismatch")
     if probe.get("postgres", {}).get("distinct_clusters") is not True or probe.get("postgres", {}).get("equivalent_build_and_settings") is not True:
         raise ValueError("postgres_cluster_preflight_mismatch")
-    prereg_sidecar = (runtime_dir / "preregistration.sha256").read_text(encoding="ascii").strip().split()
-    if len(prereg_sidecar) != 2 or Path(prereg_sidecar[1]).name != "preregistration.json" or sha256_file(preregistration) != prereg_sidecar[0]:
-        raise ValueError("frozen_preregistration_checksum_mismatch")
     if sha256_file(host_probe / "host-probe.json") != prereg.get("host_probe_sha256"):
         raise ValueError("host_probe_checksum_mismatch")
     fingerprint = runtime_dir / "host-fingerprint.txt"
@@ -493,6 +561,7 @@ def main():
     parser.add_argument("--runtime-state-dir", type=Path)
     parser.add_argument("--preregistration", type=Path)
     parser.add_argument("--host-probe-dir", type=Path)
+    parser.add_argument("--cohort-evidence-dir", type=Path)
     parser.add_argument("--evidence-dir", type=Path)
     parser.add_argument("--source-sha")
     parser.add_argument("--image-ref")
@@ -501,10 +570,10 @@ def main():
     parser.add_argument("--diagnostic-code", default="none")
     args = parser.parse_args()
     if args.cleanup_host_state:
-        if not all((args.runtime_state_dir, args.preregistration, args.host_probe_dir, args.image_ref)):
-            parser.error("--cleanup-host-state requires runtime-state-dir, preregistration, host-probe-dir, and image-ref")
+        if not all((args.runtime_state_dir, args.preregistration, args.host_probe_dir, args.image_ref, args.cohort_evidence_dir)):
+            parser.error("--cleanup-host-state requires runtime-state-dir, preregistration, host-probe-dir, image-ref, and cohort-evidence-dir")
         try:
-            cleanup_host_state(args.runtime_state_dir, args.preregistration, args.host_probe_dir, args.image_ref)
+            cleanup_host_state(args.runtime_state_dir, args.preregistration, args.host_probe_dir, args.image_ref, args.cohort_evidence_dir)
         except Exception as error:  # noqa: BLE001
             print(f"T02 protected host cleanup failed: {type(error).__name__}: {error}", file=sys.stderr)
             return 1
