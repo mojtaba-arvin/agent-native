@@ -213,6 +213,11 @@ class M3WorkflowContractTests(unittest.TestCase):
             r"(?m)^run-name:.*inputs\.gateway_request_id",
         )
         self.assertIn("|| github.run_id", self.workflow.split("on:", 1)[0])
+        dispatch = self.workflow.split("  workflow_dispatch:", 1)[1]
+        self.assertRegex(
+            dispatch,
+            r"(?ms)^    inputs:\\n      gateway_request_id:\\n        description:.*\\n        required: false\\n        type: string",
+        )
         self.assertNotIn("gateway_request_id:", self.workflow.split("on:", 1)[0])
 
     def test_workflow_is_limited_to_main_push_or_manual_preflight_modes(self):
