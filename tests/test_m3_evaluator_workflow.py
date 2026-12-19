@@ -285,6 +285,8 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertIn("wg-quick up wg0", job)
         self.assertIn("wg-quick down wg0", job)
         self.assertIn("runs-on: ubuntu-latest", job)
+        self.assertIn("group: m3-evaluator-wireguard", job)
+        self.assertIn("cancel-in-progress: false", job)
         self.assertIn("python scripts/check_preregistrations.py", job)
         self.assertIn("postgres_preflight_entrypoint.py --tier", job)
         self.assertNotIn("needs: agent", job)
