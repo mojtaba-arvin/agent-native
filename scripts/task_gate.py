@@ -338,11 +338,7 @@ def evaluate_code_issue(ctx: dict[str, Any], issue_number: int) -> list[str]:
             and not name.endswith("_test.rs")
         ):
             classes[path] = "product"
-        elif (
-            path.startswith("experiments/e002/t02/")
-            and name.endswith(".sh")
-            and not name.startswith("test_")
-        ):
+        elif path == "experiments/e002/t02/run-t02-external.sh":
             classes[path] = "product"
     for path, file_class in classes.items():
         if file_class in {"state", "acceptance", "ci"}:
