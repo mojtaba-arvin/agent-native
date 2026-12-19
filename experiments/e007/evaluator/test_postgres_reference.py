@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import os
 import unittest
+from urllib.parse import urlparse
 
 try:
     from .postgres_reference import ReferenceStoreError, verify_reference_store, verify_reference_store_from_environment
@@ -145,6 +147,149 @@ class PostgreSQLReferenceTests(unittest.TestCase):
     def test_database_errors_are_redacted(self):
         with self.assertRaisesRegex(ReferenceStoreError, "^reference_store_preflight_failed$"):
             self.verify(FakeCursor(error=RuntimeError("postgres://secret-password")))
+
+
+
+class PostgreSQLLiveIntegrationTests(unittest.TestCase):
+    """Exercise the real PostgreSQL privilege queries against a local CI service."""
+
+    @classmethod
+    def setUpClass(cls):
+        dsn = os.environ.get("M3_TEST_POSTGRES_DSN")
+        if not dsn:
+            raise unittest.SkipTest("local PostgreSQL integration DSN is not configured")
+        parsed = urlparse(dsn)
+        if parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
+            raise RuntimeError("M3_TEST_POSTGRES_DSN must point to a local PostgreSQL service")
+        try:
+            import psycopg
+        except ImportError as error:
+            raise unittest.SkipTest("psycopg is not installed") from error
+        cls.psycopg = psycopg
+        cls.dsn = dsn
+        with psycopg.connect(dsn) as admin:
+            with admin.cursor() as cursor:
+                cursor.execute("DROP SCHEMA IF EXISTS m3_reference_test CASCADE")
+                cursor.execute("DROP ROLE IF EXISTS m3_evaluator_test")
+                cursor.execute("DROP ROLE IF EXISTS m3_evaluator_parent_test")
+                cursor.execute(
+                    "CREATE ROLE m3_evaluator_test LOGIN PASSWORD 'ci-only-password' "
+                    "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
+                )
+                cursor.execute("CREATE ROLE m3_evaluator_parent_test NOLOGIN")
+                cursor.execute("CREATE SCHEMA m3_reference_test")
+                cursor.execute(
+                    "CREATE TABLE m3_reference_test.dataset_manifest ("
+                    "schema_revision text NOT NULL, dataset_revision text NOT NULL, "
+                    "dataset_sha256 text NOT NULL, active boolean NOT NULL)"
+                )
+                cursor.execute(
+                    "INSERT INTO m3_reference_test.dataset_manifest "
+                    "VALUES ('schema-v1', 'dataset-v1', %s, TRUE)",
+                    ("a" * 64,),
+                )
+                cursor.execute("GRANT USAGE ON SCHEMA m3_reference_test TO m3_evaluator_test")
+                cursor.execute(
+                    "GRANT SELECT ON TABLE m3_reference_test.dataset_manifest TO m3_evaluator_test"
+                )
+
+    @classmethod
+    def tearDownClass(cls):
+        if not getattr(cls, "dsn", None):
+            return
+        with cls.psycopg.connect(cls.dsn) as admin:
+            with admin.cursor() as cursor:
+                cursor.execute(
+                    "REVOKE m3_evaluator_parent_test FROM m3_evaluator_test"
+                )
+                cursor.execute("DROP SCHEMA IF EXISTS m3_reference_test CASCADE")
+                cursor.execute("DROP OWNED BY m3_evaluator_test")
+                cursor.execute("DROP ROLE IF EXISTS m3_evaluator_test")
+                cursor.execute("DROP ROLE IF EXISTS m3_evaluator_parent_test")
+
+    def verify_live(self):
+        connection = self.psycopg.connect(
+            self.dsn, user="m3_evaluator_test", password="ci-only-password",
+            sslmode="disable",
+        )
+        try:
+            return verify_reference_store(
+                connection,
+                expected_role="m3_evaluator_test",
+                schema="m3_reference_test",
+                manifest_table="dataset_manifest",
+                schema_revision="schema-v1",
+                dataset_revision="dataset-v1",
+                dataset_sha256="a" * 64,
+                require_tls=False,
+            )
+        finally:
+            connection.close()
+
+    def test_live_postgres_accepts_least_privilege_manifest(self):
+        result = self.verify_live()
+        self.assertEqual(result["status"], "verified")
+        self.assertTrue(result["read_only_privileges_verified"])
+
+    def test_live_postgres_rejects_role_membership(self):
+        with self.psycopg.connect(self.dsn) as admin:
+            with admin.cursor() as cursor:
+                cursor.execute(
+                    "GRANT m3_evaluator_parent_test TO m3_evaluator_test"
+                )
+        try:
+            with self.assertRaisesRegex(
+                ReferenceStoreError, "evaluator_role_has_memberships"
+            ):
+                self.verify_live()
+        finally:
+            with self.psycopg.connect(self.dsn) as admin:
+                with admin.cursor() as cursor:
+                    cursor.execute(
+                        "REVOKE m3_evaluator_parent_test FROM m3_evaluator_test"
+                    )
+
+    def test_live_postgres_rejects_write_grant(self):
+        with self.psycopg.connect(self.dsn) as admin:
+            with admin.cursor() as cursor:
+                cursor.execute(
+                    "GRANT INSERT ON TABLE m3_reference_test.dataset_manifest "
+                    "TO m3_evaluator_test"
+                )
+        try:
+            with self.assertRaisesRegex(
+                ReferenceStoreError, "evaluator_role_excessive_privileges"
+            ):
+                self.verify_live()
+        finally:
+            with self.psycopg.connect(self.dsn) as admin:
+                with admin.cursor() as cursor:
+                    cursor.execute(
+                        "REVOKE INSERT ON TABLE m3_reference_test.dataset_manifest "
+                        "FROM m3_evaluator_test"
+                    )
+
+    def test_live_postgres_rejects_manifest_digest_mismatch(self):
+        with self.psycopg.connect(self.dsn) as admin:
+            with admin.cursor() as cursor:
+                cursor.execute(
+                    "UPDATE m3_reference_test.dataset_manifest "
+                    "SET dataset_sha256 = %s",
+                    ("b" * 64,),
+                )
+        try:
+            with self.assertRaisesRegex(
+                ReferenceStoreError, "reference_dataset_revision_mismatch"
+            ):
+                self.verify_live()
+        finally:
+            with self.psycopg.connect(self.dsn) as admin:
+                with admin.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE m3_reference_test.dataset_manifest "
+                        "SET dataset_sha256 = %s",
+                        ("a" * 64,),
+                    )
 
 
 if __name__ == "__main__":
