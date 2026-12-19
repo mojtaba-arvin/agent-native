@@ -60,6 +60,12 @@ jobs:
             topology-smoke|postgres-preflight) ;;
             *) echo "Unsupported mode: $MODE" >&2; exit 1 ;;
           esac
+          if [[ "$MODE" == "postgres-preflight" ]]; then
+            case "${{ inputs.tier }}" in
+              strong|medium|weak) ;;
+              *) echo "Unsupported model tier" >&2; exit 1 ;;
+            esac
+          fi
 
   agent:
     if: github.event_name == 'push' || inputs.mode == 'topology-smoke'
@@ -181,6 +187,7 @@ jobs:
 
   postgres-custody-preflight:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'postgres-preflight'
+    needs: guard
     runs-on: ubuntu-latest
     environment: m3-evaluator
     timeout-minutes: 10
