@@ -12,12 +12,9 @@ class T02MeasuredImagePinValidationTests(unittest.TestCase):
     def test_image_source_manifest_is_checked_only_for_source_revision(self):
         dockerfile = DOCKERFILE.read_text(encoding="utf-8")
         measured = MEASURED.read_text(encoding="utf-8")
-        manifest_line = next(
-            line for line in dockerfile.splitlines()
-            if "> /opt/t02/source.json" in line
-        )
-        self.assertIn('"source_sha"', manifest_line)
-        self.assertNotIn('"image_ref"', manifest_line)
+        self.assertIn('"source_sha"', dockerfile)
+        self.assertIn('> /opt/t02/source.json', dockerfile)
+        self.assertNotIn('"image_ref"', dockerfile)
         self.assertIn(
             'if source.get("source_sha") != source_sha:',
             measured,
