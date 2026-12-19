@@ -210,7 +210,7 @@ class M3WorkflowContractTests(unittest.TestCase):
     def test_gateway_dispatch_run_name_exposes_injected_correlation_id(self):
         self.assertRegex(
             self.workflow.split("on:", 1)[0],
-            r"(?m)^run-name:.*inputs\\.gateway_request_id",
+            r"(?m)^run-name:.*inputs\.gateway_request_id",
         )
         self.assertIn("|| github.run_id", self.workflow.split("on:", 1)[0])
         self.assertNotIn("gateway_request_id:", self.workflow.split("on:", 1)[0])
