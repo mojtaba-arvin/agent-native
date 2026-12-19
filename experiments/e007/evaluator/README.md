@@ -113,10 +113,12 @@ non-executable draft.
   SHA-256, TLS requirement, randomization seed, repetitions, and resource limits.
 - `postgres_reference.py` uses only the named Environment-scoped secret, forces
   TLS certificate/hostname verification (`sslmode=verify-full`), rejects
-  privileged evaluator roles and excess grants, and checks exactly one active
-  manifest against the frozen revisions and digest. Database diagnostics and
-  reference rows are never returned. Unit tests use a DB-API fake; no live
-  PostgreSQL integration has been run.
+  SUPERUSER/CREATEDB/CREATEROLE/REPLICATION/BYPASSRLS attributes and membership
+  in any other role, rejects excess schema/table grants, and checks exactly one
+  active manifest against the frozen revisions and digest. Database diagnostics
+  and reference rows are never returned. Unit tests use a DB-API fake; no live
+  PostgreSQL integration has been run. The protected real-evaluator workflow
+  still needs to invoke this preflight before any reference-data query.
 
 These are preparation/evaluation primitives, not authorization to run an agent
 cohort. Real evaluation remains blocked until PostgreSQL reference custody, a
