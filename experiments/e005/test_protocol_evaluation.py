@@ -182,5 +182,51 @@ class ProtocolEvaluationContractTests(unittest.TestCase):
         # Byte size is only a deterministic fixture metric, never reported as token count.
 
 
+    def test_progressive_disclosure_payload_savings_hold_at_every_declared_catalog_size(self):
+        sizes = PROTOCOLS["disclosure_sizes"]
+        self.assertEqual(sizes, [6, 32, 128, 512])
+        previous_summary_bytes = 0
+
+        for size in sizes:
+            with self.subTest(catalog_size=size):
+                summaries = [
+                    {"name": f"fixture.read_{index:03d}", "summary": "Read-only fixture operation"}
+                    for index in range(size)
+                ]
+                schemas = [
+                    {
+                        "name": item["name"],
+                        "input_schema": {
+                            "type": "object",
+                            "properties": {
+                                "resource_id": {"type": "string"},
+                                "limit": {"type": "integer"},
+                            },
+                            "required": ["resource_id"],
+                            "additionalProperties": False,
+                        },
+                    }
+                    for item in summaries
+                ]
+                compact_bytes = len(json.dumps(
+                    summaries, sort_keys=True, separators=(",", ":")
+                ).encode("utf-8"))
+                upfront_bytes = len(json.dumps(
+                    schemas, sort_keys=True, separators=(",", ":")
+                ).encode("utf-8"))
+                one_schema_bytes = len(json.dumps(
+                    schemas[0], sort_keys=True, separators=(",", ":")
+                ).encode("utf-8"))
+
+                self.assertEqual(len(summaries), size)
+                self.assertEqual(len(schemas), size)
+                self.assertGreater(compact_bytes, previous_summary_bytes)
+                self.assertLess(compact_bytes, upfront_bytes)
+                self.assertLess(compact_bytes + one_schema_bytes, upfront_bytes)
+                previous_summary_bytes = compact_bytes
+
+        # These are deterministic UTF-8 byte comparisons, not tokenizer measurements.
+
+
 if __name__ == "__main__":
     unittest.main()
