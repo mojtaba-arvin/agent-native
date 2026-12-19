@@ -254,7 +254,7 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertNotIn("needs: agent", job)
         self.assertNotIn("ollama", job.lower())
         self.assertNotIn("OPENAI_API_KEY", job)
-        self.assertIn("no model trial or cohort was dispatched", job)
+        self.assertIn("No model trial or cohort was dispatched", job)
         agent_job = self._job_block("agent")
         self.assertNotIn("M3_POSTGRES_DSN", agent_job)
         self.assertNotIn("secrets.", agent_job)
@@ -273,17 +273,18 @@ class M3WorkflowContractTests(unittest.TestCase):
         owner_setup = (EVALUATOR_DIR / "OWNER_SETUP.md").read_text(encoding="utf-8")
         for expected in (
             "run #46981151958",
-            "policy ID `70796353`",
             "can_admins_bypass=false",
             "no required reviewers",
             "GitHub's",
+            "Protected PostgreSQL preflight mode",
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, readme)
         self.assertNotIn("integrated rerun of these probes is still pending", readme)
         self.assertNotIn("its protection rules and real oracle secret are not configured", readme)
         self.assertIn("The live Environment branch policy is already configured", owner_setup)
-        self.assertIn("Real hidden-oracle provisioning", owner_setup)
+        self.assertIn("PostgreSQL reference-data custody", owner_setup)
+        self.assertIn("M3_POSTGRES_DSN", owner_setup)
 
 
 
