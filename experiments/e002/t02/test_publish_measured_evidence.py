@@ -15,7 +15,7 @@ MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
 SOURCE = "a" * 40
-IMAGE = "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:" + "b" * 64
+IMAGE = "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:" + "a" * 64
 def assert_receipt_schema(testcase, schema_path, document):
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     properties = schema["properties"]
