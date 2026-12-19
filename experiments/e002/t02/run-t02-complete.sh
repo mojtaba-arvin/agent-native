@@ -97,7 +97,7 @@ for child in root.iterdir():
         candidates.append(child)
 
 verified = []
-image_re = re.compile(r"^ghcr\\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$")
+image_re = re.compile(r"^ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$")
 for candidate in candidates:
     try:
         info = candidate.lstat()
