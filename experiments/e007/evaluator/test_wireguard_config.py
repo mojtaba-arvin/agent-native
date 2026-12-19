@@ -2,11 +2,18 @@ from __future__ import annotations
 
 import unittest
 
-from wireguard_config import (
-    WireGuardConfigError,
-    validate_postgres_dsn_route,
-    validate_wireguard_config,
-)
+try:
+    from .wireguard_config import (
+        WireGuardConfigError,
+        validate_postgres_dsn_route,
+        validate_wireguard_config,
+    )
+except ImportError:
+    from wireguard_config import (
+        WireGuardConfigError,
+        validate_postgres_dsn_route,
+        validate_wireguard_config,
+    )
 
 
 PRIVATE_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
