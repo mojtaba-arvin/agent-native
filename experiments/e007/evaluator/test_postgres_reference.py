@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from postgres_reference import ReferenceStoreError, verify_reference_store
+from postgres_reference import ReferenceStoreError, verify_reference_store, verify_reference_store_from_environment
 
 
 class FakeCursor:
@@ -102,6 +102,28 @@ class PostgreSQLReferenceTests(unittest.TestCase):
         ):
             with self.subTest(overrides=overrides), self.assertRaises(ReferenceStoreError):
                 self.verify(FakeCursor(), **overrides)
+
+    def test_environment_secret_is_used_with_verify_full_and_connection_closed(self):
+        class Connection(FakeConnection):
+            def close(self):
+                self.closed = True
+        cursor = FakeCursor()
+        connection = Connection(cursor)
+        captured = {}
+        def connect(dsn, **kwargs):
+            captured.update({"dsn": dsn, **kwargs})
+            return connection
+        reference = {"connection_secret_env": "M3_POSTGRES_DSN", "schema": "m3_reference", "manifest_table": "dataset_manifest", "schema_revision": "schema-v1", "dataset_revision": "dataset-v1", "dataset_sha256": "a" * 64}
+        result = verify_reference_store_from_environment(reference, environ={"M3_POSTGRES_DSN": "postgresql://user:pass@db/private?sslmode=disable"}, connect=connect)
+        self.assertEqual(captured["sslmode"], "verify-full")
+        self.assertEqual(captured["dsn"].split("?")[0], "postgresql://user:pass@db/private")
+        self.assertTrue(connection.closed)
+        self.assertEqual(result["status"], "verified")
+
+    def test_missing_environment_secret_fails_closed(self):
+        reference = {"connection_secret_env": "M3_POSTGRES_DSN", "schema": "m3_reference", "manifest_table": "dataset_manifest", "schema_revision": "schema-v1", "dataset_revision": "dataset-v1", "dataset_sha256": "a" * 64}
+        with self.assertRaisesRegex(ReferenceStoreError, "postgres_connection_secret_missing"):
+            verify_reference_store_from_environment(reference, environ={}, connect=lambda *args, **kwargs: self.fail("must not connect"))
 
     def test_database_errors_are_redacted(self):
         with self.assertRaisesRegex(ReferenceStoreError, "^reference_store_preflight_failed$"):
