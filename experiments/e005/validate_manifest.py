@@ -27,11 +27,14 @@ def validate_manifest(manifest: Any) -> list[str]:
     errors: list[str] = []
     if not isinstance(manifest, dict):
         return ["MANIFEST_SHAPE"]
+    allowed_manifest_keys = {"schema_version", "experiment", "run_plan_id", "source_revision", "fixture_sha256", "task_set_sha256", "catalog_sha256", "environment", "repetitions", "execution_allowed", "trials"}
+    if set(manifest) - allowed_manifest_keys:
+        errors.append("MANIFEST_FIELDS_INVALID")
     if manifest.get("schema_version") != "1.0" or manifest.get("experiment") != "E-005":
         errors.append("MANIFEST_VERSION")
     if manifest.get("execution_allowed") is not False:
         errors.append("EXECUTION_MUST_REMAIN_DISABLED")
-    if not isinstance(manifest.get("run_plan_id"), str) or not manifest["run_plan_id"].strip():
+    if not isinstance(manifest.get("run_plan_id"), str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{2,79}", manifest["run_plan_id"]):
         errors.append("RUN_PLAN_ID")
     if not isinstance(manifest.get("source_revision"), str) or not HEX40.fullmatch(manifest["source_revision"]):
         errors.append("SOURCE_REVISION_UNPINNED")
@@ -39,11 +42,13 @@ def validate_manifest(manifest: Any) -> list[str]:
         if not isinstance(manifest.get(field), str) or not HEX64.fullmatch(manifest[field]):
             errors.append("CONTENT_HASH_INVALID")
     environment = manifest.get("environment")
-    if not isinstance(environment, dict) or any(
+    if not isinstance(environment, dict) or set(environment) != {"os", "architecture", "runtime", "runner_class"} or any(
         not isinstance(environment.get(key), str) or not environment[key].strip()
         for key in ("os", "architecture", "runtime", "runner_class")
     ):
         errors.append("ENVIRONMENT_INCOMPLETE")
+    elif environment.get("runner_class") not in {"hosted", "controlled_host", "local_reproduction"}:
+        errors.append("RUNNER_CLASS_INVALID")
     repetitions = manifest.get("repetitions")
     if isinstance(repetitions, bool) or not isinstance(repetitions, int) or not 1 <= repetitions <= 1000:
         errors.append("REPETITIONS_INVALID")
@@ -60,6 +65,9 @@ def validate_manifest(manifest: Any) -> list[str]:
         if not isinstance(trial, dict):
             errors.append("TRIAL_SHAPE")
             continue
+        allowed_trial_keys = {"trial_id", "pair_id", "cohort", "protocol", "disclosure", "model", "tokenizer", "generation", "budget", "randomization_seed", "stopping_rule_id", "metrics", "unavailable_metric_reasons"}
+        if set(trial) - allowed_trial_keys:
+            errors.append("TRIAL_FIELDS_INVALID")
         trial_id, pair_id = trial.get("trial_id"), trial.get("pair_id")
         if not isinstance(trial_id, str) or not trial_id.strip() or trial_id in trial_ids:
             errors.append("TRIAL_ID_INVALID_OR_DUPLICATE")
@@ -80,7 +88,8 @@ def validate_manifest(manifest: Any) -> list[str]:
             "tokenizer": ("id", "revision"),
         }.items():
             value = trial.get(group)
-            if not isinstance(value, dict) or any(
+            expected_keys = set(fields)
+            if not isinstance(value, dict) or set(value) != expected_keys or any(
                 not isinstance(value.get(field), str) or not value[field].strip() for field in fields
             ):
                 errors.append(f"{group.upper()}_UNPINNED")
@@ -104,7 +113,7 @@ def validate_manifest(manifest: Any) -> list[str]:
         if not isinstance(metrics, dict) or set(metrics) != required_metrics:
             errors.append("METRIC_CONTRACT_INVALID")
         else:
-            if any(metrics.get(key) not in {"provider_exact", "unavailable"} for key in ("input_tokens", "output_tokens")):
+            if any(not isinstance(metrics.get(key), str) or metrics[key] not in {"provider_exact", "unavailable"} for key in ("input_tokens", "output_tokens")):
                 errors.append("TOKEN_METRIC_MUST_BE_EXACT_OR_UNAVAILABLE")
             if any(metrics.get(key) != expected for key, expected in {
                 "tool_calls": "instrumented", "wall_time_ms": "monotonic_clock",
