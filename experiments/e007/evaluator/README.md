@@ -25,6 +25,23 @@ See [POSTGRES_CUSTODY.md](POSTGRES_CUSTODY.md) for the authoritative M3
 reference-store architecture, least-privilege grants, network/TLS requirements,
 fail-closed preflight, and owner provisioning checklist.
 
+## Protected PostgreSQL preflight mode
+
+The manual `postgres-preflight` mode in `.github/workflows/m3-evaluator.yml`
+runs only on `main` and binds the `m3-evaluator` Environment and its
+`M3_POSTGRES_DSN` secret to a dedicated preflight job. The agent and synthetic
+evaluator jobs do not run in this mode and receive no database secret or
+Environment access. The preflight entrypoint requires a frozen, registered
+M3 cohort manifest plus digest-pinned per-tier run locks before it opens a
+database connection. It emits only a sanitized custody attestation.
+
+This mode does not dispatch a model, evaluate a candidate, or authorize a
+cohort. The real agent/evaluator scoring workflow still needs to consume the
+candidate artifact and invoke this preflight before any reference-data query.
+The current M3 cohort is still a draft and has no registered manifest or
+per-tier run locks, so dispatch remains fail-closed until owner decisions and
+provisioning are complete.
+
 PostgreSQL replaces the previously described external oracle service and
 encrypted oracle package. This does not expose expected outcomes to agents or
 weaken the evaluator trust boundary. The store and dataset are not yet
@@ -116,9 +133,11 @@ non-executable draft.
   SUPERUSER/CREATEDB/CREATEROLE/REPLICATION/BYPASSRLS attributes and membership
   in any other role, rejects excess schema/table grants, and checks exactly one
   active manifest against the frozen revisions and digest. Database diagnostics
-  and reference rows are never returned. Unit tests use a DB-API fake; no live
-  PostgreSQL integration has been run. The protected real-evaluator workflow
-  still needs to invoke this preflight before any reference-data query.
+  and reference rows are never returned. Tests use a DB-API fake and a disposable
+  local PostgreSQL service in CI; the owner-provisioned M3 database has not yet
+  been integration-tested. The protected preflight-only workflow invokes this
+  entrypoint, but the real scoring workflow still needs to consume agent output
+  and run the evaluator after custody verification.
 
 These are preparation/evaluation primitives, not authorization to run an agent
 cohort. Real evaluation remains blocked until PostgreSQL reference custody, a
