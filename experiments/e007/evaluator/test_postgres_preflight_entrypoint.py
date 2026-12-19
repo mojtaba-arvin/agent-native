@@ -47,9 +47,16 @@ class FakeCursor:
             return ("m3_evaluator", "private-db", 160000, True, False, False, False, False, False)
         if len(self.calls) == 2:
             return (False,)
+        if len(self.calls) == 3:
+            return (True, False, False)
         return (True, False, True, False, False, False, False, False, False)
 
     def fetchall(self):
+        call_count = len(self.calls)
+        if call_count == 4:
+            return [("m3_reference", "dataset_manifest", "r", True, False, False, False, False, False, False)]
+        if call_count in (5, 6):
+            return []
         return [("schema-v1", "dataset-v1", "d" * 64)]
 
     def close(self):
