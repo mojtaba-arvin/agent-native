@@ -17,7 +17,7 @@ This decision does not make reference data public and does not relax the E-007 i
 ## PostgreSQL controls
 
 - Use a dedicated database or isolated schema for M3 reference data; do not share application/test credentials.
-- Create separate owner/migration and evaluator roles. The workflow uses only the evaluator role; it must not own tables, create objects, alter schema, write, or grant privileges.
+- Create separate owner/migration and evaluator roles. The workflow uses only the evaluator role; it must not own tables, create objects, alter schema, write, or grant privileges. The evaluator role must have no membership in any other role and must not have SUPERUSER, CREATEDB, CREATEROLE, REPLICATION, or BYPASSRLS attributes.
 - Revoke default PUBLIC access and explicitly grant only required CONNECT, USAGE, and SELECT privileges. Do not rely on row-level security as the sole isolation boundary.
 - Keep the database network-private and allow connections only from the evaluator execution boundary. The agent job has no route to the database.
 - Require TLS with certificate verification for remote connections. Do not disable certificate checks.
@@ -34,7 +34,7 @@ A future real evaluator entrypoint must refuse to execute unless all of the foll
 - The run is on the protected `main` ref and the `m3-evaluator` Environment is attached only to the evaluator job.
 - The database endpoint and credential are present only in that job; agent job environment and artifact inventories contain no database secret or reference-data material.
 - The connection uses TLS verification where remote and authenticates as the dedicated evaluator role.
-- A live privilege probe proves the role can read the required reference tables but cannot INSERT, UPDATE, DELETE, TRUNCATE, CREATE, ALTER, or GRANT.
+- A live privilege probe proves the role can read the required reference tables but cannot INSERT, UPDATE, DELETE, TRUNCATE, CREATE, ALTER, or GRANT; the role has no memberships that could enable privilege escalation and no SUPERUSER, CREATEDB, CREATEROLE, REPLICATION, or BYPASSRLS attributes.
 - The schema and dataset revisions and canonical dataset digest exactly match the frozen preregistration.
 - Candidate artifact validation, candidate-hash continuity, and `no_apply=true` checks pass before scoring.
 - Agent and evaluator jobs have no shared writable volume, cache, home directory, or process namespace.
