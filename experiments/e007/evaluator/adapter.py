@@ -32,9 +32,10 @@ def validate_run_lock(lock: dict[str,Any]):
     for field in ("corpus_sha256","trace_schema_sha256"):
         if not isinstance(lock[field],str) or not re.fullmatch(r"[a-f0-9]{64}",lock[field]): raise AdapterError(f"{field}_invalid")
     reference=lock["postgres_reference"]
-    reference_fields={"connection_secret_env","schema","manifest_table","schema_revision","dataset_revision","dataset_sha256","require_tls"}
+    reference_fields={"connection_secret_env","evaluator_role","schema","manifest_table","schema_revision","dataset_revision","dataset_sha256","require_tls"}
     if not isinstance(reference,dict) or set(reference)!=reference_fields: raise AdapterError("postgres_reference_fields_invalid")
     if not isinstance(reference["connection_secret_env"],str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{2,127}",reference["connection_secret_env"]): raise AdapterError("postgres_secret_env_name_invalid")
+    if not isinstance(reference["evaluator_role"],str) or not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}",reference["evaluator_role"]): raise AdapterError("postgres_evaluator_role_invalid")
     for field in ("schema","manifest_table"):
         if not isinstance(reference[field],str) or not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}",reference[field]): raise AdapterError(f"postgres_{field}_invalid")
     for field in ("schema_revision","dataset_revision"):
