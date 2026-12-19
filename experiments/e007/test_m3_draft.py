@@ -34,7 +34,21 @@ class M3DraftSafetyTests(unittest.TestCase):
             path = ROOT / task["public_task"]
             self.assertTrue(path.is_file(), task["public_task"])
             self.assertIn("**Status:** draft", path.read_text(encoding="utf-8"))
-            self.assertIn("separate evaluator sandbox", task["oracle_location"])
+            self.assertIn("PostgreSQL-backed evaluator-only reference store", task["reference_data"])
+
+    def test_postgres_reference_store_is_explicitly_unprovisioned_and_isolated(self):
+        isolation = self.draft["evaluator_isolation"]
+        store = isolation["reference_store"]
+        self.assertEqual(store["engine"], "postgresql")
+        self.assertFalse(store["provisioned"])
+        self.assertIsNone(store["schema_revision"])
+        self.assertIsNone(store["dataset_revision"])
+        self.assertIsNone(store["connection_secret_name"])
+        self.assertFalse(store["agent_network_access"])
+        self.assertEqual(store["evaluator_role"], "dedicated read-only role with least-privilege access to the M3 reference schema")
+        self.assertFalse(isolation["implemented"])
+        self.assertTrue(isolation["required"])
+        self.assertTrue(isolation["agent_reference_data_separation_required"])
 
     def test_provider_cost_and_runner_gates_remain_unset(self):
         self.assertEqual(self.draft["model_tiers"], {"strong": None, "medium": None, "weak": None})
@@ -46,19 +60,17 @@ class M3DraftSafetyTests(unittest.TestCase):
         self.assertIsNone(self.draft["cohort_cost_ceiling_usd"])
         self.assertIsNone(self.draft["runner"]["kind"])
         self.assertIsNone(self.draft["runner"]["image_digest"])
-        self.assertFalse(self.draft["evaluator_isolation"]["implemented"])
-        self.assertTrue(self.draft["evaluator_isolation"]["required"])
-        self.assertTrue(self.draft["evaluator_isolation"]["scaffolded"])
 
-    def test_evaluator_scaffold_contains_no_oracle_fixture(self):
+    def test_evaluator_scaffold_contains_no_reference_fixture(self):
         evaluator_dir = ROOT / "experiments" / "e007" / "evaluator"
         names = {path.name for path in evaluator_dir.iterdir() if path.is_file()}
         self.assertTrue({"__init__.py", "README.md", "OWNER_SETUP.md", "boundary.py", "test_boundary.py"}.issubset(names))
         self.assertNotIn("oracle.json", names)
+        self.assertNotIn("reference-data.json", names)
 
     def test_no_provider_secrets_are_embedded_in_the_draft(self):
         serialized = json.dumps(self.draft).lower()
-        for secret_field in ("api_key", "access_token", "secret_key", "password"):
+        for secret_field in ("api_key", "access_token", "secret_key", "password", "postgres_url", "database_url"):
             self.assertNotIn(secret_field, serialized)
 
 

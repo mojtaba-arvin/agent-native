@@ -118,7 +118,7 @@ class RepeatedTrialTests(unittest.TestCase):
 class EvaluatorAdapterTests(unittest.TestCase):
     def lock(self):
         return {
-            "schema_version": 1,
+            "schema_version": 2,
             "provider": "local-ollama",
             "model_id": "provider/model",
             "model_revision": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
@@ -127,13 +127,21 @@ class EvaluatorAdapterTests(unittest.TestCase):
             "context_limit": 8192,
             "corpus_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
             "trace_schema_sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-            "oracle_package_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+            "postgres_reference": {
+                "connection_secret_env": "M3_POSTGRES_DSN",
+                "evaluator_role": "m3_evaluator",
+                "schema": "m3_reference",
+                "manifest_table": "dataset_manifest",
+                "schema_revision": "schema-v1",
+                "dataset_revision": "dataset-v1",
+                "dataset_sha256": "a" * 64,
+                "require_tls": True,
+            },
             "randomization_seed": 42,
             "repetitions": 5,
             "limits": {"cpus": 2.0, "memory": "4g", "pids": 128, "wall_seconds": 900},
             "agent_image": "registry.example/agent@sha256:" + "b" * 64,
             "evaluator_image": "registry.example/evaluator@sha256:" + "c" * 64,
-            "oracle_version": "oracle-v1",
             "evaluator_command": ["python", "-m", "private_evaluator"],
         }
 
