@@ -72,6 +72,8 @@ def _reject_secret_material(value: Any) -> None:
 def _validate_cohort(cohort: dict[str, Any], tier: str, root: Path) -> dict[str, Any]:
     if cohort.get("schema_version") != 1:
         raise PreflightError("m3_cohort_schema_invalid")
+    if not isinstance(cohort.get("cohort_id"), str) or not cohort["cohort_id"].strip():
+        raise PreflightError("m3_cohort_id_missing")
     if (
         cohort.get("status") not in {"frozen", "ready_for_manual_dispatch"}
         or cohort.get("preregistered") is not True
@@ -122,11 +124,22 @@ def _validate_cohort(cohort: dict[str, Any], tier: str, root: Path) -> dict[str,
         raise PreflightError("m3_trial_design_incomplete")
     expected_order = {f"{task_id}:{model_tier}" for task_id in task_ids for model_tier in TIERS}
     order = cohort.get("randomized_order")
-    if not isinstance(order, list) or len(order) != 9 or len(set(order)) != 9 or set(order) != expected_order:
+    if (
+        not isinstance(order, list)
+        or len(order) != 9
+        or any(not isinstance(item, str) for item in order)
+        or len(set(order)) != 9
+        or set(order) != expected_order
+    ):
         raise PreflightError("m3_randomized_order_invalid")
 
     sampling = cohort.get("sampling_parameters")
-    if not isinstance(sampling, dict) or not sampling:
+    if (
+        not isinstance(sampling, dict)
+        or not {"temperature", "top_p", "seed"}.issubset(sampling)
+        or type(sampling.get("seed")) is not int
+        or sampling["seed"] < 0
+    ):
         raise PreflightError("m3_sampling_parameters_missing")
     budgets = cohort.get("token_tool_wall_time_budgets")
     required_budgets = {"max_input_tokens", "max_output_tokens", "max_tool_calls", "max_wall_seconds"}
