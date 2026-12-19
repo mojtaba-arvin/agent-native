@@ -110,8 +110,10 @@ def validate(path):
         raise ValueError("preregistration image must be an immutable T02 digest")
     if probe.get("source_sha") != source_sha or probe.get("image_ref") != image_ref:
         raise ValueError("host probe source/image pins do not match preregistration")
-    if source.get("source_sha") != source_sha or source.get("image_ref") != image_ref:
-        raise ValueError("image-source pins do not match preregistration")
+    # The image-embedded source manifest intentionally has no image_ref: the
+    # digest is produced after the image is built and is bound by image-lock.json.
+    if source.get("source_sha") != source_sha:
+        raise ValueError("image-source source SHA does not match preregistration")
     if lock.get("source_sha") != source_sha or lock.get("image_ref") != image_ref:
         raise ValueError("immutable image-lock pins do not match preregistration")
     if lock.get("platform") != "linux/amd64" or lock.get("provenance") != "GitHub artifact attestation":
