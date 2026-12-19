@@ -14,10 +14,13 @@ class T02ProtectedPostgresLifecycleTests(unittest.TestCase):
     def test_warmup_and_measured_runner_containers_receive_candidate_postgres_dsn(self):
         measured = EXTERNAL.read_text(encoding="utf-8")
         self.assertEqual(measured.count("--env AGENT_NATIVE_E002_POSTGRES_DSN"), 3)
-        runner_invocations = measured.split("--entrypoint python3 \"$IMAGE_REF\" /opt/t02/experiments/e002/t02/runner.py")
-        self.assertEqual(len(runner_invocations), 3)
-        for invocation in runner_invocations[1:]:
-            docker_command = invocation.split("\n  cpu_before=", 1)[0].split("\n  docker logs", 1)[0]
+        runner_invocations = re.findall(
+            r'(?m)^  AGENT_NATIVE_E002_POSTGRES_DSN="\\$dsn" docker run --rm.*?^    --entrypoint python3 "\\$IMAGE_REF" /opt/t02/experiments/e002/t02/runner.py \\\\',
+            measured,
+            re.DOTALL,
+        )
+        self.assertEqual(len(runner_invocations), 2)
+        for docker_command in runner_invocations:
             self.assertIn("--env AGENT_NATIVE_E002_POSTGRES_DSN", docker_command)
 
     def test_measured_launcher_restarts_only_verified_owned_postgres_containers(self):
