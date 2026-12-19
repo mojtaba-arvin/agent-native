@@ -15,3 +15,7 @@
 ## Limits
 
 These are process defects with observable consequences. The safeguards reduce recurrence; they do not prove that a real-model lifecycle succeeds. Workflow completion, successful preflight, or preserved subprocess diagnostics are not substitutes for a valid lifecycle trace and independently adjudicated evidence.
+
+## Current mandatory command-generation policy
+
+The historical safeguards above are supplemented by the current, test-enforced [Verified command and script execution policy](verified-command-execution.md). Before sharing an executable repository URL, resolve the exact path and full revision from live GitHub state, read the file at that revision, inspect its effects and dependencies, and fail closed on 404. Never infer a filename or describe a full-run launcher as preflight-only. The T02 installer incident and its exact verified path/effect classification are documented in that policy.
