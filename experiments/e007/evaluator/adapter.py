@@ -100,8 +100,14 @@ def _validate_postgres_reference(reference: Any) -> None:
         network = ipaddress.ip_network(reference.get("database_cidr", ""), strict=False)
     except ValueError as error:
         raise AdapterError("postgres_database_cidr_invalid") from error
+    private_ranges = (
+        ipaddress.ip_network("10.0.0.0/8"),
+        ipaddress.ip_network("172.16.0.0/12"),
+        ipaddress.ip_network("192.168.0.0/16"),
+    )
     if (
-        not network.is_private
+        not isinstance(network, ipaddress.IPv4Network)
+        or not any(network.subnet_of(private_range) for private_range in private_ranges)
         or network.is_loopback
         or network.is_link_local
         or network.is_multicast
