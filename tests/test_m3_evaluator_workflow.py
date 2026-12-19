@@ -216,7 +216,7 @@ class M3WorkflowContractTests(unittest.TestCase):
         dispatch = self.workflow.split("  workflow_dispatch:", 1)[1]
         self.assertRegex(
             dispatch,
-            r"(?ms)^    inputs:\\n      gateway_request_id:\\n        description:.*\\n        required: false\\n        type: string",
+            r"(?ms)^    inputs:\n      gateway_request_id:\n        description:.*\n        required: false\n        type: string",
         )
         self.assertNotIn("gateway_request_id:", self.workflow.split("on:", 1)[0])
 
