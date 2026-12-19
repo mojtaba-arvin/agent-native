@@ -118,7 +118,7 @@ class RepeatedTrialTests(unittest.TestCase):
 class EvaluatorAdapterTests(unittest.TestCase):
     def lock(self):
         return {
-            "schema_version": 1,
+            "schema_version": 2,
             "provider": "local-ollama",
             "model_id": "provider/model",
             "model_revision": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
@@ -133,7 +133,6 @@ class EvaluatorAdapterTests(unittest.TestCase):
             "limits": {"cpus": 2.0, "memory": "4g", "pids": 128, "wall_seconds": 900},
             "agent_image": "registry.example/agent@sha256:" + "b" * 64,
             "evaluator_image": "registry.example/evaluator@sha256:" + "c" * 64,
-            "oracle_version": "oracle-v1",
             "evaluator_command": ["python", "-m", "private_evaluator"],
         }
 
