@@ -53,3 +53,10 @@ The reference implementation now exposes four representations over the same trus
 All four adapters in `adapters.py` delegate to the same `AgentInterface`; they do not have separate authorization, proposal, validation, or planning implementations. The protocol conformance tests in `test_protocol_adapters.py` compare tool results, discovery, cross-protocol proposal/validate/plan continuity, stable diagnostics, and rejection of injected authority fields. Run them with the standard E-005 unittest command above.
 
 **Evidence boundary:** these deterministic tests establish adapter-level semantic parity for the exercised fixtures only. They do not measure model behavior, token/tool-call overhead, repair loops, wall time, completion rates, or human intervention. No provider or protocol winner is selected. The remaining E-005 work is a controlled comparison with constrained, general, and advanced agents, using pinned models/tool policies and reproducible repeated trials. Authenticated transport, durable state, concurrency control, and production apply remain out of scope for this in-process experiment.
+
+
+## Progressive-disclosure scale regression
+
+The deterministic disclosure fixture covers catalog sizes of 6, 32, 128, and 512 entries. At each size, it compares the UTF-8 byte length of a compact summary catalog plus one selected full schema against the byte length of delivering every full schema up front. The regression test also verifies that the fixture cardinality is exact and that compact-summary size increases monotonically with catalog size.
+
+These byte-length comparisons are a stable serialization-size proxy only. They are not tokenizer measurements, model-context measurements, or evidence of lower inference cost or improved agent performance. The fixture entries are synthetic and are never registered as callable dispatcher tools.
