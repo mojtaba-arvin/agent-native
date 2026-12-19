@@ -434,7 +434,7 @@ class RuntimeCleanupTests(unittest.TestCase):
             }), encoding="utf-8")
             manifest = evidence / "cohort_manifest.json"
             (evidence / "cohort_manifest.sha256").write_text(
-                MODULE.sha256_file(manifest) + "  cohort_manifest.json\\n", encoding="ascii"
+                MODULE.sha256_file(manifest) + "  cohort_manifest.json\n", encoding="ascii"
             )
             calls, fake_run = self.fake_docker(resources)
             with patch.object(MODULE.subprocess, "run", side_effect=fake_run):
