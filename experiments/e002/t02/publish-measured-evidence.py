@@ -234,6 +234,8 @@ def request(method: str, url: str, token: str, payload=None, content_type="appli
             with urllib.request.urlopen(req, timeout=300) as response:
                 return response.read(), dict(response.headers)
         except urllib.error.HTTPError as error:
+            if method == "POST" and content_type == "application/octet-stream":
+                raise
             retryable = error.code in {408, 425, 429, 500, 502, 503, 504} or (
                 error.code == 403 and error.headers.get("X-RateLimit-Remaining") == "0"
             )
