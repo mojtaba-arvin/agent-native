@@ -259,6 +259,14 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
                 connect=lambda *args, **kwargs: self.fail("must not connect"),
             )
 
+    def test_missing_unselected_tier_lock_fails_before_database_connection(self):
+        (self.locks / "weak.json").unlink()
+        with self.assertRaisesRegex(PreflightError, "m3_run_lock_missing"):
+            run_preflight(
+                self.root, tier="strong", environ={"M3_POSTGRES_DSN": "unused"},
+                connect=lambda *args, **kwargs: self.fail("must not connect"),
+            )
+
     def test_missing_secret_fails_closed_without_connection(self):
         with self.assertRaisesRegex(ReferenceStoreError, "postgres_connection_secret_missing"):
             run_preflight(
