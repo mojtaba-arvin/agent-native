@@ -20,17 +20,27 @@ class SandboxLimits:
     wall_seconds: int=900
 
 def validate_run_lock(lock: dict[str,Any]):
-    required={"schema_version","provider","model_id","model_revision","tool_policy_sha256","tool_catalog_version","context_limit","agent_image","evaluator_image","corpus_sha256","trace_schema_sha256","oracle_version","oracle_package_sha256","evaluator_command","randomization_seed","repetitions","limits"}
+    required={"schema_version","provider","model_id","model_revision","tool_policy_sha256","tool_catalog_version","context_limit","agent_image","evaluator_image","corpus_sha256","trace_schema_sha256","postgres_reference","evaluator_command","randomization_seed","repetitions","limits"}
     if not isinstance(lock,dict) or set(lock)!=required: raise AdapterError("run_lock_fields_invalid")
-    if lock["schema_version"]!=1: raise AdapterError("unsupported_run_lock")
+    if lock["schema_version"]!=2: raise AdapterError("unsupported_run_lock")
     for field in ("agent_image","evaluator_image"):
         if not isinstance(lock[field],str) or not DIGEST_IMAGE.fullmatch(lock[field]): raise AdapterError(f"{field}_must_be_digest_pinned")
-    for field in ("provider","model_id","model_revision","tool_catalog_version","oracle_version"):
+    for field in ("provider","model_id","model_revision","tool_catalog_version"):
         if not isinstance(lock[field],str) or not lock[field].strip(): raise AdapterError(f"{field}_must_be_exact")
     if not isinstance(lock["tool_policy_sha256"],str) or not re.fullmatch(r"[a-f0-9]{64}",lock["tool_policy_sha256"]): raise AdapterError("tool_policy_sha256_invalid")
     if type(lock["context_limit"]) is not int or lock["context_limit"]<1: raise AdapterError("context_limit_invalid")
-    for field in ("corpus_sha256","trace_schema_sha256","oracle_package_sha256"):
+    for field in ("corpus_sha256","trace_schema_sha256"):
         if not isinstance(lock[field],str) or not re.fullmatch(r"[a-f0-9]{64}",lock[field]): raise AdapterError(f"{field}_invalid")
+    reference=lock["postgres_reference"]
+    reference_fields={"connection_secret_env","schema","manifest_table","schema_revision","dataset_revision","dataset_sha256","require_tls"}
+    if not isinstance(reference,dict) or set(reference)!=reference_fields: raise AdapterError("postgres_reference_fields_invalid")
+    if not isinstance(reference["connection_secret_env"],str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{2,127}",reference["connection_secret_env"]): raise AdapterError("postgres_secret_env_name_invalid")
+    for field in ("schema","manifest_table"):
+        if not isinstance(reference[field],str) or not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}",reference[field]): raise AdapterError(f"postgres_{field}_invalid")
+    for field in ("schema_revision","dataset_revision"):
+        if not isinstance(reference[field],str) or not reference[field].strip(): raise AdapterError(f"postgres_{field}_invalid")
+    if not isinstance(reference["dataset_sha256"],str) or not re.fullmatch(r"[a-f0-9]{64}",reference["dataset_sha256"]): raise AdapterError("postgres_dataset_sha256_invalid")
+    if reference["require_tls"] is not True: raise AdapterError("postgres_tls_required")
     if type(lock["randomization_seed"]) is not int or lock["randomization_seed"]<0: raise AdapterError("randomization_seed_invalid")
     if type(lock["repetitions"]) is not int or lock["repetitions"]<1: raise AdapterError("repetitions_invalid")
     limits=lock["limits"]
