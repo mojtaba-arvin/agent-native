@@ -38,9 +38,12 @@ database connection. It emits only a sanitized custody attestation.
 This mode does not dispatch a model, evaluate a candidate, or authorize a
 cohort. The real agent/evaluator scoring workflow still needs to consume the
 candidate artifact and invoke this preflight before any reference-data query.
-The current M3 cohort is still a draft and has no registered manifest or
-per-tier run locks, so dispatch remains fail-closed until owner decisions and
-provisioning are complete.
+The current PostgreSQL design is an unregistered draft at
+`experiments/e007/m3-cohort-draft-postgres.json`. The earlier
+`experiments/e007/m3-cohort-draft.json` is an immutable historical snapshot
+pinned by `project-control/PREREGISTRATIONS.json` and must not be edited.
+No frozen M3 manifest or per-tier run locks exist, so dispatch remains
+fail-closed until owner decisions and provisioning are complete.
 
 PostgreSQL replaces the previously described external oracle service and
 encrypted oracle package. This does not expose expected outcomes to agents or
