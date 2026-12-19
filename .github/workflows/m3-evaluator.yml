@@ -1,4 +1,6 @@
 name: M3 evaluator topology and PostgreSQL custody preflight
+run-name: ${{ (github.event_name == 'workflow_dispatch' && inputs.gateway_request_id) || github.run_id }}${{ github.event_name == 'workflow_dispatch' && inputs.gateway_request_id && ' ' || '' }}${{ github.workflow }} · ${{ github.event_name }}
+
 
 on:
   push:
