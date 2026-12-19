@@ -267,8 +267,8 @@ items=bindings.get(f"{sys.argv[2]}/tcp")
 if not isinstance(items,list) or len(items)!=1:
     raise SystemExit(f"expected exactly one published binding for {sys.argv[3]}")
 binding=items[0]
-if binding.get("HostIp")!="127.0.0.1" or binding.get("HostPort")!=sys.argv[3-1]:
-    raise SystemExit(f"published binding is not the exact loopback DSN endpoint for {sys.argv[3]}")
+if binding.get("HostIp")!="127.0.0.1" or binding.get("HostPort")!=sys.argv[3]:
+    raise SystemExit(f"published binding is not the exact loopback DSN endpoint for {sys.argv[4]}")
 PY
     elif [[ "$network_mode" == "host" ]]; then
       [[ "$host_port" == "$pg_port" ]] || fail "legacy host-network PostgreSQL DSN port does not match the protected container port"
