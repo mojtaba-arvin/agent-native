@@ -25,6 +25,7 @@ spending, or enable dispatch.
 - [ ] Add `M3_EVALUATOR_WIREGUARD_CONFIG` and `M3_POSTGRES_DSN` only as secrets in the protected `m3-evaluator` Environment. Never place either in repository secrets, workflow inputs, Gateway requests, artifacts, or chat.
 - [ ] Require TLS certificate verification for remote connections. The DSN host must be a private IP literal inside the pinned database CIDR.
 - [ ] Keep the agent job on a separate GitHub-hosted runner with no secrets and a network-disabled sandbox; only the protected evaluator job establishes the WireGuard route.
+- [ ] Keep protected jobs using the shared WireGuard peer serialized; the workflow concurrency group enforces this. Provision distinct per-run peers before enabling parallel evaluator jobs.
 - [ ] Verify the evaluator can read the pinned dataset while the agent job cannot connect, enumerate, mount, or read it.
 - [ ] Preserve an immutable snapshot/backup and rotate credentials after the cohort.
 
