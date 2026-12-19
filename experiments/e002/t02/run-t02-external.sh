@@ -241,7 +241,7 @@ else
     [[ "$pg_container" == "t02-pg-$pg_role-"* && "$pg_volume" == "$pg_container" ]] || fail "protected PostgreSQL container/volume identity mismatch for $pg_role"
     docker inspect "$pg_container" >/dev/null 2>&1 || fail "protected PostgreSQL container is missing: $pg_container"
     [[ "$(docker inspect --format '{{.Config.Image}}' "$pg_container")" == "$IMAGE_REF" ]] || fail "PostgreSQL container image digest mismatch: $pg_container"
-    actual_volume="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination \"/var/lib/postgresql/data\"}}{{.Name}}{{end}}{{end}}' "$pg_container")"
+    actual_volume="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' "$pg_container")"
     [[ "$actual_volume" == "$pg_volume" ]] || fail "PostgreSQL container volume identity mismatch: $pg_container"
     if [[ "$(docker inspect --format '{{.State.Running}}' "$pg_container")" != "true" ]]; then
       printf 'Restarting the verified stopped PostgreSQL container: %s\\n' "$pg_container"
