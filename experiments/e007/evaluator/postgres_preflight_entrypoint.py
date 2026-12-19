@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -13,9 +14,11 @@ from typing import Any, Callable, Mapping
 try:
     from .adapter import AdapterError, validate_run_lock
     from .postgres_reference import ReferenceStoreError, verify_reference_store_from_environment
+    from .wireguard_config import WireGuardConfigError, validate_postgres_dsn_route, validate_wireguard_config
 except ImportError:
     from adapter import AdapterError, validate_run_lock
     from postgres_reference import ReferenceStoreError, verify_reference_store_from_environment
+    from wireguard_config import WireGuardConfigError, validate_postgres_dsn_route, validate_wireguard_config
 
 TIERS = ("strong", "medium", "weak")
 COHORT_RELATIVE_PATH = "experiments/e007/m3-cohort-preregistration.json"
@@ -169,7 +172,9 @@ def _validate_cohort(cohort: dict[str, Any], tier: str, root: Path) -> dict[str,
     required_reference_fields = {
         "engine", "provisioned", "schema", "manifest_table", "schema_revision",
         "dataset_revision", "dataset_sha256", "connection_secret_name",
-        "agent_network_access", "evaluator_role",
+        "agent_network_access", "evaluator_role", "network_mode",
+        "agent_network_mode", "network_policy_id", "network_interface",
+        "wireguard_secret_env", "database_cidr",
     }
     if not isinstance(reference_store, dict) or not required_reference_fields.issubset(reference_store):
         raise PreflightError("m3_reference_store_incomplete")
@@ -179,6 +184,16 @@ def _validate_cohort(cohort: dict[str, Any], tier: str, root: Path) -> dict[str,
         raise PreflightError("m3_agent_database_route_not_denied")
     if reference_store.get("connection_secret_name") != "M3_POSTGRES_DSN":
         raise PreflightError("m3_connection_secret_scope_invalid")
+    if reference_store.get("network_mode") != "host" or reference_store.get("agent_network_mode") != "none":
+        raise PreflightError("m3_network_mode_invalid")
+    if reference_store.get("network_policy_id") != "m3-evaluator-wireguard-v1":
+        raise PreflightError("m3_network_policy_invalid")
+    if reference_store.get("network_interface") != "wg0":
+        raise PreflightError("m3_network_interface_invalid")
+    if reference_store.get("wireguard_secret_env") != "M3_EVALUATOR_WIREGUARD_CONFIG":
+        raise PreflightError("m3_wireguard_secret_scope_invalid")
+    if not isinstance(reference_store.get("database_cidr"), str) or not reference_store["database_cidr"].strip():
+        raise PreflightError("m3_database_cidr_missing")
     if not isinstance(reference_store.get("evaluator_role"), str) or not reference_store["evaluator_role"]:
         raise PreflightError("m3_evaluator_role_missing")
     for key in ("schema", "manifest_table", "schema_revision", "dataset_revision"):
@@ -257,6 +272,12 @@ def _validate_run_lock(
     reference = lock["postgres_reference"]
     expected = {
         "connection_secret_env": reference_store["connection_secret_name"],
+        "wireguard_secret_env": reference_store["wireguard_secret_env"],
+        "network_policy_id": reference_store["network_policy_id"],
+        "network_interface": reference_store["network_interface"],
+        "network_mode": reference_store["network_mode"],
+        "agent_network_mode": reference_store["agent_network_mode"],
+        "database_cidr": reference_store["database_cidr"],
         "evaluator_role": reference_store["evaluator_role"],
         "schema": reference_store["schema"],
         "manifest_table": reference_store["manifest_table"],
@@ -282,6 +303,7 @@ def run_preflight(
     tier: str,
     environ: Mapping[str, str],
     connect: Callable[..., Any],
+    network_interface_exists: Callable[[str], bool] | None = None,
 ) -> dict[str, Any]:
     if tier not in TIERS:
         raise PreflightError("m3_model_tier_invalid")
@@ -300,12 +322,39 @@ def run_preflight(
         locks[model_tier] = (lock, lock_raw)
     lock, lock_raw = locks[tier]
     reference = lock["postgres_reference"]
+    expected_network_values = {
+        "M3_EVALUATOR_NETWORK_POLICY": reference["network_policy_id"],
+        "M3_EVALUATOR_NETWORK_INTERFACE": reference["network_interface"],
+        "M3_EVALUATOR_DATABASE_CIDR": reference["database_cidr"],
+    }
+    for key, expected_value in expected_network_values.items():
+        if environ.get(key) != expected_value:
+            raise PreflightError(f"{key.lower()}_mismatch")
+    dsn = environ.get(reference["connection_secret_env"])
+    wireguard_config = environ.get(reference["wireguard_secret_env"])
+    if not dsn:
+        raise ReferenceStoreError("postgres_connection_secret_missing")
+    if not wireguard_config:
+        raise PreflightError("wireguard_config_missing")
     try:
-        result = verify_reference_store_from_environment(
-            reference, environ=environ, connect=connect
+        validate_wireguard_config(
+            wireguard_config,
+            database_cidr=reference["database_cidr"],
         )
-    except ReferenceStoreError:
-        raise
+        validate_postgres_dsn_route(
+            dsn,
+            database_cidr=reference["database_cidr"],
+        )
+    except WireGuardConfigError as error:
+        raise PreflightError(str(error)) from error
+    interface_exists = network_interface_exists or (
+        lambda name: (Path("/sys/class/net") / name).is_dir()
+    )
+    if not interface_exists(reference["network_interface"]):
+        raise PreflightError("wireguard_interface_missing")
+    result = verify_reference_store_from_environment(
+        reference, environ=environ, connect=connect
+    )
     return {
         "status": "verified",
         "cohort_id": cohort["cohort_id"],
@@ -316,6 +365,8 @@ def run_preflight(
         "dataset_sha256": result["dataset_sha256"],
         "tls_verified": result["tls_verified"],
         "read_only_privileges_verified": result["read_only_privileges_verified"],
+        "network_policy_verified": True,
+        "private_network_verified": True,
         "execution_allowed": cohort["execution_allowed"],
         "no_apply": cohort["no_apply"],
     }
@@ -329,7 +380,7 @@ def main() -> int:
     try:
         import psycopg
         result = run_preflight(
-            args.root, tier=args.tier, environ=__import__("os").environ,
+            args.root, tier=args.tier, environ=os.environ,
             connect=psycopg.connect,
         )
     except (PreflightError, ReferenceStoreError) as error:
