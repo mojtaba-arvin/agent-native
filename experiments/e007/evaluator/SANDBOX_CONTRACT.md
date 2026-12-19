@@ -61,7 +61,9 @@ root, all Linux capabilities dropped, no-new-privileges, bounded CPU/RAM/PIDs,
 a noexec tmpfs, a read-only candidate mount, and a separate output mount. It
 receives only M3_POSTGRES_DSN and non-secret schema/dataset metadata. It does
 not mount an oracle file, receive the WireGuard config, or receive raw private
-logs.
+logs. The only permitted evaluator output is score.json matching
+public-score.schema.json; the adapter rejects extra files, unknown fields,
+private diagnostics, metadata mismatches, and inconsistent failure states.
 
 The synthetic topology smoke is a separate contract: both its agent and
 synthetic evaluator containers run with network disabled. Its synthetic
