@@ -12,14 +12,12 @@ class T02MeasuredImagePinValidationTests(unittest.TestCase):
     def test_image_source_manifest_is_checked_only_for_source_revision(self):
         dockerfile = DOCKERFILE.read_text(encoding="utf-8")
         measured = MEASURED.read_text(encoding="utf-8")
-        match = re.search(
-            r"printf '(\\{[^\\n]*source_sha[^\\n]*\\})\\\\n'",
-            dockerfile,
+        manifest_line = next(
+            line for line in dockerfile.splitlines()
+            if "> /opt/t02/source.json" in line
         )
-        self.assertIsNotNone(match, "Dockerfile must generate the embedded source manifest")
-        manifest_template = match.group(1)
-        self.assertIn('"source_sha"', manifest_template)
-        self.assertNotIn('"image_ref"', manifest_template)
+        self.assertIn('"source_sha"', manifest_line)
+        self.assertNotIn('"image_ref"', manifest_line)
         self.assertIn(
             'if source.get("source_sha") != source_sha:',
             measured,
