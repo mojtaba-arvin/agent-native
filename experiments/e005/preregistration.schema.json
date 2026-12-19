@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "E-005 preparation-only preregistered trial manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "experiment", "run_plan_id", "source_revision", "fixture_sha256", "task_set_sha256", "catalog_sha256", "environment", "repetitions", "execution_allowed", "trials"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "experiment": {"const": "E-005"},
+    "run_plan_id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{2,79}$"},
+    "source_revision": {"type": "string", "pattern": "^[a-f0-9]{40}$"},
+    "fixture_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "task_set_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "catalog_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "environment": {
+      "type": "object", "additionalProperties": false,
+      "required": ["os", "architecture", "runtime", "runner_class"],
+      "properties": {
+        "os": {"type": "string", "minLength": 1},
+        "architecture": {"type": "string", "minLength": 1},
+        "runtime": {"type": "string", "minLength": 1},
+        "runner_class": {"enum": ["hosted", "controlled_host", "local_reproduction"]}
+      }
+    },
+    "repetitions": {"type": "integer", "minimum": 1, "maximum": 1000},
+    "execution_allowed": {"const": false},
+    "trials": {
+      "type": "array", "minItems": 2,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["trial_id", "pair_id", "cohort", "protocol", "disclosure", "model", "tokenizer", "generation", "budget", "randomization_seed", "stopping_rule_id", "metrics"],
+        "properties": {
+          "trial_id": {"type": "string", "minLength": 1},
+          "pair_id": {"type": "string", "minLength": 1},
+          "cohort": {"enum": ["constrained", "general", "advanced"]},
+          "protocol": {"enum": ["structured_native", "json_rpc", "mcp_compatible", "cli_workflow"]},
+          "disclosure": {"enum": ["upfront", "progressive"]},
+          "model": {
+            "type": "object", "additionalProperties": false,
+            "required": ["provider", "model_id", "revision"],
+            "properties": {
+              "provider": {"type": "string", "minLength": 1},
+              "model_id": {"type": "string", "minLength": 1},
+              "revision": {"type": "string", "minLength": 1}
+            }
+          },
+          "tokenizer": {
+            "type": "object", "additionalProperties": false,
+            "required": ["id", "revision"],
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "revision": {"type": "string", "minLength": 1}
+            }
+          },
+          "generation": {"type": "object", "minProperties": 1},
+          "budget": {
+            "type": "object", "additionalProperties": false,
+            "required": ["input_tokens", "output_tokens", "tool_calls", "wall_time_ms"],
+            "properties": {
+              "input_tokens": {"type": "integer", "minimum": 1},
+              "output_tokens": {"type": "integer", "minimum": 1},
+              "tool_calls": {"type": "integer", "minimum": 1},
+              "wall_time_ms": {"type": "integer", "minimum": 1}
+            }
+          },
+          "randomization_seed": {"type": "integer"},
+          "stopping_rule_id": {"type": "string", "minLength": 1},
+          "metrics": {
+            "type": "object", "additionalProperties": false,
+            "required": ["input_tokens", "output_tokens", "tool_calls", "wall_time_ms", "repair_loops", "task_completion", "human_intervention"],
+            "properties": {
+              "input_tokens": {"enum": ["provider_exact", "unavailable"]},
+              "output_tokens": {"enum": ["provider_exact", "unavailable"]},
+              "tool_calls": {"const": "instrumented"},
+              "wall_time_ms": {"const": "monotonic_clock"},
+              "repair_loops": {"const": "instrumented"},
+              "task_completion": {"const": "independent_oracle"},
+              "human_intervention": {"const": "instrumented"}
+            }
+          },
+          "unavailable_metric_reasons": {"type": "object", "additionalProperties": {"type": "string", "minLength": 1}}
+        }
+      }
+    }
+  }
+}
