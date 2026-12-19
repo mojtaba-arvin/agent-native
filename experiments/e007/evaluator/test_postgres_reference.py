@@ -229,7 +229,12 @@ class PostgreSQLLiveIntegrationTests(unittest.TestCase):
                 )
                 cursor.execute("CREATE ROLE m3_evaluator_parent_test NOLOGIN")
                 cursor.execute("CREATE SCHEMA m3_reference_test")
-                cursor.execute("REVOKE CREATE, TEMP ON DATABASE " + cursor.connection.info.dbname + " FROM PUBLIC")
+                database = admin.info.dbname
+                cursor.execute(
+                    cls.psycopg.sql.SQL("REVOKE CREATE, TEMP ON DATABASE {} FROM PUBLIC").format(
+                        cls.psycopg.sql.Identifier(database)
+                    )
+                )
                 cursor.execute(
                     "CREATE TABLE m3_reference_test.dataset_manifest ("
                     "schema_revision text NOT NULL, dataset_revision text NOT NULL, "
