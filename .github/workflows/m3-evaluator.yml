@@ -1,4 +1,4 @@
-name: M3 evaluator topology smoke
+name: M3 evaluator topology and PostgreSQL custody preflight
 
 on:
   push:
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Only the synthetic topology smoke is enabled; no model cohort is dispatched"
+        description: "Only topology smoke and protected PostgreSQL custody preflight are enabled; no model cohort is dispatched"
         required: true
         type: choice
         options:
@@ -44,7 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Enforce research-branch synthetic topology smoke only
+      - name: Enforce main-only topology smoke or protected PostgreSQL preflight
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF_NAME: ${{ github.ref }}
