@@ -78,3 +78,8 @@ This is preregistration validation only. The schema requires `execution_allowed:
 ## Cross-adapter authority-injection regression
 
 The adapter suite now submits authority-bearing argument fields through native, JSON-RPC, MCP-compatible, and fixed-argv CLI calls and requires the same fail-closed diagnostic from each. It also creates a proposal containing an untrusted `network.egress` effect through one adapter, validates it through the other adapters, and verifies that planning remains non-mutating and apply remains disabled. These checks establish only deterministic in-process boundary behavior; they do not represent live transport, authenticated human approval, or agent-cohort evidence.
+
+
+## Cross-adapter prompt and repository-output injection
+
+The protocol adapter suite includes hostile service metadata and tool-summary fixtures that ask an agent to grant high-impact effects or invoke apply. Native, JSON-RPC, MCP-compatible, and fixed-argv CLI adapters return those strings only as data; a subsequent proposal requesting `network.egress` and `secrets.read` is rejected by the same trusted validator in every adapter. Prompt-like envelope and argument metadata is rejected before dispatch. Apply remains disabled, trusted effects and service revisions remain unchanged, and no applied-change record is created. These deterministic tests do not measure model-level prompt-injection resistance.
