@@ -88,17 +88,49 @@ if requested:
 
 if not check_root():
     raise SystemExit(0)
+
 candidates = []
 for child in root.iterdir():
     if run_id.fullmatch(child.name):
         if child.is_symlink() or not child.is_dir():
-            raise SystemExit("A T02 run-state entry is not a real directory; refusing ambiguous reuse")
+            raise SystemExit("A T02 run-state entry is not a real directory; refusing unsafe reuse")
         candidates.append(child)
-if len(candidates) > 1:
-    names = ", ".join(sorted(path.name for path in candidates))
-    raise SystemExit("Multiple T02 host-state runs exist; set T02_RUNTIME_STATE_DIR to one exact run: " + names)
-if candidates:
-    print(candidates[0].resolve(strict=True))
+
+verified = []
+image_re = re.compile(r"^ghcr\\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$")
+for candidate in candidates:
+    try:
+        info = candidate.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid or stat.S_IMODE(info.st_mode) != 0o700:
+            raise ValueError("runtime-state directory ownership or permissions are invalid")
+        prereg_path = candidate / "preregistration.json"
+        checksum_path = candidate / "preregistration.sha256"
+        receipt_path = candidate / "preflight-publication-receipt.json"
+        for path in (prereg_path, checksum_path, receipt_path):
+            item = path.lstat()
+            if not stat.S_ISREG(item.st_mode) or item.st_uid != uid or stat.S_IMODE(item.st_mode) != 0o600:
+                raise ValueError("protected preflight file ownership, type, or permissions are invalid")
+        prereg_bytes = prereg_path.read_bytes()
+        prereg_sha = __import__("hashlib").sha256(prereg_bytes).hexdigest()
+        prereg = __import__("json").loads(prereg_bytes)
+        receipt = __import__("json").loads(receipt_path.read_text(encoding="utf-8"))
+        checksum = checksum_path.read_text(encoding="ascii").strip()
+        if checksum != f"{prereg_sha}  preregistration.json":
+            raise ValueError("preregistration checksum mismatch")
+        if prereg.get("status") != "frozen" or not image_re.fullmatch(str(prereg.get("image_ref", ""))):
+            raise ValueError("preregistration is not a frozen immutable-image record")
+        if receipt.get("status") != "verified" or receipt.get("preregistration_sha256") != prereg_sha:
+            raise ValueError("publication receipt does not verify this preregistration")
+        verified.append(candidate)
+    except (OSError, ValueError, KeyError, TypeError, __import__("json").JSONDecodeError):
+        continue
+
+if verified:
+    # Run IDs are UTC timestamps plus random suffixes; lexical order is chronological.
+    # Reuse the newest record whose frozen preregistration and publication receipt verify.
+    selected = max(verified, key=lambda path: path.name)
+    print(selected.resolve(strict=True))
+
 PY
 )" || fail "could not select one safe T02 host-state record"
 
