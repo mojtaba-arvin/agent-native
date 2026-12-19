@@ -97,6 +97,10 @@ that produced it. Candidate-level pins alone are not sufficient evidence for a
 cohort run.
 
 
+## PostgreSQL network isolation
+
+The two protected PostgreSQL containers use Docker bridge networking and publish only their assigned ports on `127.0.0.1` (Rust `5433`, Go `5434`). Candidate and host-probe processes may use host networking to reach those loopback endpoints, but the database containers do not share the host network namespace. Readiness is accepted only when the system identifier returned by the connected PostgreSQL server matches the control-file identifier in that exact container's protected volume. Legacy stopped host-network containers are checked for an occupied host port before restart and are rejected without changing their container or volume when a collision is found.
+
 ## Evidence publication and visibility
 
 The single-command host acceptance run publishes two authenticated, read-back-verified evidence records as internal steps of the same invocation: a redacted host/preregistration receipt before measured execution, and the complete measured-run evidence after the cohort. Neither record is a standalone acceptance result, and no operator has to return later to start a second command.
