@@ -184,7 +184,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             "same command invocation",
             "No second confirmation phrase or interactive approval prompt is required",
             "The measured cohort does not require a second interactive approval",
-            "preregistration SHA-256 is still verified",
+            "The frozen preregistration SHA is still verified",
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, readme)
