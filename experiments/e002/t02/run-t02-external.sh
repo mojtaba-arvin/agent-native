@@ -259,16 +259,18 @@ print(parsed.port)
 PY
 )" || fail "could not validate the protected $pg_role PostgreSQL DSN endpoint"
     if [[ "$network_mode" == "bridge" ]]; then
-      port_bindings="$(docker inspect --format '{{json .HostConfig.PortBindings}}' "$pg_container")"
-      python3 - "$port_bindings" "$pg_port" "$host_port" "$pg_container" <<'PY' || fail "protected $pg_role PostgreSQL loopback port binding does not match its DSN"
-import json,sys
-bindings=json.loads(sys.argv[1])
-items=bindings.get(f"{sys.argv[2]}/tcp")
+      runtime_ports="$(docker inspect --format '{{json .NetworkSettings.Ports}}' "$pg_container")"
+      python3 - "$runtime_ports" "$pg_port" "$host_port" "$pg_container" <<'PY' || fail "protected $pg_role PostgreSQL loopback port binding does not match its DSN"
+import json,re,sys
+ports=json.loads(sys.argv[1])
+items=ports.get(f"{sys.argv[2]}/tcp")
 if not isinstance(items,list) or len(items)!=1:
-    raise SystemExit(f"expected exactly one published binding for {sys.argv[3]}")
+    raise SystemExit(f"expected exactly one runtime-published binding for {sys.argv[3]}")
 binding=items[0]
 if binding.get("HostIp")!="127.0.0.1" or binding.get("HostPort")!=sys.argv[3]:
-    raise SystemExit(f"published binding is not the exact loopback DSN endpoint for {sys.argv[4]}")
+    raise SystemExit(f"runtime-published binding is not the exact loopback DSN endpoint for {sys.argv[4]}")
+if not re.fullmatch(r"[1-9][0-9]{0,4}",binding.get("HostPort","")) or int(binding["HostPort"])>65535:
+    raise SystemExit(f"runtime-published host port is invalid for {sys.argv[4]}")
 PY
     elif [[ "$network_mode" == "host" ]]; then
       [[ "$host_port" == "$pg_port" ]] || fail "legacy host-network PostgreSQL DSN port does not match the protected container port"

@@ -115,13 +115,16 @@ class T02ProtectedPostgresLifecycleTests(unittest.TestCase):
         self.assertIn("sport = :18080", preflight)
         self.assertIn("sport = :18081", preflight)
 
-    def test_measured_launcher_validates_bridge_port_binding_against_protected_dsn(self):
+    def test_measured_launcher_validates_allocated_runtime_port_against_protected_dsn(self):
         measured = EXTERNAL.read_text(encoding="utf-8")
         self.assertIn('{{.HostConfig.NetworkMode}}', measured)
-        self.assertIn('{{json .HostConfig.PortBindings}}', measured)
+        self.assertIn('{{json .NetworkSettings.Ports}}', measured)
+        self.assertNotIn('{{json .HostConfig.PortBindings}}', measured)
         self.assertIn('binding.get("HostIp")!="127.0.0.1"', measured)
         self.assertIn('binding.get("HostPort")!=sys.argv[3]', measured)
+        self.assertIn('re.fullmatch(r"[1-9][0-9]{0,4}",binding.get("HostPort",""))', measured)
         self.assertIn("protected PostgreSQL DSN must target a numeric loopback host port", measured)
+        self.assertIn("runtime-published binding is not the exact loopback DSN endpoint", measured)
 
     def test_complete_launcher_does_not_reuse_legacy_host_network_state(self):
         complete = (ROOT / "experiments/e002/t02/run-t02-complete.sh").read_text(encoding="utf-8")
