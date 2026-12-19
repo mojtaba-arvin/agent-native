@@ -308,6 +308,8 @@ class M3WorkflowContractTests(unittest.TestCase):
     def test_evaluator_docs_match_live_environment_and_smoke_status(self):
         readme = (EVALUATOR_DIR / "README.md").read_text(encoding="utf-8")
         owner_setup = (EVALUATOR_DIR / "OWNER_SETUP.md").read_text(encoding="utf-8")
+        postgres_custody = (EVALUATOR_DIR / "POSTGRES_CUSTODY.md").read_text(encoding="utf-8")
+        sandbox_contract = (EVALUATOR_DIR / "SANDBOX_CONTRACT.md").read_text(encoding="utf-8")
         for expected in (
             "run #46981151958",
             "can_admins_bypass=false",
@@ -322,6 +324,11 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertIn("The live Environment branch policy is already configured", owner_setup)
         self.assertIn("PostgreSQL reference-data custody", owner_setup)
         self.assertIn("M3_POSTGRES_DSN", owner_setup)
+        self.assertIn("M3_EVALUATOR_WIREGUARD_CONFIG", owner_setup)
+        self.assertIn("run-lock schema v3", owner_setup)
+        self.assertIn("public-score.schema.json", readme)
+        self.assertIn("WireGuard", postgres_custody)
+        self.assertIn("public-score.schema.json", sandbox_contract)
 
 
 
