@@ -57,6 +57,11 @@ PRIVATE_KEYS = {
     "secret_value",
     "credential_value",
     "api_key",
+    "api_token",
+    "authorization",
+    "postgres_dsn",
+    "database_url",
+    "connection_uri",
     "private_key",
     "wireguard_config",
 }
@@ -213,6 +218,8 @@ def _candidate_evidence(workspace: Path, candidate_path: Path) -> tuple[Path, st
         raise AdapterError("candidate_json_invalid") from error
     if not isinstance(document, dict):
         raise AdapterError("candidate_json_invalid")
+    if document.get("schema_version") != "m3-candidate-v1":
+        raise AdapterError("candidate_schema_invalid")
     _reject_private_material(document)
     try:
         expected_digest = validate_candidate_continuity(document)
@@ -499,6 +506,14 @@ def main(argv: list[str] | None = None) -> int:
     candidate_path, candidate_digest, candidate_document = _candidate_evidence(
         args.workspace, args.candidate
     )
+    cohort_path = args.root / "experiments" / "e007" / "m3-cohort-preregistration.json"
+    cohort = json.loads(cohort_path.read_text(encoding="utf-8"))
+    allowed_task_ids = {
+        task.get("task_id") for task in cohort.get("tasks", [])
+        if isinstance(task, dict) and isinstance(task.get("task_id"), str)
+    }
+    if candidate_document["task_id"] not in allowed_task_ids:
+        raise AdapterError("candidate_task_not_in_preregistered_cohort")
     prepared = {
         "status": "prepared_not_executed",
         "cohort_id": preflight["cohort_id"],
