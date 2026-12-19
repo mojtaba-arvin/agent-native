@@ -277,6 +277,18 @@ else
       printf 'Connected server system identifier: %s\n' "$actual_system_id" >&2
       fail "refusing host-port aliasing; protected PostgreSQL state was retained"
     fi
+    frozen_system_id="$(python3 - "$T02_PREREGISTRATION" "$pg_role" <<'PY'
+import json,sys
+prereg=json.load(open(sys.argv[1],encoding="utf-8"))
+print(prereg["postgres_by_candidate"][sys.argv[2]]["system_identifier"])
+PY
+)"
+    if [[ ! "$frozen_system_id" =~ ^[0-9]+$ || "$expected_system_id" != "$frozen_system_id" ]]; then
+      printf 'ERROR: protected PostgreSQL volume %s does not match the frozen host-probe identity.\n' "$pg_container" >&2
+      printf 'Protected-volume system identifier: %s\n' "$expected_system_id" >&2
+      printf 'Frozen preregistration system identifier: %s\n' "$frozen_system_id" >&2
+      fail "preregistration is stale for the protected PostgreSQL volume; no candidate was dispatched and protected state was retained"
+    fi
   done
 fi
 
