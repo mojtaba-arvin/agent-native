@@ -9,11 +9,12 @@ except ImportError:  # direct test-module execution
 
 
 class FakeCursor:
-    def __init__(self, identity=("m3_evaluator", "m3_reference", 160000, True, False, False, False),
+    def __init__(self, identity=("m3_evaluator", "m3_reference", 160000, True, False, False, False, False, False),
                  privileges=(True, False, True, False, False, False, False, False, False),
-                 rows=(("schema-v1", "dataset-v1", "a" * 64),), error=None):
+                 rows=(("schema-v1", "dataset-v1", "a" * 64),), error=None, membership=False):
         self.identity = identity
         self.privileges = privileges
+        self.membership = membership
         self.rows = rows
         self.error = error
         self.calls = []
@@ -27,6 +28,8 @@ class FakeCursor:
     def fetchone(self):
         if len(self.calls) == 1:
             return self.identity
+        if len(self.calls) == 2:
+            return (self.membership,)
         return self.privileges
 
     def fetchall(self):
@@ -67,11 +70,22 @@ class PostgreSQLReferenceTests(unittest.TestCase):
 
     def test_rejects_wrong_role(self):
         with self.assertRaisesRegex(ReferenceStoreError, "evaluator_role_mismatch"):
-            self.verify(FakeCursor(identity=("postgres", "m3_reference", 160000, True, True, True, True)))
+            self.verify(FakeCursor(identity=("postgres", "m3_reference", 160000, True, True, True, True, False, False)))
 
     def test_rejects_missing_tls(self):
         with self.assertRaisesRegex(ReferenceStoreError, "tls_required"):
-            self.verify(FakeCursor(identity=("m3_evaluator", "m3_reference", 160000, False, False, False, False)))
+            self.verify(FakeCursor(identity=("m3_evaluator", "m3_reference", 160000, False, False, False, False, False, False)))
+
+    def test_rejects_privileged_role_attributes(self):
+        for index in (4, 5, 6, 7, 8):
+            identity = ["m3_evaluator", "m3_reference", 160000, True, False, False, False, False, False]
+            identity[index] = True
+            with self.subTest(attribute=index), self.assertRaisesRegex(ReferenceStoreError, "evaluator_role_is_privileged"):
+                self.verify(FakeCursor(identity=tuple(identity)))
+
+    def test_rejects_membership_in_other_roles(self):
+        with self.assertRaisesRegex(ReferenceStoreError, "evaluator_role_has_memberships"):
+            self.verify(FakeCursor(membership=True))
 
     def test_rejects_any_write_or_ddl_privilege(self):
         for index in (1, 3, 4, 5, 6, 7, 8):
