@@ -15,7 +15,7 @@ MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
 SOURCE = "a" * 40
-IMAGE = "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:" + "b" * 64
+IMAGE = "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:" + "a" * 64
 def assert_receipt_schema(testcase, schema_path, document):
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     properties = schema["properties"]
@@ -267,7 +267,8 @@ class RuntimeCleanupTests(unittest.TestCase):
         (root / "host-fingerprint.sha256").write_text(fingerprint_sha + "  host-fingerprint.txt" + chr(10))
         storage_profile = b"protected"
         (root / "postgres-storage-profile.txt").write_bytes(storage_profile)
-        (root / "image-source.json").write_text(json.dumps({"source_sha": "c" * 40, "image_ref": IMAGE}))
+        (root / "image-source.json").write_text(json.dumps({"source_sha": "c" * 40, "platform": "linux/amd64"}))
+        (root / "image-lock.json").write_text(json.dumps({"source_sha": "c" * 40, "image_ref": IMAGE, "platform": "linux/amd64", "provenance": "GitHub artifact attestation", "sbom_sha256": "f" * 64}))
         prereg = {
             "status": "frozen", "image_ref": IMAGE, "source_sha": "c" * 40,
             "host_probe_sha256": MODULE.hashlib.sha256(probe_bytes).hexdigest(),
@@ -283,7 +284,7 @@ class RuntimeCleanupTests(unittest.TestCase):
         files = MODULE.HOST_STATE_FILES - {
             "host-probe/host-probe.json", "host-probe/loadgen-calibration/calibration.json",
             "preregistration.json", "preregistration.sha256", "host-fingerprint.txt",
-            "host-fingerprint.sha256", "postgres-containers.env", "image-source.json",
+            "host-fingerprint.sha256", "postgres-containers.env", "image-source.json", "image-lock.json",
             "postgres-storage-profile.txt",
         }
         for name in files:
@@ -316,6 +317,11 @@ class RuntimeCleanupTests(unittest.TestCase):
     def test_verified_cleanup_removes_exact_state_and_only_owned_resources(self):
         with tempfile.TemporaryDirectory() as temp:
             root, resources = self.make_state(temp)
+            source_manifest = json.loads((root / "image-source.json").read_text(encoding="utf-8"))
+            image_lock = json.loads((root / "image-lock.json").read_text(encoding="utf-8"))
+            self.assertNotIn("image_ref", source_manifest)
+            self.assertEqual(source_manifest["source_sha"], "c" * 40)
+            self.assertEqual(image_lock["image_ref"], IMAGE)
             calls, fake_run = self.fake_docker(resources)
             with patch.object(MODULE.subprocess, "run", side_effect=fake_run):
                 MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE)
@@ -329,6 +335,21 @@ class RuntimeCleanupTests(unittest.TestCase):
             calls, fake_run = self.fake_docker(resources, wrong_image=True)
             with patch.object(MODULE.subprocess, "run", side_effect=fake_run):
                 with self.assertRaisesRegex(ValueError, "image_mismatch"):
+                    MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE)
+            self.assertTrue(root.exists())
+            self.assertFalse(any(call[:3] == ["docker", "rm", "-f"] for call in calls))
+
+    def test_image_lock_digest_mismatch_preserves_state_and_removes_nothing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root, resources = self.make_state(temp)
+            lock_path = root / "image-lock.json"
+            lock = json.loads(lock_path.read_text(encoding="utf-8"))
+            lock["image_ref"] = "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:" + "b" * 64
+            lock_path.write_text(json.dumps(lock), encoding="utf-8")
+            lock_path.chmod(0o600)
+            calls, fake_run = self.fake_docker(resources)
+            with patch.object(MODULE.subprocess, "run", side_effect=fake_run):
+                with self.assertRaisesRegex(ValueError, "image_lock_identity_mismatch"):
                     MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE)
             self.assertTrue(root.exists())
             self.assertFalse(any(call[:3] == ["docker", "rm", "-f"] for call in calls))

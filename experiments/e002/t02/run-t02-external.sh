@@ -253,7 +253,13 @@ else
       if [[ "$(docker inspect --format '{{.State.Running}}' "$pg_container")" != "true" ]]; then break; fi
       sleep 1
     done
-    [[ "$pg_ready" == "1" ]] || fail "verified PostgreSQL container did not become ready: $pg_container"
+    if [[ "$pg_ready" != "1" ]]; then
+      printf 'ERROR: verified PostgreSQL container did not become ready: %s\n' "$pg_container" >&2
+      docker inspect --format 'PostgreSQL container state: status={{.State.Status}} running={{.State.Running}} exit_code={{.State.ExitCode}} oom_killed={{.State.OOMKilled}} error={{.State.Error}}' "$pg_container" >&2 || true
+      printf '%s\n' 'Recent PostgreSQL container logs (last 100 lines):' >&2
+      docker logs --tail 100 "$pg_container" >&2 || true
+      fail "verified PostgreSQL container did not become ready; diagnostics are shown above and protected state was retained"
+    fi
   done
 fi
 
