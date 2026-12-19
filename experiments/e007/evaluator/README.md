@@ -89,7 +89,7 @@ networking, and cgroup limits. The integrated runtime-probe rerun passed in
 The `m3-evaluator` Environment is configured through Gateway and independently
 read back with exactly one branch-policy rule for `main`,
 `can_admins_bypass=false`, no required reviewers, and no wait timer (policy
-ID `70796353`; configuration SHA-256
+ID `71303783`; configuration SHA-256
 `aa59680da08ca16646cbbeb4c1eebce4aa9a34c41c49f5d3f7662e9825d45773`).
 GitHub's policy-list response omits branch/tag type, so the submitted
 `branch` type cannot be independently confirmed by read-back.
