@@ -90,6 +90,74 @@ def verify_reference_store(
 
         cursor.execute(
             "SELECT "
+            "has_database_privilege(current_user, current_database(), 'CONNECT'), "
+            "has_database_privilege(current_user, current_database(), 'CREATE'), "
+            "has_database_privilege(current_user, current_database(), 'TEMP')"
+        )
+        database_privileges = cursor.fetchone()
+        if not database_privileges or len(database_privileges) != 3:
+            raise ReferenceStoreError("database_privilege_probe_unavailable")
+        can_connect, can_create_database_objects, can_create_temp = database_privileges
+        if can_connect is not True:
+            raise ReferenceStoreError("database_connect_privilege_missing")
+        if can_create_database_objects is not False or can_create_temp is not False:
+            raise ReferenceStoreError("evaluator_role_database_privileged")
+
+        cursor.execute(
+            "SELECT n.nspname, c.relname, c.relkind, "
+            "has_table_privilege(current_user, c.oid, 'SELECT'), "
+            "has_table_privilege(current_user, c.oid, 'INSERT'), "
+            "has_table_privilege(current_user, c.oid, 'UPDATE'), "
+            "has_table_privilege(current_user, c.oid, 'DELETE'), "
+            "has_table_privilege(current_user, c.oid, 'TRUNCATE'), "
+            "has_table_privilege(current_user, c.oid, 'REFERENCES'), "
+            "has_table_privilege(current_user, c.oid, 'TRIGGER') "
+            "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') "
+            "AND c.relkind IN ('r', 'p', 'v', 'm', 'f') "
+            "AND (has_table_privilege(current_user, c.oid, 'SELECT') OR "
+            "has_table_privilege(current_user, c.oid, 'INSERT') OR "
+            "has_table_privilege(current_user, c.oid, 'UPDATE') OR "
+            "has_table_privilege(current_user, c.oid, 'DELETE') OR "
+            "has_table_privilege(current_user, c.oid, 'TRUNCATE') OR "
+            "has_table_privilege(current_user, c.oid, 'REFERENCES') OR "
+            "has_table_privilege(current_user, c.oid, 'TRIGGER'))"
+        )
+        relation_grants = cursor.fetchall()
+        for grant in relation_grants:
+            if len(grant) != 10:
+                raise ReferenceStoreError("relation_privilege_probe_unavailable")
+            grant_schema, grant_table, _kind, can_select, *other_grants = grant
+            if (grant_schema, grant_table) != (schema_name, table_name):
+                raise ReferenceStoreError("evaluator_role_can_read_other_relation")
+            if can_select is not True or any(value is not False for value in other_grants):
+                raise ReferenceStoreError("evaluator_role_excessive_privileges")
+
+        cursor.execute(
+            "SELECT n.nspname, c.relname, "
+            "has_sequence_privilege(current_user, c.oid, 'USAGE'), "
+            "has_sequence_privilege(current_user, c.oid, 'SELECT'), "
+            "has_sequence_privilege(current_user, c.oid, 'UPDATE') "
+            "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') "
+            "AND c.relkind = 'S' "
+            "AND (has_sequence_privilege(current_user, c.oid, 'USAGE') OR "
+            "has_sequence_privilege(current_user, c.oid, 'SELECT') OR "
+            "has_sequence_privilege(current_user, c.oid, 'UPDATE'))"
+        )
+        if cursor.fetchall():
+            raise ReferenceStoreError("evaluator_role_has_sequence_privileges")
+
+        cursor.execute(
+            "SELECT n.nspname FROM pg_namespace n "
+            "WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') "
+            "AND has_schema_privilege(current_user, n.oid, 'CREATE')"
+        )
+        if cursor.fetchall():
+            raise ReferenceStoreError("evaluator_role_has_schema_create")
+
+        cursor.execute(
+            "SELECT "
             "has_schema_privilege(current_user, %s, 'USAGE'), "
             "has_schema_privilege(current_user, %s, 'CREATE'), "
             "has_table_privilege(current_user, %s, 'SELECT'), "
