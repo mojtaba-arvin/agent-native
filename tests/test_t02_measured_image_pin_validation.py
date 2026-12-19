@@ -13,7 +13,7 @@ class T02MeasuredImagePinValidationTests(unittest.TestCase):
         dockerfile = DOCKERFILE.read_text(encoding="utf-8")
         measured = MEASURED.read_text(encoding="utf-8")
         match = re.search(
-            r"printf '\\x27(\\{[^\\n]*source_sha[^\\n]*\\})\\\\n\\x27",
+            r"printf '(\\{[^\\n]*source_sha[^\\n]*\\})\\\\n'",
             dockerfile,
         )
         self.assertIsNotNone(match, "Dockerfile must generate the embedded source manifest")
