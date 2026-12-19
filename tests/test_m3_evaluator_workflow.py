@@ -207,6 +207,14 @@ class M3WorkflowContractTests(unittest.TestCase):
             [record.get("path") for record in registry["records"]],
         )
 
+    def test_gateway_dispatch_run_name_exposes_injected_correlation_id(self):
+        self.assertRegex(
+            self.workflow.split("on:", 1)[0],
+            r"(?m)^run-name:.*inputs\.gateway_request_id",
+        )
+        self.assertIn("|| github.run_id", self.workflow.split("on:", 1)[0])
+        self.assertNotIn("gateway_request_id:", self.workflow.split("on:", 1)[0])
+
     def test_workflow_is_limited_to_main_push_or_manual_preflight_modes(self):
         trigger = self.workflow.split("jobs:", 1)[0]
         self.assertIn("workflow_dispatch:", trigger)
