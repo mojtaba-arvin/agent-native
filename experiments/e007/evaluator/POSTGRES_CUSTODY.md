@@ -14,6 +14,8 @@ This decision does not make reference data public and does not relax the E-007 i
 4. PostgreSQL stores the private reference dataset in a dedicated schema/database. The evaluator role is read-only and has only the minimum required schema/table/function privileges. The owner/admin role is never used by the workflow.
 5. The evaluator emits only public result classes, score summaries, and opaque evidence digests. It never exports rows, SQL text containing hidden values, query parameters, connection details, or raw database errors to agent-visible outputs.
 
+The public score boundary is enforced by `public-score.schema.json`: the evaluator output directory may contain only one `score.json` with the exact allowlisted fields. The adapter verifies its cohort, task, tier, model, candidate hash, and dataset metadata against the frozen inputs. Extra files, unknown fields, hidden diagnostics, and inconsistent failure states are rejected; raw stdout/stderr remain in the private evaluator log directory.
+
 ## PostgreSQL controls
 
 - Use a dedicated database or isolated schema for M3 reference data; do not share application/test credentials.
