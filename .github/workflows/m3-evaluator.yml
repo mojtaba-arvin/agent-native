@@ -188,6 +188,9 @@ jobs:
   postgres-custody-preflight:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'postgres-preflight'
     needs: guard
+    concurrency:
+      group: m3-evaluator-wireguard
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     environment: m3-evaluator
     timeout-minutes: 10
