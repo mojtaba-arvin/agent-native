@@ -38,7 +38,7 @@ FREE_DISK_KB="$(df -Pk "$DOCKER_ROOT" | awk 'NR==2 {print $4}')"
 (( HOST_MEM_BYTES >= 15032385536 )) || fail "at least 14 GiB RAM required"
 (( HOST_AVAILABLE_BYTES >= 8589934592 )) || fail "at least 8 GiB currently available RAM required"
 (( FREE_DISK_KB >= 10485760 )) || fail "at least 10 GiB free Docker storage required"
-if ss -ltn | grep -Eq ':(18080|18081)
+if ss -H -ltn 'sport = :18080' | grep -q LISTEN || ss -H -ltn 'sport = :18081' | grep -q LISTEN; then fail "one of the temporary T02 candidate-probe ports is already in use"; fi
 [[ ! -e "$EVIDENCE_DIR" ]] || fail "evidence directory already exists: $EVIDENCE_DIR"
 
 TMP_DIR="$(mktemp -d)"
