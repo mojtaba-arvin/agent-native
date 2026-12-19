@@ -246,6 +246,7 @@ class M3WorkflowContractTests(unittest.TestCase):
     def test_postgres_custody_preflight_is_manual_protected_and_preflight_only(self):
         job = self._job_block("postgres-custody-preflight")
         self.assertIn("github.event_name == 'workflow_dispatch' && inputs.mode == 'postgres-preflight'", job)
+        self.assertIn("needs: guard", job)
         self.assertIn("environment: m3-evaluator", job)
         self.assertIn("M3_POSTGRES_DSN: ${{ secrets.M3_POSTGRES_DSN }}", job)
         self.assertIn("python scripts/check_preregistrations.py", job)
