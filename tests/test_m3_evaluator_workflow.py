@@ -191,7 +191,7 @@ class M3WorkflowContractTests(unittest.TestCase):
             if record.get("path") == "experiments/e007/m3-cohort-draft.json"
         ]
         self.assertEqual(len(records), 1)
-        blob_header = f"blob {len(historical_raw)}\\0".encode("ascii")
+        blob_header = f"blob {len(historical_raw)}".encode("ascii") + bytes([0])
         self.assertEqual(hashlib.sha1(blob_header + historical_raw).hexdigest(), records[0]["git_blob_sha1"])
 
         postgres_draft = json.loads(
