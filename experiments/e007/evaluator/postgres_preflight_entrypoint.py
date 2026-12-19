@@ -288,13 +288,17 @@ def run_preflight(
     root = root.resolve()
     cohort_path = root / COHORT_RELATIVE_PATH
     registry_path = root / REGISTRY_RELATIVE_PATH
-    lock_path = root / LOCK_RELATIVE_TEMPLATE.format(tier=tier)
     cohort, cohort_raw = _read_object(cohort_path, "m3_cohort_preregistration_missing")
     registry, _ = _read_object(registry_path, "m3_preregistration_registry_invalid")
-    lock, lock_raw = _read_object(lock_path, "m3_run_lock_missing")
     reference_store = _validate_cohort(cohort, tier, root)
     _validate_registry(registry, _git_blob_sha1(cohort_raw))
-    _validate_run_lock(lock, lock_raw, cohort, reference_store, tier, root)
+    locks: dict[str, tuple[dict[str, Any], bytes]] = {}
+    for model_tier in TIERS:
+        lock_path = root / LOCK_RELATIVE_TEMPLATE.format(tier=model_tier)
+        lock, lock_raw = _read_object(lock_path, "m3_run_lock_missing")
+        _validate_run_lock(lock, lock_raw, cohort, reference_store, model_tier, root)
+        locks[model_tier] = (lock, lock_raw)
+    lock, lock_raw = locks[tier]
     reference = lock["postgres_reference"]
     try:
         result = verify_reference_store_from_environment(
