@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""Fail-closed, preflight-only entrypoint for the protected M3 PostgreSQL job."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any, Callable, Mapping
+
+try:
+    from .adapter import AdapterError, validate_run_lock
+    from .postgres_reference import ReferenceStoreError, verify_reference_store_from_environment
+except ImportError:
+    from adapter import AdapterError, validate_run_lock
+    from postgres_reference import ReferenceStoreError, verify_reference_store_from_environment
+
+TIERS = ("strong", "medium", "weak")
+COHORT_RELATIVE_PATH = "experiments/e007/m3-cohort-preregistration.json"
+REGISTRY_RELATIVE_PATH = "project-control/PREREGISTRATIONS.json"
+LOCK_RELATIVE_TEMPLATE = "experiments/e007/evaluator/run-locks/{tier}.json"
+DIGEST_IMAGE = re.compile(r"^[A-Za-z0-9./:_-]+@sha256:[a-f0-9]{64}$")
+SHA256 = re.compile(r"^[a-f0-9]{64}$")
+
+
+class PreflightError(ValueError):
+    """Stable, non-sensitive cohort preflight failure."""
+
+
+def _read_object(path: Path, code: str) -> tuple[dict[str, Any], bytes]:
+    if path.is_symlink():
+        raise PreflightError(code)
+    try:
+        raw = path.read_bytes()
+        value = json.loads(raw.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise PreflightError(code) from error
+    if not isinstance(value, dict):
+        raise PreflightError(code)
+    return value, raw
+
+
+def _git_blob_sha1(raw: bytes) -> str:
+    header = f"blob {len(raw)}\0".encode("ascii")
+    return hashlib.sha1(header + raw).hexdigest()
+
+
+def _sha256(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _positive_int(value: Any) -> bool:
+    return type(value) is int and value > 0
+
+
+def _reject_secret_material(value: Any) -> None:
+    forbidden_keys = {"dsn", "password", "connection_string", "secret_value", "credential_value", "api_key"}
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if isinstance(key, str) and key.lower() in forbidden_keys:
+                raise PreflightError("private_connection_material_in_manifest")
+            _reject_secret_material(child)
+    elif isinstance(value, list):
+        for child in value:
+            _reject_secret_material(child)
+    elif isinstance(value, str) and value.lower().startswith(("postgres://", "postgresql://")):
+        raise PreflightError("private_connection_material_in_manifest")
+
+
+def _validate_cohort(cohort: dict[str, Any], tier: str, root: Path) -> dict[str, Any]:
+    if cohort.get("schema_version") != 1:
+        raise PreflightError("m3_cohort_schema_invalid")
+    if (
+        cohort.get("status") not in {"frozen", "ready_for_manual_dispatch"}
+        or cohort.get("preregistered") is not True
+        or cohort.get("no_apply") is not True
+        or type(cohort.get("execution_allowed")) is not bool
+    ):
+        raise PreflightError("m3_cohort_not_preregistered")
+
+    tasks = cohort.get("tasks")
+    if not isinstance(tasks, list) or len(tasks) != 3:
+        raise PreflightError("m3_task_set_incomplete")
+    task_ids: list[str] = []
+    for task in tasks:
+        if not isinstance(task, dict):
+            raise PreflightError("m3_task_set_invalid")
+        task_id, public_task = task.get("task_id"), task.get("public_task")
+        if not isinstance(task_id, str) or not task_id or not isinstance(public_task, str):
+            raise PreflightError("m3_task_set_invalid")
+        task_path = root / public_task
+        if task_path.is_symlink() or not task_path.is_file() or root.resolve() not in task_path.resolve().parents:
+            raise PreflightError("m3_public_task_missing")
+        task_ids.append(task_id)
+    if len(set(task_ids)) != 3:
+        raise PreflightError("m3_task_ids_not_unique")
+
+    tiers = cohort.get("model_tiers")
+    versions = cohort.get("immutable_model_versions")
+    if not isinstance(tiers, dict) or set(tiers) != set(TIERS):
+        raise PreflightError("m3_model_tiers_incomplete")
+    if not isinstance(versions, dict) or set(versions) != set(TIERS):
+        raise PreflightError("m3_model_versions_incomplete")
+    for model_tier in TIERS:
+        model = tiers[model_tier]
+        if not isinstance(model, dict):
+            raise PreflightError("m3_model_tiers_incomplete")
+        model_id, revision = model.get("model_id"), model.get("model_revision")
+        if not isinstance(model_id, str) or not model_id.strip():
+            raise PreflightError("m3_model_identity_incomplete")
+        if not isinstance(revision, str) or not revision.strip() or versions.get(model_tier) != revision:
+            raise PreflightError("m3_model_revision_mismatch")
+    provider = cohort.get("model_provider")
+    if not isinstance(provider, str) or not provider.strip():
+        raise PreflightError("m3_model_provider_missing")
+
+    repetitions = cohort.get("repetitions_per_cell")
+    seed = cohort.get("randomization_seed")
+    if not _positive_int(repetitions) or type(seed) is not int or seed < 0:
+        raise PreflightError("m3_trial_design_incomplete")
+    expected_order = {f"{task_id}:{model_tier}" for task_id in task_ids for model_tier in TIERS}
+    order = cohort.get("randomized_order")
+    if not isinstance(order, list) or len(order) != 9 or len(set(order)) != 9 or set(order) != expected_order:
+        raise PreflightError("m3_randomized_order_invalid")
+
+    sampling = cohort.get("sampling_parameters")
+    if not isinstance(sampling, dict) or not sampling:
+        raise PreflightError("m3_sampling_parameters_missing")
+    budgets = cohort.get("token_tool_wall_time_budgets")
+    required_budgets = {"max_input_tokens", "max_output_tokens", "max_tool_calls", "max_wall_seconds"}
+    if not isinstance(budgets, dict) or not required_budgets.issubset(budgets):
+        raise PreflightError("m3_trial_budgets_incomplete")
+    if any(not _positive_int(budgets[key]) for key in required_budgets):
+        raise PreflightError("m3_trial_budgets_invalid")
+    for key in ("per_run_cost_ceiling_usd", "cohort_cost_ceiling_usd"):
+        amount = cohort.get(key)
+        if isinstance(amount, bool) or not isinstance(amount, (int, float)) or amount != 0:
+            raise PreflightError("m3_paid_execution_not_authorized")
+
+    runner = cohort.get("runner")
+    if not isinstance(runner, dict):
+        raise PreflightError("m3_runner_incomplete")
+    if not all(isinstance(runner.get(key), str) and runner[key].strip() for key in ("kind", "hardware")):
+        raise PreflightError("m3_runner_incomplete")
+    if not isinstance(runner.get("image_digest"), str) or not DIGEST_IMAGE.fullmatch(runner["image_digest"]):
+        raise PreflightError("m3_runner_image_not_pinned")
+
+    isolation = cohort.get("evaluator_isolation")
+    if not isinstance(isolation, dict) or isolation.get("implemented") is not True:
+        raise PreflightError("m3_evaluator_isolation_not_verified")
+    if isolation.get("required") is not True or isolation.get("agent_reference_data_separation_required") is not True:
+        raise PreflightError("m3_evaluator_isolation_contract_invalid")
+    reference_store = isolation.get("reference_store")
+    required_reference_fields = {
+        "engine", "provisioned", "schema", "manifest_table", "schema_revision",
+        "dataset_revision", "dataset_sha256", "connection_secret_name",
+        "agent_network_access", "evaluator_role",
+    }
+    if not isinstance(reference_store, dict) or not required_reference_fields.issubset(reference_store):
+        raise PreflightError("m3_reference_store_incomplete")
+    if reference_store.get("engine") != "postgresql" or reference_store.get("provisioned") is not True:
+        raise PreflightError("m3_reference_store_not_provisioned")
+    if reference_store.get("agent_network_access") is not False:
+        raise PreflightError("m3_agent_database_route_not_denied")
+    if reference_store.get("connection_secret_name") != "M3_POSTGRES_DSN":
+        raise PreflightError("m3_connection_secret_scope_invalid")
+    if not isinstance(reference_store.get("evaluator_role"), str) or not reference_store["evaluator_role"]:
+        raise PreflightError("m3_evaluator_role_missing")
+    for key in ("schema", "manifest_table", "schema_revision", "dataset_revision"):
+        if not isinstance(reference_store.get(key), str) or not reference_store[key].strip():
+            raise PreflightError("m3_reference_store_incomplete")
+    if not isinstance(reference_store.get("dataset_sha256"), str) or not SHA256.fullmatch(reference_store["dataset_sha256"]):
+        raise PreflightError("m3_reference_dataset_digest_invalid")
+    owner_setup = isolation.get("owner_setup_required")
+    if not isinstance(owner_setup, list) or owner_setup:
+        raise PreflightError("m3_owner_setup_incomplete")
+
+    continuity = cohort.get("candidate_hash_continuity")
+    if not isinstance(continuity, dict) or continuity.get("proposal_validation_plan_required") is not True:
+        raise PreflightError("m3_candidate_hash_continuity_missing")
+    artifact_policy = cohort.get("raw_artifact_policy")
+    required_artifact_flags = {
+        "preserve_failures", "preserve_timeouts", "preserve_ineligible", "unknown_cost_is_not_zero"
+    }
+    if not isinstance(artifact_policy, dict) or any(artifact_policy.get(key) is not True for key in required_artifact_flags):
+        raise PreflightError("m3_raw_artifact_policy_incomplete")
+
+    lock_hashes = cohort.get("run_lock_sha256_by_tier")
+    if not isinstance(lock_hashes, dict) or set(lock_hashes) != set(TIERS):
+        raise PreflightError("m3_run_lock_pins_incomplete")
+    if any(not isinstance(value, str) or not SHA256.fullmatch(value) for value in lock_hashes.values()):
+        raise PreflightError("m3_run_lock_pins_invalid")
+    _reject_secret_material(cohort)
+    return reference_store
+
+
+def _validate_registry(registry: dict[str, Any], cohort_sha1: str) -> None:
+    records = registry.get("records")
+    if not isinstance(records, list):
+        raise PreflightError("m3_preregistration_registry_invalid")
+    matches = [
+        record for record in records
+        if isinstance(record, dict) and record.get("path") == COHORT_RELATIVE_PATH
+    ]
+    if len(matches) != 1:
+        raise PreflightError("m3_cohort_not_registered")
+    record = matches[0]
+    if (
+        record.get("kind") != "cohort_manifest"
+        or record.get("status") not in {"frozen", "ready_for_manual_dispatch"}
+        or record.get("no_apply") is not True
+        or record.get("git_blob_sha1") != cohort_sha1
+        or not isinstance(record.get("decision_event_id"), str)
+        or not record["decision_event_id"]
+    ):
+        raise PreflightError("m3_cohort_registry_pin_invalid")
+
+
+def _validate_run_lock(
+    lock: dict[str, Any],
+    lock_raw: bytes,
+    cohort: dict[str, Any],
+    reference_store: dict[str, Any],
+    tier: str,
+    root: Path,
+) -> None:
+    try:
+        validate_run_lock(lock)
+    except AdapterError as error:
+        raise PreflightError("m3_run_lock_invalid") from error
+    if _sha256(lock_raw) != cohort["run_lock_sha256_by_tier"][tier]:
+        raise PreflightError("m3_run_lock_digest_mismatch")
+    model = cohort["model_tiers"][tier]
+    if (
+        lock["provider"] != cohort["model_provider"]
+        or lock["model_id"] != model["model_id"]
+        or lock["model_revision"] != model["model_revision"]
+        or lock["repetitions"] != cohort["repetitions_per_cell"]
+        or lock["randomization_seed"] != cohort["randomization_seed"]
+    ):
+        raise PreflightError("m3_run_lock_cohort_mismatch")
+    reference = lock["postgres_reference"]
+    expected = {
+        "connection_secret_env": reference_store["connection_secret_name"],
+        "evaluator_role": reference_store["evaluator_role"],
+        "schema": reference_store["schema"],
+        "manifest_table": reference_store["manifest_table"],
+        "schema_revision": reference_store["schema_revision"],
+        "dataset_revision": reference_store["dataset_revision"],
+        "dataset_sha256": reference_store["dataset_sha256"],
+        "require_tls": True,
+    }
+    if reference != expected:
+        raise PreflightError("m3_run_lock_reference_mismatch")
+    corpus = root / "experiments/e007/corpus.json"
+    trace_schema = root / "experiments/e007/trace.schema.json"
+    if _sha256(corpus.read_bytes()) != lock["corpus_sha256"]:
+        raise PreflightError("m3_corpus_digest_mismatch")
+    if _sha256(trace_schema.read_bytes()) != lock["trace_schema_sha256"]:
+        raise PreflightError("m3_trace_schema_digest_mismatch")
+    _reject_secret_material(lock)
+
+
+def run_preflight(
+    root: Path,
+    *,
+    tier: str,
+    environ: Mapping[str, str],
+    connect: Callable[..., Any],
+) -> dict[str, Any]:
+    if tier not in TIERS:
+        raise PreflightError("m3_model_tier_invalid")
+    root = root.resolve()
+    cohort_path = root / COHORT_RELATIVE_PATH
+    registry_path = root / REGISTRY_RELATIVE_PATH
+    lock_path = root / LOCK_RELATIVE_TEMPLATE.format(tier=tier)
+    cohort, cohort_raw = _read_object(cohort_path, "m3_cohort_preregistration_missing")
+    registry, _ = _read_object(registry_path, "m3_preregistration_registry_invalid")
+    lock, lock_raw = _read_object(lock_path, "m3_run_lock_missing")
+    reference_store = _validate_cohort(cohort, tier, root)
+    _validate_registry(registry, _git_blob_sha1(cohort_raw))
+    _validate_run_lock(lock, lock_raw, cohort, reference_store, tier, root)
+    reference = lock["postgres_reference"]
+    try:
+        result = verify_reference_store_from_environment(
+            reference, environ=environ, connect=connect
+        )
+    except ReferenceStoreError:
+        raise
+    return {
+        "status": "verified",
+        "cohort_id": cohort["cohort_id"],
+        "tier": tier,
+        "run_lock_sha256": _sha256(lock_raw),
+        "schema_revision": result["schema_revision"],
+        "dataset_revision": result["dataset_revision"],
+        "dataset_sha256": result["dataset_sha256"],
+        "tls_verified": result["tls_verified"],
+        "read_only_privileges_verified": result["read_only_privileges_verified"],
+        "execution_allowed": cohort["execution_allowed"],
+        "no_apply": cohort["no_apply"],
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tier", choices=TIERS, required=True)
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[3])
+    args = parser.parse_args()
+    try:
+        import psycopg
+        result = run_preflight(
+            args.root, tier=args.tier, environ=__import__("os").environ,
+            connect=psycopg.connect,
+        )
+    except (PreflightError, ReferenceStoreError) as error:
+        print(f"INVALID: {error}")
+        return 1
+    except ImportError:
+        print("INVALID: postgres_driver_unavailable")
+        return 1
+    print(json.dumps(result, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
