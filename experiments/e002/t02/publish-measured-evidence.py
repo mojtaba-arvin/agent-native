@@ -411,10 +411,15 @@ def cleanup_host_state(runtime_dir: Path, preregistration: Path, host_probe_dir:
         raise ValueError("loadgen_calibration_directory_permissions_mismatch")
     actual = {p.relative_to(runtime_dir).as_posix() for p in runtime_dir.rglob("*") if p.is_file()}
     directories = {p.relative_to(runtime_dir).as_posix() for p in runtime_dir.rglob("*") if p.is_dir()}
-    if directories != {"host-probe", "host-probe/loadgen-calibration"}:
-        raise ValueError("runtime_state_directory_allow_list_mismatch")
+    expected_directories = {"host-probe", "host-probe/loadgen-calibration"}
+    if directories != expected_directories:
+        extra = sorted(directories - expected_directories)
+        missing = sorted(expected_directories - directories)
+        raise ValueError("runtime_state_directory_allow_list_mismatch: " + json.dumps({"extra": extra, "missing": missing}))
     if actual != HOST_STATE_FILES:
-        raise ValueError("runtime_state_allow_list_mismatch")
+        extra = sorted(actual - HOST_STATE_FILES)
+        missing = sorted(HOST_STATE_FILES - actual)
+        raise ValueError("runtime_state_allow_list_mismatch: " + json.dumps({"extra": extra, "missing": missing}))
     for relative in HOST_STATE_FILES:
         path = runtime_dir / relative
         if path.is_symlink() or not path.is_file() or stat.S_IMODE(path.stat().st_mode) != 0o600:
