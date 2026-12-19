@@ -183,15 +183,7 @@ PREREG_SHA="${PARSED#*$'\n'}"
 printf '\nInternal validation, preregistration publication, and authenticated read-back are verified.\n'
 printf 'Protected runtime state: %s\n' "$(basename "$STATE_PATH")"
 printf 'Frozen preregistration SHA-256: %s\n' "$PREREG_SHA"
-printf 'The measured ten-pair cohort is the next operation in this same command.\n'
-printf 'Confirm this exact preregistration to continue the same run; type RUN-T02:%s\n' "$PREREG_SHA"
-printf 'Approval: '
-[[ -r /dev/tty ]] || fail "interactive terminal unavailable; rerun this command from a terminal; no measured cohort was dispatched"
-if ! IFS= read -r APPROVAL </dev/tty 2>/dev/null; then
-  fail "interactive terminal unavailable; rerun this command from a terminal; no measured cohort was dispatched"
-fi
-[[ "$APPROVAL" == "RUN-T02:$PREREG_SHA" ]] || fail "approval did not match the exact preregistration SHA; no measured cohort was dispatched and protected state was retained"
-
+printf 'All host, image, preregistration, and publication checks passed.\n'
+printf 'Starting the measured ten-pair cohort automatically in this same command.\n'
 export T02_RUNTIME_STATE_DIR="$STATE_PATH"
-printf 'Exact preregistration approved. Continuing the same acceptance run with the measured cohort.\n'
 bash "$SCRIPT_DIR/run-t02-measured.sh"

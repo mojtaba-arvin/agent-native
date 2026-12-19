@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
-"""Hermetic tests for the gated end-to-end T02 host command."""
+"""Hermetic tests for automatic single-command T02 host execution."""
 import hashlib
 import json
 import os
-import pty
-import select
-import signal
 from pathlib import Path
 import subprocess
 import tempfile
@@ -82,69 +79,20 @@ printf 'started\n' > "$MEASURED_SENTINEL"
     def tearDown(self):
         self.temp.cleanup()
 
-    def run_command(self, approval, extra=None):
+    def run_command(self, extra=None):
         env = self.env.copy()
         if extra:
             env.update(extra)
-        pid, master = pty.fork()
-        if pid == 0:
-            os.chdir(self.base)
-            os.execve("/bin/bash", ["bash", str(self.script)], env)
-        output = bytearray()
-        deadline = __import__("time").monotonic() + 30
-        status = None
-        try:
-            # Queue the test response on the controlling PTY before the shell
-            # reaches read(</dev/tty). Canonical terminal input remains queued
-            # until the launcher consumes it; this avoids depending on prompt
-            # output timing or buffering in nested test subprocesses.
-            if approval:
-                os.write(master, approval.encode())
-            while __import__("time").monotonic() < deadline:
-                ready, _, _ = select.select([master], [], [], 0.2)
-                if ready:
-                    try:
-                        chunk = os.read(master, 65536)
-                    except OSError:
-                        break
-                    if not chunk:
-                        break
-                    output.extend(chunk)
-                waited, child_status = os.waitpid(pid, os.WNOHANG)
-                if waited:
-                    status = child_status
-                    break
-            if status is None:
-                waited, child_status = os.waitpid(pid, os.WNOHANG)
-                if waited:
-                    status = child_status
-                else:
-                    try:
-                        os.kill(pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    _, status = os.waitpid(pid, 0)
-                    raise AssertionError("T02 command exceeded the 30-second test timeout")
-        finally:
-            os.close(master)
-        return subprocess.CompletedProcess(
+        return subprocess.run(
             ["bash", str(self.script)],
-            os.waitstatus_to_exitcode(status),
-            output.decode(errors="replace"),
-            "",
+            cwd=self.base,
+            env=env,
+            input="",
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
         )
-
-    def test_runs_preflight_then_dispatches_only_after_exact_sha_approval(self):
-        state_bytes = json.dumps({"status": "frozen", "image_ref": IMAGE}, separators=(",", ":")) + "\n"
-        prereg_sha = hashlib.sha256(state_bytes.encode()).hexdigest()
-        result = self.run_command(f"RUN-T02:{prereg_sha}\n")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertTrue(self.sentinel.exists())
-        self.assertIn("Exact preregistration approved", result.stdout)
-        self.assertTrue(self.preflight_sentinel.exists())
-        self.assertIn(prereg_sha, result.stdout)
-        self.assertNotIn(self.expected_token, result.stdout + result.stderr)
-
 
     def _create_existing_state(self, run_id: str = "20261218T105702Z-545ca2d4ab23") -> tuple[Path, str]:
         state = self.home / ".local/state/agent-native/t02" / run_id
@@ -166,7 +114,7 @@ printf 'started\n' > "$MEASURED_SENTINEL"
 
     def test_reuses_existing_verified_host_state_without_restarting_preparation(self):
         state, digest = self._create_existing_state()
-        result = self.run_command(f"RUN-T02:{digest}\n", {"EXPECTED_STATE": str(state)})
+        result = self.run_command({"EXPECTED_STATE": str(state)})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("Reusing the existing protected T02 host-state record", result.stdout)
         self.assertFalse(self.preflight_sentinel.exists())
@@ -176,50 +124,34 @@ printf 'started\n' > "$MEASURED_SENTINEL"
     def test_multiple_existing_host_states_fail_closed_before_workload(self):
         self._create_existing_state()
         self._create_existing_state("20261218T110000Z-abcdef012345")
-        result = self.run_command("")
+        result = self.run_command()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Multiple T02 host-state runs exist", result.stdout)
+        self.assertIn("Multiple T02 host-state runs exist", result.stdout + result.stderr)
         self.assertFalse(self.preflight_sentinel.exists())
         self.assertFalse(self.sentinel.exists())
 
-    def test_wrong_approval_retains_state_and_never_dispatches(self):
-        result = self.run_command("NO\n")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("approval did not match", result.stdout)
-        self.assertTrue((self.state / "preregistration.json").is_file())
-        self.assertFalse(self.sentinel.exists())
-
-    def test_missing_controlling_terminal_fails_closed_before_dispatch(self):
-        env = self.env.copy()
-        result = subprocess.run(
-            ["bash", str(self.script)],
-            cwd=self.base,
-            env=env,
-            input="",
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=10,
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("interactive terminal unavailable", result.stderr)
-        self.assertFalse(self.sentinel.exists())
+    def test_no_second_approval_prompt_or_interactive_terminal_is_required(self):
+        result = self.run_command()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("RUN-T02:", result.stdout)
+        self.assertNotIn("Approval:", result.stdout)
+        self.assertTrue(self.sentinel.exists())
 
     def test_preflight_failure_never_dispatches(self):
-        result = self.run_command("", {"PREFLIGHT_MODE": "fail"})
+        result = self.run_command({"PREFLIGHT_MODE": "fail"})
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.sentinel.exists())
 
     def test_missing_receipt_never_dispatches(self):
-        result = self.run_command("RUN-T02:unused\n", {"PREFLIGHT_MODE": "missing-receipt"})
+        result = self.run_command({"PREFLIGHT_MODE": "missing-receipt"})
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("preflight-publication-receipt.json", result.stdout)
+        self.assertIn("preflight-publication-receipt.json", result.stdout + result.stderr)
         self.assertFalse(self.sentinel.exists())
 
     def test_reported_digest_mismatch_never_dispatches(self):
-        result = self.run_command("RUN-T02:unused\n", {"PREFLIGHT_MODE": "bad-digest"})
+        result = self.run_command({"PREFLIGHT_MODE": "bad-digest"})
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("does not match the protected file", result.stdout)
+        self.assertIn("does not match the protected file", result.stdout + result.stderr)
         self.assertFalse(self.sentinel.exists())
 
 

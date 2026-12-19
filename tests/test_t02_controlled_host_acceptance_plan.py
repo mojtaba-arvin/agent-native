@@ -182,9 +182,9 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             "run-t02-external.sh",
             "publish-measured-evidence.py",
             "same command invocation",
-            "Piped standard input is never accepted as authorization for the measured cohort",
-            "RUN-T02:",
-            "full 64-character preregistration SHA-256",
+            "No second confirmation phrase or interactive approval prompt is required",
+            "The measured cohort does not require a second interactive approval",
+            "The frozen preregistration SHA is still verified",
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, readme)
