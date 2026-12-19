@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import http.client
 import hashlib
 import json
 import os
@@ -233,6 +234,8 @@ def request(method: str, url: str, token: str, payload=None, content_type="appli
             with urllib.request.urlopen(req, timeout=300) as response:
                 return response.read(), dict(response.headers)
         except urllib.error.HTTPError as error:
+            if method == "POST" and content_type == "application/octet-stream":
+                raise
             retryable = error.code in {408, 425, 429, 500, 502, 503, 504} or (
                 error.code == 403 and error.headers.get("X-RateLimit-Remaining") == "0"
             )
@@ -240,7 +243,11 @@ def request(method: str, url: str, token: str, payload=None, content_type="appli
                 raise
             delay = min(60, int(error.headers.get("Retry-After", "0") or 0) or attempt * 5)
             time.sleep(delay)
-        except urllib.error.URLError:
+        except (urllib.error.URLError, http.client.RemoteDisconnected, ConnectionError, TimeoutError, OSError):
+            # Binary Release uploads are retried by upload_release_asset(), which
+            # first reconciles the remote asset list after an ambiguous response.
+            if method == "POST" and content_type == "application/octet-stream":
+                raise
             if attempt == 5:
                 raise
             time.sleep(min(60, attempt * 5))
@@ -250,6 +257,56 @@ def request(method: str, url: str, token: str, payload=None, content_type="appli
 def api_json(method, path, token, payload=None):
     raw, _ = request(method, API + path, token, payload)
     return json.loads(raw) if raw else {}
+
+
+def upload_release_asset(release: dict, asset_name: str, data: bytes, token: str) -> tuple[dict, dict]:
+    expected_sha = sha256_bytes(data)
+    upload_url = release["upload_url"].split("{", 1)[0] + "?name=" + urllib.parse.quote(asset_name)
+
+    def verify_asset(current_release: dict):
+        asset = next((item for item in current_release.get("assets", []) if item.get("name") == asset_name), None)
+        if asset is None:
+            return None
+        downloaded, _ = request(
+            "GET", f"{API}/repos/{REPO}/releases/assets/{int(asset['id'])}",
+            token, None, "application/octet-stream",
+        )
+        if int(asset.get("size", -1)) != len(data) or len(downloaded) != len(data) or sha256_bytes(downloaded) != expected_sha:
+            raise RuntimeError(f"existing Release asset differs from retry payload: {asset_name}")
+        return asset
+
+    for attempt in range(1, 6):
+        existing = verify_asset(release)
+        if existing is not None:
+            return existing, release
+        try:
+            raw, _ = request("POST", upload_url, token, data, "application/octet-stream")
+            asset = json.loads(raw)
+            if asset.get("name") != asset_name or asset.get("state") != "uploaded" or int(asset.get("size", -1)) != len(data):
+                raise RuntimeError(f"GitHub upload metadata mismatch: {asset_name}")
+            downloaded, _ = request(
+                "GET", f"{API}/repos/{REPO}/releases/assets/{int(asset['id'])}",
+                token, None, "application/octet-stream",
+            )
+            if len(downloaded) != len(data) or sha256_bytes(downloaded) != expected_sha:
+                raise RuntimeError(f"GitHub read-back size/SHA-256 verification failed: {asset_name}")
+            return asset, release
+        except (urllib.error.URLError, http.client.RemoteDisconnected, ConnectionError, TimeoutError, OSError, urllib.error.HTTPError) as error:
+            if isinstance(error, urllib.error.HTTPError) and error.code not in {408, 425, 429, 500, 502, 503, 504} and not (error.code == 403 and error.headers.get("X-RateLimit-Remaining") == "0"):
+                raise
+            # A POST may have succeeded even when its response was lost. Always
+            # refresh the Release before deciding whether another POST is safe.
+            release = api_json("GET", f"/repos/{REPO}/releases/{int(release['id'])}", token)
+            existing = verify_asset(release)
+            if existing is not None:
+                return existing, release
+            if attempt == 5:
+                raise
+            delay = min(60, attempt * 5)
+            if isinstance(error, urllib.error.HTTPError):
+                delay = min(60, int(error.headers.get("Retry-After", "0") or 0) or delay)
+            time.sleep(delay)
+    raise RuntimeError(f"Release asset upload retries exhausted: {asset_name}")
 
 
 def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
@@ -294,20 +351,7 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
                 "This is an evidence publication, not a runtime selection or capacity approval."
             ), "draft": False, "prerelease": False,
         })
-    asset = next((item for item in release.get("assets", []) if item.get("name") == asset_name), None)
-    if asset is not None:
-        downloaded, _ = request("GET", f"{API}/repos/{REPO}/releases/assets/{int(asset['id'])}", token, None, "application/octet-stream")
-        if int(asset.get("size", -1)) != len(data) or len(downloaded) != len(data) or sha256_bytes(downloaded) != archive_sha:
-            raise RuntimeError("existing run asset differs from the retry payload")
-    else:
-        upload_url = release["upload_url"].split("{", 1)[0] + "?name=" + urllib.parse.quote(asset_name)
-        raw, _ = request("POST", upload_url, token, data, "application/octet-stream")
-        asset = json.loads(raw)
-        if asset.get("name") != asset_name or asset.get("state") != "uploaded" or int(asset.get("size", -1)) != len(data):
-            raise RuntimeError("GitHub upload metadata mismatch")
-        downloaded, _ = request("GET", f"{API}/repos/{REPO}/releases/assets/{int(asset['id'])}", token, None, "application/octet-stream")
-        if len(downloaded) != len(data) or sha256_bytes(downloaded) != archive_sha:
-            raise RuntimeError("GitHub read-back size/SHA-256 verification failed")
+    asset, release = upload_release_asset(release, asset_name, data, token)
     manifest_sha = sha256_bytes(canonical_json(built["manifest"]))
     receipt_name = "t02-measured-receipt-" + run_id + ".json"
     receipt_document = {
@@ -322,20 +366,7 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
     }
     receipt_bytes = canonical_json(receipt_document)
     receipt_sha = sha256_bytes(receipt_bytes)
-    receipt_asset = next((item for item in release.get("assets", []) if item.get("name") == receipt_name), None)
-    if receipt_asset is not None:
-        receipt_downloaded, _ = request("GET", f"{API}/repos/{REPO}/releases/assets/{int(receipt_asset['id'])}", token, None, "application/octet-stream")
-        if int(receipt_asset.get("size", -1)) != len(receipt_bytes) or len(receipt_downloaded) != len(receipt_bytes) or sha256_bytes(receipt_downloaded) != receipt_sha:
-            raise RuntimeError("existing receipt asset differs from the retry payload")
-    else:
-        receipt_upload_url = release["upload_url"].split("{", 1)[0] + "?name=" + urllib.parse.quote(receipt_name)
-        receipt_raw, _ = request("POST", receipt_upload_url, token, receipt_bytes, "application/octet-stream")
-        receipt_asset = json.loads(receipt_raw)
-        if receipt_asset.get("name") != receipt_name or receipt_asset.get("state") != "uploaded" or int(receipt_asset.get("size", -1)) != len(receipt_bytes):
-            raise RuntimeError("GitHub receipt upload metadata mismatch")
-        receipt_downloaded, _ = request("GET", f"{API}/repos/{REPO}/releases/assets/{int(receipt_asset['id'])}", token, None, "application/octet-stream")
-        if len(receipt_downloaded) != len(receipt_bytes) or sha256_bytes(receipt_downloaded) != receipt_sha:
-            raise RuntimeError("GitHub receipt read-back size/SHA-256 verification failed")
+    receipt_asset, release = upload_release_asset(release, receipt_name, receipt_bytes, token)
     release_body = (
         f"Public, sanitized T02 measured-run attempt evidence.\nStatus: {status}\n"
         f"Source SHA: {source_sha}\nImage: {image_ref}\nPreregistration SHA-256: {prereg_sha}\n"
