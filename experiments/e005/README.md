@@ -73,3 +73,8 @@ python -m unittest discover -s experiments/e005 -v
 The pure-Python `validate_manifest.py` validator rejects unpinned source/content hashes, incomplete model or tokenizer identity, mismatched paired-run settings, duplicate trial IDs, hidden-oracle material, and token metrics that are not provider-exact. If exact provider token usage is unavailable, the manifest must say `unavailable` and give a reason; UTF-8 bytes are not a substitute. Every comparison pair must vary exactly one of protocol or disclosure while holding cohort, model, tokenizer, generation settings, budgets, randomization seed, and stopping rule constant.
 
 This is preregistration validation only. The schema requires `execution_allowed: false`; the validator makes no model calls, dispatches no cohort, and does not authorize mutation. Model identities in unit fixtures are synthetic placeholders, not approved providers or evidence of executed trials. All real-agent outcome metrics remain unmeasured.
+
+
+## Cross-adapter authority-injection regression
+
+The adapter suite now submits authority-bearing argument fields through native, JSON-RPC, MCP-compatible, and fixed-argv CLI calls and requires the same fail-closed diagnostic from each. It also creates a proposal containing an untrusted `network.egress` effect through one adapter, validates it through the other adapters, and verifies that planning remains non-mutating and apply remains disabled. These checks establish only deterministic in-process boundary behavior; they do not represent live transport, authenticated human approval, or agent-cohort evidence.
