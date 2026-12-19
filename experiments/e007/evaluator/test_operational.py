@@ -8,11 +8,19 @@ import unittest
 from pathlib import Path
 
 try:
-    from evaluator.adapter import AdapterError, SandboxLimits, build_evaluator_command, classify_trial_failure, run_evaluator, validate_run_lock
+    from evaluator.adapter import (
+        AdapterError, SandboxLimits, build_evaluator_command, classify_trial_failure,
+        run_evaluator, validate_candidate_task_membership,
+        validate_public_score_summary, validate_run_lock,
+    )
     from evaluator.repeated_trials import TrialError, aggregate_trials
     from evaluator.telemetry import TelemetryError, normalize_ollama, normalize_openai_compatible, normalize_usage, preserve_raw_trace
 except ModuleNotFoundError:
-    from adapter import AdapterError, SandboxLimits, build_evaluator_command, classify_trial_failure, run_evaluator, validate_run_lock
+    from adapter import (
+        AdapterError, SandboxLimits, build_evaluator_command, classify_trial_failure,
+        run_evaluator, validate_candidate_task_membership,
+        validate_public_score_summary, validate_run_lock,
+    )
     from repeated_trials import TrialError, aggregate_trials
     from telemetry import TelemetryError, normalize_ollama, normalize_openai_compatible, normalize_usage, preserve_raw_trace
 
@@ -118,17 +126,23 @@ class RepeatedTrialTests(unittest.TestCase):
 class EvaluatorAdapterTests(unittest.TestCase):
     def lock(self):
         return {
-            "schema_version": 2,
+            "schema_version": 3,
             "provider": "local-ollama",
             "model_id": "provider/model",
-            "model_revision": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "model_revision": "sha256:" + "d" * 64,
             "tool_catalog_version": "tools-v1",
             "tool_policy_sha256": "a" * 64,
             "context_limit": 8192,
-            "corpus_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-            "trace_schema_sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "corpus_sha256": "e" * 64,
+            "trace_schema_sha256": "f" * 64,
             "postgres_reference": {
                 "connection_secret_env": "M3_POSTGRES_DSN",
+                "wireguard_secret_env": "M3_EVALUATOR_WIREGUARD_CONFIG",
+                "network_policy_id": "m3-evaluator-wireguard-v1",
+                "network_interface": "wg0",
+                "network_mode": "host",
+                "agent_network_mode": "none",
+                "database_cidr": "10.77.0.10/32",
                 "evaluator_role": "m3_evaluator",
                 "schema": "m3_reference",
                 "manifest_table": "dataset_manifest",
@@ -145,54 +159,281 @@ class EvaluatorAdapterTests(unittest.TestCase):
             "evaluator_command": ["python", "-m", "private_evaluator"],
         }
 
-    def test_run_lock_requires_digest_pins(self):
-        validate_run_lock(self.lock())
-        bad = self.lock()
-        bad["evaluator_image"] = "registry.example/evaluator:latest"
-        with self.assertRaises(AdapterError):
-            validate_run_lock(bad)
+    def environ(self):
+        return {
+            "M3_POSTGRES_DSN": "postgresql://evaluator:private@10.77.0.10:5432/m3?sslmode=verify-full",
+            "M3_EVALUATOR_WIREGUARD_CONFIG": (
+                "[Interface]\n"
+                "PrivateKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n"
+                "Address = 10.77.0.2/32\n"
+                "[Peer]\n"
+                "PublicKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n"
+                "Endpoint = 198.51.100.10:51820\n"
+                "AllowedIPs = 10.77.0.10/32\n"
+            ),
+            "M3_EVALUATOR_NETWORK_POLICY": "m3-evaluator-wireguard-v1",
+            "M3_EVALUATOR_NETWORK_INTERFACE": "wg0",
+            "M3_EVALUATOR_DATABASE_CIDR": "10.77.0.10/32",
+        }
 
-    def test_command_is_networkless_and_readonly(self):
+    def write_candidate(self, workspace: Path) -> Path:
+        payload = {
+            "operation": "inventory.topology_smoke",
+            "resource": "/inventory/items/smoke",
+            "value": {"quantity": 1},
+        }
+        canonical = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+        ).encode("utf-8")
+        digest = hashlib.sha256(canonical).hexdigest()
+        document = {
+            "schema_version": "m3-candidate-v1",
+            "task_id": "task-a",
+            "no_apply": True,
+            "apply_invoked": False,
+            "candidate": payload,
+            "phases": {
+                phase: {"candidate_sha256": digest}
+                for phase in ("proposal", "validation", "plan")
+            },
+        }
+        path = workspace / "candidate.json"
+        path.write_text(json.dumps(document, sort_keys=True), encoding="utf-8")
+        path.chmod(0o600)
+        return path
+
+    def build(self, root: Path, candidate: Path, *, environ=None, interface_exists=None):
+        lock = self.lock()
+        return build_evaluator_command(
+            image=lock["evaluator_image"],
+            workspace=root / "workspace",
+            candidate=candidate,
+            output=root / "output",
+            command=lock["evaluator_command"],
+            postgres_reference=lock["postgres_reference"],
+            environ=self.environ() if environ is None else environ,
+            network_interface_exists=(lambda name: name == "wg0") if interface_exists is None else interface_exists,
+            limits=SandboxLimits(),
+        )
+
+    def test_run_lock_requires_digest_pins_and_network_contract(self):
+        validate_run_lock(self.lock())
+        bad_image = self.lock()
+        bad_image["evaluator_image"] = "registry.example/evaluator:latest"
+        with self.assertRaises(AdapterError):
+            validate_run_lock(bad_image)
+        bad_network = self.lock()
+        bad_network["postgres_reference"]["network_mode"] = "none"
+        with self.assertRaises(AdapterError):
+            validate_run_lock(bad_network)
+
+    def test_command_uses_wireguard_host_network_and_passes_only_dsn_env_name(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             workspace = root / "workspace"
-            private = root / "evaluator-private"
             workspace.mkdir()
-            private.mkdir(mode=0o700)
-            candidate = workspace / "candidate.json"
-            oracle = private / "oracle.json"
-            candidate.write_text("{}")
-            oracle.write_text("{}")
-            oracle.chmod(0o600)
-            command = build_evaluator_command(
-                image=self.lock()["evaluator_image"], workspace=workspace, candidate=candidate,
-                oracle=oracle, output=root / "out", command=["python", "evaluate.py"],
-                limits=SandboxLimits(),
-            )
-            self.assertIn("--network=none", command)
+            candidate = self.write_candidate(workspace)
+            environment = self.environ()
+            command = self.build(root, candidate, environ=environment)
+            rendered = " ".join(command)
+            self.assertIn("--network=host", command)
+            self.assertNotIn("--network=none", command)
             self.assertIn("--read-only", command)
             self.assertIn("--cap-drop=ALL", command)
-            self.assertTrue(any("dst=/evaluator/oracle,readonly" in x for x in command))
+            self.assertIn("M3_POSTGRES_DSN", command)
+            self.assertIn("PGSSLMODE=verify-full", command)
+            self.assertIn("M3_EVALUATOR_ROLE=m3_evaluator", command)
+            self.assertTrue(any("dst=/input/candidate,readonly" in item for item in command))
+            self.assertFalse(any("oracle" in item.lower() for item in command))
+            self.assertNotIn(environment["M3_POSTGRES_DSN"], rendered)
+            self.assertNotIn(environment["M3_EVALUATOR_WIREGUARD_CONFIG"], rendered)
+            self.assertNotIn("M3_EVALUATOR_WIREGUARD_CONFIG", command)
 
-    def test_symlink_inputs_rejected(self):
+    def test_missing_postgres_or_wireguard_secret_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             workspace = root / "workspace"
-            private = root / "evaluator-private"
             workspace.mkdir()
-            private.mkdir(mode=0o700)
-            real = workspace / "real"
-            real.write_text("{}")
-            link = workspace / "link"
+            candidate = self.write_candidate(workspace)
+            for key, code in (
+                ("M3_POSTGRES_DSN", "postgres_connection_secret_missing"),
+                ("M3_EVALUATOR_WIREGUARD_CONFIG", "wireguard_config_missing"),
+            ):
+                environment = self.environ()
+                environment.pop(key)
+                with self.subTest(key=key), self.assertRaisesRegex(AdapterError, code):
+                    self.build(root, candidate, environ=environment)
+
+    def test_private_route_requires_matching_policy_and_live_interface(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workspace = root / "workspace"
+            workspace.mkdir()
+            candidate = self.write_candidate(workspace)
+            environment = self.environ()
+            environment["M3_EVALUATOR_NETWORK_POLICY"] = "other-policy"
+            with self.assertRaisesRegex(AdapterError, "m3_evaluator_network_policy_mismatch"):
+                self.build(root, candidate, environ=environment)
+            with self.assertRaisesRegex(AdapterError, "wireguard_interface_missing"):
+                self.build(root, candidate, interface_exists=lambda name: False)
+
+    def test_private_route_rejects_dsn_outside_pinned_database_cidr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workspace = root / "workspace"
+            workspace.mkdir()
+            candidate = self.write_candidate(workspace)
+            environment = self.environ()
+            environment["M3_POSTGRES_DSN"] = "postgresql://evaluator:private@8.8.8.8:5432/m3"
+            with self.assertRaisesRegex(AdapterError, "postgres_dsn_host_outside_database_cidr"):
+                self.build(root, candidate, environ=environment)
+
+    def test_evaluator_output_must_be_empty_before_container_start(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workspace = root / "workspace"
+            workspace.mkdir()
+            candidate = self.write_candidate(workspace)
+            output = root / "output"
+            output.mkdir()
+            (output / "stale-score.json").write_text("{}", encoding="utf-8")
+            with self.assertRaisesRegex(AdapterError, "evaluator_output_must_be_empty"):
+                self.build(root, candidate)
+
+    def test_candidate_symlink_and_outside_workspace_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workspace = root / "workspace"
+            workspace.mkdir()
+            real = self.write_candidate(workspace)
+            link = workspace / "candidate-link.json"
             link.symlink_to(real)
-            oracle = private / "oracle"
-            oracle.write_text("{}")
-            oracle.chmod(0o600)
-            with self.assertRaisesRegex(AdapterError, "must_not_be_symlinks"):
-                build_evaluator_command(
-                    image=self.lock()["evaluator_image"], workspace=workspace, candidate=link,
-                    oracle=oracle, output=root / "out", command=["python", "evaluate.py"],
-                )
+            with self.assertRaisesRegex(AdapterError, "candidate_must_not_be_symlink"):
+                self.build(root, link)
+            outside = root / "outside.json"
+            outside.write_bytes(real.read_bytes())
+            with self.assertRaisesRegex(AdapterError, "candidate_must_be_inside_workspace"):
+                self.build(root, outside)
+
+    def test_candidate_must_belong_to_frozen_cohort(self):
+        candidate = {"task_id": "task-a"}
+        cohort = {"tasks": [{"task_id": "task-a"}, {"task_id": "task-b"}]}
+        validate_candidate_task_membership(candidate, cohort)
+        with self.assertRaisesRegex(AdapterError, "candidate_task_not_in_preregistered_cohort"):
+            validate_candidate_task_membership({"task_id": "unregistered-task"}, cohort)
+
+    def test_candidate_schema_and_private_material_are_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workspace = root / "workspace"
+            workspace.mkdir()
+            candidate = self.write_candidate(workspace)
+            document = json.loads(candidate.read_text(encoding="utf-8"))
+            document["schema_version"] = "m3-candidate-v0"
+            candidate.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaisesRegex(AdapterError, "candidate_schema_invalid"):
+                self.build(root, candidate)
+
+            document["schema_version"] = "m3-candidate-v1"
+            document["postgres_dsn"] = "postgresql://secret"
+            candidate.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaisesRegex(AdapterError, "private_material_in_candidate"):
+                self.build(root, candidate)
+
+    def test_candidate_payload_changed_after_hashing_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workspace = root / "workspace"
+            workspace.mkdir()
+            candidate = self.write_candidate(workspace)
+            document = json.loads(candidate.read_text(encoding="utf-8"))
+            document["candidate"]["value"]["quantity"] = 999
+            candidate.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaisesRegex(AdapterError, "candidate_payload_hash_mismatch"):
+                self.build(root, candidate)
+
+    def public_score(self):
+        return {
+            "schema_version": "m3-public-score-v1",
+            "cohort_id": "M3-TEST-COHORT",
+            "task_id": "task-a",
+            "tier": "strong",
+            "model_id": "provider/model",
+            "model_revision": "sha256:" + "d" * 64,
+            "candidate_sha256": "a" * 64,
+            "dataset_revision": "dataset-v1",
+            "dataset_sha256": "c" * 64,
+            "status": "completed",
+            "accepted": True,
+            "score": 0.9,
+            "public_failure_class": "none",
+            "evidence_sha256": "b" * 64,
+        }
+
+    def public_score_expected(self):
+        score = self.public_score()
+        return {
+            key: score[key]
+            for key in (
+                "cohort_id", "task_id", "tier", "model_id", "model_revision",
+                "candidate_sha256", "dataset_revision", "dataset_sha256",
+            )
+        }
+
+    def test_public_score_accepts_only_expected_sanitized_summary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "output"
+            output.mkdir(mode=0o700)
+            score_path = output / "score.json"
+            score_path.write_text(json.dumps(self.public_score()), encoding="utf-8")
+            score_path.chmod(0o644)
+            summary = validate_public_score_summary(output, self.public_score_expected())
+            self.assertEqual(summary["score"], 0.9)
+            self.assertEqual(score_path.stat().st_mode & 0o777, 0o600)
+
+    def test_public_score_rejects_private_fields_extra_files_and_mismatched_hashes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "output"
+            output.mkdir(mode=0o700)
+            score_path = output / "score.json"
+            document = self.public_score()
+            document["private_diagnostic"] = "hidden assertion"
+            score_path.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaisesRegex(AdapterError, "public_score_fields_invalid"):
+                validate_public_score_summary(output, self.public_score_expected())
+
+            document = self.public_score()
+            document["candidate_sha256"] = "f" * 64
+            score_path.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaisesRegex(AdapterError, "public_score_candidate_sha256_mismatch"):
+                validate_public_score_summary(output, self.public_score_expected())
+
+            score_path.write_text(json.dumps(self.public_score()), encoding="utf-8")
+            (output / "unexpected.txt").write_text("private", encoding="utf-8")
+            with self.assertRaisesRegex(AdapterError, "public_score_output_must_contain_only_score_json"):
+                validate_public_score_summary(output, self.public_score_expected())
+
+    def test_public_score_rejects_inconsistent_failure_and_non_finite_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "output"
+            output.mkdir(mode=0o700)
+            score_path = output / "score.json"
+            document = self.public_score()
+            document.update({
+                "status": "failed",
+                "accepted": False,
+                "score": 0.9,
+                "public_failure_class": "agent_failure",
+            })
+            score_path.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaisesRegex(AdapterError, "public_score_failure_inconsistent"):
+                validate_public_score_summary(output, self.public_score_expected())
+            score_path.write_text(
+                json.dumps(self.public_score()).replace("0.9", "NaN"),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(AdapterError, "public_score_non_finite_number"):
+                validate_public_score_summary(output, self.public_score_expected())
 
     def test_failure_domains_are_distinct(self):
         self.assertEqual(classify_trial_failure(sandbox_ok=False), "sandbox_failure")
@@ -203,22 +444,21 @@ class EvaluatorAdapterTests(unittest.TestCase):
         self.assertEqual(classify_trial_failure(agent_exit=-1, agent_timed_out=True, evaluator_exit=0), "agent_timeout")
         self.assertEqual(classify_trial_failure(agent_exit=0, evaluator_exit=None), "evaluator_not_started")
 
-
     def test_evaluator_output_is_retained_privately_but_never_returned(self):
         with tempfile.TemporaryDirectory() as tmp:
             private = Path(tmp) / "private"
             result = run_evaluator(
                 [sys.executable, "-c",
-                 "import sys; print('oracle-secret'); print('private-diagnostic', file=sys.stderr)"],
+                 "import sys; print('private-evaluator-secret'); print('private-diagnostic', file=sys.stderr)"],
                 timeout=5,
                 private_log_dir=private,
             )
             self.assertEqual(result["status"], "evaluator_passed")
-            self.assertNotIn("oracle-secret", json.dumps(result))
+            self.assertNotIn("private-evaluator-secret", json.dumps(result))
             self.assertNotIn("private-diagnostic", json.dumps(result))
             stdout = private / "evaluator.stdout.raw"
             stderr = private / "evaluator.stderr.raw"
-            self.assertEqual(stdout.read_text(encoding="utf-8"), "oracle-secret" + chr(10))
+            self.assertEqual(stdout.read_text(encoding="utf-8"), "private-evaluator-secret" + chr(10))
             self.assertEqual(stderr.read_text(encoding="utf-8"), "private-diagnostic" + chr(10))
             self.assertEqual(result["stdout_sha256"], hashlib.sha256(stdout.read_bytes()).hexdigest())
             self.assertEqual(result["stderr_sha256"], hashlib.sha256(stderr.read_bytes()).hexdigest())
@@ -258,13 +498,13 @@ class EvaluatorAdapterTests(unittest.TestCase):
             private = Path(tmp) / "private"
             result = run_evaluator(
                 [sys.executable, "-c",
-                 "import time; print('partial-oracle-secret', flush=True); time.sleep(3)"],
+                 "import time; print('partial-private-secret', flush=True); time.sleep(3)"],
                 timeout=1,
                 private_log_dir=private,
             )
             self.assertEqual(result["status"], "evaluator_timeout")
-            self.assertNotIn("partial-oracle-secret", json.dumps(result))
-            self.assertIn("partial-oracle-secret", (private / "evaluator.stdout.raw").read_text(encoding="utf-8"))
+            self.assertNotIn("partial-private-secret", json.dumps(result))
+            self.assertIn("partial-private-secret", (private / "evaluator.stdout.raw").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

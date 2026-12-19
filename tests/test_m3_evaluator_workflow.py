@@ -224,6 +224,8 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertNotIn("environment:", agent_job)
         self.assertNotIn("secrets.", agent_job)
         self.assertNotIn("oracle", agent_job.lower())
+        self.assertNotIn("M3_POSTGRES_DSN", agent_job)
+        self.assertNotIn("M3_EVALUATOR_WIREGUARD_CONFIG", agent_job)
         self.assertIn("candidate.json", agent_job)
         self.assertIn("trace.jsonl", agent_job)
         self.assertIn("dst=/evaluator,readonly", agent_job)
@@ -262,7 +264,7 @@ class M3WorkflowContractTests(unittest.TestCase):
     def test_topology_agent_and_synthetic_evaluator_have_no_database_or_provider_secrets(self):
         agent_job = self._job_block("agent")
         evaluator_job = self._job_block("evaluator")
-        for secret_name in ("M3_ORACLE_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "M3_POSTGRES_DSN", "secrets."):
+        for secret_name in ("M3_ORACLE_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "M3_POSTGRES_DSN", "M3_EVALUATOR_WIREGUARD_CONFIG", "secrets."):
             self.assertNotIn(secret_name, agent_job)
             self.assertNotIn(secret_name, evaluator_job)
         self.assertNotIn("environment:", agent_job)
@@ -275,6 +277,16 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertIn("needs: guard", job)
         self.assertIn("environment: m3-evaluator", job)
         self.assertIn("M3_POSTGRES_DSN: ${{ secrets.M3_POSTGRES_DSN }}", job)
+        self.assertIn("M3_EVALUATOR_WIREGUARD_CONFIG: ${{ secrets.M3_EVALUATOR_WIREGUARD_CONFIG }}", job)
+        self.assertIn("M3_EVALUATOR_DATABASE_CIDR: ${{ vars.M3_EVALUATOR_DATABASE_CIDR }}", job)
+        self.assertIn("M3_EVALUATOR_NETWORK_POLICY: m3-evaluator-wireguard-v1", job)
+        self.assertIn("M3_EVALUATOR_NETWORK_INTERFACE: wg0", job)
+        self.assertIn("validate_wireguard_config.py --tier", job)
+        self.assertIn("wg-quick up wg0", job)
+        self.assertIn("wg-quick down wg0", job)
+        self.assertIn("runs-on: ubuntu-latest", job)
+        self.assertIn("group: m3-evaluator-wireguard", job)
+        self.assertIn("cancel-in-progress: false", job)
         self.assertIn("python scripts/check_preregistrations.py", job)
         self.assertIn("postgres_preflight_entrypoint.py --tier", job)
         self.assertNotIn("needs: agent", job)
@@ -283,6 +295,7 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertIn("No model trial or cohort was dispatched", job)
         agent_job = self._job_block("agent")
         self.assertNotIn("M3_POSTGRES_DSN", agent_job)
+        self.assertNotIn("M3_EVALUATOR_WIREGUARD_CONFIG", agent_job)
         self.assertNotIn("secrets.", agent_job)
 
 
@@ -297,6 +310,8 @@ class M3WorkflowContractTests(unittest.TestCase):
     def test_evaluator_docs_match_live_environment_and_smoke_status(self):
         readme = (EVALUATOR_DIR / "README.md").read_text(encoding="utf-8")
         owner_setup = (EVALUATOR_DIR / "OWNER_SETUP.md").read_text(encoding="utf-8")
+        postgres_custody = (EVALUATOR_DIR / "POSTGRES_CUSTODY.md").read_text(encoding="utf-8")
+        sandbox_contract = (EVALUATOR_DIR / "SANDBOX_CONTRACT.md").read_text(encoding="utf-8")
         for expected in (
             "run #46981151958",
             "can_admins_bypass=false",
@@ -311,6 +326,11 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertIn("The live Environment branch policy is already configured", owner_setup)
         self.assertIn("PostgreSQL reference-data custody", owner_setup)
         self.assertIn("M3_POSTGRES_DSN", owner_setup)
+        self.assertIn("M3_EVALUATOR_WIREGUARD_CONFIG", owner_setup)
+        self.assertIn("run-lock schema v3", owner_setup)
+        self.assertIn("public-score.schema.json", readme)
+        self.assertIn("WireGuard", postgres_custody)
+        self.assertIn("public-score.schema.json", sandbox_contract)
 
 
 

@@ -10,8 +10,8 @@ private M3 reference fixtures, provider credentials, or hidden expected answers.
    Environment, or private reference-data material.
 3. A separate protected evaluator job downloads only the candidate artifact.
 4. The evaluator job connects to the owner-provisioned PostgreSQL reference
-   store using a dedicated read-only role and a credential scoped only to the
-   protected `m3-evaluator` Environment.
+   store using a dedicated read-only role and a credential plus WireGuard peer
+   configuration scoped only to the protected `m3-evaluator` Environment.
 5. The evaluator checks proposal/validation/plan candidate-hash continuity,
    `no_apply`, database role privileges, schema/dataset revision, and dataset
    digest before scoring.
@@ -29,9 +29,14 @@ fail-closed preflight, and owner provisioning checklist.
 
 The manual `postgres-preflight` mode in `.github/workflows/m3-evaluator.yml`
 runs only on `main` and binds the `m3-evaluator` Environment and its
-`M3_POSTGRES_DSN` secret to a dedicated preflight job. The agent and synthetic
-evaluator jobs do not run in this mode and receive no database secret or
-Environment access. The preflight entrypoint requires a frozen, registered
+`M3_POSTGRES_DSN` and `M3_EVALUATOR_WIREGUARD_CONFIG` secrets to a dedicated
+preflight job. The `M3_EVALUATOR_DATABASE_CIDR` Environment variable must match
+the frozen cohort and run locks. The job validates a single private WireGuard
+route to that CIDR before bringing up `wg0`, then verifies the database TLS
+and read-only custody. The protected job serializes use of its shared WireGuard
+peer key; parallel evaluator jobs require separate per-run peers. The agent
+and synthetic evaluator jobs do not run in this mode and receive no database
+or WireGuard secret or Environment access. The preflight entrypoint requires a frozen, registered
 M3 cohort manifest plus digest-pinned per-tier run locks before it opens a
 database connection. It emits only a sanitized custody attestation.
 
@@ -86,7 +91,7 @@ networking, and cgroup limits. The integrated runtime-probe rerun passed in
 The `m3-evaluator` Environment is configured through Gateway and independently
 read back with exactly one branch-policy rule for `main`,
 `can_admins_bypass=false`, no required reviewers, and no wait timer (policy
-ID `70796353`; configuration SHA-256
+ID `71303783`; configuration SHA-256
 `aa59680da08ca16646cbbeb4c1eebce4aa9a34c41c49f5d3f7662e9825d45773`).
 GitHub's policy-list response omits branch/tag type, so the submitted
 `branch` type cannot be independently confirmed by read-back.
@@ -114,9 +119,16 @@ non-executable draft.
 
 ## Issue #15 operational evaluator components
 
-- `adapter.py` validates a complete immutable run lock and constructs a
-  network-disabled, read-only OCI evaluator invocation. It classifies agent,
-  sandbox, and evaluator failures separately.
+- `public-score.schema.json` defines the only evaluator output that may leave
+  the protected boundary. The adapter rejects extra files, unknown fields,
+  hidden diagnostics, and mismatches against the pinned cohort, candidate,
+  model, and dataset.
+- `adapter.py` validates a complete immutable run lock, the private
+  WireGuard route, the DSN host, candidate-hash continuity, and no-apply
+  evidence before constructing a PostgreSQL-backed OCI evaluator invocation.
+  The evaluator container uses host networking only after route validation;
+  the agent sandbox remains network-disabled. It classifies agent, sandbox,
+  and evaluator failures separately.
 - `telemetry.py` normalizes common OpenAI-compatible and Ollama usage
   envelopes plus arbitrary provider field mappings. Missing token, cost,
   tool-call, retry, or intervention values remain null; conflicting usage
@@ -126,11 +138,13 @@ non-executable draft.
   task/candidate, reports Wilson 95% acceptance intervals and deterministic
   percentile bootstrap intervals for observed numeric metrics. Missing
   observations remain explicitly incomplete.
-- `run-lock.schema.json` v2 requires exact model/revision, provider, tool-policy
+- `run-lock.schema.json` v3 requires exact model/revision, provider, tool-policy
   digest, tool catalog version, context limit, agent/evaluator image digests,
   corpus/schema hashes, PostgreSQL secret-variable name, evaluator role,
   schema/manifest identifiers, immutable schema and dataset revisions, dataset
-  SHA-256, TLS requirement, randomization seed, repetitions, and resource limits.
+  SHA-256, TLS requirement, WireGuard secret-variable name, private database
+  CIDR, network policy/interface/mode, randomization seed, repetitions, and
+  resource limits.
 - `postgres_reference.py` uses only the named Environment-scoped secret, forces
   TLS certificate/hostname verification (`sslmode=verify-full`), rejects
   SUPERUSER/CREATEDB/CREATEROLE/REPLICATION/BYPASSRLS attributes and membership
