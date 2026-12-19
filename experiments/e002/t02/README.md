@@ -1,5 +1,7 @@
 # T02 Rust/Go cohort preparation
 
+Operational rule: verify every executable URL against its exact full-SHA revision and inspect its effects before sharing or running it. See [verified command execution safeguards](../../../docs/operations/verified-command-execution.md).
+
 Preparation tooling is tracked independently in Research issue #508; the decision-grade cohort remains blocked under #484 until #483 is accepted.
 
 This directory contains the D-0015 analysis stage for Issue #484. It does **not**
