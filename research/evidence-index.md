@@ -1,9 +1,37 @@
 # Evidence index
 
-**Snapshot:** 12 December 2026  
-**Branch:** `research/reboot-core`  
-**Rule:** every artifact is classified by what it can support. Diagnostic and initial evidence do not imply a production decision or statistical claim.
+**Current snapshot:** 19 December 2026  
+**Current integration branch:** `main` at `9e06e2dd8ba3b5fac8222429c3093588cc75d900`  
+**Historical evidence rule:** every artifact is classified by what it can support. Diagnostic and initial evidence do not imply a production decision or statistical claim.
 
+> The dated sections below preserve their original historical context. This current cross-track status supersedes older summary statements where they conflict; historical run outcomes and artifact records are not rewritten.
+
+## Current cross-track status — 19 December 2026
+
+### M3 protected evaluator and real-agent scoring
+
+- PR [#998](https://github.com/mojtaba-arvin/agent-native/pull/998) merged the PostgreSQL reference-store preflight, TLS verification, immutable dataset/schema manifest checks, and least-privilege evaluator-role validation.
+- PR [#999](https://github.com/mojtaba-arvin/agent-native/pull/999) merged the protected, main-only PostgreSQL preflight workflow and disposable PostgreSQL negative/positive integration tests.
+- PR [#1000](https://github.com/mojtaba-arvin/agent-native/pull/1000) restored the historical preregistration snapshot byte-for-byte and moved the new PostgreSQL draft to a separate unregistered path.
+- PR [#1001](https://github.com/mojtaba-arvin/agent-native/pull/1001) merged run-lock schema v3, WireGuard route/DSN pinning, evaluator-only network reachability, agent network isolation, candidate-hash continuity, and strict public-score output validation. Its merge SHA is `3ae6069109221fb04f0f062a1a2e943fc457bd37`.
+- PR [#1004](https://github.com/mojtaba-arvin/agent-native/pull/1004) merged the post-#1001 M3 preflight roadmap and regression tests at `9e06e2dd8ba3b5fac8222429c3093588cc75d900`. Exact PR-head Agent Native CI, task acceptance, and Commit identity checks passed.
+
+**Still not authorized or demonstrated:** owner provisioning of the private PostgreSQL dataset and read-only evaluator role; a reachable WireGuard peer; protected `m3-evaluator` Environment values (never expose secret values); immutable zero-paid-spend strong/medium/weak model identities and schema-v3 run locks; a digest-pinned evaluator image; and a real candidate-to-public-score execution path. The current draft remains `preregistered=false`, `execution_allowed=false`, and `no_apply=true`. No M3 cohort, paid workload, or model/runtime qualification is claimed. See [Issue #564](https://github.com/mojtaba-arvin/agent-native/issues/564) and [the M3 preflight plan](M3_PREFLIGHT.md).
+
+### E-002 Rust/Go controlled runtime decision
+
+- The v0.1 Rust/Go lifecycle implementation and conformance work are complete, but functional parity does not establish a capacity winner.
+- The controlled T02 image, measured-run publisher, evidence receipt/read-back, fail-closed cleanup, and corrected terminal approval path are merged. PR [#993](https://github.com/mojtaba-arvin/agent-native/pull/993) contains the `/dev/tty` approval correction; PR [#995](https://github.com/mojtaba-arvin/agent-native/pull/995) documents and tests the exact interactive `RUN-T02:<preregistration-sha256>` authorization contract.
+- The 18 December owner-run attempt generated and froze a preregistration and published/read-back-verified redacted preflight evidence, but stopped before measured dispatch because the then-current launcher could not read approval from the controlling terminal. That defect is fixed in #993/#995; the measured ten-pair cohort has not been evidenced as run after the correction.
+- The next gate remains the owner-run command in [Issue #571](https://github.com/mojtaba-arvin/agent-native/issues/571), followed by the separately authorized ten-pair cohort in [Issue #484](https://github.com/mojtaba-arvin/agent-native/issues/484). D-0016 remains **No Selection** until the complete preregistered evidence and decision rule pass. No paid host/database is authorized.
+
+### Branch and PR lifecycle
+
+- The `main` default-branch migration is complete; the current integration branch is `main`.
+- The 19 December lifecycle pass exhausted branch pagination and open-PR search. After merging #1004, only `main` remains; the merged source branch was auto-deleted. There are zero open PRs at the end of this pass.
+- No protected ref was rewritten, no branch was force-pushed, and no required check was bypassed. The machine-maintained `bootstrap:state` Issue is excluded from project-work classification and was not edited.
+
+---
 ## E-002 — Runtime-substrate comparison
 
 | Evidence | Location | Classification | What it supports | What remains open |
