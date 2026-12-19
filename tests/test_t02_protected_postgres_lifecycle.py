@@ -129,6 +129,22 @@ class T02ProtectedPostgresLifecycleTests(unittest.TestCase):
         self.assertIn("state_is_reusable(candidate, prereg)", complete)
         self.assertIn("No compatible protected bridge-network T02 state exists", complete)
 
+    def test_complete_inline_runtime_state_selector_is_valid_python(self):
+        complete = (ROOT / "experiments/e002/t02/run-t02-complete.sh").read_text(encoding="utf-8")
+        start = 'EXISTING_STATE="$(python3 - "$STATE_ROOT" "$REQUESTED_STATE" <<\'PY\'\n'
+        self.assertIn(start, complete)
+        selector = complete.split(start, 1)[1].split("\nPY\n)", 1)[0]
+        ast.parse(selector)
+
+    def test_host_cleanup_helper_requires_verified_complete_cohort_evidence(self):
+        publisher = PUBLISHER.read_text(encoding="utf-8")
+        measured = EXTERNAL.read_text(encoding="utf-8")
+        self.assertIn("def validate_completed_cohort", publisher)
+        self.assertIn('cohort.get("pair_count") != 10 or cohort.get("candidate_run_count") != 20', publisher)
+        self.assertIn("--cohort-evidence-dir", publisher)
+        self.assertIn('--cohort-evidence-dir "$EVIDENCE_DIR"', measured)
+        self.assertIn("complete ten-pair evidence independently verified", measured)
+
 
 if __name__ == "__main__":
     unittest.main()
