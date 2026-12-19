@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "cohort_id": "M3-AGENT-CAPABILITY-2026-12-POSTGRES-DRAFT",
+  "status": "draft",
+  "preregistered": false,
+  "execution_allowed": false,
+  "no_apply": true,
+  "tasks": [
+    {
+      "task_id": "m3-operation-add-v1",
+      "public_task": "experiments/e007/tasks/operation-addition.md",
+      "reference_data": "PostgreSQL-backed evaluator-only reference store"
+    },
+    {
+      "task_id": "m3-compatible-field-add-v1",
+      "public_task": "experiments/e007/tasks/compatible-field-addition.md",
+      "reference_data": "PostgreSQL-backed evaluator-only reference store"
+    },
+    {
+      "task_id": "m3-tenant-isolation-v1",
+      "public_task": "experiments/e007/tasks/tenant-isolation.md",
+      "reference_data": "PostgreSQL-backed evaluator-only reference store"
+    }
+  ],
+  "model_tiers": {
+    "strong": null,
+    "medium": null,
+    "weak": null
+  },
+  "model_provider": null,
+  "immutable_model_versions": null,
+  "repetitions_per_cell": null,
+  "randomized_order": null,
+  "sampling_parameters": null,
+  "token_tool_wall_time_budgets": null,
+  "per_run_cost_ceiling_usd": null,
+  "cohort_cost_ceiling_usd": null,
+  "runner": {
+    "kind": null,
+    "image_digest": null,
+    "hardware": null
+  },
+  "evaluator_isolation": {
+    "implemented": false,
+    "required": true,
+    "agent_reference_data_separation_required": true,
+    "scaffolded": true,
+    "architecture": "separate protected evaluator job connecting to a PostgreSQL reference store with evaluator-only read access; no reference data or database credentials enter the agent job",
+    "reference_store": {
+      "engine": "postgresql",
+      "provisioned": false,
+      "schema": "m3_reference",
+      "manifest_table": "dataset_manifest",
+      "schema_revision": null,
+      "dataset_revision": null,
+      "dataset_sha256": null,
+      "backup_or_snapshot_digest": null,
+      "connection_secret_name": "M3_POSTGRES_DSN",
+      "agent_network_access": false,
+      "evaluator_role": "m3_evaluator"
+    },
+    "owner_setup_required": [
+      "owner-provisioned PostgreSQL reference store, immutable dataset revision, schema, manifest table, and dedicated read-only evaluator role",
+      "network policy that permits PostgreSQL access only from the protected evaluator runner and denies it from the agent runner",
+      "M3_POSTGRES_DSN configured only as a secret in the m3-evaluator GitHub Environment",
+      "isolated ephemeral evaluator runner/container image with a pinned digest",
+      "three exact model identities and immutable revisions, sampling parameters, repetition count, randomized order, and all per-tier run locks"
+    ]
+  },
+  "candidate_hash_continuity": {
+    "proposal_validation_plan_required": true
+  },
+  "raw_artifact_policy": {
+    "preserve_failures": true,
+    "preserve_timeouts": true,
+    "preserve_ineligible": true,
+    "unknown_cost_is_not_zero": true
+  },
+  "notes": [
+    "This is a new, unregistered PostgreSQL planning draft, not a frozen preregistration.",
+    "The earlier experiments/e007/m3-cohort-draft.json is an immutable historical snapshot pinned by project-control/PREREGISTRATIONS.json; do not edit or replace it.",
+    "Do not register this draft until all model, task, repetition, cost, runner, PostgreSQL dataset, network-isolation, and evaluator fields are fixed.",
+    "The protected postgres-preflight workflow mode is preflight-only; it does not dispatch a model or execute a cohort.",
+    "No database credentials or hidden reference data belong in the public repository, agent workspace, artifacts, or logs."
+  ],
+  "randomization_seed": null,
+  "run_lock_sha256_by_tier": {
+    "strong": null,
+    "medium": null,
+    "weak": null
+  }
+}
