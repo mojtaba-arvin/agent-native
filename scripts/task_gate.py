@@ -326,7 +326,9 @@ def evaluate_code_issue(ctx: dict[str, Any], issue_number: int) -> list[str]:
     # issue path policies retain their existing classification.
     for path in files:
         name = path.rsplit("/", 1)[-1]
-        if (
+        if path == "experiments/e002/t02/run-t02-external.sh":
+            classes[path] = "product"
+        elif (
             path.startswith("experiments/e002/go/")
             and name.endswith(".go")
             and not name.endswith("_test.go")
