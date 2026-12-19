@@ -100,7 +100,7 @@ def validate_wireguard_config(config: str, *, database_cidr: str) -> WireGuardRo
         address = ipaddress.ip_interface(interface["Address"])
     except ValueError as error:
         raise WireGuardConfigError("wireguard_interface_address_invalid") from error
-    if not any(
+    if not isinstance(address.ip, ipaddress.IPv4Address) or not any(
         address.ip in ipaddress.ip_network(private_range)
         for private_range in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
     ):
