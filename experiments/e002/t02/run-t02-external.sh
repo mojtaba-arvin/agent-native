@@ -44,19 +44,19 @@ cleanup() {
     find "$EVIDENCE_DIR" -type f -name '.pg-*' -delete || true
     find "$EVIDENCE_DIR" -type f -name '*.log' -delete || true
     local attempt_status="$ATTEMPT_STATUS"
-    if [[ "$status" -eq 0 ]]; then attempt_status="completed"; fi
+    if [[ "$status" -eq 0 && "$ATTEMPT_STATUS" == "completed" ]]; then attempt_status="completed"; fi
     if [[ "$status" -eq 130 || "$status" -eq 143 ]]; then attempt_status="interrupted"; fi
     if python3 "$SCRIPT_DIR/publish-measured-evidence.py" --evidence-dir "$EVIDENCE_DIR" --source-sha "$SOURCE_SHA" --image-ref "$IMAGE_REF" --prereg-sha256 "$PREREG_SHA256" --status "$attempt_status" --diagnostic-code "$DIAGNOSTIC_CODE"; then
-      rm -rf "$EVIDENCE_DIR"
       if [[ "$status" -eq 0 && "$ATTEMPT_STATUS" == "completed" ]]; then
-        if python3 "$SCRIPT_DIR/publish-measured-evidence.py" --cleanup-host-state --runtime-state-dir "$T02_RUNTIME_STATE_DIR" --preregistration "$T02_PREREGISTRATION" --host-probe-dir "$T02_HOST_PROBE_DIR" --image-ref "$IMAGE_REF"; then
-          printf 'PASS: completed ten-pair cohort verified; protected PostgreSQL containers, volumes, and host state removed.\n'
+        if python3 "$SCRIPT_DIR/publish-measured-evidence.py" --cleanup-host-state --runtime-state-dir "$T02_RUNTIME_STATE_DIR" --preregistration "$T02_PREREGISTRATION" --host-probe-dir "$T02_HOST_PROBE_DIR" --image-ref "$IMAGE_REF" --cohort-evidence-dir "$EVIDENCE_DIR"; then
+          rm -rf "$EVIDENCE_DIR"
+          printf 'PASS: complete ten-pair evidence independently verified; protected PostgreSQL containers, volumes, and host state removed.\n'
         else
-          printf 'WARNING: completed cohort was published, but protected PostgreSQL runtime cleanup failed; state retained at %s\n' "$T02_RUNTIME_STATE_DIR" >&2
+          printf 'WARNING: measured evidence was published, but the complete-cohort cleanup gate failed; protected state and recovery evidence retained at %s and %s\n' "$T02_RUNTIME_STATE_DIR" "$EVIDENCE_DIR" >&2
           status=2
         fi
       else
-        printf 'Measured attempt status=%s; protected PostgreSQL containers, volumes, preregistration, and runtime state retained at %s\n' "$attempt_status" "$T02_RUNTIME_STATE_DIR" >&2
+        printf 'Measured attempt status=%s; protected PostgreSQL containers, volumes, preregistration, runtime state, and recovery evidence retained at %s and %s\n' "$attempt_status" "$T02_RUNTIME_STATE_DIR" "$EVIDENCE_DIR" >&2
       fi
     else
       printf 'ERROR: measured evidence publication failed; recovery evidence retained at %s\n' "$EVIDENCE_DIR" >&2
