@@ -93,5 +93,42 @@ class T02ProtectedPostgresLifecycleTests(unittest.TestCase):
         self.assertLess(measured.index("frozen_system_id"), measured.index("run_candidate() {"))
 
 
+    def test_failed_or_interrupted_attempt_retains_protected_postgres_state(self):
+        measured = EXTERNAL.read_text(encoding="utf-8")
+        cleanup = measured.split("cleanup() {", 1)[1].split("trap cleanup EXIT", 1)[0]
+        self.assertIn('if [[ "$status" -eq 0 && "$ATTEMPT_STATUS" == "completed" ]]; then', cleanup)
+        self.assertIn("--cleanup-host-state", cleanup)
+        self.assertIn("protected PostgreSQL containers, volumes, preregistration, and runtime state retained", cleanup)
+        self.assertIn('cohort["pair_count"]!=10 or cohort["candidate_run_count"]!=20', measured)
+        self.assertLess(measured.index('cohort["pair_count"]!=10'), measured.index('ATTEMPT_STATUS="completed"'))
+
+    def test_new_postgres_host_ports_are_ephemeral_and_loopback_only(self):
+        probe = (ROOT / "experiments/e002/t02/probe-t02-host.sh").read_text(encoding="utf-8")
+        preflight = PREFLIGHT.read_text(encoding="utf-8")
+        self.assertIn('--publish "127.0.0.1::$port"', probe)
+        self.assertIn('docker port "$name" "$container_port/tcp"', probe)
+        self.assertIn('RUST_HOST_PORT', probe)
+        self.assertIn('GO_HOST_PORT', probe)
+        self.assertIn("127.0.0.1:$RUST_HOST_PORT", probe)
+        self.assertIn("127.0.0.1:$GO_HOST_PORT", probe)
+        self.assertNotIn(":(5433|5434|18080|18081)", preflight)
+        self.assertIn(":(18080|18081)", preflight)
+
+    def test_measured_launcher_validates_bridge_port_binding_against_protected_dsn(self):
+        measured = EXTERNAL.read_text(encoding="utf-8")
+        self.assertIn('{{.HostConfig.NetworkMode}}', measured)
+        self.assertIn('{{json .HostConfig.PortBindings}}', measured)
+        self.assertIn('binding.get("HostIp")!="127.0.0.1"', measured)
+        self.assertIn('binding.get("HostPort")!=sys.argv[3]', measured)
+        self.assertIn("protected PostgreSQL DSN must target a numeric loopback host port", measured)
+
+    def test_complete_launcher_does_not_reuse_legacy_host_network_state(self):
+        complete = (ROOT / "experiments/e002/t02/run-t02-complete.sh").read_text(encoding="utf-8")
+        self.assertIn('inspect_value(container, "{{.HostConfig.NetworkMode}}") != "bridge"', complete)
+        self.assertIn("legacy or non-bridge PostgreSQL state is not automatically reusable", complete)
+        self.assertIn("state_is_reusable(candidate, prereg)", complete)
+        self.assertIn("No compatible protected bridge-network T02 state exists", complete)
+
+
 if __name__ == "__main__":
     unittest.main()
