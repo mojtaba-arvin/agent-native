@@ -1356,7 +1356,7 @@ impl PostgresAdapter {
             .get(0);
         let counts = tx.query_one(
             &format!(
-                "SELECT COUNT(*) FILTER (WHERE j.state IN ('running','cancellation_requested')), COUNT(*) FILTER (WHERE j.state='running' AND o.delivered_at IS NULL AND (o.lease_until IS NULL OR o.lease_until <= $1)) FROM {} j LEFT JOIN {} o ON o.job_id=j.job_id AND o.tenant_id=j.tenant_id AND o.operation_id='jobs.submit' WHERE j.operation_id='jobs.submit'",
+                "SELECT COUNT(DISTINCT j.job_id) FILTER (WHERE j.state IN ('running','cancellation_requested')), COUNT(DISTINCT j.job_id) FILTER (WHERE j.state='running' AND o.event_id IS NOT NULL AND o.delivered_at IS NULL AND (o.lease_until IS NULL OR o.lease_until <= $1)) FROM {} j LEFT JOIN {} o ON o.job_id=j.job_id AND o.tenant_id=j.tenant_id AND o.operation_id='jobs.submit' WHERE j.operation_id='jobs.submit'",
                 self.table("e002_jobs"), self.table("e002_outbox")
             ),
             &[&now_millis],
