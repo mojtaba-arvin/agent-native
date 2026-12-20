@@ -90,7 +90,8 @@ class LauncherMockTest(unittest.TestCase):
                 })
             prereg = root / "preregistration.json"
             prereg.write_text(json.dumps({
-                "status": "frozen", "frozen_at": "2026-12-08T00:00:00Z",
+                "schema_version": 2, "status": "frozen", "frozen_at": "2026-12-08T00:00:00Z",
+                "randomization_seed": "00000000000000000000000000000001", "bootstrap_seed": 42, "bootstrap_resamples": 10000,
                 "image_ref": IMAGE_REF, "source_sha": SOURCE_SHA, "accepted_integration_sha": ACCEPTED_SHA,
                 "candidate_source_shas": {"rust": RUST_SHA, "go": GO_SHA},
                 "host_probe_sha256": host_sha, "host_fingerprint_sha256": fingerprint_sha, "token_hmac_key_sha256": TOKEN_KEY_SHA256,
@@ -245,6 +246,14 @@ esac
                     manifest = json.loads((run_dir / "run_manifest.json").read_text())
                     self.assertFalse(manifest["controlled_host"])
                     self.assertFalse(manifest["capacity_evidence_authorized"])
+                    self.assertGreater(manifest["startup_ms"], 0)
+                    startup = manifest["startup_measurement"]
+                    self.assertEqual(startup["clock"], "CLOCK_MONOTONIC")
+                    self.assertGreater(startup["ready_monotonic_ns"], startup["start_monotonic_ns"])
+                    self.assertAlmostEqual(
+                        manifest["startup_ms"],
+                        (startup["ready_monotonic_ns"] - startup["start_monotonic_ns"]) / 1_000_000,
+                    )
             cohort = json.loads((evidence / "cohort_manifest.json").read_text())
             self.assertEqual(cohort["pair_count"], 10)
             self.assertEqual(cohort["candidate_run_count"], 20)
