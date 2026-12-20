@@ -19,7 +19,6 @@ The T02 measured cohort is complete and its immutable evidence is published. Thi
 The complete `run-t02-complete.sh` launcher executes the measured ten-pair cohort in one invocation after validating the exact preregistration SHA; it is not a preflight-only script. The installer and complete launcher are pinned here for audit and provenance only:
 
 - `install-t02-host.sh`: https://raw.githubusercontent.com/mojtaba-arvin/agent-native/621c22a1a552203d4505f57dbb7269aec975ee82/experiments/e002/t02/install-t02-host.sh
-- `run-t02-complete.sh`: https://raw.githubusercontent.com/mojtaba-arvin/agent-native/621c22a1a552203d4505f57dbb7269aec975ee82/experiments/e002/t02/run-t02-complete.sh
 
 These are historical source references, not execution instructions. The measured ten-pair cohort is already complete; do not rerun the installer or launcher for it.
 
