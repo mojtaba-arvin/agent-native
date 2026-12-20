@@ -3709,6 +3709,74 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn v01_postgres_global_running_limit_blocks_cross_tenant_claims_and_allows_reclaim() -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let store = V01PostgresStore::connect_with_schema(&dsn, "e002_v01_global_claim", 2).await?;
+        store.reset_for_testing().await?;
+
+        for index in 0..16 {
+            let tenant = "tenant-a";
+            let key = format!("global-running-key-{index}");
+            let mut scope = v01_scope();
+            scope.tenant_id = tenant.to_owned();
+            scope.key = key.clone();
+            let mut lifecycle = v01_lifecycle_commit();
+            lifecycle.record.state.request_id = Uuid::new_v4().to_string();
+            lifecycle.record.state.tenant_id = Some(tenant.to_owned());
+            if let Some(DurableEffect::JobAdmission { tenant_id, idempotency_key, .. }) = lifecycle.effect.as_mut() {
+                *tenant_id = tenant.to_owned();
+                *idempotency_key = key;
+            }
+            store.execute_idempotent(
+                &scope,
+                &v01_replay_record(),
+                &v01_conflict_record(),
+                Box::new(move || Ok(lifecycle)),
+            ).await.map_err(|_| invalid("global_claim_fixture_admission_failed"))?;
+        }
+
+        let adapter = store.adapters[0].as_ref();
+        let claimed = adapter.claim_job_events("tenant-a", "worker-a", 16, 30_000).await?;
+        assert_eq!(claimed.len(), 16, "first tenant should fill the global running limit");
+
+        let mut queued_scope = v01_scope();
+        queued_scope.tenant_id = "tenant-b".to_owned();
+        queued_scope.key = "global-running-queued-key".to_owned();
+        let mut queued_lifecycle = v01_lifecycle_commit();
+        queued_lifecycle.record.state.request_id = Uuid::new_v4().to_string();
+        queued_lifecycle.record.state.tenant_id = Some("tenant-b".to_owned());
+        if let Some(DurableEffect::JobAdmission { tenant_id, idempotency_key, .. }) = queued_lifecycle.effect.as_mut() {
+            *tenant_id = "tenant-b".to_owned();
+            *idempotency_key = queued_scope.key.clone();
+        }
+        store.execute_idempotent(
+            &queued_scope,
+            &v01_replay_record(),
+            &v01_conflict_record(),
+            Box::new(move || Ok(queued_lifecycle)),
+        ).await.map_err(|_| invalid("global_claim_queued_admission_failed"))?;
+        let blocked = adapter.claim_job_events("tenant-b", "worker-b", 1, 30_000).await?;
+        assert!(blocked.is_empty(), "another tenant must not exceed the global running limit");
+
+        let expired = claimed[0].event.event_id.clone();
+        {
+            let mut client = adapter.client.lock().await;
+            let tx = client.transaction().await?;
+            tx.execute(
+                &format!("UPDATE {} SET lease_until=(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint - 1 WHERE event_id=$1::text::uuid AND tenant_id='tenant-a'", adapter.table("e002_outbox")),
+                &[&expired],
+            ).await?;
+            tx.commit().await?;
+        }
+        let reclaimed = adapter.claim_job_events("tenant-a", "worker-c", 1, 30_000).await?;
+        assert_eq!(reclaimed.len(), 1, "an expired running lease must remain reclaimable at capacity");
+        assert_eq!(reclaimed[0].event.event_id, expired);
+        assert!(reclaimed[0].execution_generation > claimed[0].execution_generation);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn v01_postgres_reservation_replay_conflict_and_job_effect_are_atomic(
     ) -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
