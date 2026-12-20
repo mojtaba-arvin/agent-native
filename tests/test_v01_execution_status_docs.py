@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import unittest
 
@@ -32,7 +33,26 @@ class V01ExecutionStatusDocumentationTests(unittest.TestCase):
         self.assertIn("forbids installing or registering a GitHub Actions runner", plan)
         self.assertIn("#571 — controlled host and cohort preregistration:** closed", plan)
         self.assertIn("#1066 — immutable T02 evidence adapter", plan)
+        self.assertIn("#1066 — immutable T02 evidence adapter:** complete and closed", plan)
+        self.assertIn("merged at main SHA", plan)
+        self.assertNotIn("in progress through [PR #1071]", plan)
         self.assertIn("#484 — final D-0015 decision gate", plan)
+
+    def test_t02_decision_audit_records_exact_fail_closed_result(self):
+        report = (ROOT / "docs/T10_RUNTIME_DECISION.md").read_text(encoding="utf-8")
+        self.assertIn("https://github.com/mojtaba-arvin/agent-native/actions/runs/50596030377", report)
+        self.assertIn("https://github.com/mojtaba-arvin/agent-native/actions/runs/50596030377/artifacts/17353936055", report)
+        self.assertIn("all ten preregistered pairs, and twenty measured runs", report)
+        self.assertIn("`startup_ms`", report)
+        self.assertIn("`failure_assertions_passed/total`", report)
+        self.assertIn("`bootstrap_seed`", report)
+        self.assertIn("Rust failed the per-repetition gate in `pair-03` at **99.99948461065628 req/s**", report)
+        self.assertIn("Go passed the throughput hard gate in all ten runs (minimum **100.0013228274985 req/s**)", report)
+        self.assertIn("No weighted score, paired bootstrap, or weight-sensitivity analysis was run", report)
+        decisions = json.loads((ROOT / "DECISIONS.json").read_text(encoding="utf-8"))
+        d16 = next(item for item in decisions["decisions"] if item["id"] == "D-0016")
+        self.assertEqual(d16["selection"]["outcome"], "no_selection")
+        self.assertEqual(d16["selection"]["weighted_score"], "not_calculated")
 
     def test_v1_plan_keeps_runtime_unselected_until_complete_t02_evidence(self):
         plan = (ROOT / "docs/V1_PLAN.md").read_text(encoding="utf-8")
