@@ -18,6 +18,31 @@ class FailureAssertionContractTests(unittest.TestCase):
         self.assertEqual(len(self.registry["assertions"]), 9)
         self.assertEqual(len(self.digest), 64)
 
+    def test_registry_covers_the_registered_t02_failure_and_integrity_gates(self):
+        protocol = (HERE.parents[3] / "docs" / "T02_SLO_AND_RUNTIME.md").read_text(encoding="utf-8").lower()
+        registry_text = " ".join(
+            item["id"] + " " + item["requirement"].lower()
+            for item in self.registry["assertions"]
+        )
+        for term in (
+            "deadline", "overload/backpressure", "cancellation acknowledgement",
+            "worker-crash/lease-reclaim", "retry-exhaustion", "duplicate-delivery",
+            "inbox-deduplication", "recovery assertion", "idempotency",
+            "tenant-isolation", "audit-ordering",
+        ):
+            with self.subTest(term=term):
+                self.assertIn(term, protocol)
+        self.assertIn("deadline", registry_text)
+        self.assertIn("overload/backpressure", registry_text)
+        self.assertIn("cancellation", registry_text)
+        self.assertIn("worker-crash/lease-reclaim", registry_text)
+        self.assertIn("retry", registry_text)
+        self.assertIn("duplicate delivery", registry_text)
+        self.assertIn("inbox deduplication", registry_text)
+        self.assertIn("idempotent replay", registry_text)
+        self.assertIn("tenant isolation", registry_text)
+        self.assertIn("audit ordering", registry_text)
+
     def test_unmeasured_suite_emits_integer_counts_without_fabricating_passes(self):
         results = unmeasured_results(self.registry, "Comparable candidate-bound execution is not implemented.")
         summary = summarize_results(self.registry, self.digest, results)
