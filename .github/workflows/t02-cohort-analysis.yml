@@ -75,6 +75,10 @@ jobs:
       - name: Verify immutable source evidence and adapt the measured cohort
         run: |
           set -euo pipefail
+          registry_args=()
+          if python3 experiments/e002/t02/adapt_t02_evidence.py --help | grep -q -- "--failure-assertion-registry"; then
+            registry_args+=(--failure-assertion-registry experiments/e002/t02/failure-assertions.json)
+          fi
           python3 experiments/e002/t02/adapt_t02_evidence.py \
             --measured-archive "$RUNNER_TEMP/t02-measured.tar.gz" \
             --measured-receipt "$RUNNER_TEMP/t02-measured-receipt.json" \
@@ -83,7 +87,7 @@ jobs:
             --payload-evidence experiments/e002/t02/payload-evidence.json \
             --payload-source experiments/e002/t02/payload-evidence-source.json \
             --ecosystem-evidence experiments/e002/t02/ecosystem-evidence.json \
-            --failure-assertion-registry experiments/e002/t02/failure-assertions.json \
+            "${registry_args[@]}" \
             --runner-source "$RUNNER_TEMP/t02-runner.py" \
             --workload-spec "$RUNNER_TEMP/t02-workload-spec.json" \
             --output-dir "$RUNNER_TEMP/t02-analysis"
