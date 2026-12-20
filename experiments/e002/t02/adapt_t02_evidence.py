@@ -171,10 +171,10 @@ def reject_private_fields(value: Any, path: str = "$") -> None:
 
 def validate_bootstrap_preregistration(prereg: dict[str, Any]) -> int | None:
     schema_version = prereg.get("schema_version")
+    if isinstance(schema_version, bool) or schema_version not in (1, 2):
+        raise ValueError("unsupported preregistration schema version")
     if schema_version == 1:
         return None
-    if schema_version != 2:
-        raise ValueError("unsupported preregistration schema version")
     bootstrap_seed = prereg.get("bootstrap_seed")
     randomization_seed = prereg.get("randomization_seed")
     if isinstance(bootstrap_seed, bool) or not isinstance(bootstrap_seed, int) or not 0 <= bootstrap_seed <= (2**64 - 1):
