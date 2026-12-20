@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +24,7 @@ EXPECTED_ASSERTION_IDS = (
 def load_registry(path: Path) -> tuple[dict[str, Any], str]:
     raw = path.read_bytes()
     registry = json.loads(raw)
-    if not isinstance(registry, dict) or registry.get("schema_version") != 1:
+    if not isinstance(registry, dict) or isinstance(registry.get("schema_version"), bool) or registry.get("schema_version") != 1:
         raise ValueError("failure_assertion_registry_schema_mismatch")
     if registry.get("suite_id") != EXPECTED_SUITE_ID or registry.get("decision_rule") != "D-0015/T02":
         raise ValueError("failure_assertion_registry_identity_mismatch")
@@ -50,7 +51,7 @@ def unmeasured_results(registry: dict[str, Any], reason: str) -> list[dict[str, 
 def summarize_results(
     registry: dict[str, Any], expected_sha256: str, results: list[dict[str, Any]]
 ) -> dict[str, Any]:
-    if not isinstance(expected_sha256, str) or len(expected_sha256) != 64:
+    if not isinstance(expected_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
         raise ValueError("failure_assertion_set_sha256_invalid")
     if not isinstance(results, list):
         raise ValueError("failure_assertion_results_must_be_a_list")
