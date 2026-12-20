@@ -20,7 +20,7 @@ The complete `run-t02-complete.sh` launcher executes the measured ten-pair cohor
 
 - `install-t02-host.sh`: https://raw.githubusercontent.com/mojtaba-arvin/agent-native/621c22a1a552203d4505f57dbb7269aec975ee82/experiments/e002/t02/install-t02-host.sh
 
-These are historical source references, not execution instructions. The measured ten-pair cohort is already complete; do not rerun the installer or launcher for it.
+Historical source references, not execution instructions; they are provided for audit and provenance only. The measured ten-pair cohort is already complete; do not rerun the installer or launcher for it.
 
 ## Frozen protocol and future-cohort boundary
 
