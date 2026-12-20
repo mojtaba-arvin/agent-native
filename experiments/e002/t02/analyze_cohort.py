@@ -49,6 +49,7 @@ def validate_input(data: dict[str, Any]) -> tuple[bool, list[str], dict[str, lis
     require(isinstance(randomization_seed, str) and re.fullmatch(r"[0-9a-f]{32}", randomization_seed), "preregistered 128-bit randomization_seed is required")
     require(prereg.get("bootstrap_seed") != int(randomization_seed, 16), "bootstrap_seed must be distinct from randomization_seed")
     require(prereg.get("bootstrap_resamples") == 10000, "D-0015 requires exactly 10,000 bootstrap resamples")
+    require(isinstance(prereg.get("failure_assertion_set_sha256"), str) and HEX_256.fullmatch(prereg["failure_assertion_set_sha256"]), "preregistered D-0015 failure assertion set SHA-256 is required")
     require(prereg.get("weights") == WEIGHTS, "weights differ from frozen D-0015/T02 weights")
     require(prereg.get("repetitions_per_candidate") == 10, "exactly 10 repetitions are required")
     require(prereg.get("measured_requests_per_repetition") == 5000, "exactly 5,000 measured requests are required")
@@ -96,9 +97,26 @@ def validate_input(data: dict[str, Any]) -> tuple[bool, list[str], dict[str, lis
             require(run["p50_ms"] <= run["p95_ms"] <= run["p99_ms"] <= run["max_ms"], f"{candidate}/{pair_id}: latency percentiles must satisfy p50 <= p95 <= p99 <= max")
             require(isinstance(run.get("completed_requests"), int) and not isinstance(run.get("completed_requests"), bool) and run["completed_requests"] == 5000, f"{candidate}/{pair_id}: completed_requests must equal 5000")
             require(isinstance(run.get("functional_conformance_pass"), bool), f"{candidate}/{pair_id}: boolean functional_conformance_pass required")
-            for key in ("integrity_violations", "failure_assertions_passed", "failure_assertions_total", "oom_events"):
+            for key in ("integrity_violations", "failure_assertions_passed", "failure_assertions_failed", "failure_assertions_unmeasured", "failure_assertions_total", "oom_events"):
                 require(isinstance(run.get(key), int) and not isinstance(run.get(key), bool) and run[key] >= 0, f"{candidate}/{pair_id}: non-negative integer {key} required")
-            require(run["failure_assertions_total"] > 0 and run["failure_assertions_passed"] <= run["failure_assertions_total"], f"{candidate}/{pair_id}: invalid failure assertion counts")
+            require(run["failure_assertions_total"] == len(EXPECTED_ASSERTION_IDS), f"{candidate}/{pair_id}: registered failure assertion total mismatch")
+            require(
+                run["failure_assertions_passed"] + run["failure_assertions_failed"] + run["failure_assertions_unmeasured"] == run["failure_assertions_total"]
+                and run["failure_assertions_passed"] == run["failure_assertions_total"]
+                and run["failure_assertions_failed"] == 0
+                and run["failure_assertions_unmeasured"] == 0
+                and run.get("failure_assertion_status") == "pass",
+                f"{candidate}/{pair_id}: complete D-0015 failure assertion suite must pass",
+            )
+            require(run.get("failure_assertion_set_sha256") == prereg["failure_assertion_set_sha256"], f"{candidate}/{pair_id}: failure assertion registry digest differs from preregistration")
+            assertion_results = run.get("failure_assertion_results")
+            require(
+                isinstance(assertion_results, list)
+                and [item.get("id") for item in assertion_results if isinstance(item, dict)] == list(EXPECTED_ASSERTION_IDS)
+                and len(assertion_results) == len(EXPECTED_ASSERTION_IDS)
+                and all(item.get("status") == "pass" and isinstance(item.get("evidence_ref"), str) and item["evidence_ref"] for item in assertion_results),
+                f"{candidate}/{pair_id}: complete per-assertion evidence is required",
+            )
             require(isinstance(run.get("raw_trace_sha256"), str) and HEX_256.fullmatch(run["raw_trace_sha256"]), f"{candidate}/{pair_id}: raw trace SHA-256 required")
             require(isinstance(run.get("ledger_entry"), str) and run["ledger_entry"], f"{candidate}/{pair_id}: ledger_entry required")
             for key in ("host_fingerprint", "storage_config_digest", "fixture_digest", "request_schedule_digest"):
