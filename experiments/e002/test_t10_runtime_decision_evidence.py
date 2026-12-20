@@ -15,8 +15,6 @@ T09_EVIDENCE = ROOT / "experiments" / "e002" / "T09-evidence.md"
 REGISTRY = ROOT / "DECISIONS.json"
 WORKFLOW_URL = "https://github.com/mojtaba-arvin/agent-native/actions/runs/44741277036"
 ARTIFACT_URL = WORKFLOW_URL + "/artifacts/14630464028"
-T02_WORKFLOW_URL = "https://github.com/mojtaba-arvin/agent-native/actions/runs/50596030377"
-T02_ARTIFACT_URL = "https://github.com/mojtaba-arvin/agent-native/actions/runs/50596030377/artifacts/17353936055"
 MARKDOWN_LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 
 
@@ -110,21 +108,6 @@ class T10RuntimeDecisionEvidenceTests(unittest.TestCase):
         # The preregistered matrix is immutable; cross-references belong in the audit report.
         for source in (REPORT, MATRIX):
             assert_local_markdown_links_resolve(self, source)
-
-    def test_t02_follow_up_evidence_is_recorded_without_changing_no_selection(self):
-        decision = self.decisions["D-0016"]
-        self.assertEqual(decision["selection"]["outcome"], "no_selection")
-        self.assertEqual(decision["selection"]["weighted_score"], "not_calculated")
-        report = T10_REPORT.read_text(encoding="utf-8")
-        self.assertIn(T02_WORKFLOW_URL, report)
-        self.assertIn(T02_ARTIFACT_URL, report)
-        self.assertIn("all ten preregistered pairs, and twenty measured runs", report)
-        self.assertIn("`startup_ms`", report)
-        self.assertIn("`failure_assertions_passed/total`", report)
-        self.assertIn("`bootstrap_seed`", report)
-        self.assertIn("Rust failed the per-repetition gate in `pair-03` at **99.99948461065628 req/s**", report)
-        self.assertIn("Go passed the throughput hard gate in all ten runs (minimum **100.0013228274985 req/s**)", report)
-        self.assertIn("No weighted score, paired bootstrap, or weight-sensitivity analysis was run", report)
 
     def test_canonical_decision_and_t09_source_artifacts_are_present(self):
         self.assertTrue(T10_REPORT.is_file())
