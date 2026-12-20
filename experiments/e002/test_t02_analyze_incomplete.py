@@ -40,6 +40,18 @@ def partial_input():
         "schema_version": 2,
         "decision_rule": "D-0015/T02",
         "selection_authorized": False,
+        "cohort": {
+            "source_sha": "c29572fc6e9588feed6fb6085d39a548a88e5938",
+            "workload_spec_sha256": "c" * 64,
+        },
+        "input_digest_attestation": {
+            "status": "verified_by_pinned_runner_source",
+            "runner_source_commit": "c29572fc6e9588feed6fb6085d39a548a88e5938",
+            "runner_source_sha256": "b" * 64,
+            "workload_spec_sha256": "c" * 64,
+            "pair_input_hashes_checked_before_execution": True,
+            "published_input_file_hashes_verified_by_archive_manifest": True,
+        },
         "preregistration_attestation": {"raw_preregistration_sha256": "a" * 64},
         "evidence_gaps": [
             {"id": "startup_ms_missing", "field": "startup_ms", "reason": "Not captured."},
@@ -81,6 +93,18 @@ class IncompleteEvidenceAnalysisTests(unittest.TestCase):
         data["hard_gate_observations"]["Go/net/http"]["failure_semantics"]["status"] = "pass"
         with self.assertRaisesRegex(ValueError, "hard_gate_status_must_be_pass_fail_or_unmeasured"):
             data["hard_gate_observations"]["Go/net/http"]["failure_semantics"]["status"] = "unknown"
+            analyze(data)
+
+    def test_missing_runner_input_digest_attestation_is_rejected(self):
+        data = partial_input()
+        data.pop("input_digest_attestation")
+        with self.assertRaisesRegex(ValueError, "schema_v2_pair_input_digest_attestation_required"):
+            analyze(data)
+
+    def test_workload_spec_attestation_mismatch_is_rejected(self):
+        data = partial_input()
+        data["input_digest_attestation"]["workload_spec_sha256"] = "d" * 64
+        with self.assertRaisesRegex(ValueError, "schema_v2_workload_spec_attestation_mismatch"):
             analyze(data)
 
     def test_missing_preregistration_attestation_is_rejected(self):
