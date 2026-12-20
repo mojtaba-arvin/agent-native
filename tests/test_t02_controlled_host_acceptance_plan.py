@@ -166,6 +166,20 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             with self.subTest(non_image_input=non_image_input):
                 self.assertNotIn(non_image_input, workflow)
 
+    def test_t02_image_publication_requires_explicit_dispatch_intent(self):
+        workflow = (ROOT / ".github/workflows/t02-image.yml").read_text(encoding="utf-8")
+        publish_job = workflow.split("  publish-image:", 1)[1]
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("publish_image:", workflow)
+        self.assertIn("default: false", workflow)
+        self.assertIn(
+            "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_image == true",
+            publish_job,
+        )
+        self.assertNotIn("if: github.event_name == 'push'", publish_job)
+        self.assertNotIn("if: github.event_name == 'pull_request'", publish_job)
+        self.assertIn("uses: actions/upload-artifact@v4", workflow)
+
     def test_t02_analysis_workflow_tracks_failure_registry_and_is_backward_compatible(self):
         workflow = (ROOT / ".github/workflows/t02-cohort-analysis.yml").read_text(encoding="utf-8")
         for required in (
