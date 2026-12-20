@@ -20,6 +20,11 @@ fail() { printf 'ERROR: %s\n' "$*" >&2; exit 2; }
 if [[ -n "$IMAGE_REF" ]]; then
   [[ "$IMAGE_REF" =~ ^ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$ ]] || fail "immutable GHCR image digest required"
 fi
+BOOTSTRAP_ARGS=()
+if [[ -n "${T02_BOOTSTRAP_SEED:-}" ]]; then
+  [[ "$T02_BOOTSTRAP_SEED" =~ ^(0|[1-9][0-9]*)$ ]] || fail "T02_BOOTSTRAP_SEED must be an unsigned 64-bit integer"
+  BOOTSTRAP_ARGS=(--bootstrap-seed "$T02_BOOTSTRAP_SEED")
+fi
 [[ "$(uname -s)" == "Linux" && "$(uname -m)" == "x86_64" ]] || fail "Linux amd64 required; macOS/Docker Desktop is not accepted"
 [[ -r /sys/fs/cgroup/cgroup.controllers ]] || fail "unified cgroup v2 required"
 
@@ -142,7 +147,7 @@ T02_IMAGE_REF="$IMAGE_REF"
 T02_TOKEN_HMAC_KEY_SHA256="$TOKEN_KEY_SHA256"
 export T02_IMAGE_REF T02_TOKEN_HMAC_KEY_SHA256
 
-docker run --rm --network host --user "$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 --cpus=2 --memory=2g --memory-swap=2g --tmpfs /tmp:rw,noexec,nosuid,size=128m --env PYTHONDONTWRITEBYTECODE=1 --env T02_RUST_DSN --env T02_GO_DSN --env T02_IMAGE_REF --env T02_TOKEN_HMAC_KEY_SHA256 --volume "$EVIDENCE_DIR:/evidence" "$IMAGE_REF" prepare-preregistration --image-ref "$IMAGE_REF" --source-sha "$IMAGE_SOURCE_SHA" --host-probe-dir /evidence --output /evidence/preregistration.json
+docker run --rm --network host --user "$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 --cpus=2 --memory=2g --memory-swap=2g --tmpfs /tmp:rw,noexec,nosuid,size=128m --env PYTHONDONTWRITEBYTECODE=1 --env T02_RUST_DSN --env T02_GO_DSN --env T02_IMAGE_REF --env T02_TOKEN_HMAC_KEY_SHA256 --volume "$EVIDENCE_DIR:/evidence" "$IMAGE_REF" prepare-preregistration --image-ref "$IMAGE_REF" --source-sha "$IMAGE_SOURCE_SHA" "${BOOTSTRAP_ARGS[@]}" --host-probe-dir /evidence --output /evidence/preregistration.json
 
 [[ -s "$EVIDENCE_DIR/preregistration.json" ]] || fail "frozen preregistration was not created"
 PREREG_SHA256="$(sha256sum "$EVIDENCE_DIR/preregistration.json" | awk '{print $1}')"
