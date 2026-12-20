@@ -346,10 +346,12 @@ container_cgroup_dir() {
 run_candidate() {
   local candidate="$1" dsn="$2" schema="$3" binary="$4" pair_id="$5" seed="$6" pg_container="$7"
   local name="t02-$pair_id-$candidate" ready=0 cgroup_dir cpu_before oom_before oom_kill_before pg_cgroup_dir pg_cpu_before
+  local startup_start_ns startup_ready_ns
   local warm_dir="$EVIDENCE_DIR/$pair_id/$candidate-warmup"
   local measured_dir="$EVIDENCE_DIR/$pair_id/$candidate"
   mkdir -p "$EVIDENCE_DIR/$pair_id"
   printf '\n=== T02 %s candidate / %s: source %s ===\n' "$pair_id" "$candidate" "$SOURCE_SHA"
+  startup_start_ns="$(python3 -c 'import time; print(time.monotonic_ns())')"
   AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --detach --name "$name" --network host --user 65532:65532 --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 \
     --cpus=1 --memory=1g --memory-swap=1g --tmpfs /tmp:rw,noexec,nosuid,size=64m --tmpfs /var/lib/postgresql/data:rw,size=64m \
     --env AGENT_NATIVE_E002_POSTGRES_DSN --env "AGENT_NATIVE_E002_POSTGRES_SCHEMA=$schema" \
@@ -362,6 +364,9 @@ run_candidate() {
     sleep 1
   done
   [[ "$ready" == "1" ]] || fail "$candidate candidate did not become healthy; inspect $EVIDENCE_DIR/$pair_id/$name.log"
+  startup_ready_ns="$(python3 -c 'import time; print(time.monotonic_ns())')"
+  [[ "$startup_ready_ns" =~ ^[0-9]+$ && "$startup_start_ns" =~ ^[0-9]+$ ]] || fail "monotonic startup timestamps are invalid"
+  (( startup_ready_ns > startup_start_ns )) || fail "candidate readiness timestamp did not follow container start"
   cgroup_dir="$(container_cgroup_dir "$name")"
   [[ "$(cat "$cgroup_dir/cpu.max")" == "100000 100000" ]] || fail "$candidate candidate cpu.max mismatch"
   [[ "$(cat "$cgroup_dir/memory.max")" == "1073741824" ]] || fail "$candidate candidate memory.max mismatch"
@@ -467,7 +472,7 @@ report={"cpu_max":cpu_max,"memory_max":memory_max,"memory_swap_max":swap_max,
         "memory_events_after":events_after,"oom_delta":oom_delta,"oom_kill_delta":oom_kill_delta}
 pathlib.Path(sys.argv[5]).write_text(json.dumps(report,indent=2,sort_keys=True)+"\n")
 PY
-  python3 - "$measured_dir/run_manifest.json" "$measured_dir/candidate_cgroup.json" "$HOST_PROBE_SHA256" "$HOST_FINGERPRINT_SHA256" "$PREREG_SHA256" "$IMAGE_REF" <<'PY'
+  python3 - "$measured_dir/run_manifest.json" "$measured_dir/candidate_cgroup.json" "$HOST_PROBE_SHA256" "$HOST_FINGERPRINT_SHA256" "$PREREG_SHA256" "$IMAGE_REF" "$startup_start_ns" "$startup_ready_ns" <<'PY'
 import hashlib, json, os, pathlib, sys
 manifest_path=pathlib.Path(sys.argv[1]); cgroup_path=pathlib.Path(sys.argv[2])
 manifest=json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -485,6 +490,16 @@ manifest["host_fingerprint_sha256"]=sys.argv[4]
 manifest["token_hmac_key_sha256"]=os.environ.get("TOKEN_KEY_SHA256", "")
 manifest["preregistration_sha256"]=sys.argv[5]
 manifest["image_ref"]=sys.argv[6]
+startup_start_ns=int(sys.argv[7]); startup_ready_ns=int(sys.argv[8])
+if startup_start_ns <= 0 or startup_ready_ns <= startup_start_ns:
+    raise SystemExit("invalid_monotonic_startup_timestamps")
+manifest["startup_ms"]=(startup_ready_ns-startup_start_ns)/1_000_000
+manifest["startup_measurement"]={
+    "clock":"CLOCK_MONOTONIC",
+    "start_monotonic_ns":startup_start_ns,
+    "ready_monotonic_ns":startup_ready_ns,
+    "ready_probe":"GET /health returned a successful response",
+}
 encoded=json.dumps(manifest,indent=2,sort_keys=True).encode()+b"\n"
 manifest_path.write_bytes(encoded)
 (manifest_path.parent/"run_manifest.sha256").write_text(hashlib.sha256(encoded).hexdigest()+"  run_manifest.json\n",encoding="ascii")
