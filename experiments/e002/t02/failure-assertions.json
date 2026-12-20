@@ -5,11 +5,11 @@
   "assertions": [
     {
       "id": "deadline_expiry",
-      "requirement": "A request or job that exceeds its registered deadline reaches the correct terminal timeout state; no late side effect is committed."
+      "requirement": "Deadline expiry: a request or job that exceeds its registered deadline reaches the correct terminal timeout state; no late side effect is committed."
     },
     {
       "id": "overload_backpressure",
-      "requirement": "Capacity exhaustion is rejected or backpressured within the registered bound; no unbounded work is admitted."
+      "requirement": "Overload/backpressure: capacity exhaustion is rejected or backpressured within the registered bound; no unbounded work is admitted."
     },
     {
       "id": "cancellation_acknowledgement",
@@ -17,7 +17,7 @@
     },
     {
       "id": "worker_crash_lease_reclaim",
-      "requirement": "A crashed worker lease expires, a new generation reclaims the job, and stale workers remain fenced."
+      "requirement": "Worker-crash/lease-reclaim and recovery: a crashed worker lease expires, a new generation reclaims the job, and stale workers remain fenced."
     },
     {
       "id": "retry_exhaustion",
@@ -29,7 +29,7 @@
     },
     {
       "id": "outbox_publish_before_ack",
-      "requirement": "A crash after publish but before acknowledgement causes safe redelivery without repeating the consumer effect."
+      "requirement": "Duplicate delivery: a crash after outbox publish but before acknowledgement causes safe redelivery without repeating the consumer effect."
     },
     {
       "id": "inbox_deduplication",
@@ -37,7 +37,7 @@
     },
     {
       "id": "tenant_data_integrity",
-      "requirement": "Cross-tenant access is rejected and all job, audit, outbox, and projection effects remain tenant-scoped and atomic."
+      "requirement": "Tenant isolation and data integrity: cross-tenant access is rejected; audit ordering is preserved; job, outbox, and projection effects remain tenant-scoped and atomic."
     }
   ]
 }
