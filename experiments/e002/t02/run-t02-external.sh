@@ -195,6 +195,7 @@ assert isinstance(bootstrap_seed,int) and not isinstance(bootstrap_seed,bool) an
 assert re.fullmatch(r"[0-9a-f]{32}",p.get("randomization_seed",""))
 assert bootstrap_seed != int(p["randomization_seed"],16)
 assert p.get("bootstrap_resamples") == 10000
+assert re.fullmatch(r"[0-9a-f]{64}",p.get("failure_assertion_set_sha256",""))
 assert p.get("image_ref") == sys.argv[3] and h.get("image_ref") == sys.argv[3]
 assert p.get("source_sha") == sys.argv[4] and h.get("source_sha") == sys.argv[4]
 assert p.get("accepted_integration_sha") == "1c6d3734eebed800ce95b023a512923ba6281e2e"
@@ -549,6 +550,12 @@ for pair in prereg["pairs"]:
             "postgres_cgroup_sha256":hashlib.sha256(pg_cgroup_path.read_bytes()).hexdigest(),
             "p99_ms":manifest["latency_ms"]["p99"],
             "startup_ms":manifest["startup_ms"],
+            "failure_assertions_passed":manifest["failure_assertions_passed"],
+            "failure_assertions_failed":manifest["failure_assertions_failed"],
+            "failure_assertions_unmeasured":manifest["failure_assertions_unmeasured"],
+            "failure_assertions_total":manifest["failure_assertions_total"],
+            "failure_assertion_set_sha256":manifest["failure_assertion_set_sha256"],
+            "failure_assertion_status":manifest["failure_assertion_status"],
             "cpu_seconds_per_5000":cgroup["cpu_seconds_per_5000"],
             "memory_peak_bytes":cgroup["memory_peak_bytes"],
             "postgres_cpu_seconds":pg_cgroup["cpu_seconds"],
