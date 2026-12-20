@@ -1,14 +1,14 @@
 # T02 Controlled-Host External Acceptance Plan
 
-Status: **PREPARATION ONLY — NOT HOST ACCEPTANCE, NOT A FROZEN PREREGISTRATION, AND NOT AUTHORIZATION TO DISPATCH THE COHORT.**
+Status: **HOST ACCEPTANCE AND MEASURED COHORT COMPLETE; EVIDENCE PUBLISHED; D-0016 NO SELECTION. NO RERUN AUTHORIZED.**
 
-Tracking: [#571](https://github.com/mojtaba-arvin/agent-native/issues/571), parent [#484](https://github.com/mojtaba-arvin/agent-native/issues/484), image/launcher implementation [#719](https://github.com/mojtaba-arvin/agent-native/issues/719) (merged via [#736](https://github.com/mojtaba-arvin/agent-native/pull/736)), release repair [#739](https://github.com/mojtaba-arvin/agent-native/issues/739) (merged via [#740](https://github.com/mojtaba-arvin/agent-native/pull/740)).
+Tracking: [#571](https://github.com/mojtaba-arvin/agent-native/issues/571) (completed), parent [#484](https://github.com/mojtaba-arvin/agent-native/issues/484), evidence adapter [#1066](https://github.com/mojtaba-arvin/agent-native/issues/1066) / [PR #1070](https://github.com/mojtaba-arvin/agent-native/pull/1070), payload/ecosystem evidence [#1067](https://github.com/mojtaba-arvin/agent-native/issues/1067) (completed), image/launcher implementation [#719](https://github.com/mojtaba-arvin/agent-native/issues/719) (merged via [#736](https://github.com/mojtaba-arvin/agent-native/pull/736)), release repair [#739](https://github.com/mojtaba-arvin/agent-native/issues/739) (merged via [#740](https://github.com/mojtaba-arvin/agent-native/pull/740)).
 
 ## 1. Experiment identity and current prerequisites
 
 - Repository: `mojtaba-arvin/agent-native`
 - Experiment: T02 Rust-versus-Go authenticated product control-plane workload
-- Active development branch: `research/reboot-core`
+- Integration branch: `main`
 - Host acceptance owner: repository maintainer / designated host operator
 - #483: accepted. The issue records paired equivalence acceptance on integration source SHA `1c6d3734eebed800ce95b023a512923ba6281e2e`; its Gate 5/6/7 and paired evidence must still be bound to the exact candidate artifacts used by the final preregistration.
 - #514: complete; all ten canonical children merged. The parent records final lifecycle acceptance at `680d03b4b7a02443a86ef689f839278de2e7c17a`.
@@ -17,7 +17,7 @@ Tracking: [#571](https://github.com/mojtaba-arvin/agent-native/issues/571), pare
 - D-0015 and D-0016 remain unchanged. D-0016 remains **No Selection** until #484 completes.
 - T02 candidate set is only Rust/Tokio + Hyper and Go/net/http. Do not substitute T16, the legacy E-002 toy HTTP matrix, WASI, or BEAM.
 
-The accepted candidate workload now has a published digest-pinned CI image. That release is build/launcher acceptance only; it does not establish controlled-host acceptance, capacity evidence, or permission to dispatch the measured cohort. The exact release identity is recorded in Section 6.
+The owner-controlled preflight and measured cohort are complete. The [preflight Release](https://github.com/mojtaba-arvin/agent-native/releases/tag/t02-preflight-20261219T184602Z-d13a328da517) and [measured Release](https://github.com/mojtaba-arvin/agent-native/releases/tag/t02-measured-20261219T190520Z-f1be6c850209) publish authenticated, read-back-verified evidence for attempt `20261219T190520Z-f1be6c850209`. The measured archive SHA-256 is `c506453381216ac720564a78f6e5e80f3cc3d66a90fdf45c87ad3e17f76987fc`. This establishes the registered controlled-host measurement, but not a runtime winner: D-0016 remains **No Selection** until the complete D-0015 evidence and decision rule are available.
 
 ## 2. Why a separate external host is required
 
@@ -29,7 +29,7 @@ GitHub-hosted runners are not the controlled host and must not be used as capaci
 
 ## 3. Host contract
 
-Required, but not yet independently provisioned or verified:
+The following host contract was independently verified for the completed measured attempt:
 
 - OS: dedicated Linux host, `linux/amd64` (x86_64).
 - cgroup: unified cgroup v2.
@@ -54,7 +54,7 @@ Provision two separately measured PostgreSQL instances (one for each candidate) 
 
 Capture configuration hashes, migration/schema hashes, CPU, memory, I/O, WAL, connection and storage evidence for each instance. Any material difference invalidates the pair until corrected. The database must not be charged to the candidate cgroup.
 
-No database endpoint, instance identifier, version, resource allocation, or configuration is currently asserted as provisioned.
+Two equivalent separately measured PostgreSQL instances were verified for the completed attempt. Their configuration/resource hashes are bound into the frozen preregistration and per-run evidence; private instance identifiers and credentials remain withheld.
 
 ## 5. T02 workload and load-generator contract
 
@@ -101,11 +101,11 @@ Required deliverable:
 - Provenance attestation: [repository attestation #80968597](https://github.com/mojtaba-arvin/agent-native/attestations/80968597)
 - GitHub Releases API read-back confirms both lock and SBOM assets and their SHA-256 digests.
 
-The exact image ran through the CI acceptance path for both accepted candidates in run #49283208337: 5,000/5,000 requests per candidate at the registered 100 RPS / concurrency 32 with 250 warm-ups, no drops/rejections/timeouts, and no recorded functional failures. The manifests classify these as `ci-functional-smoke`, with `controlled_host=false` and `capacity_evidence_authorized=false`. These GitHub-hosted CI results are **not capacity evidence**. The direct host preflight remains a separate owner-controlled step.
+The exact image ran through the CI acceptance path for both accepted candidates in run #49283208337: 5,000/5,000 requests per candidate at the registered 100 RPS / concurrency 32 with 250 warm-ups, no drops/rejections/timeouts, and no recorded functional failures. The manifests classify these as `ci-functional-smoke`, with `controlled_host=false` and `capacity_evidence_authorized=false`. These GitHub-hosted CI results are **not capacity evidence**. The owner-controlled preflight and measured cohort are now published in the Releases linked above. The CI smoke remains a separate functional check and is not substituted for the controlled-host measurements.
 
 ## 7. Preregistration and evidence
 
-The existing `experiments/e002/t02/PREREGISTRATION_TEMPLATE.md` is a draft template only. It must remain non-executable until all fields are observed and frozen.
+The existing `experiments/e002/t02/PREREGISTRATION_TEMPLATE.md` remains a draft template for future cohorts. The completed attempt used a separately frozen preregistration whose raw SHA-256 is `f728a775f018c4b9f4385964e3fe7233e9b9d6e18febc77c65878d1ca901ffb2`; its public redacted projection is bound by the preflight receipt. The frozen record contains `randomization_seed` but no distinct `bootstrap_seed`, which is one of the analysis gaps and must not be filled post hoc.
 
 Before first measured run, commit an immutable preregistration containing exact source/image pins, toolchain and lockfile hashes, fixture/schedule/storage configuration hashes, host fingerprint, PostgreSQL equivalence evidence, generator calibration, bootstrap seed, randomized paired candidate order, exact commands, warm-up/repetition counts, thresholds, stop rules and D-0015 decision rule.
 
@@ -115,95 +115,46 @@ Evidence must exclude tokens, authorization headers, private DSNs, signed URLs, 
 
 ## 8. Current status and gates
 
-CI image publication does not change the controlled-host gate: the final T02 cohort remains prohibited.
+The host, image, PostgreSQL equivalence, external generator, preregistration, and measured cohort gates were completed for the published attempt. The cohort is evidence, not an automatic runtime selection.
 
 | Work item | Status |
 |---|---|
 | #483 Rust/Go workload and paired equivalence | Accepted |
 | #514 lifecycle readiness | Complete |
-| Draft preregistration template | Merged; draft only |
-| Dedicated controlled Linux host | Preliminary inventory only; full direct local preflight, PostgreSQL equivalence probe, and external generator calibration remain pending (no GitHub Actions runner is required) |
-| Equivalent separately measured PostgreSQL instances | Not provisioned / not verified |
-| T02 Go open-loop generator and calibration | Generator tests and 2x-rate CI calibration passed; external controlled-host calibration not run |
-| Dedicated T02 image, final-image CI execution and launcher | Digest-pinned release and exact-image CI accepted; mocked-Docker launcher tests passed; external-host launch not run |
-| Immutable preregistration | Not frozen |
-| External-host execution and durable evidence | Not run |
-| T02 cohort dispatch | Forbidden until every prerequisite above is accepted |
+| Draft preregistration template | Remains a template; separate frozen preregistration was used for the completed attempt |
+| Dedicated controlled Linux host | Preflight passed and measured execution completed |
+| Equivalent separately measured PostgreSQL instances | Verified for the completed attempt |
+| T02 Go open-loop generator and calibration | External calibration passed; ten matched pairs executed |
+| Dedicated T02 image, final-image CI execution and launcher | Digest-pinned release and exact-image CI accepted; host launcher execution completed |
+| Immutable preregistration | Frozen; raw SHA-256 `f728a775f018c4b9f4385964e3fe7233e9b9d6e18febc77c65878d1ca901ffb2`; redacted projection published |
+| External-host execution and durable evidence | Complete; ten matched pairs / twenty measured runs published with authenticated receipts |
+| Candidate payload and ecosystem evidence | Complete via [PR #1069](https://github.com/mojtaba-arvin/agent-native/pull/1069); Rust payload 12,434,928 B, Go payload 14,801,200 B; provisional ecosystem score 3.0/5 each |
+| D-0015 evidence adapter | In progress via [PR #1070](https://github.com/mojtaba-arvin/agent-native/pull/1070) |
+| D-0015 completeness | Incomplete: `startup_ms`, per-run `failure_assertions_passed/total`, and preregistered `bootstrap_seed` are absent |
+| D-0016 runtime decision | **No Selection**; no runtime selected |
 
-## 9. Dispatch prohibition
+## 9. Additional-dispatch prohibition
 
-Do not dispatch the ten-run cohort until #483 and #514 remain accepted on the exact candidate source identities; the #719/#739 image and launcher release remains digest-pinned and verified; the dedicated host and both equivalent PostgreSQL instances are independently verified; generator calibration passes on that host; and the immutable preregistration is committed and hashed. Do not change thresholds, weights, candidate set, or decision rule to obtain a pass.
+The ten-pair cohort for attempt `20261219T190520Z-f1be6c850209` has already been executed and published. **Do not rerun the installer, measured launcher, or benchmark for this cohort.** The missing `startup_ms`, per-run failure-assertion counts, and preregistered `bootstrap_seed` cannot be reconstructed or added after the fact. Candidate-level Gate 5/6 CI artifacts are supplemental only and are not substitutes for the full registered assertion set per measured pair.
 
+Any future cohort requires a new preregistration, new immutable attempt identity, and separate explicit authorization. Do not change D-0015 thresholds, weights, candidate set, or decision rule to obtain a pass.
 
+## 10. Remaining decision sequence
 
-## 11. Direct local execution on the owner-controlled Linux host (no runner, no checkout)
+1. Complete the immutable-release adapter and analyzer in [Issue #1066](https://github.com/mojtaba-arvin/agent-native/issues/1066) / [PR #1070](https://github.com/mojtaba-arvin/agent-native/pull/1070).
+2. Verify its analysis artifact preserves all twenty measured runs, observed hard gates, per-run metrics, medians, stability, checksums, and the three explicit evidence gaps.
+3. Keep the decision at **No Selection** while any required evidence is missing. Do not calculate weighted scores, paired bootstrap, or sensitivity results with invented inputs.
+4. Update D-0016 and close the final gate only after the no-selection decision and evidence limitations are recorded in [Issue #484](https://github.com/mojtaba-arvin/agent-native/issues/484). No runtime is selected by payload size or provisional ecosystem score alone.
 
-The controlled host is an execution boundary, not a repository workspace. No GitHub Actions runner (hosted or self-hosted) is installed, registered, or required on it. The host must not clone, checkout, pull, or create a Git worktree.
+## 11. Historical owner-host execution record (completed)
 
-The reviewed launcher, host probe, and evidence publisher are packaged as a checksum-verified bundle by
-`.github/workflows/t02-host-launcher.yml` into one deterministic bundle. The
-workflow publishes the archive and its SHA-256 sidecar to a GitHub Release named
-`t02-host-launcher-<reviewed-merge-commit-sha>`. This bundle contains only the
-three required host-side files; it is not a repository source archive.
+The one-command owner-host acceptance procedure was executed for attempt `20261219T190520Z-f1be6c850209`. The preflight and measured evidence are published here:
 
-The host command is authorized only after PR #892 merges and the matching
-launcher Release and SHA-256 sidecar are verified. Replace the placeholder with
-the exact merge commit SHA associated with that Release:
+- [Preflight Release](https://github.com/mojtaba-arvin/agent-native/releases/tag/t02-preflight-20261219T184602Z-d13a328da517)
+- [Measured Release](https://github.com/mojtaba-arvin/agent-native/releases/tag/t02-measured-20261219T190520Z-f1be6c850209)
+- Raw preregistration SHA-256: `f728a775f018c4b9f4385964e3fe7233e9b9d6e18febc77c65878d1ca901ffb2`
+- Measured archive SHA-256: `c506453381216ac720564a78f6e5e80f3cc3d66a90fdf45c87ad3e17f76987fc`
+- Source SHA: `c29572fc6e9588feed6fb6085d39a548a88e5938`
+- Immutable image: `ghcr.io/mojtaba-arvin/agent-native-t02@sha256:f7ebf3a20221f53cc931a38dd243b7a8d4be52482d740b8e6bc12fdb451b0a45`
 
-```bash
-(
-  set -euo pipefail
-  umask 077
-  LAUNCHER_SHA="<reviewed-merge-commit-sha>"
-  work="$(mktemp -d)"
-  trap 'rm -rf "$work"' EXIT
-  base="https://github.com/mojtaba-arvin/agent-native/releases/download/t02-host-launcher-$LAUNCHER_SHA"
-  archive="t02-host-preflight-$LAUNCHER_SHA.tar.gz"
-  curl -fsSL "$base/$archive" -o "$work/$archive"
-  curl -fsSL "$base/$archive.sha256" -o "$work/$archive.sha256"
-  (cd "$work" && sha256sum -c "$archive.sha256")
-  mkdir "$work/payload"
-  tar -xzf "$work/$archive" -C "$work/payload"
-  bash "$work/payload/run-t02-local-preflight.sh"
-)
-```
-
-The command downloads only the exact launcher bundle, verifies its checksum
-before extraction, runs it from a temporary directory, and removes that
-directory on exit. The launcher uses paths relative to the extracted bundle,
-validates the immutable T02 image lock and SBOM, checks host/cgroup/disk/port
-prerequisites, isolates Docker credentials in a temporary Docker config, runs
-the pinned host probe, creates the frozen preregistration, and publishes only
-the public-safe allow-listed evidence. It does not dispatch the measured cohort.
-
-The evidence repository and per-run GitHub Releases are public. The publisher
-rejects unknown files and credential-like fields, verifies the uploaded asset
-by authenticated read-back size and SHA-256, and reports the release URL and
-preregistration digest only after verification. Never upload DSNs, PostgreSQL
-credentials, Docker auth, private keys, or raw host fingerprint files.
-
-The launcher prompts for GHCR credentials only if the anonymous pull fails.
-It never uses the default Docker credential store: authentication is isolated
-to a private temporary DOCKER_CONFIG and removed on exit. After successful
-preflight publication, temporary evidence and launcher workspaces are removed.
-Only protected PostgreSQL runtime state needed for the later measured cohort
-remains outside the temporary workspace, with mode 0700/0600 permissions.
-On publication failure the command exits nonzero, dispatches no cohort, and
-prints the recovery-evidence and protected-state locations needed for a safe
-retry.
-
-The preliminary host inventory (2026-12-08; Linux amd64, cgroup v2, 8 logical
-CPUs, 15.50 GiB RAM, Docker 24.0.5) is operator-reported context, not acceptance
-evidence. The launcher independently verifies CPU, RAM, available memory,
-Docker cgroup v2, free disk, required utilities, ports, PostgreSQL equivalence,
-candidate cgroup limits, and generator calibration. No new paid host or managed
-database is provisioned.
-
-## 10. Next execution sequence
-
-1. Merge PR #892 through the normal PR path after its launcher and repository CI checks pass.
-2. Verify the generated `t02-host-launcher-<merge-sha>` Release, archive, and SHA-256 sidecar.
-3. Run the single bundle-based command above on the owner-controlled Linux amd64 host. Do not register any runner and do not clone or checkout the repository.
-4. Verify the published preflight Release, asset read-back receipt, preregistration SHA-256, exact image digest, and source SHA. Keep DSNs and private PostgreSQL credentials out of the public evidence.
-5. Preserve the existing #484 gate: no measured cohort until the immutable preregistration, host acceptance, PostgreSQL equivalence, and external generator calibration are accepted.
-6. Apply D-0015/D-0016 only to the complete preregistered evidence. Until then, runtime selection remains **No Selection**.
+The launcher validated the host/image/volume state, froze the preregistration, executed the ten matched pairs in one invocation, published both evidence records, verified uploaded assets by authenticated read-back, and performed ownership-checked cleanup. The public evidence excludes raw host fingerprints, credentials, DSNs, Docker auth, and private keys. The old command and bundle details are retained in [Issue #571](https://github.com/mojtaba-arvin/agent-native/issues/571) for audit only; they are not instructions to rerun the cohort.
