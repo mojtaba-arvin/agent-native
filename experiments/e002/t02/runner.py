@@ -27,7 +27,6 @@ from failure_assertions import load_registry, summarize_results, unmeasured_resu
 from v01_conformance import black_box_violations  # noqa: E402
 from v01_workload import generate_schedule, load_spec  # noqa: E402
 from preregistration import validate_bootstrap_seed  # noqa: E402
-from failure_assertions import load_registry, summarize_results, unmeasured_results  # noqa: E402
 
 SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
 SCHEMA_RE = re.compile(r"[a-z][a-z0-9_]{0,62}\Z")
@@ -351,7 +350,7 @@ def main() -> int:
             raise RuntimeError(str(exc)) from exc
         if preregistration.get("bootstrap_resamples") != 10000:
             raise RuntimeError("preregistered_bootstrap_resamples_must_equal_10000")
-        failure_registry, failure_registry_sha256 = load_registry(HERE / "failure-assertions.json")
+        failure_registry, failure_registry_sha256 = load_registry(Path(__file__).resolve().parent / "failure-assertions.json")
         if preregistration.get("failure_assertion_set_sha256") != failure_registry_sha256:
             raise RuntimeError("preregistered_failure_assertion_set_sha256_mismatch")
         failure_assertion_summary = summarize_results(
