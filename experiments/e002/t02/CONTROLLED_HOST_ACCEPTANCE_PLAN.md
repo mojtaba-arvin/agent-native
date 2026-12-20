@@ -2,7 +2,7 @@
 
 Status: **HOST ACCEPTANCE AND MEASURED COHORT COMPLETE; EVIDENCE PUBLISHED; D-0016 NO SELECTION. NO RERUN AUTHORIZED.**
 
-Tracking: [#571](https://github.com/mojtaba-arvin/agent-native/issues/571) (completed), parent [#484](https://github.com/mojtaba-arvin/agent-native/issues/484), evidence adapter [#1066](https://github.com/mojtaba-arvin/agent-native/issues/1066) / [PR #1070](https://github.com/mojtaba-arvin/agent-native/pull/1070), payload/ecosystem evidence [#1067](https://github.com/mojtaba-arvin/agent-native/issues/1067) (completed), image/launcher implementation [#719](https://github.com/mojtaba-arvin/agent-native/issues/719) (merged via [#736](https://github.com/mojtaba-arvin/agent-native/pull/736)), release repair [#739](https://github.com/mojtaba-arvin/agent-native/issues/739) (merged via [#740](https://github.com/mojtaba-arvin/agent-native/pull/740)).
+Tracking: [#571](https://github.com/mojtaba-arvin/agent-native/issues/571) (completed), parent [#484](https://github.com/mojtaba-arvin/agent-native/issues/484), evidence adapter [#1066](https://github.com/mojtaba-arvin/agent-native/issues/1066) / [PR #1071](https://github.com/mojtaba-arvin/agent-native/pull/1071), payload/ecosystem evidence [#1067](https://github.com/mojtaba-arvin/agent-native/issues/1067) (completed), image/launcher implementation [#719](https://github.com/mojtaba-arvin/agent-native/issues/719) (merged via [#736](https://github.com/mojtaba-arvin/agent-native/pull/736)), release repair [#739](https://github.com/mojtaba-arvin/agent-native/issues/739) (merged via [#740](https://github.com/mojtaba-arvin/agent-native/pull/740)).
 
 ## 1. Experiment identity and current prerequisites
 
