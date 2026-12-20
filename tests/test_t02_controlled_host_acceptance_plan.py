@@ -140,6 +140,12 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             '      - "experiments/e002/t02/calibrate-loadgen.py"',
             '      - "experiments/e002/t02/host-probe.py"',
             '      - "experiments/e002/t02/prepare-preregistration.py"',
+            '      - "experiments/e002/t02/preregistration.py"',
+            '      - "experiments/e002/t02/failure_assertions.py"',
+            '      - "experiments/e002/t02/failure-assertions.json"',
+            '      - "experiments/e002/t02/test_preregistration.py"',
+            '      - "experiments/e002/t02/test_failure_assertions.py"',
+            '      - "experiments/e002/t02/test_launcher_mock.py"',
             '      - "experiments/e002/t02/openloop/**"',
             '      - "experiments/e002/t02/t02-entrypoint.sh"',
             '      - "experiments/e002/t16/tokens.py"',
@@ -159,6 +165,18 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
         ):
             with self.subTest(non_image_input=non_image_input):
                 self.assertNotIn(non_image_input, workflow)
+
+    def test_t02_analysis_workflow_tracks_failure_registry_and_is_backward_compatible(self):
+        workflow = (ROOT / ".github/workflows/t02-cohort-analysis.yml").read_text(encoding="utf-8")
+        for required in (
+            \'      - "experiments/e002/t02/failure_assertions.py"\',
+            \'      - "experiments/e002/t02/failure-assertions.json"\',
+            \'      - "experiments/e002/t02/test_failure_assertions.py"\',
+            \'registry_args=()\',
+            \'--failure-assertion-registry\',
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, workflow)
 
     def test_plan_records_completed_host_cohort_and_missing_decision_evidence(self):
         for expected in (
