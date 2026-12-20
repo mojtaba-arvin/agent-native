@@ -5,11 +5,11 @@
   "assertions": [
     {
       "id": "deadline_expiry",
-      "requirement": "Deadline expiry: a request or job that exceeds its registered deadline reaches the correct terminal timeout state; no late side effect is committed."
+      "requirement": "Deadline expiry and client disconnect: a request or job that exceeds its registered deadline reaches the correct terminal timeout state; a disconnected client does not cause a late or duplicate side effect."
     },
     {
       "id": "overload_backpressure",
-      "requirement": "Overload/backpressure: capacity exhaustion is rejected or backpressured within the registered bound; no unbounded work is admitted."
+      "requirement": "Overload/backpressure: queue capacity exhausted before admission is rejected or backpressured within the registered bound; no unbounded work is admitted."
     },
     {
       "id": "cancellation_acknowledgement",
@@ -17,7 +17,7 @@
     },
     {
       "id": "worker_crash_lease_reclaim",
-      "requirement": "Worker-crash/lease-reclaim and recovery: a crashed worker lease expires, a new generation reclaims the job, and stale workers remain fenced."
+      "requirement": "Worker-crash/lease-reclaim and recovery: process termination during execution leaves a recoverable job; the crashed worker lease expires, a new generation reclaims the job, and stale workers remain fenced."
     },
     {
       "id": "retry_exhaustion",
@@ -25,11 +25,11 @@
     },
     {
       "id": "idempotent_replay",
-      "requirement": "Idempotent replay: a replay with the same idempotency key and payload returns the original outcome; conflicting payloads do not create a second effect."
+      "requirement": "Idempotent replay: duplicate submission with the same key and payload returns the original outcome after an ambiguous commit-before-response interruption; the same key with a different payload conflicts and creates no second effect."
     },
     {
       "id": "outbox_publish_before_ack",
-      "requirement": "Duplicate delivery: a crash after outbox publish but before acknowledgement causes safe redelivery without repeating the consumer effect."
+      "requirement": "Duplicate delivery: process termination after outbox publish but before acknowledgement causes safe redelivery without repeating the consumer effect."
     },
     {
       "id": "inbox_deduplication",
@@ -37,7 +37,7 @@
     },
     {
       "id": "tenant_data_integrity",
-      "requirement": "Tenant isolation and data integrity: cross-tenant access is rejected; audit ordering is preserved; job, outbox, and projection effects remain tenant-scoped and atomic."
+      "requirement": "Tenant isolation and data integrity: termination before transaction commit leaves no partial business, audit, job, or outbox state; cross-tenant access is rejected; audit ordering and atomic commit are preserved."
     }
   ]
 }
