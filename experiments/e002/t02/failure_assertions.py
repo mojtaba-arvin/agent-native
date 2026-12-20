@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 EXPECTED_SUITE_ID = "D-0015/T02/failure-semantics-v1"
+SUITE_EXECUTOR_READY = False
 EXPECTED_ASSERTION_IDS = (
     "deadline_expiry",
     "overload_backpressure",
