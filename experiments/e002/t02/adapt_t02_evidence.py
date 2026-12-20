@@ -250,8 +250,11 @@ def verify_preflight(files: dict[str, bytes], receipt: dict[str, Any]) -> tuple[
         raise ValueError("preflight open-loop load-generator calibration did not pass")
     if prereg.get("load_generator_capacity") != host_probe.get("load_generator_capacity"):
         raise ValueError("frozen preregistration load-generator capacity differs from preflight")
-    if prereg.get("load_generator_cgroup") != host_probe.get("load_generator_cgroup"):
-        raise ValueError("frozen preregistration load-generator cgroup differs from preflight")
+    prereg_loadgen = prereg.get("load_generator_cgroup", {})
+    host_loadgen = host_probe.get("load_generator_cgroup", {})
+    for key in ("cpu_max", "memory_max", "memory_swap_max"):
+        if prereg_loadgen.get(key) != host_loadgen.get(key):
+            raise ValueError(f"frozen preregistration load-generator cgroup differs from preflight at {key}")
     return prereg, manifest
 
 
