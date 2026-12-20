@@ -582,6 +582,11 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
         "candidate_run_count": 20,
         "measured_trace_count": 20,
         "warmup_trace_count": 20,
+        "schedule_fixture_hash_validation": {
+            "method": "canonical JSON re-encoding using the exact runner.py serialization contract",
+            "public_archive_bytes": "independently verified by the evidence-manifest and checksums.sha256",
+            "preregistered_hashes": "both fixture and request-schedule hashes reproduced from the published JSON documents",
+        },
         "payload_source_artifact_file_sha256": PAYLOAD_SOURCE_SHA,
         "candidate_source_shas": CANDIDATE_PINS,
         "selection_authorized": False,
