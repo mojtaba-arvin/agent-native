@@ -111,6 +111,32 @@ class IncompleteEvidenceAnalysisTests(unittest.TestCase):
         self.assertEqual(report["run_level_metrics"][CANDIDATES[0]][0]["startup_ms"], 125.0)
         self.assertEqual(report["preregistration_attestation"]["bootstrap_seed"], 42)
 
+    def test_unmeasured_per_run_failure_suite_is_preserved_and_cannot_select(self):
+        data = partial_input()
+        digest = "d" * 64
+        data["preregistration_attestation"]["failure_assertion_set_sha256"] = digest
+        for candidate in CANDIDATES:
+            for run in data["run_level_metrics"][candidate]:
+                run.update({
+                    "failure_assertions_passed": 0,
+                    "failure_assertions_failed": 0,
+                    "failure_assertions_unmeasured": 9,
+                    "failure_assertions_total": 9,
+                    "failure_assertion_set_sha256": digest,
+                    "failure_assertion_status": "unmeasured",
+                    "failure_assertion_results": [
+                        {"id": assertion_id, "status": "unmeasured", "reason": "Suite not executed."}
+                        for assertion_id in EXPECTED_ASSERTION_IDS
+                    ],
+                })
+        report = analyze(data)
+        self.assertEqual(report["selection"], "no_selection")
+        self.assertFalse(report["evidence_complete"])
+        self.assertEqual(
+            report["run_level_metrics"][CANDIDATES[0]][0]["failure_assertions_unmeasured"],
+            9,
+        )
+
     def test_synthetic_startup_value_is_rejected(self):
         data = partial_input()
         data["run_level_metrics"]["Rust/Tokio + Hyper"][0]["startup_ms"] = 0
