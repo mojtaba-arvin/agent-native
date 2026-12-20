@@ -12,6 +12,8 @@ on:
       - "experiments/e002/t02/host-probe.py"
       - "experiments/e002/t02/prepare-preregistration.py"
       - "experiments/e002/t02/preregistration.py"
+      - "experiments/e002/t02/failure_assertions.py"
+      - "experiments/e002/t02/failure-assertions.json"
       - "experiments/e002/t02/openloop/**"
       - "experiments/e002/t02/t02-entrypoint.sh"
       - "experiments/e002/go/**"
