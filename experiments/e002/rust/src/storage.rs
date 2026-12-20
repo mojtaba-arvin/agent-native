@@ -3736,10 +3736,6 @@ mod tests {
             ).await.map_err(|_| invalid("global_claim_fixture_admission_failed"))?;
         }
 
-        let adapter = store.adapters[0].as_ref();
-        let claimed = adapter.claim_job_events("tenant-a", "worker-a", 16, 30_000).await?;
-        assert_eq!(claimed.len(), 16, "first tenant should fill the global running limit");
-
         let mut queued_scope = v01_scope();
         queued_scope.tenant_id = "tenant-b".to_owned();
         queued_scope.key = "global-running-queued-key".to_owned();
@@ -3756,6 +3752,9 @@ mod tests {
             &v01_conflict_record(),
             Box::new(move || Ok(queued_lifecycle)),
         ).await.map_err(|_| invalid("global_claim_queued_admission_failed"))?;
+        let adapter = store.adapters[0].as_ref();
+        let claimed = adapter.claim_job_events("tenant-a", "worker-a", 16, 30_000).await?;
+        assert_eq!(claimed.len(), 16, "first tenant should fill the global running limit");
         let blocked = adapter.claim_job_events("tenant-b", "worker-b", 1, 30_000).await?;
         assert!(blocked.is_empty(), "another tenant must not exceed the global running limit");
 
