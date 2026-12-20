@@ -224,6 +224,8 @@ def verify_preflight(files: dict[str, bytes], receipt: dict[str, Any], failure_r
     validate_bootstrap_preregistration(prereg)
     if prereg.get("schema_version") == 2 and prereg.get("failure_assertion_set_sha256") != failure_registry_sha256:
         raise ValueError("schema_v2_failure_assertion_registry_digest_mismatch")
+    if prereg.get("schema_version") == 2 and prereg.get("failure_assertion_executor_ready") is not True:
+        raise ValueError("schema_v2_failure_assertion_executor_not_ready")
     if prereg.get("status") != "frozen" or prereg.get("source_sha") != SOURCE_SHA or prereg.get("image_ref") != IMAGE_REF:
         raise ValueError("redacted preregistration status/source/image mismatch")
     if prereg.get("candidate_source_shas") != CANDIDATE_PINS:
@@ -743,6 +745,7 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
             "randomization_seed": prereg["randomization_seed"],
             **({"bootstrap_seed": prereg["bootstrap_seed"], "bootstrap_resamples": prereg["bootstrap_resamples"]} if prereg.get("schema_version") == 2 else {}),
             **({"failure_assertion_set_sha256": prereg["failure_assertion_set_sha256"]} if prereg.get("schema_version") == 2 else {}),
+            **({"failure_assertion_executor_ready": prereg["failure_assertion_executor_ready"]} if prereg.get("schema_version") == 2 else {}),
             "workload_spec_sha256": prereg["workload_spec_sha256"],
         },
         "input_digest_attestation": input_digest_attestation,
@@ -751,6 +754,7 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
             "redacted_projection_sha256": redacted_prereg_sha,
             **({"bootstrap_seed": prereg["bootstrap_seed"], "bootstrap_resamples": prereg["bootstrap_resamples"]} if prereg.get("schema_version") == 2 else {}),
             **({"failure_assertion_set_sha256": prereg["failure_assertion_set_sha256"]} if prereg.get("schema_version") == 2 else {}),
+            **({"failure_assertion_executor_ready": prereg["failure_assertion_executor_ready"]} if prereg.get("schema_version") == 2 else {}),
             "host_fingerprint_published": False,
             "note": "The public receipt binds the private frozen preregistration digest. Raw host fingerprints remain withheld; the adapter does not synthesize or republish them.",
         },
