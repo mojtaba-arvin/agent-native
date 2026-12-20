@@ -43,8 +43,8 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 	}
 	var running, expiredRunning int64
 	if err := tx.QueryRowContext(ctx, fmt.Sprintf(`SELECT
-		COUNT(*) FILTER (WHERE j.state IN ('running','cancellation_requested')),
-		COUNT(*) FILTER (WHERE j.state='running' AND o.delivered_at IS NULL AND (o.lease_until IS NULL OR o.lease_until <= $1))
+		COUNT(DISTINCT j.job_id) FILTER (WHERE j.state IN ('running','cancellation_requested')),
+		COUNT(DISTINCT j.job_id) FILTER (WHERE j.state='running' AND o.event_id IS NOT NULL AND o.delivered_at IS NULL AND (o.lease_until IS NULL OR o.lease_until <= $1))
 		FROM %s j LEFT JOIN %s o ON o.job_id=j.job_id AND o.tenant_id=j.tenant_id AND o.operation_id='jobs.submit'
 		WHERE j.operation_id='jobs.submit'`, adapter.table("e002_jobs"), adapter.table("e002_outbox")), now).Scan(&running, &expiredRunning); err != nil {
 		return nil, err
