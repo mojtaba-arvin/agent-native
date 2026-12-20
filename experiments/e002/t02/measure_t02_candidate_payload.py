@@ -19,7 +19,7 @@ for name, path in {'Rust/Tokio + Hyper':'/opt/t02/bin/agent-native-e002-rust','G
     p = pathlib.Path(path)
     if p.is_symlink() or not p.is_file(): raise SystemExit('candidate_binary_missing_or_not_regular:' + name)
     data = p.read_bytes()
-    if len(data) < 20 or data[:4] != b'\\x7fELF': raise SystemExit('candidate_binary_is_not_elf:' + name)
+    if len(data) < 20 or data[:4] != b'\x7fELF': raise SystemExit('candidate_binary_is_not_elf:' + name)
     if data[4] != 2 or data[5] != 1 or struct.unpack('<H', data[18:20])[0] != 62: raise SystemExit('candidate_binary_is_not_linux_amd64_elf:' + name)
     mode = stat.S_IMODE(p.stat().st_mode)
     if not (mode & 0o111): raise SystemExit('candidate_binary_not_executable:' + name)
