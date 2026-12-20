@@ -13,6 +13,7 @@ from adapt_t02_evidence import (
     reject_private_fields,
     sha256,
     verify_checksums,
+    verify_runner_contract,
 )
 
 
@@ -145,6 +146,23 @@ class T02EvidenceAdapterUnitTests(unittest.TestCase):
         projection["candidates"]["Go/net/http"]["payload_size_bytes"] += 1
         with self.assertRaisesRegex(ValueError, "projection differs from source artifact"):
             compare_payload_objects(source, projection)
+
+    def test_pinned_runner_contract_attests_pair_input_digest_checks(self):
+        runner_source = (
+            b"preregistration_workload_spec_hash_mismatch "
+            b"preregistration_schedule_hash_mismatch "
+            b"preregistration_fixture_hash_mismatch"
+        )
+        workload_spec = b'{"spec_id":"agent-native.v0.1.rust-go.control-plane"}'
+        prereg = {"workload_spec_sha256": sha256(workload_spec)}
+        attestation = verify_runner_contract(runner_source, workload_spec, prereg)
+        self.assertEqual(attestation["status"], "verified_by_pinned_runner_source")
+        self.assertTrue(attestation["pair_input_hashes_checked_before_execution"])
+        self.assertTrue(attestation["published_input_file_hashes_verified_by_archive_manifest"])
+        with self.assertRaisesRegex(ValueError, "lacks frozen input-digest checks"):
+            verify_runner_contract(b"no prereg checks", workload_spec, prereg)
+        with self.assertRaisesRegex(ValueError, "workload specification SHA-256"):
+            verify_runner_contract(runner_source, b"tampered", prereg)
 
     def test_public_evidence_rejects_private_host_identity_fields(self):
         with self.assertRaisesRegex(ValueError, "private host identity"):
