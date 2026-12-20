@@ -246,6 +246,12 @@ def verify_preflight(files: dict[str, bytes], receipt: dict[str, Any]) -> tuple[
     postgres = host_probe.get("postgres", {})
     if postgres.get("distinct_clusters") is not True or postgres.get("equivalent_build_and_settings") is not True:
         raise ValueError("preflight PostgreSQL equivalence gate did not pass")
+    if host_probe.get("load_generator", {}).get("status") != "pass":
+        raise ValueError("preflight open-loop load-generator calibration did not pass")
+    if prereg.get("load_generator_capacity") != host_probe.get("load_generator_capacity"):
+        raise ValueError("frozen preregistration load-generator capacity differs from preflight")
+    if prereg.get("load_generator_cgroup") != host_probe.get("load_generator_cgroup"):
+        raise ValueError("frozen preregistration load-generator cgroup differs from preflight")
     return prereg, manifest
 
 
