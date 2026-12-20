@@ -46,12 +46,15 @@ jobs:
         env:
           PREFLIGHT_TAG: t02-preflight-20261219T184602Z-d13a328da517
           MEASURED_TAG: t02-measured-20261219T190520Z-f1be6c850209
+          SOURCE_SHA: c29572fc6e9588feed6fb6085d39a548a88e5938
         run: |
           set -euo pipefail
           curl --fail --location --retry 3 "https://github.com/mojtaba-arvin/agent-native/releases/download/$PREFLIGHT_TAG/t02-preflight-evidence-20261219T184602Z-d13a328da517.tar.gz" -o "$RUNNER_TEMP/t02-preflight.tar.gz"
           curl --fail --location --retry 3 "https://github.com/mojtaba-arvin/agent-native/releases/download/$PREFLIGHT_TAG/t02-preflight-receipt-20261219T184602Z-d13a328da517.json" -o "$RUNNER_TEMP/t02-preflight-receipt.json"
           curl --fail --location --retry 3 "https://github.com/mojtaba-arvin/agent-native/releases/download/$MEASURED_TAG/t02-measured-evidence-20261219T190520Z-f1be6c850209.tar.gz" -o "$RUNNER_TEMP/t02-measured.tar.gz"
           curl --fail --location --retry 3 "https://github.com/mojtaba-arvin/agent-native/releases/download/$MEASURED_TAG/t02-measured-receipt-20261219T190520Z-f1be6c850209.json" -o "$RUNNER_TEMP/t02-measured-receipt.json"
+          curl --fail --location --retry 3 "https://raw.githubusercontent.com/mojtaba-arvin/agent-native/$SOURCE_SHA/experiments/e002/t02/runner.py" -o "$RUNNER_TEMP/t02-runner.py"
+          curl --fail --location --retry 3 "https://raw.githubusercontent.com/mojtaba-arvin/agent-native/$SOURCE_SHA/experiments/e002/v01-rust-go-control-plane.json" -o "$RUNNER_TEMP/t02-workload-spec.json"
 
       - name: Run adapter and analyzer unit tests
         run: |
@@ -74,6 +77,8 @@ jobs:
             --payload-evidence experiments/e002/t02/payload-evidence.json \
             --payload-source experiments/e002/t02/payload-evidence-source.json \
             --ecosystem-evidence experiments/e002/t02/ecosystem-evidence.json \
+            --runner-source "$RUNNER_TEMP/t02-runner.py" \
+            --workload-spec "$RUNNER_TEMP/t02-workload-spec.json" \
             --output-dir "$RUNNER_TEMP/t02-analysis"
 
       - name: Produce and verify D-0015 no-selection decision report
