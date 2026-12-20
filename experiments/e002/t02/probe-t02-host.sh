@@ -102,7 +102,7 @@ SOURCE_SHA="$(docker image inspect --format '{{ index .Config.Labels "org.openco
 [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "image source SHA label missing"
 docker run --rm --entrypoint cat "$IMAGE_REF" /opt/t02/source.json > "$EVIDENCE_DIR/image-source.json"
 docker run --rm "$IMAGE_REF" prepare-preregistration --help | grep -q -- "--bootstrap-seed" || fail "T02 image predates schema-v2 preregistration support"
-IMAGE_FAILURE_ASSERTION_SHA="$(docker run --rm --entrypoint python3 "$IMAGE_REF" -c 'import sys; from pathlib import Path; sys.path.insert(0, "/opt/t02/experiments/e002/t02"); from failure_assertions import load_registry; _, digest = load_registry(Path("/opt/t02/experiments/e002/t02/failure-assertions.json")); print(digest)')"
+IMAGE_FAILURE_ASSERTION_SHA="$(docker run --rm --entrypoint python3 "$IMAGE_REF" -c 'import sys; from pathlib import Path; sys.path.insert(0, "/opt/t02/experiments/e002/t02"); from failure_assertions import SUITE_EXECUTOR_READY, load_registry; assert SUITE_EXECUTOR_READY, "D-0015 failure suite executor is not ready"; _, digest = load_registry(Path("/opt/t02/experiments/e002/t02/failure-assertions.json")); print(digest)')"
 LOCAL_FAILURE_ASSERTION_SHA="$(sha256sum "$SCRIPT_DIR/failure-assertions.json" | awk '{print $1}')"
 [[ "$IMAGE_FAILURE_ASSERTION_SHA" == "$LOCAL_FAILURE_ASSERTION_SHA" ]] || fail "T02 image failure assertion registry differs from the checked-out source"
 
