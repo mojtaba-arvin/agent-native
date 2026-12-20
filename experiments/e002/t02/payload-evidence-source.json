@@ -1,0 +1,130 @@
+{
+  "boundary": {
+    "candidate_specific_files": [
+      "/opt/t02/bin/agent-native-e002-rust",
+      "/opt/t02/bin/agent-native-e002-go"
+    ],
+    "included": "Candidate executable plus resolved ELF shared-library dependency closure.",
+    "rule": "Each candidate includes all ELF runtime dependencies it requires. Non-candidate service and measurement components are excluded. Whole-image size is informational only.",
+    "shared_excluded_components": [
+      "PostgreSQL service and its database data",
+      "Python virtual environment and psycopg",
+      "T02 runner, workload specification, fixtures/migrations and gate helpers",
+      "Go open-loop load generator",
+      "T02 entrypoint and common host-control tooling"
+    ]
+  },
+  "candidates": {
+    "Go/net/http": {
+      "artifact_scope": "complete_linux_amd64_deployable_payload",
+      "boundary_note": "Includes the candidate executable and every resolved ELF shared-library dependency. Common PostgreSQL, Python, T02 runner, and load-generator components are excluded because they are not candidate runtime dependencies.",
+      "candidate_specific_runtime_assets": [],
+      "component_size_bytes": 14801200,
+      "payload_files": [
+        {
+          "elf_class": 64,
+          "elf_machine": "EM_X86_64",
+          "mode": "0555",
+          "path": "/opt/t02/bin/agent-native-e002-go",
+          "sha256": "8f126f08d2653324f7fec38c7fcbcf0f3e8fc4fa476c775cb9cb5f473d0089a4",
+          "size_bytes": 14801200
+        }
+      ],
+      "payload_sha256": "1295e59d349a989005844fd425f00e4e9b2623c20646953def2b1cb3a295010e",
+      "payload_size_bytes": 14801200,
+      "runtime_dependencies": [],
+      "runtime_dependency_size_bytes": 0,
+      "source_sha": "1a9a41af5e55ba960329ed9cd5635024bf1f23b7",
+      "toolchain_image": "golang:1.23.12-bookworm@sha256:167053a2bb901972bf2c1611f8f52c44d5fe7e762e5cab213708d82c421614db"
+    },
+    "Rust/Tokio + Hyper": {
+      "artifact_scope": "complete_linux_amd64_deployable_payload",
+      "boundary_note": "Includes the candidate executable and every resolved ELF shared-library dependency. Common PostgreSQL, Python, T02 runner, and load-generator components are excluded because they are not candidate runtime dependencies.",
+      "candidate_specific_runtime_assets": [],
+      "component_size_bytes": 4538656,
+      "payload_files": [
+        {
+          "elf_class": 64,
+          "elf_machine": "EM_X86_64",
+          "mode": "0555",
+          "path": "/opt/t02/bin/agent-native-e002-rust",
+          "sha256": "11142e1535b3f6d5c7f7ee009a4e8889f8ffa5496996d23a0459950b6c80ed4c",
+          "size_bytes": 4538656
+        },
+        {
+          "mode": "0755",
+          "path": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+          "sha256": "666bb96697d92290e2172a8403040f9e3ebdd06aa4d4769080649c92201a9aad",
+          "size_bytes": 1922136
+        },
+        {
+          "mode": "0644",
+          "path": "/usr/lib/x86_64-linux-gnu/libcrypto.so.3",
+          "sha256": "93b58397fb163b27e33bd4c4093ce0d9556f45913560ed32676bdfeafb57155e",
+          "size_bytes": 4730136
+        },
+        {
+          "mode": "0644",
+          "path": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+          "sha256": "8b7e66a8f391da9240ea76f9a7863fc1beeca38eaf308ab509677ef19d3aaad0",
+          "size_bytes": 125312
+        },
+        {
+          "mode": "0644",
+          "path": "/usr/lib/x86_64-linux-gnu/libm.so.6",
+          "sha256": "958fd4988943ab6713d04d4c7de8e468e358c5671db2acf9a7b025b465d10910",
+          "size_bytes": 907784
+        },
+        {
+          "mode": "0755",
+          "path": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+          "sha256": "7288c75488697bad29619f7ad123b8e467744f500369689d97de13197d282e87",
+          "size_bytes": 210904
+        }
+      ],
+      "payload_sha256": "74789ab4d097509cc5cde8a482c70dbe084fa3a90ab10879baef235d60f5b5ed",
+      "payload_size_bytes": 12434928,
+      "runtime_dependencies": [
+        {
+          "mode": "0755",
+          "path": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+          "sha256": "666bb96697d92290e2172a8403040f9e3ebdd06aa4d4769080649c92201a9aad",
+          "size_bytes": 1922136
+        },
+        {
+          "mode": "0644",
+          "path": "/usr/lib/x86_64-linux-gnu/libcrypto.so.3",
+          "sha256": "93b58397fb163b27e33bd4c4093ce0d9556f45913560ed32676bdfeafb57155e",
+          "size_bytes": 4730136
+        },
+        {
+          "mode": "0644",
+          "path": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+          "sha256": "8b7e66a8f391da9240ea76f9a7863fc1beeca38eaf308ab509677ef19d3aaad0",
+          "size_bytes": 125312
+        },
+        {
+          "mode": "0644",
+          "path": "/usr/lib/x86_64-linux-gnu/libm.so.6",
+          "sha256": "958fd4988943ab6713d04d4c7de8e468e358c5671db2acf9a7b025b465d10910",
+          "size_bytes": 907784
+        },
+        {
+          "mode": "0755",
+          "path": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+          "sha256": "7288c75488697bad29619f7ad123b8e467744f500369689d97de13197d282e87",
+          "size_bytes": 210904
+        }
+      ],
+      "runtime_dependency_size_bytes": 7896272,
+      "source_sha": "d84302138b1ac4fce2d971d2ea8a673d2432605e",
+      "toolchain_image": "rust:1.100.0-bookworm@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94"
+    }
+  },
+  "image_ref": "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:f7ebf3a20221f53cc931a38dd243b7a8d4be52482d740b8e6bc12fdb451b0a45",
+  "image_size_bytes_informational_only": 562724040,
+  "measurement": "T02 complete candidate-attributable Linux amd64 deployable payload",
+  "platform": "linux/amd64",
+  "schema_version": 1,
+  "source_sha": "c29572fc6e9588feed6fb6085d39a548a88e5938"
+}
