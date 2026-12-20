@@ -10,6 +10,7 @@ import math
 import random
 import re
 import statistics
+from failure_assertions import EXPECTED_ASSERTION_IDS
 import sys
 from pathlib import Path
 from typing import Any
@@ -252,13 +253,36 @@ def analyze_incomplete(data: dict[str, Any]) -> dict[str, Any]:
                     raise ValueError(f"{candidate}:startup_ms_does_not_match_monotonic_timestamps")
             elif "startup_measurement" in run:
                 raise ValueError(f"{candidate}:startup_measurement_without_startup_ms")
-            if "failure_assertions_passed" in run or "failure_assertions_total" in run:
+            failure_fields = (
+                "failure_assertions_passed", "failure_assertions_failed", "failure_assertions_unmeasured",
+                "failure_assertions_total", "failure_assertion_set_sha256", "failure_assertion_status",
+                "failure_assertion_results",
+            )
+            if any(field in run for field in failure_fields):
                 passed = run.get("failure_assertions_passed")
+                failed = run.get("failure_assertions_failed")
+                unmeasured = run.get("failure_assertions_unmeasured")
                 total = run.get("failure_assertions_total")
-                if any(isinstance(value, bool) or not isinstance(value, int) for value in (passed, total)) or total <= 0 or passed < 0 or passed > total:
+                counts = (passed, failed, unmeasured, total)
+                if any(isinstance(value, bool) or not isinstance(value, int) for value in counts):
                     raise ValueError(f"{candidate}:failure_assertion_counts_invalid")
+                if total != len(EXPECTED_ASSERTION_IDS) or min(passed, failed, unmeasured) < 0 or passed + failed + unmeasured != total:
+                    raise ValueError(f"{candidate}:failure_assertion_count_total_mismatch")
                 if not isinstance(run.get("failure_assertion_set_sha256"), str) or not HEX_256.fullmatch(run["failure_assertion_set_sha256"]):
                     raise ValueError(f"{candidate}:failure_assertion_set_digest_missing_or_invalid")
+                results = run.get("failure_assertion_results")
+                if not isinstance(results, list) or [item.get("id") for item in results if isinstance(item, dict)] != list(EXPECTED_ASSERTION_IDS) or len(results) != total:
+                    raise ValueError(f"{candidate}:failure_assertion_results_do_not_match_registered_set")
+                for result in results:
+                    if result.get("status") not in {"pass", "fail", "unmeasured"}:
+                        raise ValueError(f"{candidate}:failure_assertion_result_status_invalid")
+                    if result.get("status") == "unmeasured" and not result.get("reason"):
+                        raise ValueError(f"{candidate}:unmeasured_failure_assertion_reason_missing")
+                    if result.get("status") in {"pass", "fail"} and not result.get("evidence_ref"):
+                        raise ValueError(f"{candidate}:measured_failure_assertion_evidence_ref_missing")
+                expected_status = "fail" if failed else "unmeasured" if unmeasured else "pass"
+                if run.get("failure_assertion_status") != expected_status:
+                    raise ValueError(f"{candidate}:failure_assertion_status_mismatch")
         if not isinstance(hard_gates[candidate], dict):
             raise ValueError(f"{candidate}:schema_v2_hard_gate_observations_invalid")
         for gate, result in hard_gates[candidate].items():
@@ -267,6 +291,18 @@ def analyze_incomplete(data: dict[str, Any]) -> dict[str, Any]:
     attestation = data.get("preregistration_attestation")
     if not isinstance(attestation, dict) or not attestation.get("raw_preregistration_sha256"):
         raise ValueError("schema_v2_frozen_preregistration_attestation_required")
+    assertion_set_sha256 = attestation.get("failure_assertion_set_sha256")
+    runs_with_assertions = [
+        run for candidate_runs in runs.values() for run in candidate_runs
+        if "failure_assertion_set_sha256" in run
+    ]
+    if assertion_set_sha256 is not None:
+        if not isinstance(assertion_set_sha256, str) or not HEX_256.fullmatch(assertion_set_sha256):
+            raise ValueError("schema_v2_failure_assertion_set_digest_invalid")
+        if len(runs_with_assertions) != 20 or any(run.get("failure_assertion_set_sha256") != assertion_set_sha256 for run in runs_with_assertions):
+            raise ValueError("schema_v2_failure_assertion_set_digest_mismatch")
+    elif runs_with_assertions:
+        raise ValueError("schema_v2_failure_assertion_attestation_missing")
     if "bootstrap_seed" in attestation:
         bootstrap_seed = attestation.get("bootstrap_seed")
         if isinstance(bootstrap_seed, bool) or not isinstance(bootstrap_seed, int) or not 0 <= bootstrap_seed <= (2**64 - 1):
