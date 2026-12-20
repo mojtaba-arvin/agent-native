@@ -172,6 +172,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
         self.assertIn("workflow_dispatch:", workflow)
         self.assertIn("publish_image:", workflow)
         self.assertIn("default: false", workflow)
+        self.assertIn("type: boolean", workflow)
         self.assertIn(
             "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_image == true",
             publish_job,
