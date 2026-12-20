@@ -6,10 +6,15 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import math
 import random
 import re
 import statistics
 import sys
+try:
+    from .failure_assertions import EXPECTED_ASSERTION_IDS
+except ImportError:  # Direct script execution from the T02 directory.
+    from failure_assertions import EXPECTED_ASSERTION_IDS
 from pathlib import Path
 from typing import Any
 
@@ -42,7 +47,13 @@ def validate_input(data: dict[str, Any]) -> tuple[bool, list[str], dict[str, lis
     prereg = data.get("preregistration")
     require(isinstance(prereg, dict), "preregistration object is required")
     require(isinstance(prereg.get("bootstrap_seed"), int) and not isinstance(prereg.get("bootstrap_seed"), bool), "preregistered integer bootstrap_seed is required")
+    require(0 <= prereg.get("bootstrap_seed", -1) <= (2**64 - 1), "bootstrap_seed must be an unsigned 64-bit integer")
+    randomization_seed = prereg.get("randomization_seed")
+    require(isinstance(randomization_seed, str) and re.fullmatch(r"[0-9a-f]{32}", randomization_seed), "preregistered 128-bit randomization_seed is required")
+    require(prereg.get("bootstrap_seed") != int(randomization_seed, 16), "bootstrap_seed must be distinct from randomization_seed")
     require(prereg.get("bootstrap_resamples") == 10000, "D-0015 requires exactly 10,000 bootstrap resamples")
+    require(isinstance(prereg.get("failure_assertion_set_sha256"), str) and HEX_256.fullmatch(prereg["failure_assertion_set_sha256"]), "preregistered D-0015 failure assertion set SHA-256 is required")
+    require(prereg.get("failure_assertion_executor_ready") is True, "D-0015 failure assertion executor must be ready before cohort execution")
     require(prereg.get("weights") == WEIGHTS, "weights differ from frozen D-0015/T02 weights")
     require(prereg.get("repetitions_per_candidate") == 10, "exactly 10 repetitions are required")
     require(prereg.get("measured_requests_per_repetition") == 5000, "exactly 5,000 measured requests are required")
@@ -90,9 +101,26 @@ def validate_input(data: dict[str, Any]) -> tuple[bool, list[str], dict[str, lis
             require(run["p50_ms"] <= run["p95_ms"] <= run["p99_ms"] <= run["max_ms"], f"{candidate}/{pair_id}: latency percentiles must satisfy p50 <= p95 <= p99 <= max")
             require(isinstance(run.get("completed_requests"), int) and not isinstance(run.get("completed_requests"), bool) and run["completed_requests"] == 5000, f"{candidate}/{pair_id}: completed_requests must equal 5000")
             require(isinstance(run.get("functional_conformance_pass"), bool), f"{candidate}/{pair_id}: boolean functional_conformance_pass required")
-            for key in ("integrity_violations", "failure_assertions_passed", "failure_assertions_total", "oom_events"):
+            for key in ("integrity_violations", "failure_assertions_passed", "failure_assertions_failed", "failure_assertions_unmeasured", "failure_assertions_total", "oom_events"):
                 require(isinstance(run.get(key), int) and not isinstance(run.get(key), bool) and run[key] >= 0, f"{candidate}/{pair_id}: non-negative integer {key} required")
-            require(run["failure_assertions_total"] > 0 and run["failure_assertions_passed"] <= run["failure_assertions_total"], f"{candidate}/{pair_id}: invalid failure assertion counts")
+            require(run["failure_assertions_total"] == len(EXPECTED_ASSERTION_IDS), f"{candidate}/{pair_id}: registered failure assertion total mismatch")
+            require(
+                run["failure_assertions_passed"] + run["failure_assertions_failed"] + run["failure_assertions_unmeasured"] == run["failure_assertions_total"]
+                and run["failure_assertions_passed"] == run["failure_assertions_total"]
+                and run["failure_assertions_failed"] == 0
+                and run["failure_assertions_unmeasured"] == 0
+                and run.get("failure_assertion_status") == "pass",
+                f"{candidate}/{pair_id}: complete D-0015 failure assertion suite must pass",
+            )
+            require(run.get("failure_assertion_set_sha256") == prereg["failure_assertion_set_sha256"], f"{candidate}/{pair_id}: failure assertion registry digest differs from preregistration")
+            assertion_results = run.get("failure_assertion_results")
+            require(
+                isinstance(assertion_results, list)
+                and [item.get("id") for item in assertion_results if isinstance(item, dict)] == list(EXPECTED_ASSERTION_IDS)
+                and len(assertion_results) == len(EXPECTED_ASSERTION_IDS)
+                and all(item.get("status") == "pass" and isinstance(item.get("evidence_ref"), str) and item["evidence_ref"] for item in assertion_results),
+                f"{candidate}/{pair_id}: complete per-assertion evidence is required",
+            )
             require(isinstance(run.get("raw_trace_sha256"), str) and HEX_256.fullmatch(run["raw_trace_sha256"]), f"{candidate}/{pair_id}: raw trace SHA-256 required")
             require(isinstance(run.get("ledger_entry"), str) and run["ledger_entry"], f"{candidate}/{pair_id}: ledger_entry required")
             for key in ("host_fingerprint", "storage_config_digest", "fixture_digest", "request_schedule_digest"):
@@ -229,8 +257,54 @@ def analyze_incomplete(data: dict[str, Any]) -> dict[str, Any]:
         if len(run_ids) != 10 or len(set(run_ids)) != 10 or any(not value for value in run_ids):
             raise ValueError(f"{candidate}:schema_v2_run_ids_must_be_unique")
         for run in candidate_runs:
-            if "startup_ms" in run or "failure_assertions_passed" in run or "failure_assertions_total" in run:
-                raise ValueError(f"{candidate}:missing evidence must not be synthesized into run metrics")
+            if "startup_ms" in run:
+                startup = run.get("startup_ms")
+                measurement = run.get("startup_measurement")
+                if isinstance(startup, bool) or not isinstance(startup, (int, float)) or not math.isfinite(startup) or startup <= 0:
+                    raise ValueError(f"{candidate}:startup_ms must not be synthesized; positive monotonic measurement required")
+                if not isinstance(measurement, dict) or measurement.get("clock") != "CLOCK_MONOTONIC":
+                    raise ValueError(f"{candidate}:startup_monotonic_clock_attestation_missing")
+                start_ns = measurement.get("start_monotonic_ns")
+                ready_ns = measurement.get("ready_monotonic_ns")
+                if any(isinstance(value, bool) or not isinstance(value, int) for value in (start_ns, ready_ns)) or start_ns <= 0 or ready_ns <= start_ns:
+                    raise ValueError(f"{candidate}:startup_monotonic_timestamps_invalid")
+                if measurement.get("ready_probe") != "GET /health returned a successful response":
+                    raise ValueError(f"{candidate}:startup_readiness_probe_attestation_mismatch")
+                derived = (ready_ns - start_ns) / 1_000_000
+                if not math.isclose(float(startup), derived, rel_tol=0.0, abs_tol=0.000001):
+                    raise ValueError(f"{candidate}:startup_ms_does_not_match_monotonic_timestamps")
+            elif "startup_measurement" in run:
+                raise ValueError(f"{candidate}:startup_measurement_without_startup_ms")
+            failure_fields = (
+                "failure_assertions_passed", "failure_assertions_failed", "failure_assertions_unmeasured",
+                "failure_assertions_total", "failure_assertion_set_sha256", "failure_assertion_status",
+                "failure_assertion_results",
+            )
+            if any(field in run for field in failure_fields):
+                passed = run.get("failure_assertions_passed")
+                failed = run.get("failure_assertions_failed")
+                unmeasured = run.get("failure_assertions_unmeasured")
+                total = run.get("failure_assertions_total")
+                counts = (passed, failed, unmeasured, total)
+                if any(isinstance(value, bool) or not isinstance(value, int) for value in counts):
+                    raise ValueError(f"{candidate}:failure_assertion_counts_invalid")
+                if total != len(EXPECTED_ASSERTION_IDS) or min(passed, failed, unmeasured) < 0 or passed + failed + unmeasured != total:
+                    raise ValueError(f"{candidate}:failure_assertion_count_total_mismatch")
+                if not isinstance(run.get("failure_assertion_set_sha256"), str) or not HEX_256.fullmatch(run["failure_assertion_set_sha256"]):
+                    raise ValueError(f"{candidate}:failure_assertion_set_digest_missing_or_invalid")
+                results = run.get("failure_assertion_results")
+                if not isinstance(results, list) or [item.get("id") for item in results if isinstance(item, dict)] != list(EXPECTED_ASSERTION_IDS) or len(results) != total:
+                    raise ValueError(f"{candidate}:failure_assertion_results_do_not_match_registered_set")
+                for result in results:
+                    if result.get("status") not in {"pass", "fail", "unmeasured"}:
+                        raise ValueError(f"{candidate}:failure_assertion_result_status_invalid")
+                    if result.get("status") == "unmeasured" and not result.get("reason"):
+                        raise ValueError(f"{candidate}:unmeasured_failure_assertion_reason_missing")
+                    if result.get("status") in {"pass", "fail"} and not result.get("evidence_ref"):
+                        raise ValueError(f"{candidate}:measured_failure_assertion_evidence_ref_missing")
+                expected_status = "fail" if failed else "unmeasured" if unmeasured else "pass"
+                if run.get("failure_assertion_status") != expected_status:
+                    raise ValueError(f"{candidate}:failure_assertion_status_mismatch")
         if not isinstance(hard_gates[candidate], dict):
             raise ValueError(f"{candidate}:schema_v2_hard_gate_observations_invalid")
         for gate, result in hard_gates[candidate].items():
@@ -239,6 +313,32 @@ def analyze_incomplete(data: dict[str, Any]) -> dict[str, Any]:
     attestation = data.get("preregistration_attestation")
     if not isinstance(attestation, dict) or not attestation.get("raw_preregistration_sha256"):
         raise ValueError("schema_v2_frozen_preregistration_attestation_required")
+    assertion_set_sha256 = attestation.get("failure_assertion_set_sha256")
+    runs_with_assertions = [
+        run for candidate_runs in runs.values() for run in candidate_runs
+        if "failure_assertion_set_sha256" in run
+    ]
+    if assertion_set_sha256 is not None:
+        if attestation.get("failure_assertion_executor_ready") is not True:
+            raise ValueError("schema_v2_failure_assertion_executor_not_ready")
+        if not isinstance(assertion_set_sha256, str) or not HEX_256.fullmatch(assertion_set_sha256):
+            raise ValueError("schema_v2_failure_assertion_set_digest_invalid")
+        if len(runs_with_assertions) != 20 or any(run.get("failure_assertion_set_sha256") != assertion_set_sha256 for run in runs_with_assertions):
+            raise ValueError("schema_v2_failure_assertion_set_digest_mismatch")
+    elif runs_with_assertions:
+        raise ValueError("schema_v2_failure_assertion_attestation_missing")
+    if "bootstrap_seed" in attestation:
+        bootstrap_seed = attestation.get("bootstrap_seed")
+        if isinstance(bootstrap_seed, bool) or not isinstance(bootstrap_seed, int) or not 0 <= bootstrap_seed <= (2**64 - 1):
+            raise ValueError("schema_v2_preregistered_bootstrap_seed_invalid")
+        if attestation.get("bootstrap_resamples") != 10000:
+            raise ValueError("schema_v2_preregistered_bootstrap_resamples_invalid")
+        cohort_for_seed = data.get("cohort") or {}
+        randomization_seed = cohort_for_seed.get("randomization_seed")
+        if not isinstance(randomization_seed, str) or not re.fullmatch(r"[0-9a-f]{32}", randomization_seed):
+            raise ValueError("schema_v2_randomization_seed_missing_or_invalid")
+        if bootstrap_seed == int(randomization_seed, 16):
+            raise ValueError("schema_v2_bootstrap_seed_must_be_distinct_from_randomization_seed")
     input_attestation = data.get("input_digest_attestation")
     cohort = data.get("cohort")
     if not isinstance(cohort, dict) or not isinstance(input_attestation, dict):
