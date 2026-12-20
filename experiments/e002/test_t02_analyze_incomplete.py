@@ -1,6 +1,7 @@
 import unittest
 
 from t02.analyze_cohort import analyze
+from t02.failure_assertions import EXPECTED_ASSERTION_IDS
 
 
 CANDIDATES = ("Rust/Tokio + Hyper", "Go/net/http")
@@ -81,6 +82,62 @@ class IncompleteEvidenceAnalysisTests(unittest.TestCase):
         data["evidence_gaps"] = []
         with self.assertRaisesRegex(ValueError, "schema_v2_requires_explicit_evidence_gaps"):
             analyze(data)
+
+    def test_verified_startup_and_bootstrap_inputs_survive_other_missing_evidence(self):
+        data = partial_input()
+        data["cohort"]["randomization_seed"] = "00000000000000000000000000000001"
+        data["preregistration_attestation"]["bootstrap_seed"] = 42
+        data["preregistration_attestation"]["bootstrap_resamples"] = 10000
+        data["evidence_gaps"] = [
+            {"id": "failure_assertions_missing", "field": "failure_assertions_passed/total", "reason": "The registered suite is not complete."}
+        ]
+        for candidate in CANDIDATES:
+            for index, run in enumerate(data["run_level_metrics"][candidate]):
+                start = 1_000_000 + index * 10_000_000
+                ready = start + 125_000_000
+                run["startup_ms"] = 125.0
+                run["startup_measurement"] = {
+                    "clock": "CLOCK_MONOTONIC",
+                    "start_monotonic_ns": start,
+                    "ready_monotonic_ns": ready,
+                    "ready_probe": "GET /health returned a successful response",
+                }
+            data["run_level_medians"][candidate]["startup_ms"] = 125.0
+            data["stability"][candidate]["startup_ms"] = {
+                "median": 125.0, "minimum": 125.0, "maximum": 125.0
+            }
+        report = analyze(data)
+        self.assertEqual(report["selection"], "no_selection")
+        self.assertFalse(report["evidence_complete"])
+        self.assertEqual(report["run_level_metrics"][CANDIDATES[0]][0]["startup_ms"], 125.0)
+        self.assertEqual(report["preregistration_attestation"]["bootstrap_seed"], 42)
+
+    def test_unmeasured_per_run_failure_suite_is_preserved_and_cannot_select(self):
+        data = partial_input()
+        digest = "d" * 64
+        data["preregistration_attestation"]["failure_assertion_set_sha256"] = digest
+        data["preregistration_attestation"]["failure_assertion_executor_ready"] = True
+        for candidate in CANDIDATES:
+            for run in data["run_level_metrics"][candidate]:
+                run.update({
+                    "failure_assertions_passed": 0,
+                    "failure_assertions_failed": 0,
+                    "failure_assertions_unmeasured": 9,
+                    "failure_assertions_total": 9,
+                    "failure_assertion_set_sha256": digest,
+                    "failure_assertion_status": "unmeasured",
+                    "failure_assertion_results": [
+                        {"id": assertion_id, "status": "unmeasured", "reason": "Suite not executed."}
+                        for assertion_id in EXPECTED_ASSERTION_IDS
+                    ],
+                })
+        report = analyze(data)
+        self.assertEqual(report["selection"], "no_selection")
+        self.assertFalse(report["evidence_complete"])
+        self.assertEqual(
+            report["run_level_metrics"][CANDIDATES[0]][0]["failure_assertions_unmeasured"],
+            9,
+        )
 
     def test_synthetic_startup_value_is_rejected(self):
         data = partial_input()
