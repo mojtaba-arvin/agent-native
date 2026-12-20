@@ -3758,6 +3758,42 @@ mod tests {
         let blocked = adapter.claim_job_events("tenant-b", "worker-b", 1, 30_000).await?;
         assert!(blocked.is_empty(), "another tenant must not exceed the global running limit");
 
+        let mut rejected_scope = v01_scope();
+        rejected_scope.tenant_id = "tenant-c".to_owned();
+        rejected_scope.key = "global-running-rejected-key".to_owned();
+        let mut rejected_record = v01_record(
+            "00000000-0000-4000-8000-000000000005",
+            "replayed",
+            "not_executed",
+            200,
+        );
+        rejected_record.state.tenant_id = Some("tenant-c".to_owned());
+        let mut rejected_conflict = v01_conflict_record();
+        rejected_conflict.state.tenant_id = Some("tenant-c".to_owned());
+        let rejected = store.execute_idempotent(
+            &rejected_scope,
+            &rejected_record,
+            &rejected_conflict,
+            Box::new(|| panic!("new admission must not execute at the global running limit")),
+        ).await.map_err(|_| invalid("global_running_admission_rejection_failed"))?;
+        match rejected {
+            IdempotencyCommit::Executed { status, body, state, .. } => {
+                assert_eq!(status, 429);
+                assert_eq!(body["error"]["code"], "RateLimited");
+                assert_eq!(body["error"]["reason"], "durable_work_queue_at_capacity");
+                assert_eq!(state.admission_outcome, "rejected_capacity");
+            }
+            other => panic!("unexpected global running admission result: {other:?}"),
+        }
+        let reservation_count: i64 = {
+            let client = adapter.client.lock().await;
+            client.query_one(
+                &format!("SELECT COUNT(*) FROM {} WHERE tenant_id='tenant-c' AND idempotency_key='global-running-rejected-key'", adapter.table("e002_idempotency_reservations")),
+                &[],
+            ).await?.get(0)
+        };
+        assert_eq!(reservation_count, 0, "running-cap rejection must not strand a reservation");
+
         let expired = claimed[0].event.event_id.clone();
         {
             let mut client = adapter.client.lock().await;
