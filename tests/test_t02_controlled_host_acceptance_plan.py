@@ -11,11 +11,10 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
     def setUp(self):
         self.text = PLAN.read_text(encoding="utf-8")
 
-    def test_plan_is_preparation_only_and_blocks_early_dispatch(self):
-        self.assertIn("PREPARATION ONLY", self.text)
-        self.assertIn("NOT A FROZEN PREREGISTRATION", self.text)
-        self.assertIn("NOT AUTHORIZATION TO DISPATCH THE COHORT", self.text)
-        self.assertIn("Do not dispatch the ten-run cohort", self.text)
+    def test_plan_records_completed_execution_and_prohibits_a_rerun(self):
+        self.assertIn("HOST ACCEPTANCE AND MEASURED COHORT COMPLETE", self.text)
+        self.assertIn("D-0016 NO SELECTION", self.text)
+        self.assertIn("Do not rerun the installer, measured launcher, or benchmark", self.text)
         self.assertIn("D-0016 remains **No Selection**", self.text)
 
     def test_plan_requires_controlled_host_and_separate_database_accounting(self):
@@ -48,14 +47,15 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             with self.subTest(expected=expected):
                 self.assertIn(expected, self.text)
 
-    def test_published_image_is_pinned_but_not_capacity_evidence(self):
+    def test_published_image_and_measured_evidence_are_separately_recorded(self):
         for expected in (
             "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:f7ebf3a20221f53cc931a38dd243b7a8d4be52482d740b8e6bc12fdb451b0a45",
             "Release lock asset SHA-256",
             "SBOM asset SHA-256",
-            "external-host launch not run",
             "External-host execution and durable evidence",
-            "T02 cohort dispatch",
+            "ten matched pairs / twenty measured runs",
+            "not capacity evidence",
+            "Additional-dispatch prohibition",
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, self.text)
