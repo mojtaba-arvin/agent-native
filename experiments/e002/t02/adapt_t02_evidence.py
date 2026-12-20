@@ -181,6 +181,20 @@ def verify_preflight(files: dict[str, bytes], receipt: dict[str, Any]) -> tuple[
         raise ValueError("preflight redacted preregistration checksum sidecar mismatch")
     prereg = load_json(prereg_bytes, "redacted preregistration")
     reject_private_fields(prereg)
+    prereg_schema = prereg.get("schema_version")
+    if prereg_schema not in (1, 2):
+        raise ValueError("unsupported preregistration schema version")
+    if prereg_schema == 2:
+        bootstrap_seed = prereg.get("bootstrap_seed")
+        randomization_seed = prereg.get("randomization_seed")
+        if isinstance(bootstrap_seed, bool) or not isinstance(bootstrap_seed, int) or not 0 <= bootstrap_seed <= (2**64 - 1):
+            raise ValueError("schema_v2_preregistered_unsigned_64_bit_bootstrap_seed_required")
+        if not re.fullmatch(r"[0-9a-f]{32}", str(randomization_seed or "")):
+            raise ValueError("schema_v2_randomization_seed_missing_or_malformed")
+        if bootstrap_seed == int(randomization_seed, 16):
+            raise ValueError("schema_v2_bootstrap_seed_must_be_distinct_from_randomization_seed")
+        if prereg.get("bootstrap_resamples") != 10000:
+            raise ValueError("schema_v2_bootstrap_resamples_must_equal_10000")
     if prereg.get("status") != "frozen" or prereg.get("source_sha") != SOURCE_SHA or prereg.get("image_ref") != IMAGE_REF:
         raise ValueError("redacted preregistration status/source/image mismatch")
     if prereg.get("candidate_source_shas") != CANDIDATE_PINS:
