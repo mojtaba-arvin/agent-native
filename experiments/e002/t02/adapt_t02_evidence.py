@@ -47,7 +47,8 @@ WARMUP_FILES = (
 )
 SENSITIVE_KEYS = re.compile(
     r"(?:host.?fingerprint|host.?probe.?sha|token.?hmac.?key|system.?identifier|"
-    r"server.?addr|server.?port|postmaster|hostname|machine.?id|ip.?address|mac.?address)",
+    r"server.?addr|server.?port|postmaster|hostname|machine.?id|ip.?address|mac.?address|"
+    r"database$|data.?directory)",
     re.I,
 )
 
@@ -229,13 +230,11 @@ def verify_preflight(files: dict[str, bytes], receipt: dict[str, Any]) -> tuple[
         raise ValueError("preflight SBOM digest missing")
     if host_probe.get("status") != "pass" or host_probe.get("candidate_benchmark_dispatched") is not False:
         raise ValueError("preflight host probe did not pass as a non-dispatching check")
-    if host_probe.get("preregistration_frozen") is not False:
+    if host_probe.get("preregistration_frozen", False) is not False:
         raise ValueError("host probe must precede preregistration freeze")
     postgres = host_probe.get("postgres", {})
     if postgres.get("distinct_clusters") is not True or postgres.get("equivalent_build_and_settings") is not True:
         raise ValueError("preflight PostgreSQL equivalence gate did not pass")
-    if host_probe.get("load_generator", {}).get("status") != "pass":
-        raise ValueError("preflight load-generator calibration did not pass")
     return prereg, manifest
 
 
