@@ -11,6 +11,12 @@ on:
       - "experiments/e002/t02/calibrate-loadgen.py"
       - "experiments/e002/t02/host-probe.py"
       - "experiments/e002/t02/prepare-preregistration.py"
+      - "experiments/e002/t02/preregistration.py"
+      - "experiments/e002/t02/failure_assertions.py"
+      - "experiments/e002/t02/failure-assertions.json"
+      - "experiments/e002/t02/test_preregistration.py"
+      - "experiments/e002/t02/test_failure_assertions.py"
+      - "experiments/e002/t02/test_launcher_mock.py"
       - "experiments/e002/t02/openloop/**"
       - "experiments/e002/t02/t02-entrypoint.sh"
       - "experiments/e002/go/**"
@@ -30,6 +36,12 @@ on:
       - "experiments/e002/t02/calibrate-loadgen.py"
       - "experiments/e002/t02/host-probe.py"
       - "experiments/e002/t02/prepare-preregistration.py"
+      - "experiments/e002/t02/preregistration.py"
+      - "experiments/e002/t02/failure_assertions.py"
+      - "experiments/e002/t02/failure-assertions.json"
+      - "experiments/e002/t02/test_preregistration.py"
+      - "experiments/e002/t02/test_failure_assertions.py"
+      - "experiments/e002/t02/test_launcher_mock.py"
       - "experiments/e002/t02/openloop/**"
       - "experiments/e002/t02/t02-entrypoint.sh"
       - "experiments/e002/go/**"
@@ -38,6 +50,13 @@ on:
       - "experiments/e002/v01_conformance.py"
       - "experiments/e002/v01_workload.py"
       - "experiments/e002/v01-rust-go-control-plane.json"
+  workflow_dispatch:
+    inputs:
+      publish_image:
+        description: "Publish the exact tested T02 image and immutable release after explicit authorization."
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -207,6 +226,8 @@ jobs:
           bash -n experiments/e002/t02/run-t02-external.sh
           bash -n experiments/e002/t02/probe-t02-host.sh
           python3 experiments/e002/t02/test_launcher_mock.py
+          if [[ -f experiments/e002/t02/test_preregistration.py ]]; then python3 experiments/e002/t02/test_preregistration.py -v; fi
+          if [[ -f experiments/e002/t02/test_failure_assertions.py ]]; then python3 experiments/e002/t02/test_failure_assertions.py -v; fi
           GO111MODULE=off go test ./experiments/e002/t02/openloop -count=1 -v
 
       - name: Calibrate the Go generator at twice the registered arrival rate
@@ -313,7 +334,8 @@ jobs:
 
   publish-image:
     name: Publish exact tested T02 image and release lock
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # A normal push or PR merge must never publish; explicit workflow_dispatch intent is required.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_image == true
     needs: exact-image
     runs-on: ubuntu-24.04
     permissions:

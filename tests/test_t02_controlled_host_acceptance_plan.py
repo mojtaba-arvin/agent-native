@@ -140,6 +140,12 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             '      - "experiments/e002/t02/calibrate-loadgen.py"',
             '      - "experiments/e002/t02/host-probe.py"',
             '      - "experiments/e002/t02/prepare-preregistration.py"',
+            '      - "experiments/e002/t02/preregistration.py"',
+            '      - "experiments/e002/t02/failure_assertions.py"',
+            '      - "experiments/e002/t02/failure-assertions.json"',
+            '      - "experiments/e002/t02/test_preregistration.py"',
+            '      - "experiments/e002/t02/test_failure_assertions.py"',
+            '      - "experiments/e002/t02/test_launcher_mock.py"',
             '      - "experiments/e002/t02/openloop/**"',
             '      - "experiments/e002/t02/t02-entrypoint.sh"',
             '      - "experiments/e002/t16/tokens.py"',
@@ -159,6 +165,34 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
         ):
             with self.subTest(non_image_input=non_image_input):
                 self.assertNotIn(non_image_input, workflow)
+
+    def test_t02_image_publication_requires_explicit_dispatch_intent(self):
+        workflow = (ROOT / ".github/workflows/t02-image.yml").read_text(encoding="utf-8")
+        publish_job = workflow.split("  publish-image:", 1)[1]
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("publish_image:", workflow)
+        self.assertIn("default: false", workflow)
+        self.assertIn("type: boolean", workflow)
+        self.assertIn(
+            "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_image == true",
+            publish_job,
+        )
+        self.assertNotIn("if: github.event_name == 'push'", publish_job)
+        self.assertNotIn("if: github.event_name == 'pull_request'", publish_job)
+        self.assertIn("uses: actions/upload-artifact@v4", workflow)
+
+    def test_t02_analysis_workflow_tracks_failure_registry_and_is_backward_compatible(self):
+        workflow = (ROOT / ".github/workflows/t02-cohort-analysis.yml").read_text(encoding="utf-8")
+        for required in (
+            '      - "experiments/e002/t02/failure_assertions.py"',
+            '      - "experiments/e002/t02/failure-assertions.json"',
+            '      - "experiments/e002/t02/test_failure_assertions.py"',
+            "registry_args=()",
+            "--failure-assertion-registry",
+            "test_failure_assertions.py -v",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, workflow)
 
     def test_plan_records_completed_host_cohort_and_missing_decision_evidence(self):
         for expected in (
