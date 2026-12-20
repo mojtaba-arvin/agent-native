@@ -11,6 +11,7 @@ import statistics
 import sys
 import tarfile
 from pathlib import Path, PurePosixPath
+from failure_assertions import load_registry, summarize_results
 from typing import Any
 
 SOURCE_SHA = "c29572fc6e9588feed6fb6085d39a548a88e5938"
@@ -207,7 +208,7 @@ def validate_startup_measurement(run: dict[str, Any]) -> float:
     return float(value)
 
 
-def verify_preflight(files: dict[str, bytes], receipt: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+def verify_preflight(files: dict[str, bytes], receipt: dict[str, Any], failure_registry_sha256: str | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
     prereg_bytes = files["preregistration.json"]
     redacted_sha = sha256(prereg_bytes)
     manifest = verify_checksums(files, receipt, "T02-preflight")
@@ -221,6 +222,8 @@ def verify_preflight(files: dict[str, bytes], receipt: dict[str, Any]) -> tuple[
     prereg = load_json(prereg_bytes, "redacted preregistration")
     reject_private_fields(prereg)
     validate_bootstrap_preregistration(prereg)
+    if prereg.get("schema_version") == 2 and prereg.get("failure_assertion_set_sha256") != failure_registry_sha256:
+        raise ValueError("schema_v2_failure_assertion_registry_digest_mismatch")
     if prereg.get("status") != "frozen" or prereg.get("source_sha") != SOURCE_SHA or prereg.get("image_ref") != IMAGE_REF:
         raise ValueError("redacted preregistration status/source/image mismatch")
     if prereg.get("candidate_source_shas") != CANDIDATE_PINS:
@@ -393,7 +396,8 @@ def verify_runner_contract(runner_source: bytes, workload_spec: bytes, prereg: d
 
 def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: dict[str, Any],
                     payload: dict[str, Any], ecosystem: dict[str, Any], runner_source: bytes,
-                    workload_spec: bytes, redacted_prereg_sha: str) -> tuple[dict[str, Any], dict[str, Any]]:
+                    workload_spec: bytes, redacted_prereg_sha: str,
+                    failure_registry: dict[str, Any], failure_registry_sha256: str) -> tuple[dict[str, Any], dict[str, Any]]:
     manifest = verify_checksums(files, receipt, "T02-measured-cohort")
     input_digest_attestation = verify_runner_contract(runner_source, workload_spec, prereg)
     workload_document = load_json(workload_spec, "pinned workload specification")
@@ -495,6 +499,16 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
             startup_ms = None
             if prereg.get("schema_version") == 2:
                 startup_ms = validate_startup_measurement(run)
+            failure_summary = None
+            if prereg.get("schema_version") == 2:
+                failure_summary = summarize_results(
+                    failure_registry,
+                    failure_registry_sha256,
+                    run.get("failure_assertion_results"),
+                )
+                for field, expected_value in failure_summary.items():
+                    if run.get(field) != expected_value:
+                        raise ValueError(f"{pair_id}/{candidate}: failure assertion evidence mismatch at {field}")
             if run.get("measured_requests") != 5000 or run.get("warmup_requests") != 250:
                 raise ValueError(f"{pair_id}/{candidate}: measured/warmup request counts differ from preregistration")
             if run.get("target_rps") != 100 or run.get("concurrency") != 32:
@@ -510,6 +524,13 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
                 raise ValueError(f"{pair_id}/{candidate}: cohort run-manifest hash mismatch")
             if prereg.get("schema_version") == 2 and cohort_run.get("startup_ms") != startup_ms:
                 raise ValueError(f"{pair_id}/{candidate}: cohort startup_ms differs from run manifest")
+            if prereg.get("schema_version") == 2:
+                for field in (
+                    "failure_assertions_passed", "failure_assertions_failed", "failure_assertions_unmeasured",
+                    "failure_assertions_total", "failure_assertion_set_sha256", "failure_assertion_status",
+                ):
+                    if cohort_run.get(field) != failure_summary.get(field):
+                        raise ValueError(f"{pair_id}/{candidate}: cohort failure assertion evidence differs at {field}")
             if cohort_run.get("candidate_cgroup_sha256") != sha256(cgroup_bytes) or cohort_run.get("postgres_cgroup_sha256") != sha256(pg_bytes):
                 raise ValueError(f"{pair_id}/{candidate}: cohort cgroup hash mismatch")
             trace_sha = sha256(trace_bytes)
@@ -589,6 +610,7 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
                 "cpu_seconds": float(cpu),
                 **({"startup_ms": startup_ms} if startup_ms is not None else {}),
                 **({"startup_measurement": run["startup_measurement"]} if startup_ms is not None else {}),
+                **(failure_summary or {}),
                 **({
                     key: run[key]
                     for key in (
