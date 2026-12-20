@@ -222,14 +222,14 @@ def verify_preflight(files: dict[str, bytes], receipt: dict[str, Any]) -> tuple[
     reject_private_fields(image_source)
     reject_private_fields(image_lock)
     reject_private_fields(host_probe)
-    if image_source.get("source_sha") != SOURCE_SHA or image_source.get("image_ref") != IMAGE_REF:
-        raise ValueError("preflight image-source identity mismatch")
+    if image_source.get("source_sha") != SOURCE_SHA or image_source.get("platform") != "linux/amd64":
+        raise ValueError("preflight image-source identity/platform mismatch")
     if image_source.get("accepted_rust_sha") != CANDIDATE_PINS["rust"] or image_source.get("accepted_go_sha") != CANDIDATE_PINS["go"]:
         raise ValueError("preflight image-source candidate pins mismatch")
     if image_lock.get("source_sha") != SOURCE_SHA or image_lock.get("image_ref") != IMAGE_REF or image_lock.get("platform") != "linux/amd64":
         raise ValueError("preflight image-lock identity/platform mismatch")
-    if not image_lock.get("provenance"):
-        raise ValueError("preflight image provenance attestation missing")
+    if image_lock.get("provenance") != "GitHub artifact attestation":
+        raise ValueError("preflight image provenance attestation mismatch")
     if not re.fullmatch(r"[1-9][0-9]*", str(image_lock.get("build_run_id", ""))):
         raise ValueError("preflight image build run ID missing")
     if not re.fullmatch(r"[0-9a-f]{64}", str(image_lock.get("sbom_sha256", ""))):
