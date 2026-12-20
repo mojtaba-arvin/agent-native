@@ -40,7 +40,7 @@ WARMUP_FILES = (
     "load/summary.json", "load/raw_trace.jsonl",
 )
 SENSITIVE_KEYS = re.compile(
-    r"(?:host.?fingerprint|host.?probe.?sha|token.?hmac.?key|system.?identifier|server.?addr|server.?port|postmaster|^host$|"
+    r"(?:host.?fingerprint|host.?probe.?sha|token.?hmac.?key|system.?identifier|server.?addr|server.?port|postmaster|"
     r"data.?directory|config.?file|hba.?file|ident.?file|ssl.*file|primary.?conninfo|restore.?command|"
     r"unix.?socket|log.?directory|temp.?directory|archive.?command|hostname|machine.?id|"
     r"mac.?address|ip.?address|database$)",
