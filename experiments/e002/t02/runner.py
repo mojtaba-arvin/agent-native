@@ -23,8 +23,10 @@ sys.path.insert(0, str(E002 / "t16"))
 sys.path.insert(0, str(E002 / "t02"))
 
 import gate5_go  # noqa: E402
+from failure_assertions import SUITE_EXECUTOR_READY, load_registry, summarize_results, unmeasured_results  # noqa: E402
 from v01_conformance import black_box_violations  # noqa: E402
 from v01_workload import generate_schedule, load_spec  # noqa: E402
+from preregistration import validate_bootstrap_seed  # noqa: E402
 
 SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
 SCHEMA_RE = re.compile(r"[a-z][a-z0-9_]{0,62}\Z")
@@ -296,6 +298,7 @@ def main() -> int:
         raise RuntimeError("accepted_candidate_source_pin_mismatch")
     preregistration = None
     pair = None
+    failure_assertion_summary = None
     host_probe = None
     host_probe_sha256 = None
     if args.ci_smoke:
@@ -336,6 +339,30 @@ def main() -> int:
                 raise RuntimeError(f"preregistration_load_generator_host_probe_mismatch:{key}")
         if preregistration.get("status") != "frozen" or not preregistration.get("frozen_at"):
             raise RuntimeError("preregistration_not_frozen")
+        if preregistration.get("schema_version") != 2:
+            raise RuntimeError("future_t02_preregistration_schema_v2_required")
+        try:
+            validate_bootstrap_seed(
+                preregistration.get("bootstrap_seed"),
+                preregistration.get("randomization_seed", ""),
+            )
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from exc
+        if preregistration.get("bootstrap_resamples") != 10000:
+            raise RuntimeError("preregistered_bootstrap_resamples_must_equal_10000")
+        failure_registry, failure_registry_sha256 = load_registry(Path(__file__).resolve().parent / "failure-assertions.json")
+        if not SUITE_EXECUTOR_READY or preregistration.get("failure_assertion_executor_ready") is not True:
+            raise RuntimeError("d0015_failure_assertion_executor_not_ready; measured cohort dispatch is prohibited")
+        if preregistration.get("failure_assertion_set_sha256") != failure_registry_sha256:
+            raise RuntimeError("preregistered_failure_assertion_set_sha256_mismatch")
+        failure_assertion_summary = summarize_results(
+            failure_registry,
+            failure_registry_sha256,
+            unmeasured_results(
+                failure_registry,
+                "The complete comparable D-0015 failure suite is not executed by this runner build.",
+            ),
+        )
         for field, actual in (("source_sha", args.source_sha), ("accepted_integration_sha", args.accepted_integration_sha), ("image_ref", args.image_ref)):
             if preregistration.get(field) != actual:
                 raise RuntimeError(f"preregistration_{field}_mismatch")
@@ -460,6 +487,17 @@ def main() -> int:
     latency_ms = latency_summary(trace_path)
     if latency_ms["p99"] > 100:
         failures.append(f"p99_latency_exceeded:{latency_ms['p99']}:100")
+    failure_registry, failure_registry_sha256 = load_registry(
+        Path(__file__).with_name("failure-assertions.json")
+    )
+    failure_assertion_summary = summarize_results(
+        failure_registry,
+        failure_registry_sha256,
+        unmeasured_results(
+            failure_registry,
+            "The registered D-0015 failure suite is not executed inside this measured candidate run; no per-run assertion evidence was collected.",
+        ),
+    )
     manifest = {
         "schema_version": 1, "suite": "T02", "candidate": args.candidate, "pair_id": args.pair_id,
         "measurement_class": "ci-functional-smoke" if args.ci_smoke else "t02_authenticated_open_loop_candidate_run",
@@ -482,6 +520,7 @@ def main() -> int:
         "workload_mix": mix, "warmup_summary": warm_summary,
         "measured_summary": measured_summary, "latency_ms": latency_ms, "raw_trace": str(trace_path.relative_to(output)),
         "raw_trace_sha256": sha256_file(trace_path), "failures": failures[:100],
+        **(failure_assertion_summary or {}),
         "status": "pass" if not failures else "fail",
     }
     manifest_path = output / "run_manifest.json"
