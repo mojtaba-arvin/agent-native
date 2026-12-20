@@ -19,7 +19,7 @@ ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 from runner import E002, pg_fingerprint, sha256_file, write_inputs  # noqa: E402
 from preregistration import validate_bootstrap_seed  # noqa: E402
-from failure_assertions import load_registry  # noqa: E402
+from failure_assertions import SUITE_EXECUTOR_READY, load_registry  # noqa: E402
 
 ACCEPTED_INTEGRATION_SHA = "1c6d3734eebed800ce95b023a512923ba6281e2e"
 ACCEPTED_CANDIDATES = {
@@ -62,6 +62,8 @@ def main() -> int:
         raise RuntimeError("randomization_seed_must_be_32_lowercase_hex_chars")
     bootstrap_seed = validate_bootstrap_seed(args.bootstrap_seed, args.randomization_seed)
     _, failure_assertion_set_sha256 = load_registry(HERE / "failure-assertions.json")
+    if not SUITE_EXECUTOR_READY:
+        raise RuntimeError("d0015_failure_assertion_executor_not_ready; no new cohort may be preregistered")
 
     host_dir = args.host_probe_dir.resolve()
     host_probe_path = host_dir / "host-probe" / "host-probe.json"
@@ -171,6 +173,7 @@ def main() -> int:
         "bootstrap_seed": bootstrap_seed,
         "bootstrap_resamples": 10000,
         "failure_assertion_set_sha256": failure_assertion_set_sha256,
+        "failure_assertion_executor_ready": SUITE_EXECUTOR_READY,
         "pairs": pairs,
         "capacity_evidence_authorized": False,
         "selection_authorized": False,
