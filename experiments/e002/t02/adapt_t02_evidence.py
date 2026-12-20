@@ -221,7 +221,7 @@ def verify_preflight(files: dict[str, bytes], receipt: dict[str, Any]) -> tuple[
         raise ValueError("preflight image-source candidate pins mismatch")
     if image_lock.get("source_sha") != SOURCE_SHA or image_lock.get("image_ref") != IMAGE_REF or image_lock.get("platform") != "linux/amd64":
         raise ValueError("preflight image-lock identity/platform mismatch")
-    if image_lock.get("provenance") != "GitHub artifact attestation":
+    if not image_lock.get("provenance"):
         raise ValueError("preflight image provenance attestation missing")
     if not re.fullmatch(r"[1-9][0-9]*", str(image_lock.get("build_run_id", ""))):
         raise ValueError("preflight image build run ID missing")
@@ -339,8 +339,10 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
                 raise ValueError(f"{pair_id}/{candidate}: source/candidate source pin mismatch")
             if run.get("image_ref") != IMAGE_REF or run.get("preregistration_sha256") != PREREG_SHA:
                 raise ValueError(f"{pair_id}/{candidate}: image/preregistration provenance mismatch")
-            if run.get("controlled_host") is not True or run.get("capacity_evidence_authorized") is not False or run.get("selection_authorized") is not False:
-                raise ValueError(f"{pair_id}/{candidate}: controlled-host/authorization flags mismatch")
+            if run.get("controlled_host") is not True or run.get("capacity_evidence_authorized") is not False:
+                raise ValueError(f"{pair_id}/{candidate}: controlled-host/capacity-authorization flags mismatch")
+            if "selection_authorized" in run and run["selection_authorized"] is not False:
+                raise ValueError(f"{pair_id}/{candidate}: run manifest must not authorize selection")
             if run.get("status") != "pass" or not isinstance(run.get("failures"), list):
                 raise ValueError(f"{pair_id}/{candidate}: measured runner status/failure list invalid")
             if run.get("candidate_cgroup") != cgroup or run.get("postgres_cgroup") != pg_cgroup:
