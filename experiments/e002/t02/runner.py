@@ -27,6 +27,7 @@ from failure_assertions import load_registry, summarize_results, unmeasured_resu
 from v01_conformance import black_box_violations  # noqa: E402
 from v01_workload import generate_schedule, load_spec  # noqa: E402
 from preregistration import validate_bootstrap_seed  # noqa: E402
+from failure_assertions import load_registry, summarize_results, unmeasured_results  # noqa: E402
 
 SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
 SCHEMA_RE = re.compile(r"[a-z][a-z0-9_]{0,62}\Z")
@@ -485,6 +486,17 @@ def main() -> int:
     latency_ms = latency_summary(trace_path)
     if latency_ms["p99"] > 100:
         failures.append(f"p99_latency_exceeded:{latency_ms['p99']}:100")
+    failure_registry, failure_registry_sha256 = load_registry(
+        Path(__file__).with_name("failure-assertions.json")
+    )
+    failure_assertion_summary = summarize_results(
+        failure_registry,
+        failure_registry_sha256,
+        unmeasured_results(
+            failure_registry,
+            "The registered D-0015 failure suite is not executed inside this measured candidate run; no per-run assertion evidence was collected.",
+        ),
+    )
     manifest = {
         "schema_version": 1, "suite": "T02", "candidate": args.candidate, "pair_id": args.pair_id,
         "measurement_class": "ci-functional-smoke" if args.ci_smoke else "t02_authenticated_open_loop_candidate_run",
