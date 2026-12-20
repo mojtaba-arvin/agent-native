@@ -4,13 +4,19 @@
 **Decision:** No runtime selected; D-0016 remains **No Selection**.  
 **Task state:** GitHub Issues are authoritative.
 
-## Current gate status
+## Current gate status — 20 December 2026
 
 - **#514 — durable execution lifecycle and observability:** closed. Its ten canonical children, including Rust #556, Go #565, and parity/observability #566, are complete and were originally integrated into the former `research/reboot-core` base; their history is reachable from current default `main` through the history-preserving migration in PR #934.
-- **#483 — fresh matched Rust/Go product workload:** closed. It remains a distinct seven-gate workload acceptance from #514; do not reuse exhausted T32/#209 work or evidence.
-- **#484 — decision-grade T02 cohort:** open and blocked until the accepted source artifacts, controlled host, PostgreSQL instances, calibrated load generator, and immutable preregistration are ready.
-- **#571 — controlled host and cohort preregistration:** open and the only remaining T02 entry prerequisite. The complete external launcher and image are published; owner-controlled Linux host preflight, cgroup-v2 and PostgreSQL verification, generator calibration, and frozen preregistration remain outstanding. Its contract explicitly forbids installing or registering a GitHub Actions runner on the controlled host.
+- **#483 — fresh matched Rust/Go product workload:** closed. Its seven-gate workload acceptance and paired semantic/trace equivalence are complete.
+- **#571 — controlled host and cohort preregistration:** closed. The owner-controlled Linux amd64 host, cgroup-v2 envelope, equivalent separately measured PostgreSQL instances, open-loop generator calibration, immutable preregistration, measured execution, publication, receipt verification, and ownership-checked cleanup are complete for attempt `20261219T190520Z-f1be6c850209`.
+- **#1067 — candidate payload and ecosystem evidence:** complete through [PR #1069](https://github.com/mojtaba-arvin/agent-native/pull/1069). Complete candidate-attributable payloads are Rust **12,434,928 B** and Go **14,801,200 B**; provisional ecosystem scores are **3.0/5** each. Neither result alone selects a runtime.
+- **#1066 — immutable T02 evidence adapter:** in progress through [PR #1070](https://github.com/mojtaba-arvin/agent-native/pull/1070). It verifies the published Releases, original payload artifact, pinned Runner/workload source, preregistered fixture/schedule hashes, run manifests, traces, and cgroup evidence; the exact-release integration workflow must pass before closure.
+- **#484 — final D-0015 decision gate:** remains open while the adapter report and D-0016 record are completed. The published cohort has ten matched pairs and twenty measured runs, but it lacks `startup_ms`, per-run `failure_assertions_passed/total` for the complete registered failure suite, and a preregistered `bootstrap_seed`. These gaps remain missing; they are not zero and cannot be added post hoc.
 - **#719 — self-contained external-host benchmark image:** closed complete. The digest-pinned T02 image/runner and reviewed launcher are published; T16 tooling is not a substitute.
+
+The [preflight Release](https://github.com/mojtaba-arvin/agent-native/releases/tag/t02-preflight-20261219T184602Z-d13a328da517) and [measured Release](https://github.com/mojtaba-arvin/agent-native/releases/tag/t02-measured-20261219T190520Z-f1be6c850209) bind source `c29572fc6e9588feed6fb6085d39a548a88e5938` to immutable image `ghcr.io/mojtaba-arvin/agent-native-t02@sha256:f7ebf3a20221f53cc931a38dd243b7a8d4be52482d740b8e6bc12fdb451b0a45`. The measured archive SHA-256 is `c506453381216ac720564a78f6e5e80f3cc3d66a90fdf45c87ad3e17f76987fc`.
+
+**D-0016 remains No Selection. Do not rerun the installer or measured cohort for this attempt.** A new cohort would require a new preregistration and separate authorization; it is not needed to record the current no-selection outcome.
 
 ## Shared durable-job contract
 
@@ -56,7 +62,7 @@ Before dispatch, verify:
 4. #571 verifies the owner-controlled Linux amd64 host, 1-vCPU / 1-GiB cgroup-v2 service envelope, equivalent separately measured PostgreSQL instances, and the 100 completed requests/s open-loop generator at concurrency 32; the host must meet the launcher memory preflight and must not register a GitHub Actions runner.
 5. The immutable preregistration pins source/image/config/fixture/toolchain/seed inputs, ten matched repetitions, 5,000 measured requests per candidate, 250 warm-ups, thresholds, failure rules, and D-0015.
 
-Do not dispatch early, substitute GitHub-hosted runners or T16 tooling, change thresholds/weights, or treat missing evidence as zero or a pass. Preserve every failed/invalid run. Apply D-0015 exactly; D-0016 remains **No Selection** unless the full registered decision rule yields a winner.
+The dispatch contract was executed once and the measured evidence was published. Do not rerun the cohort, substitute GitHub-hosted runners or T16 tooling, change thresholds/weights, or treat missing evidence as zero or a pass. Preserve every failed/invalid run. Apply D-0015 exactly. The missing startup, failure-assertion, and bootstrap-seed inputs prevent the complete decision rule from yielding a winner; D-0016 remains **No Selection**.
 
 ## Research boundaries
 
