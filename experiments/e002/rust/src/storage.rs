@@ -3372,6 +3372,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn v01_job_claim_stops_after_three_actual_execution_starts() -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let adapter = open(true).await?;
+        let job_id = Uuid::new_v4().to_string();
+        let event_id = Uuid::new_v4().to_string();
+        {
+            let client = adapter.client.lock().await;
+            client.execute(
+                &format!("INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,'tenant-a','jobs.submit','{{}}','queued',100)", adapter.table("e002_jobs")),
+                &[&job_id],
+            ).await?;
+            client.execute(
+                &format!("INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,'tenant-a','jobs.submit',$2::text::uuid,'{{}}',100)", adapter.table("e002_outbox")),
+                &[&event_id, &job_id],
+            ).await?;
+        }
+        for attempt in 1..=3 {
+            let claimed = adapter.claim_job_events("tenant-a", &format!("worker-{attempt}"), 1, 30_000).await?;
+            assert_eq!(claimed.len(), 1, "attempt {attempt} should be claimable");
+            assert_eq!(claimed[0].execution_generation, attempt);
+            adapter.client.lock().await.execute(
+                &format!("UPDATE {} SET lease_until=(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint - 1 WHERE event_id=$1::text::uuid", adapter.table("e002_outbox")),
+                &[&event_id],
+            ).await?;
+        }
+        assert!(adapter.claim_job_events("tenant-a", "worker-four", 1, 30_000).await?.is_empty());
+        let row = adapter.client.lock().await.query_one(
+            &format!("SELECT state,attempt_count FROM {} WHERE job_id=$1::text::uuid", adapter.table("e002_jobs")),
+            &[&job_id],
+        ).await?;
+        let state: String = row.get(0);
+        let attempts: i64 = row.get(1);
+        assert_eq!(state, "running", "lease expiry alone must not terminalize or reap the worker");
+        assert_eq!(attempts, 3, "the fourth actual execution start must be prevented");
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn v01_job_claim_reclaim_fences_stale_worker_and_commits_terminal_audit(
     ) -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
