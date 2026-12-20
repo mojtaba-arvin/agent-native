@@ -64,7 +64,7 @@ def measure(image_ref: str) -> dict[str, Any]:
         observed=probe["files"][name]
         candidates[name]={
             "source_sha":item["source_sha"],"toolchain_image":item["builder_image"],
-            "artifact_scope":"complete_linux_amd64_candidate_specific_payload",
+            "artifact_scope":"complete_linux_amd64_deployable_payload",
             "payload_size_bytes":observed["size_bytes"],"payload_sha256":observed["sha256"],
             "payload_files":[{"path":observed["path"],"size_bytes":observed["size_bytes"],"sha256":observed["sha256"],"mode":observed["mode"],"elf_class":observed["elf_class"],"elf_machine":observed["elf_machine"]}],
             "candidate_specific_runtime_assets":[],
