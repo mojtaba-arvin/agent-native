@@ -343,6 +343,7 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
                     workload_spec: bytes, redacted_prereg_sha: str) -> tuple[dict[str, Any], dict[str, Any]]:
     manifest = verify_checksums(files, receipt, "T02-measured-cohort")
     input_digest_attestation = verify_runner_contract(runner_source, workload_spec, prereg)
+    workload_document = load_json(workload_spec, "pinned workload specification")
     pair_ids = [pair["pair_id"] for pair in prereg["pairs"]]
     if set(files) != expected_measured_names(pair_ids):
         missing = sorted(expected_measured_names(pair_ids) - set(files))
@@ -415,10 +416,14 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
             warm_phase = load_json(files[warm + "phase_manifest.json"], f"{pair_id}/{candidate} warmup manifest")
             warm_trace = jsonl_rows(files[warm + "load/raw_trace.jsonl"], f"{pair_id}/{candidate} warmup trace")
             warm_summary = load_json(files[warm + "load/summary.json"], f"{pair_id}/{candidate} warmup summary")
+            if schedule_document.get("schema_version") != 1 or schedule_document.get("spec_id") != workload_document.get("spec_id"):
+                raise ValueError(f"{pair_id}/{candidate}: published schedule workload specification identity mismatch")
             if schedule_document.get("seed") != frozen_pair["seed"] or schedule_document.get("request_count") != 5000:
                 raise ValueError(f"{pair_id}/{candidate}: published request schedule seed/count mismatch")
             if not isinstance(schedule_document.get("schedule"), list) or len(schedule_document["schedule"]) != 5000:
                 raise ValueError(f"{pair_id}/{candidate}: published request schedule must contain 5,000 requests")
+            if fixtures_document.get("schema_version") != 1 or fixtures_document.get("seed") != frozen_pair["seed"]:
+                raise ValueError(f"{pair_id}/{candidate}: published fixture schema/seed mismatch")
             if not isinstance(fixtures_document.get("item_ids"), list) or len(fixtures_document["item_ids"]) != 250 or len(set(fixtures_document["item_ids"])) != 250:
                 raise ValueError(f"{pair_id}/{candidate}: published fixture set must contain 250 unique item IDs")
             if run.get("pair_id") != pair_id or run.get("candidate") != candidate or run.get("seed") != frozen_pair["seed"]:
