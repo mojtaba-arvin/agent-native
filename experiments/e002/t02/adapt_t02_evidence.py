@@ -589,6 +589,19 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
                 "cpu_seconds": float(cpu),
                 **({"startup_ms": startup_ms} if startup_ms is not None else {}),
                 **({"startup_measurement": run["startup_measurement"]} if startup_ms is not None else {}),
+                **({
+                    key: run[key]
+                    for key in (
+                        "failure_assertions_passed",
+                        "failure_assertions_failed",
+                        "failure_assertions_unmeasured",
+                        "failure_assertions_total",
+                        "failure_assertion_set_sha256",
+                        "failure_assertion_status",
+                        "failure_assertion_results",
+                    )
+                    if key in run
+                }),
                 "oom_events": oom,
                 "functional_conformance_pass": run.get("status") == "pass" and not failures,
                 "trace_validation_failures": len(failures),
@@ -633,6 +646,13 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
             }
         def status_for(values: list[bool]) -> str:
             return "pass" if all(values) else "fail"
+        failure_records = [r for r in runs if "failure_assertion_status" in r]
+        if len(failure_records) == len(runs) and all(r.get("failure_assertion_status") == "pass" for r in failure_records):
+            failure_gate = {"status": "pass"}
+        elif any(r.get("failure_assertion_status") == "fail" for r in failure_records):
+            failure_gate = {"status": "fail", "reason": "At least one registered per-run failure assertion failed."}
+        else:
+            failure_gate = {"status": "unmeasured", "reason": "The registered per-run D-0015 failure suite has not been executed with evidence."}
         hard_gates[candidate_name] = {
             "functional_conformance": {"status": status_for([r["functional_conformance_pass"] for r in runs])},
             "trace_integrity": {"status": status_for([r["trace_validation_failures"] == 0 for r in runs])},
@@ -641,7 +661,7 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
             "cpu": {"status": status_for([r["cpu_seconds"] <= 25 for r in runs]), "threshold_seconds": 25},
             "memory": {"status": status_for([r["peak_memory_bytes"] <= 1073741824 for r in runs]), "threshold_bytes": 1073741824},
             "oom": {"status": status_for([r["oom_events"] == 0 for r in runs])},
-            "failure_semantics": {"status": "unmeasured", "reason": "No per-run failure_assertions_passed/total fields exist in the published measured manifests."},
+            "failure_semantics": failure_gate,
             "startup": {"status": "pass" if prereg.get("schema_version") == 2 else "unmeasured", **({"reason": "Verified monotonic container-start-to-ready measurements are present for all 20 runs."} if prereg.get("schema_version") == 2 else {"reason": "No container-start-to-ready duration was persisted."})},
         }
     evidence_gaps = []
@@ -651,11 +671,15 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
             "field": "startup_ms",
             "reason": "The historical runner did not persist container-start-to-ready duration; warm-up latency and started_at are not valid substitutes.",
         })
-    evidence_gaps.append({
-        "id": "failure_assertions_missing",
-        "field": "failure_assertions_passed/failure_assertions_total",
-        "reason": "The measured run manifests do not contain per-run results for the complete registered D-0015 failure suite. Candidate-level Gate 5/6 CI evidence is supplemental and cannot be copied into measured-run records.",
-    })
+    failure_records = [run for runs in run_metrics.values() for run in runs if "failure_assertion_status" in run]
+    if len(failure_records) != sum(len(runs) for runs in run_metrics.values()) or any(
+        run.get("failure_assertion_status") != "pass" for run in failure_records
+    ):
+        evidence_gaps.append({
+            "id": "failure_assertions_incomplete",
+            "field": "failure_assertion_status",
+            "reason": "Per-run failure assertions are absent or not all nine registered D-0015 assertions passed. Explicit unmeasured records are not treated as passing evidence; candidate-level Gate 5/6 CI remains supplemental.",
+        })
     if prereg.get("schema_version") != 2:
         evidence_gaps.append({
             "id": "bootstrap_seed_missing",
