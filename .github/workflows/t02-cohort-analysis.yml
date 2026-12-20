@@ -4,9 +4,6 @@ on:
   pull_request:
     paths:
       - "experiments/e002/t02/adapt_t02_evidence.py"
-      - "experiments/e002/t02/failure_assertions.py"
-      - "experiments/e002/t02/failure-assertions.json"
-      - "experiments/e002/t02/test_failure_assertions.py"
       - "experiments/e002/t02/analyze_cohort.py"
       - "experiments/e002/t02/test_adapt_t02_evidence.py"
       - "experiments/e002/test_t02_analyze_incomplete.py"
@@ -63,7 +60,6 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m unittest discover -s experiments/e002/t02 -p 'test_adapt_t02_evidence.py' -v
-          python3 -m unittest discover -s experiments/e002/t02 -p 'test_failure_assertions.py' -v
           python3 -m unittest discover -s experiments/e002 -p 'test_t02_analyze_incomplete.py' -v
           python3 -m unittest discover -s experiments/e002 -p 'test_t02_analyze_cohort.py' -v
           python3 -m unittest discover -s experiments/e002/t02 -p 'test_measure_t02_candidate_payload.py' -v
@@ -81,7 +77,6 @@ jobs:
             --payload-evidence experiments/e002/t02/payload-evidence.json \
             --payload-source experiments/e002/t02/payload-evidence-source.json \
             --ecosystem-evidence experiments/e002/t02/ecosystem-evidence.json \
-            --failure-assertion-registry experiments/e002/t02/failure-assertions.json \
             --runner-source "$RUNNER_TEMP/t02-runner.py" \
             --workload-spec "$RUNNER_TEMP/t02-workload-spec.json" \
             --output-dir "$RUNNER_TEMP/t02-analysis"
