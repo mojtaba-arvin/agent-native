@@ -6,12 +6,9 @@ This directory contains the D-0015 analysis stage for Issue #484. It does **not*
 dispatch a benchmark, start containers, generate candidate traffic, calculate a
 score from historical evidence, or modify D-0016.
 
-## Gate before any cohort
+## Frozen protocol and future-cohort boundary
 
-Issue #484 remains blocked until Issue #483 is accepted and merged. The actual
-runner/load-generator must be bound to the exact accepted Rust/Go workload,
-trusted token fixtures, and immutable candidate image digests. Do not use the
-legacy E-002 toy HTTP matrix or the T16 product load generator as a substitute.
+The accepted Rust/Go candidate sources and immutable image are frozen for this completed cohort. Do not dispatch another cohort to fill missing fields; no benchmark rerun is authorized. Any future cohort requires a new preregistration and a separate explicit authorization. The actual runner/load-generator must remain bound to the exact accepted Rust/Go workload, trusted token fixtures, and immutable candidate image digests. Do not use the legacy E-002 toy HTTP matrix or the T16 product load generator as a substitute.
 
 Before an operator starts a cohort, commit a separate preregistration artifact
 that records:
@@ -84,7 +81,14 @@ If neither passes, it reports select_neither. If either candidate's evidence is
 incomplete, the analyzer reports no_selection. A candidate with missing evidence
 is never treated as a demonstrated hard-gate failure.
 
-No analysis has been run against cohort data. No cohort has been dispatched.
+The cohort has been dispatched and published. `adapt_t02_evidence.py` verifies the preflight and measured receipts, archive checksums, redacted preregistration projection, exact pair/candidate membership, fixture and schedule digests, run-manifest hashes, raw traces, candidate/PostgreSQL cgroup evidence, and the committed payload/ecosystem records. It emits ten run-level records per candidate, observed hard-gate states, medians, and stability summaries.
+
+The adapter intentionally leaves the following fields absent:
+- `startup_ms`: the recorded run start occurs after readiness; container-start-to-ready time was not persisted.
+- `failure_assertions_passed/total`: no per-run assertion counts were published. Separate Gate 5/6 CI artifacts do not cover the complete registered D-0015 set per measured pair.
+- `bootstrap_seed`: the frozen preregistration records `randomization_seed` but no preregistered bootstrap seed. No post-hoc seed is introduced.
+
+The analyzer emits **no_selection**, retains observed metrics and hard-gate states, and does not calculate weighted scores, the 10,000-resample paired bootstrap, or the 256-case weight-sensitivity analysis while required evidence is missing.
 
 ## Per-run candidate provenance
 
@@ -118,7 +122,7 @@ A GitHub token with repository Contents: write permission is required for Releas
 
 After successful measured-evidence read-back, the publisher removes the evidence workspace, private preregistration/host evidence, the two T02 PostgreSQL containers and their dedicated volumes, and protected credential/state files. If exact ownership checks fail or publication/read-back/cleanup fails, the command exits nonzero and preserves the minimum recovery material needed for a safe retry. No raw or secret-bearing evidence is published.
 
-## One-command controlled-host T02 acceptance
+## Controlled-host execution record (completed)
 
 The dedicated Linux amd64 host is an execution boundary, not a repository workspace. Do not clone, checkout, pull, or create a worktree on it. The launcher and every host-side helper are distributed as a versioned, checksum-verified bundle built by GitHub Actions and attached to a GitHub Release.
 
@@ -126,13 +130,9 @@ The bundle contains `run-t02-complete.sh`, `run-t02-local-preflight.sh` (interna
 
 The latest verified source SHA, Release URL, archive digest, and execution details are maintained in [Issue #571](https://github.com/mojtaba-arvin/agent-native/issues/571). Use the current complete full-SHA release, not older launcher bundles.
 
-Run this single command from any working directory on the dedicated Linux amd64 host:
+The one-command controlled-host acceptance procedure was executed for the attempt above. Its preflight and measured evidence are published in the two Releases linked above, and the publisher verified authenticated asset read-back. **Do not rerun the installer or measured launcher for this cohort.** The previous installer bundle and host execution details are retained in [Issue #571](https://github.com/mojtaba-arvin/agent-native/issues/571) as historical execution evidence.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/mojtaba-arvin/agent-native/621c22a1a552203d4505f57dbb7269aec975ee82/experiments/e002/t02/install-t02-host.sh | bash
-```
-
-The installer discovers the latest complete published, non-draft, non-prerelease full-SHA launcher Release; downloads the archive and checksum sidecar; verifies SHA-256 before extraction; rejects unsafe paths, links, special files, unknown/duplicate/empty payloads; checks every required payload file; safely stages the bundle in a private temporary directory; and invokes `run-t02-complete.sh`. The orchestrator reuses the single existing protected host-state record when one is present (including a previously published host/preregistration receipt), avoiding duplicate PostgreSQL containers and occupied host ports. If no state exists, it performs the required host/image/volume validation inside this same invocation. When multiple existing run-state directories are present, the orchestrator automatically selects the newest record whose frozen preregistration, checksum sidecar, immutable image reference, and authenticated publication receipt verify; incomplete or invalid historical records are ignored. The measured launcher independently performs its full host-state validation on the selected record before dispatch. An explicit `T02_RUNTIME_STATE_DIR` remains available for deliberate recovery, but is not required for normal single-command execution. It then verifies the frozen preregistration and authenticated receipt. If every check passes, it automatically runs the measured cohort, publishes its complete evidence, verifies authenticated asset read-back, and performs ownership-checked cleanup. Any failed check stops execution before cohort dispatch. All of this occurs in the same command invocation.
+The launcher used a versioned, checksum-verified bundle, validated host/image/volume state, froze the preregistration, executed the ten matched pairs in the same invocation, published both evidence records, verified asset read-back, and performed ownership-checked cleanup. No host credential, raw fingerprint, DSN, PostgreSQL credential, Docker auth, private key, or raw host inventory is included in the public evidence. The orchestrator reuses the single existing protected host-state record when one is present (including a previously published host/preregistration receipt), avoiding duplicate PostgreSQL containers and occupied host ports. If no state exists, it performs the required host/image/volume validation inside this same invocation. When multiple existing run-state directories are present, the orchestrator automatically selects the newest record whose frozen preregistration, checksum sidecar, immutable image reference, and authenticated publication receipt verify; incomplete or invalid historical records are ignored. The measured launcher independently performs its full host-state validation on the selected record before dispatch. An explicit `T02_RUNTIME_STATE_DIR` remains available for deliberate recovery, but is not required for normal single-command execution. It then verifies the frozen preregistration and authenticated receipt. If every check passes, it automatically runs the measured cohort, publishes its complete evidence, verifies authenticated asset read-back, and performs ownership-checked cleanup. Any failed check stops execution before cohort dispatch. All of this occurs in the same command invocation.
 
 The measured cohort does not require a second interactive approval or an exact-SHA phrase. The frozen preregistration SHA is still verified (the exact preregistration SHA) against the protected file, checksum sidecar, and authenticated publication receipt before dispatch. A GitHub token is requested without echo only when no existing authenticated `gh` session or `GH_TOKEN` is available; this is credential authentication, not a second run-approval step.
 
