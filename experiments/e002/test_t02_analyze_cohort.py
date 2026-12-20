@@ -12,6 +12,7 @@ def evidence() -> dict:
     prereg = {
         "bootstrap_seed": 71,
         "bootstrap_resamples": 10000,
+        "randomization_seed": "00000000000000000000000000000001",
         "weights": {
             "p99_ms": 25, "completed_rps": 20, "peak_memory_bytes": 15,
             "cpu_seconds": 10, "ecosystem_score": 10, "failure_semantics": 10,
@@ -78,6 +79,20 @@ class T02AnalyzerTests(unittest.TestCase):
         valid, errors, _ = validate_input(evidence())
         self.assertTrue(valid)
         self.assertEqual(errors, [])
+
+    def test_bootstrap_seed_must_be_unsigned_64_bit_and_distinct(self):
+        for invalid in (True, -1, 2**64):
+            with self.subTest(invalid=invalid):
+                data = evidence()
+                data["preregistration"]["bootstrap_seed"] = invalid
+                valid, errors, _ = validate_input(data)
+                self.assertFalse(valid)
+                self.assertTrue(any("bootstrap_seed" in error for error in errors))
+        data = evidence()
+        data["preregistration"]["bootstrap_seed"] = 1
+        valid, errors, _ = validate_input(data)
+        self.assertFalse(valid)
+        self.assertTrue(any("distinct from randomization_seed" in error for error in errors))
 
     def test_each_run_must_match_candidate_source_image_and_toolchain_pins(self):
         for field, value in (
