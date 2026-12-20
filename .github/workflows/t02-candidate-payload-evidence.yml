@@ -7,6 +7,12 @@ on:
       - "experiments/e002/t02/measure_t02_candidate_payload.py"
       - "experiments/e002/t02/test_measure_t02_candidate_payload.py"
       - ".github/workflows/t02-candidate-payload-evidence.yml"
+  push:
+    branches: [main]
+    paths:
+      - "experiments/e002/t02/measure_t02_candidate_payload.py"
+      - "experiments/e002/t02/test_measure_t02_candidate_payload.py"
+      - ".github/workflows/t02-candidate-payload-evidence.yml"
   workflow_dispatch:
 
 permissions:
