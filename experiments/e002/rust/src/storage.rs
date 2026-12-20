@@ -818,12 +818,17 @@ impl PostgresAdapter {
                         .duration_since(UNIX_EPOCH)
                         .map_err(|_| invalid("system_clock_before_epoch"))?
                         .as_millis() as i64;
+                    let deadline_at = if scope.operation_id == "jobs.submit" {
+                        now.checked_add(3_600_000).ok_or_else(|| invalid("job_deadline_overflow"))?
+                    } else {
+                        0
+                    };
                     tx.execute(
                         &format!(
                             "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at,deadline_at) VALUES ($1::text::uuid,$2,$3,$4,'queued',$5,$6)",
                             self.table("e002_jobs")
                         ),
-                        &[&job_id, &scope.tenant_id, &scope.operation_id, &payload_json, &now, &now.checked_add(3_600_000).ok_or_else(|| invalid("job_deadline_overflow"))?],
+                        &[&job_id, &scope.tenant_id, &scope.operation_id, &payload_json, &now, &deadline_at],
                     )
                     .await?;
                     self.fault("after_job")?;
