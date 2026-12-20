@@ -26,6 +26,7 @@ import gate5_go  # noqa: E402
 from failure_assertions import load_registry, summarize_results, unmeasured_results  # noqa: E402
 from v01_conformance import black_box_violations  # noqa: E402
 from v01_workload import generate_schedule, load_spec  # noqa: E402
+from preregistration import validate_bootstrap_seed  # noqa: E402
 
 SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
 SCHEMA_RE = re.compile(r"[a-z][a-z0-9_]{0,62}\Z")
@@ -338,13 +339,15 @@ def main() -> int:
                 raise RuntimeError(f"preregistration_load_generator_host_probe_mismatch:{key}")
         if preregistration.get("status") != "frozen" or not preregistration.get("frozen_at"):
             raise RuntimeError("preregistration_not_frozen")
-        bootstrap_seed = preregistration.get("bootstrap_seed")
         if preregistration.get("schema_version") != 2:
             raise RuntimeError("future_t02_preregistration_schema_v2_required")
-        if isinstance(bootstrap_seed, bool) or not isinstance(bootstrap_seed, int) or not 0 <= bootstrap_seed <= (2**64 - 1):
-            raise RuntimeError("preregistered_unsigned_64_bit_bootstrap_seed_required")
-        if bootstrap_seed == int(preregistration.get("randomization_seed", "0"), 16):
-            raise RuntimeError("bootstrap_seed_must_be_distinct_from_randomization_seed")
+        try:
+            validate_bootstrap_seed(
+                preregistration.get("bootstrap_seed"),
+                preregistration.get("randomization_seed", ""),
+            )
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from exc
         if preregistration.get("bootstrap_resamples") != 10000:
             raise RuntimeError("preregistered_bootstrap_resamples_must_equal_10000")
         failure_registry, failure_registry_sha256 = load_registry(HERE / "failure-assertions.json")
