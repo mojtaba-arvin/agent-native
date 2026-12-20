@@ -189,6 +189,14 @@ import json, re, sys
 p=json.load(open(sys.argv[1], encoding="utf-8"))
 h=json.load(open(sys.argv[2], encoding="utf-8"))
 assert p.get("status") == "frozen" and p.get("frozen_at")
+assert p.get("schema_version") == 2
+bootstrap_seed=p.get("bootstrap_seed")
+assert isinstance(bootstrap_seed,int) and not isinstance(bootstrap_seed,bool) and 0 <= bootstrap_seed <= (2**64-1)
+assert re.fullmatch(r"[0-9a-f]{32}",p.get("randomization_seed",""))
+assert bootstrap_seed != int(p["randomization_seed"],16)
+assert p.get("bootstrap_resamples") == 10000
+assert re.fullmatch(r"[0-9a-f]{64}",p.get("failure_assertion_set_sha256",""))
+assert p.get("failure_assertion_executor_ready") is True
 assert p.get("image_ref") == sys.argv[3] and h.get("image_ref") == sys.argv[3]
 assert p.get("source_sha") == sys.argv[4] and h.get("source_sha") == sys.argv[4]
 assert p.get("accepted_integration_sha") == "1c6d3734eebed800ce95b023a512923ba6281e2e"
@@ -340,10 +348,12 @@ container_cgroup_dir() {
 run_candidate() {
   local candidate="$1" dsn="$2" schema="$3" binary="$4" pair_id="$5" seed="$6" pg_container="$7"
   local name="t02-$pair_id-$candidate" ready=0 cgroup_dir cpu_before oom_before oom_kill_before pg_cgroup_dir pg_cpu_before
+  local startup_start_ns startup_ready_ns
   local warm_dir="$EVIDENCE_DIR/$pair_id/$candidate-warmup"
   local measured_dir="$EVIDENCE_DIR/$pair_id/$candidate"
   mkdir -p "$EVIDENCE_DIR/$pair_id"
   printf '\n=== T02 %s candidate / %s: source %s ===\n' "$pair_id" "$candidate" "$SOURCE_SHA"
+  startup_start_ns="$(python3 -c 'import time; print(time.monotonic_ns())')"
   AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --detach --name "$name" --network host --user 65532:65532 --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 \
     --cpus=1 --memory=1g --memory-swap=1g --tmpfs /tmp:rw,noexec,nosuid,size=64m --tmpfs /var/lib/postgresql/data:rw,size=64m \
     --env AGENT_NATIVE_E002_POSTGRES_DSN --env "AGENT_NATIVE_E002_POSTGRES_SCHEMA=$schema" \
@@ -356,6 +366,9 @@ run_candidate() {
     sleep 1
   done
   [[ "$ready" == "1" ]] || fail "$candidate candidate did not become healthy; inspect $EVIDENCE_DIR/$pair_id/$name.log"
+  startup_ready_ns="$(python3 -c 'import time; print(time.monotonic_ns())')"
+  [[ "$startup_ready_ns" =~ ^[0-9]+$ && "$startup_start_ns" =~ ^[0-9]+$ ]] || fail "monotonic startup timestamps are invalid"
+  (( startup_ready_ns > startup_start_ns )) || fail "candidate readiness timestamp did not follow container start"
   cgroup_dir="$(container_cgroup_dir "$name")"
   [[ "$(cat "$cgroup_dir/cpu.max")" == "100000 100000" ]] || fail "$candidate candidate cpu.max mismatch"
   [[ "$(cat "$cgroup_dir/memory.max")" == "1073741824" ]] || fail "$candidate candidate memory.max mismatch"
@@ -461,7 +474,7 @@ report={"cpu_max":cpu_max,"memory_max":memory_max,"memory_swap_max":swap_max,
         "memory_events_after":events_after,"oom_delta":oom_delta,"oom_kill_delta":oom_kill_delta}
 pathlib.Path(sys.argv[5]).write_text(json.dumps(report,indent=2,sort_keys=True)+"\n")
 PY
-  python3 - "$measured_dir/run_manifest.json" "$measured_dir/candidate_cgroup.json" "$HOST_PROBE_SHA256" "$HOST_FINGERPRINT_SHA256" "$PREREG_SHA256" "$IMAGE_REF" <<'PY'
+  python3 - "$measured_dir/run_manifest.json" "$measured_dir/candidate_cgroup.json" "$HOST_PROBE_SHA256" "$HOST_FINGERPRINT_SHA256" "$PREREG_SHA256" "$IMAGE_REF" "$startup_start_ns" "$startup_ready_ns" <<'PY'
 import hashlib, json, os, pathlib, sys
 manifest_path=pathlib.Path(sys.argv[1]); cgroup_path=pathlib.Path(sys.argv[2])
 manifest=json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -479,6 +492,16 @@ manifest["host_fingerprint_sha256"]=sys.argv[4]
 manifest["token_hmac_key_sha256"]=os.environ.get("TOKEN_KEY_SHA256", "")
 manifest["preregistration_sha256"]=sys.argv[5]
 manifest["image_ref"]=sys.argv[6]
+startup_start_ns=int(sys.argv[7]); startup_ready_ns=int(sys.argv[8])
+if startup_start_ns <= 0 or startup_ready_ns <= startup_start_ns:
+    raise SystemExit("invalid_monotonic_startup_timestamps")
+manifest["startup_ms"]=(startup_ready_ns-startup_start_ns)/1_000_000
+manifest["startup_measurement"]={
+    "clock":"CLOCK_MONOTONIC",
+    "start_monotonic_ns":startup_start_ns,
+    "ready_monotonic_ns":startup_ready_ns,
+    "ready_probe":"GET /health returned a successful response",
+}
 encoded=json.dumps(manifest,indent=2,sort_keys=True).encode()+b"\n"
 manifest_path.write_bytes(encoded)
 (manifest_path.parent/"run_manifest.sha256").write_text(hashlib.sha256(encoded).hexdigest()+"  run_manifest.json\n",encoding="ascii")
@@ -515,6 +538,17 @@ for pair in prereg["pairs"]:
         pg_cgroup=json.loads(pg_cgroup_path.read_text(encoding="utf-8"))
         if manifest.get("status")!="pass" or manifest.get("pair_id")!=pair_id or manifest.get("candidate")!=candidate:
             raise SystemExit(f"invalid_run_manifest:{pair_id}:{candidate}")
+        assertion_counts = [manifest.get(key) for key in ("failure_assertions_passed", "failure_assertions_failed", "failure_assertions_unmeasured", "failure_assertions_total")]
+        if any(isinstance(value, bool) or not isinstance(value, int) for value in assertion_counts):
+            raise SystemExit(f"failure_assertion_counts_invalid:{pair_id}:{candidate}")
+        passed, failed, unmeasured, total = assertion_counts
+        if total != 9 or min(passed, failed, unmeasured) < 0 or passed + failed + unmeasured != total:
+            raise SystemExit(f"failure_assertion_count_total_mismatch:{pair_id}:{candidate}")
+        if manifest.get("failure_assertion_set_sha256") != prereg.get("failure_assertion_set_sha256"):
+            raise SystemExit(f"failure_assertion_set_digest_mismatch:{pair_id}:{candidate}")
+        expected_assertion_status = "fail" if failed else "unmeasured" if unmeasured else "pass"
+        if manifest.get("failure_assertion_status") != expected_assertion_status or len(manifest.get("failure_assertion_results", [])) != total:
+            raise SystemExit(f"failure_assertion_status_or_result_count_mismatch:{pair_id}:{candidate}")
         if cgroup.get("cpu_seconds_per_5000",1e9)>25 or cgroup.get("memory_peak_bytes",1e18)>1073741824 or cgroup.get("oom_delta") or cgroup.get("oom_kill_delta"):
             raise SystemExit(f"candidate_cgroup_gate_failed:{pair_id}:{candidate}")
         if pg_cgroup.get("memory_peak_bytes",1e18)>4294967296 or pg_cgroup.get("oom_delta") or pg_cgroup.get("oom_kill_delta"):
@@ -527,6 +561,13 @@ for pair in prereg["pairs"]:
             "candidate_cgroup_sha256":hashlib.sha256(cgroup_path.read_bytes()).hexdigest(),
             "postgres_cgroup_sha256":hashlib.sha256(pg_cgroup_path.read_bytes()).hexdigest(),
             "p99_ms":manifest["latency_ms"]["p99"],
+            "startup_ms":manifest["startup_ms"],
+            "failure_assertions_passed":manifest["failure_assertions_passed"],
+            "failure_assertions_failed":manifest["failure_assertions_failed"],
+            "failure_assertions_unmeasured":manifest["failure_assertions_unmeasured"],
+            "failure_assertions_total":manifest["failure_assertions_total"],
+            "failure_assertion_set_sha256":manifest["failure_assertion_set_sha256"],
+            "failure_assertion_status":manifest["failure_assertion_status"],
             "cpu_seconds_per_5000":cgroup["cpu_seconds_per_5000"],
             "memory_peak_bytes":cgroup["memory_peak_bytes"],
             "postgres_cpu_seconds":pg_cgroup["cpu_seconds"],
