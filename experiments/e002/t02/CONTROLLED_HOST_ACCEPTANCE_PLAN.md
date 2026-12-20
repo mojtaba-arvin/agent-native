@@ -142,9 +142,9 @@ Any future cohort requires a new preregistration, new immutable attempt identity
 ## 10. Remaining decision sequence
 
 1. The immutable-release adapter and analyzer are complete and merged through [Issue #1066](https://github.com/mojtaba-arvin/agent-native/issues/1066) / [PR #1071](https://github.com/mojtaba-arvin/agent-native/pull/1071). Do not rerun this cohort.
-2. Verify its analysis artifact preserves all twenty measured runs, observed hard gates, per-run metrics, medians, stability, checksums, and the three explicit evidence gaps.
-3. Keep the decision at **No Selection** while any required evidence is missing. Do not calculate weighted scores, paired bootstrap, or sensitivity results with invented inputs.
-4. Update D-0016 and close the final gate only after the no-selection decision and evidence limitations are recorded in [Issue #484](https://github.com/mojtaba-arvin/agent-native/issues/484). No runtime is selected by payload size or provisional ecosystem score alone.
+2. The retained analysis artifact [#17353936055](https://github.com/mojtaba-arvin/agent-native/actions/runs/50596030377/artifacts/17353936055) was verified: it preserves all twenty measured runs, observed hard gates, per-run metrics, medians, stability, archive checksums, raw and redacted preregistration digests, and the three explicit evidence gaps.
+3. D-0016 has been updated with the immutable T02 follow-up evidence and remains **No Selection**. Go passes the throughput gate in all ten runs; Rust fails it in pair-03 at 99.99948461065628 req/s. Do not calculate weighted scores, paired bootstrap, or sensitivity results while the three registered inputs remain missing.
+4. Keep [Issue #484](https://github.com/mojtaba-arvin/agent-native/issues/484) blocked and open. A future cohort requires a new preregistration, new immutable attempt identity, and separate explicit authorization. No runtime is selected by payload size or provisional ecosystem score alone.
 
 ## 11. Historical owner-host execution record (completed)
 
