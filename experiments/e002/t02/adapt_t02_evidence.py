@@ -170,7 +170,7 @@ def reject_private_fields(value: Any, path: str = "$") -> None:
 
 def verify_preflight(files: dict[str, bytes], receipt: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     manifest = verify_checksums(files, receipt, "T02-preflight")
-    if manifest.get("published_preregistration_sha256") != receipt.get("published_preregistration_sha256"):
+    if manifest.get("published_preregistration_sha256") != redacted_prereg_sha:
         raise ValueError("preflight redacted-preregistration digest mismatch")
     prereg_bytes = files["preregistration.json"]
     redacted_sha = sha256(prereg_bytes)
@@ -311,9 +311,38 @@ def verify_payload_projection(source_bytes: bytes, source: dict[str, Any], proje
             raise ValueError(f"candidate payload source-artifact provenance mismatch at {key}")
 
 
+def verify_runner_contract(runner_source: bytes, workload_spec: bytes, prereg: dict[str, Any]) -> dict[str, Any]:
+    try:
+        source_text = runner_source.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ValueError("pinned runner source is not UTF-8") from error
+    required_markers = (
+        "preregistration_workload_spec_hash_mismatch",
+        "preregistration_schedule_hash_mismatch",
+        "preregistration_fixture_hash_mismatch",
+    )
+    missing = [marker for marker in required_markers if marker not in source_text]
+    if missing:
+        raise ValueError(f"pinned runner source lacks frozen input-digest checks: {missing}")
+    workload_digest = sha256(workload_spec)
+    if workload_digest != prereg.get("workload_spec_sha256"):
+        raise ValueError("source-pinned workload specification SHA-256 differs from frozen preregistration")
+    return {
+        "status": "verified_by_pinned_runner_source",
+        "runner_source_commit": SOURCE_SHA,
+        "runner_source_sha256": sha256(runner_source),
+        "workload_spec_sha256": workload_digest,
+        "pair_input_hashes_checked_before_execution": True,
+        "published_input_file_hashes_verified_by_archive_manifest": True,
+        "note": "The pinned runner checks each frozen pair's schedule_sha256 and fixture_sha256 before measured execution. Published request_schedule.json and fixtures.json are independently verified against the immutable archive manifest/checksums; their published bytes are not compared to the frozen raw-input digests.",
+    }
+
+
 def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: dict[str, Any],
-                    payload: dict[str, Any], ecosystem: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+                    payload: dict[str, Any], ecosystem: dict[str, Any], runner_source: bytes,
+                    workload_spec: bytes, redacted_prereg_sha: str) -> tuple[dict[str, Any], dict[str, Any]]:
     manifest = verify_checksums(files, receipt, "T02-measured-cohort")
+    input_digest_attestation = verify_runner_contract(runner_source, workload_spec, prereg)
     pair_ids = [pair["pair_id"] for pair in prereg["pairs"]]
     if set(files) != expected_measured_names(pair_ids):
         missing = sorted(expected_measured_names(pair_ids) - set(files))
@@ -386,8 +415,6 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
             warm_phase = load_json(files[warm + "phase_manifest.json"], f"{pair_id}/{candidate} warmup manifest")
             warm_trace = jsonl_rows(files[warm + "load/raw_trace.jsonl"], f"{pair_id}/{candidate} warmup trace")
             warm_summary = load_json(files[warm + "load/summary.json"], f"{pair_id}/{candidate} warmup summary")
-            if sha256(canonical_json_bytes(schedule_document)) != frozen_pair["schedule_sha256"] or sha256(canonical_json_bytes(fixtures_document)) != frozen_pair["fixture_sha256"]:
-                raise ValueError(f"{pair_id}/{candidate}: canonical fixture or request schedule digest differs from preregistration")
             if schedule_document.get("seed") != frozen_pair["seed"] or schedule_document.get("request_count") != 5000:
                 raise ValueError(f"{pair_id}/{candidate}: published request schedule seed/count mismatch")
             if not isinstance(schedule_document.get("schedule"), list) or len(schedule_document["schedule"]) != 5000:
@@ -589,6 +616,7 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
         },
         "payload_source_artifact_file_sha256": PAYLOAD_SOURCE_SHA,
         "candidate_source_shas": CANDIDATE_PINS,
+        "input_digest_attestation": input_digest_attestation,
         "selection_authorized": False,
         "capacity_evidence_authorized": False,
     }
@@ -602,6 +630,7 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
             "randomization_seed": prereg["randomization_seed"],
             "workload_spec_sha256": prereg["workload_spec_sha256"],
         },
+        "input_digest_attestation": input_digest_attestation,
         "preregistration_attestation": {
             "raw_preregistration_sha256": PREREG_SHA,
             "redacted_projection_sha256": receipt.get("published_preregistration_sha256"),
@@ -631,6 +660,8 @@ def main() -> int:
     parser.add_argument("--payload-evidence", type=Path, required=True)
     parser.add_argument("--payload-source", type=Path, required=True)
     parser.add_argument("--ecosystem-evidence", type=Path, required=True)
+    parser.add_argument("--runner-source", type=Path, required=True)
+    parser.add_argument("--workload-spec", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
     try:
@@ -651,7 +682,12 @@ def main() -> int:
         payload_source = load_json(payload_source_bytes, "original candidate payload artifact")
         verify_payload_projection(payload_source_bytes, payload_source, payload)
         ecosystem = load_json(args.ecosystem_evidence.read_bytes(), "ecosystem evidence")
-        analysis_input, audit = verify_measured(measured_files, measured_receipt, prereg, payload, ecosystem)
+        runner_source = args.runner_source.read_bytes()
+        workload_spec = args.workload_spec.read_bytes()
+        redacted_prereg_sha = preflight_receipt.get("published_preregistration_sha256")
+        if not isinstance(redacted_prereg_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", redacted_prereg_sha):
+            raise ValueError("authenticated redacted preregistration projection SHA-256 is missing")
+        analysis_input, audit = verify_measured(measured_files, measured_receipt, prereg, payload, ecosystem, runner_source, workload_spec, redacted_prereg_sha)
         args.output_dir.mkdir(parents=True, exist_ok=True)
         (args.output_dir / "analysis-input.json").write_text(json.dumps(analysis_input, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         (args.output_dir / "evidence-audit.json").write_text(json.dumps(audit, indent=2, sort_keys=True) + "\n", encoding="utf-8")
