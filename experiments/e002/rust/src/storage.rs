@@ -717,7 +717,8 @@ impl PostgresAdapter {
             tx.query_one(
                 "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
                 &[&"e002-global-job-capacity-v1"],
-            ).await?;
+            )
+            .await?;
             let counts = tx.query_one(
                 &format!(
                     "SELECT COUNT(*) FILTER (WHERE state IN ('queued','running','cancellation_requested')), COUNT(*) FILTER (WHERE state IN ('running','cancellation_requested')) FROM {} WHERE operation_id='jobs.submit'",
@@ -738,10 +739,19 @@ impl PostgresAdapter {
                 record.http_status = 429;
                 let state = record.state.clone();
                 let body = json!({"error":{"code":"RateLimited","reason":"durable_work_queue_at_capacity"}});
-                self.insert_v01_audit_tx(&tx, &v01_audit_event(&record)).await?;
-                let committed_at: String = tx.query_one("SELECT clock_timestamp()::text", &[]).await?.get(0);
+                self.insert_v01_audit_tx(&tx, &v01_audit_event(&record))
+                    .await?;
+                let committed_at: String = tx
+                    .query_one("SELECT clock_timestamp()::text", &[])
+                    .await?
+                    .get(0);
                 tx.commit().await?;
-                return Ok(IdempotencyCommit::Executed { status: 429, body, state, committed_at });
+                return Ok(IdempotencyCommit::Executed {
+                    status: 429,
+                    body,
+                    state,
+                    committed_at,
+                });
             }
         }
         self.fault("after_reservation")?;
@@ -819,7 +829,8 @@ impl PostgresAdapter {
                         .map_err(|_| invalid("system_clock_before_epoch"))?
                         .as_millis() as i64;
                     let deadline_at = if scope.operation_id == "jobs.submit" {
-                        now.checked_add(3_600_000).ok_or_else(|| invalid("job_deadline_overflow"))?
+                        now.checked_add(3_600_000)
+                            .ok_or_else(|| invalid("job_deadline_overflow"))?
                     } else {
                         0
                     };
@@ -1346,7 +1357,8 @@ impl PostgresAdapter {
         tx.query_one(
             "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
             &[&"e002-global-job-capacity-v1"],
-        ).await?;
+        )
+        .await?;
         let now_millis: i64 = tx
             .query_one(
                 "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint",
@@ -3389,7 +3401,9 @@ mod tests {
             ).await?;
         }
         for attempt in 1..=3 {
-            let claimed = adapter.claim_job_events("tenant-a", &format!("worker-{attempt}"), 1, 30_000).await?;
+            let claimed = adapter
+                .claim_job_events("tenant-a", &format!("worker-{attempt}"), 1, 30_000)
+                .await?;
             assert_eq!(claimed.len(), 1, "attempt {attempt} should be claimable");
             assert_eq!(claimed[0].execution_generation, attempt);
             adapter.client.lock().await.execute(
@@ -3397,15 +3411,32 @@ mod tests {
                 &[&event_id],
             ).await?;
         }
-        assert!(adapter.claim_job_events("tenant-a", "worker-four", 1, 30_000).await?.is_empty());
-        let row = adapter.client.lock().await.query_one(
-            &format!("SELECT state,attempt_count FROM {} WHERE job_id=$1::text::uuid", adapter.table("e002_jobs")),
-            &[&job_id],
-        ).await?;
+        assert!(adapter
+            .claim_job_events("tenant-a", "worker-four", 1, 30_000)
+            .await?
+            .is_empty());
+        let row = adapter
+            .client
+            .lock()
+            .await
+            .query_one(
+                &format!(
+                    "SELECT state,attempt_count FROM {} WHERE job_id=$1::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&job_id],
+            )
+            .await?;
         let state: String = row.get(0);
         let attempts: i64 = row.get(1);
-        assert_eq!(state, "running", "lease expiry alone must not terminalize or reap the worker");
-        assert_eq!(attempts, 3, "the fourth actual execution start must be prevented");
+        assert_eq!(
+            state, "running",
+            "lease expiry alone must not terminalize or reap the worker"
+        );
+        assert_eq!(
+            attempts, 3,
+            "the fourth actual execution start must be prevented"
+        );
         Ok(())
     }
 
@@ -3678,13 +3709,19 @@ mod tests {
         let store = V01PostgresStore::connect_with_schema(&dsn, "e002_v01_capacity", 2).await?;
         store.reset_for_testing().await?;
         let scope = v01_scope();
-        let first = store.execute_idempotent(
-            &scope,
-            &v01_replay_record(),
-            &v01_conflict_record(),
-            Box::new(|| Ok(v01_lifecycle_commit())),
-        ).await.map_err(|_| invalid("capacity_initial_admission_failed"))?;
-        assert!(matches!(first, IdempotencyCommit::Executed { status: 202, .. }));
+        let first = store
+            .execute_idempotent(
+                &scope,
+                &v01_replay_record(),
+                &v01_conflict_record(),
+                Box::new(|| Ok(v01_lifecycle_commit())),
+            )
+            .await
+            .map_err(|_| invalid("capacity_initial_admission_failed"))?;
+        assert!(matches!(
+            first,
+            IdempotencyCommit::Executed { status: 202, .. }
+        ));
 
         let adapter = store.adapters[0].as_ref();
         {
@@ -3700,13 +3737,19 @@ mod tests {
             tx.commit().await?;
         }
 
-        let replay = store.execute_idempotent(
-            &scope,
-            &v01_replay_record(),
-            &v01_conflict_record(),
-            Box::new(|| panic!("capacity check must not execute a replayed handler")),
-        ).await.map_err(|_| invalid("capacity_replay_failed"))?;
-        assert!(matches!(replay, IdempotencyCommit::Replayed { status: 202, .. }));
+        let replay = store
+            .execute_idempotent(
+                &scope,
+                &v01_replay_record(),
+                &v01_conflict_record(),
+                Box::new(|| panic!("capacity check must not execute a replayed handler")),
+            )
+            .await
+            .map_err(|_| invalid("capacity_replay_failed"))?;
+        assert!(matches!(
+            replay,
+            IdempotencyCommit::Replayed { status: 202, .. }
+        ));
 
         let mut unique_scope = scope.clone();
         unique_scope.tenant_id = "tenant-b".to_owned();
@@ -3717,14 +3760,22 @@ mod tests {
         let mut conflict_record = v01_conflict_record();
         conflict_record.state.tenant_id = Some("tenant-b".to_owned());
         replay_record.state.request_id = "00000000-0000-4000-8000-000000000004".to_owned();
-        let rejected = store.execute_idempotent(
-            &unique_scope,
-            &replay_record,
-            &conflict_record,
-            Box::new(|| panic!("a new handler must not run when global capacity is full")),
-        ).await.map_err(|_| invalid("capacity_rejection_failed"))?;
+        let rejected = store
+            .execute_idempotent(
+                &unique_scope,
+                &replay_record,
+                &conflict_record,
+                Box::new(|| panic!("a new handler must not run when global capacity is full")),
+            )
+            .await
+            .map_err(|_| invalid("capacity_rejection_failed"))?;
         match rejected {
-            IdempotencyCommit::Executed { status, body, state, .. } => {
+            IdempotencyCommit::Executed {
+                status,
+                body,
+                state,
+                ..
+            } => {
                 assert_eq!(status, 429);
                 assert_eq!(body["error"]["code"], "RateLimited");
                 assert_eq!(body["error"]["reason"], "durable_work_queue_at_capacity");
@@ -3734,7 +3785,10 @@ mod tests {
             other => panic!("unexpected capacity result: {other:?}"),
         }
         let counts = adapter.recover().await?;
-        assert_eq!((counts.jobs, counts.outbox, counts.idempotency), (1000, 1, 1));
+        assert_eq!(
+            (counts.jobs, counts.outbox, counts.idempotency),
+            (1000, 1, 1)
+        );
         let reservation_count: i64 = {
             let client = adapter.client.lock().await;
             client.query_one(
@@ -3742,12 +3796,16 @@ mod tests {
                 &[],
             ).await?.get(0)
         };
-        assert_eq!(reservation_count, 0, "capacity rejection must not strand an idempotency reservation");
+        assert_eq!(
+            reservation_count, 0,
+            "capacity rejection must not strand an idempotency reservation"
+        );
         Ok(())
     }
 
     #[tokio::test]
-    async fn v01_postgres_global_running_limit_blocks_cross_tenant_claims_and_allows_reclaim() -> StorageResult<()> {
+    async fn v01_postgres_global_running_limit_blocks_cross_tenant_claims_and_allows_reclaim(
+    ) -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
         let dsn = postgres_dsn()?;
         let store = V01PostgresStore::connect_with_schema(&dsn, "e002_v01_global_claim", 2).await?;
@@ -3762,16 +3820,24 @@ mod tests {
             let mut lifecycle = v01_lifecycle_commit();
             lifecycle.record.state.request_id = Uuid::new_v4().to_string();
             lifecycle.record.state.tenant_id = Some(tenant.to_owned());
-            if let Some(DurableEffect::JobAdmission { tenant_id, idempotency_key, .. }) = lifecycle.effect.as_mut() {
+            if let Some(DurableEffect::JobAdmission {
+                tenant_id,
+                idempotency_key,
+                ..
+            }) = lifecycle.effect.as_mut()
+            {
                 *tenant_id = tenant.to_owned();
                 *idempotency_key = key;
             }
-            store.execute_idempotent(
-                &scope,
-                &v01_replay_record(),
-                &v01_conflict_record(),
-                Box::new(move || Ok(lifecycle)),
-            ).await.map_err(|_| invalid("global_claim_fixture_admission_failed"))?;
+            store
+                .execute_idempotent(
+                    &scope,
+                    &v01_replay_record(),
+                    &v01_conflict_record(),
+                    Box::new(move || Ok(lifecycle)),
+                )
+                .await
+                .map_err(|_| invalid("global_claim_fixture_admission_failed"))?;
         }
 
         let mut queued_scope = v01_scope();
@@ -3780,21 +3846,40 @@ mod tests {
         let mut queued_lifecycle = v01_lifecycle_commit();
         queued_lifecycle.record.state.request_id = Uuid::new_v4().to_string();
         queued_lifecycle.record.state.tenant_id = Some("tenant-b".to_owned());
-        if let Some(DurableEffect::JobAdmission { tenant_id, idempotency_key, .. }) = queued_lifecycle.effect.as_mut() {
+        if let Some(DurableEffect::JobAdmission {
+            tenant_id,
+            idempotency_key,
+            ..
+        }) = queued_lifecycle.effect.as_mut()
+        {
             *tenant_id = "tenant-b".to_owned();
             *idempotency_key = queued_scope.key.clone();
         }
-        store.execute_idempotent(
-            &queued_scope,
-            &v01_replay_record(),
-            &v01_conflict_record(),
-            Box::new(move || Ok(queued_lifecycle)),
-        ).await.map_err(|_| invalid("global_claim_queued_admission_failed"))?;
+        store
+            .execute_idempotent(
+                &queued_scope,
+                &v01_replay_record(),
+                &v01_conflict_record(),
+                Box::new(move || Ok(queued_lifecycle)),
+            )
+            .await
+            .map_err(|_| invalid("global_claim_queued_admission_failed"))?;
         let adapter = store.adapters[0].as_ref();
-        let claimed = adapter.claim_job_events("tenant-a", "worker-a", 16, 30_000).await?;
-        assert_eq!(claimed.len(), 16, "first tenant should fill the global running limit");
-        let blocked = adapter.claim_job_events("tenant-b", "worker-b", 1, 30_000).await?;
-        assert!(blocked.is_empty(), "another tenant must not exceed the global running limit");
+        let claimed = adapter
+            .claim_job_events("tenant-a", "worker-a", 16, 30_000)
+            .await?;
+        assert_eq!(
+            claimed.len(),
+            16,
+            "first tenant should fill the global running limit"
+        );
+        let blocked = adapter
+            .claim_job_events("tenant-b", "worker-b", 1, 30_000)
+            .await?;
+        assert!(
+            blocked.is_empty(),
+            "another tenant must not exceed the global running limit"
+        );
 
         let mut rejected_scope = v01_scope();
         rejected_scope.tenant_id = "tenant-c".to_owned();
@@ -3808,14 +3893,22 @@ mod tests {
         rejected_record.state.tenant_id = Some("tenant-c".to_owned());
         let mut rejected_conflict = v01_conflict_record();
         rejected_conflict.state.tenant_id = Some("tenant-c".to_owned());
-        let rejected = store.execute_idempotent(
-            &rejected_scope,
-            &rejected_record,
-            &rejected_conflict,
-            Box::new(|| panic!("new admission must not execute at the global running limit")),
-        ).await.map_err(|_| invalid("global_running_admission_rejection_failed"))?;
+        let rejected = store
+            .execute_idempotent(
+                &rejected_scope,
+                &rejected_record,
+                &rejected_conflict,
+                Box::new(|| panic!("new admission must not execute at the global running limit")),
+            )
+            .await
+            .map_err(|_| invalid("global_running_admission_rejection_failed"))?;
         match rejected {
-            IdempotencyCommit::Executed { status, body, state, .. } => {
+            IdempotencyCommit::Executed {
+                status,
+                body,
+                state,
+                ..
+            } => {
                 assert_eq!(status, 429);
                 assert_eq!(body["error"]["code"], "RateLimited");
                 assert_eq!(body["error"]["reason"], "durable_work_queue_at_capacity");
@@ -3830,7 +3923,10 @@ mod tests {
                 &[],
             ).await?.get(0)
         };
-        assert_eq!(reservation_count, 0, "running-cap rejection must not strand a reservation");
+        assert_eq!(
+            reservation_count, 0,
+            "running-cap rejection must not strand a reservation"
+        );
 
         let expired = claimed[0].event.event_id.clone();
         {
@@ -3842,8 +3938,14 @@ mod tests {
             ).await?;
             tx.commit().await?;
         }
-        let reclaimed = adapter.claim_job_events("tenant-a", "worker-c", 1, 30_000).await?;
-        assert_eq!(reclaimed.len(), 1, "an expired running lease must remain reclaimable at capacity");
+        let reclaimed = adapter
+            .claim_job_events("tenant-a", "worker-c", 1, 30_000)
+            .await?;
+        assert_eq!(
+            reclaimed.len(),
+            1,
+            "an expired running lease must remain reclaimable at capacity"
+        );
         assert_eq!(reclaimed[0].event.event_id, expired);
         assert!(reclaimed[0].execution_generation > claimed[0].execution_generation);
         Ok(())
