@@ -62,7 +62,7 @@ def summarize_results(
     allowed = {"pass", "fail", "unmeasured"}
     for result in results:
         status = result.get("status")
-        if status not in allowed:
+        if not isinstance(status, str) or status not in allowed:
             raise ValueError("failure_assertion_result_status_invalid")
         if status in {"pass", "fail"}:
             evidence_ref = result.get("evidence_ref")
