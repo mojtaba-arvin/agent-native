@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import math
 import json
 import re
 import statistics
 import sys
 import tarfile
 from pathlib import Path, PurePosixPath
+from failure_assertions import load_registry, summarize_results
 from typing import Any
 
 SOURCE_SHA = "c29572fc6e9588feed6fb6085d39a548a88e5938"
@@ -168,7 +170,45 @@ def reject_private_fields(value: Any, path: str = "$") -> None:
             raise ValueError(f"host address leaked into public evidence: {path}")
 
 
-def verify_preflight(files: dict[str, bytes], receipt: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+def validate_bootstrap_preregistration(prereg: dict[str, Any]) -> int | None:
+    schema_version = prereg.get("schema_version")
+    if isinstance(schema_version, bool) or schema_version not in (1, 2):
+        raise ValueError("unsupported preregistration schema version")
+    if schema_version == 1:
+        return None
+    bootstrap_seed = prereg.get("bootstrap_seed")
+    randomization_seed = prereg.get("randomization_seed")
+    if isinstance(bootstrap_seed, bool) or not isinstance(bootstrap_seed, int) or not 0 <= bootstrap_seed <= (2**64 - 1):
+        raise ValueError("schema_v2_preregistered_unsigned_64_bit_bootstrap_seed_required")
+    if not re.fullmatch(r"[0-9a-f]{32}", str(randomization_seed or "")):
+        raise ValueError("schema_v2_randomization_seed_missing_or_malformed")
+    if bootstrap_seed == int(randomization_seed, 16):
+        raise ValueError("schema_v2_bootstrap_seed_must_be_distinct_from_randomization_seed")
+    if prereg.get("bootstrap_resamples") != 10000:
+        raise ValueError("schema_v2_bootstrap_resamples_must_equal_10000")
+    return bootstrap_seed
+
+
+def validate_startup_measurement(run: dict[str, Any]) -> float:
+    value = run.get("startup_ms")
+    evidence = run.get("startup_measurement")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+        raise ValueError("startup_ms_missing_or_invalid")
+    if not isinstance(evidence, dict) or evidence.get("clock") != "CLOCK_MONOTONIC":
+        raise ValueError("startup_monotonic_clock_attestation_missing")
+    start = evidence.get("start_monotonic_ns")
+    ready = evidence.get("ready_monotonic_ns")
+    if any(isinstance(item, bool) or not isinstance(item, int) for item in (start, ready)) or start <= 0 or ready <= start:
+        raise ValueError("startup_monotonic_timestamps_invalid")
+    if evidence.get("ready_probe") != "GET /health returned a successful response":
+        raise ValueError("startup_readiness_probe_attestation_mismatch")
+    derived = (ready - start) / 1_000_000
+    if not math.isclose(float(value), derived, rel_tol=0.0, abs_tol=0.000001):
+        raise ValueError("startup_ms_does_not_match_monotonic_timestamps")
+    return float(value)
+
+
+def verify_preflight(files: dict[str, bytes], receipt: dict[str, Any], failure_registry_sha256: str | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
     prereg_bytes = files["preregistration.json"]
     redacted_sha = sha256(prereg_bytes)
     manifest = verify_checksums(files, receipt, "T02-preflight")
@@ -181,6 +221,11 @@ def verify_preflight(files: dict[str, bytes], receipt: dict[str, Any]) -> tuple[
         raise ValueError("preflight redacted preregistration checksum sidecar mismatch")
     prereg = load_json(prereg_bytes, "redacted preregistration")
     reject_private_fields(prereg)
+    validate_bootstrap_preregistration(prereg)
+    if prereg.get("schema_version") == 2 and prereg.get("failure_assertion_set_sha256") != failure_registry_sha256:
+        raise ValueError("schema_v2_failure_assertion_registry_digest_mismatch")
+    if prereg.get("schema_version") == 2 and prereg.get("failure_assertion_executor_ready") is not True:
+        raise ValueError("schema_v2_failure_assertion_executor_not_ready")
     if prereg.get("status") != "frozen" or prereg.get("source_sha") != SOURCE_SHA or prereg.get("image_ref") != IMAGE_REF:
         raise ValueError("redacted preregistration status/source/image mismatch")
     if prereg.get("candidate_source_shas") != CANDIDATE_PINS:
@@ -353,7 +398,8 @@ def verify_runner_contract(runner_source: bytes, workload_spec: bytes, prereg: d
 
 def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: dict[str, Any],
                     payload: dict[str, Any], ecosystem: dict[str, Any], runner_source: bytes,
-                    workload_spec: bytes, redacted_prereg_sha: str) -> tuple[dict[str, Any], dict[str, Any]]:
+                    workload_spec: bytes, redacted_prereg_sha: str,
+                    failure_registry: dict[str, Any], failure_registry_sha256: str) -> tuple[dict[str, Any], dict[str, Any]]:
     manifest = verify_checksums(files, receipt, "T02-measured-cohort")
     input_digest_attestation = verify_runner_contract(runner_source, workload_spec, prereg)
     workload_document = load_json(workload_spec, "pinned workload specification")
@@ -452,6 +498,19 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
                 raise ValueError(f"{pair_id}/{candidate}: run manifest must not authorize selection")
             if run.get("status") != "pass" or not isinstance(run.get("failures"), list):
                 raise ValueError(f"{pair_id}/{candidate}: measured runner status/failure list invalid")
+            startup_ms = None
+            if prereg.get("schema_version") == 2:
+                startup_ms = validate_startup_measurement(run)
+            failure_summary = None
+            if prereg.get("schema_version") == 2:
+                failure_summary = summarize_results(
+                    failure_registry,
+                    failure_registry_sha256,
+                    run.get("failure_assertion_results"),
+                )
+                for field, expected_value in failure_summary.items():
+                    if run.get(field) != expected_value:
+                        raise ValueError(f"{pair_id}/{candidate}: failure assertion evidence mismatch at {field}")
             if run.get("measured_requests") != 5000 or run.get("warmup_requests") != 250:
                 raise ValueError(f"{pair_id}/{candidate}: measured/warmup request counts differ from preregistration")
             if run.get("target_rps") != 100 or run.get("concurrency") != 32:
@@ -465,6 +524,15 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
                 raise ValueError(f"{pair_id}/{candidate}: cohort run record missing")
             if cohort_run.get("run_manifest_sha256") != sha256(run_bytes):
                 raise ValueError(f"{pair_id}/{candidate}: cohort run-manifest hash mismatch")
+            if prereg.get("schema_version") == 2 and cohort_run.get("startup_ms") != startup_ms:
+                raise ValueError(f"{pair_id}/{candidate}: cohort startup_ms differs from run manifest")
+            if prereg.get("schema_version") == 2:
+                for field in (
+                    "failure_assertions_passed", "failure_assertions_failed", "failure_assertions_unmeasured",
+                    "failure_assertions_total", "failure_assertion_set_sha256", "failure_assertion_status",
+                ):
+                    if cohort_run.get(field) != failure_summary.get(field):
+                        raise ValueError(f"{pair_id}/{candidate}: cohort failure assertion evidence differs at {field}")
             if cohort_run.get("candidate_cgroup_sha256") != sha256(cgroup_bytes) or cohort_run.get("postgres_cgroup_sha256") != sha256(pg_bytes):
                 raise ValueError(f"{pair_id}/{candidate}: cohort cgroup hash mismatch")
             trace_sha = sha256(trace_bytes)
@@ -542,6 +610,22 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
                 "max_ms": float(latency["max"]),
                 "peak_memory_bytes": memory,
                 "cpu_seconds": float(cpu),
+                **({"startup_ms": startup_ms} if startup_ms is not None else {}),
+                **({"startup_measurement": run["startup_measurement"]} if startup_ms is not None else {}),
+                **(failure_summary or {}),
+                **({
+                    key: run[key]
+                    for key in (
+                        "failure_assertions_passed",
+                        "failure_assertions_failed",
+                        "failure_assertions_unmeasured",
+                        "failure_assertions_total",
+                        "failure_assertion_set_sha256",
+                        "failure_assertion_status",
+                        "failure_assertion_results",
+                    )
+                    if key in run
+                }),
                 "oom_events": oom,
                 "functional_conformance_pass": run.get("status") == "pass" and not failures,
                 "trace_validation_failures": len(failures),
@@ -571,7 +655,7 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
             })
     medians: dict[str, dict[str, float]] = {}
     stability: dict[str, dict[str, dict[str, float]]] = {}
-    numeric_metrics = ("completed_rps", "p50_ms", "p95_ms", "p99_ms", "max_ms", "peak_memory_bytes", "cpu_seconds")
+    numeric_metrics = ("completed_rps", "p50_ms", "p95_ms", "p99_ms", "max_ms", "peak_memory_bytes", "cpu_seconds") + (("startup_ms",) if prereg.get("schema_version") == 2 else ())
     hard_gates: dict[str, dict[str, Any]] = {}
     for candidate_name, runs in run_metrics.items():
         medians[candidate_name] = {key: statistics.median(float(run[key]) for run in runs) for key in numeric_metrics}
@@ -586,6 +670,13 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
             }
         def status_for(values: list[bool]) -> str:
             return "pass" if all(values) else "fail"
+        failure_records = [r for r in runs if "failure_assertion_status" in r]
+        if len(failure_records) == len(runs) and all(r.get("failure_assertion_status") == "pass" for r in failure_records):
+            failure_gate = {"status": "pass", "assertion_set_sha256": prereg.get("failure_assertion_set_sha256")}
+        elif any(r.get("failure_assertion_status") == "fail" for r in failure_records):
+            failure_gate = {"status": "fail", "reason": "At least one registered per-run failure assertion failed.", "assertion_set_sha256": prereg.get("failure_assertion_set_sha256")}
+        else:
+            failure_gate = {"status": "unmeasured", "reason": "The registered per-run D-0015 failure suite has not been executed with evidence.", "assertion_set_sha256": prereg.get("failure_assertion_set_sha256")}
         hard_gates[candidate_name] = {
             "functional_conformance": {"status": status_for([r["functional_conformance_pass"] for r in runs])},
             "trace_integrity": {"status": status_for([r["trace_validation_failures"] == 0 for r in runs])},
@@ -594,26 +685,31 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
             "cpu": {"status": status_for([r["cpu_seconds"] <= 25 for r in runs]), "threshold_seconds": 25},
             "memory": {"status": status_for([r["peak_memory_bytes"] <= 1073741824 for r in runs]), "threshold_bytes": 1073741824},
             "oom": {"status": status_for([r["oom_events"] == 0 for r in runs])},
-            "failure_semantics": {"status": "unmeasured", "reason": "No per-run failure_assertions_passed/total fields exist in the published measured manifests."},
-            "startup": {"status": "unmeasured", "reason": "No container-start-to-ready duration was persisted."},
+            "failure_semantics": failure_gate,
+            "startup": {"status": "pass" if prereg.get("schema_version") == 2 else "unmeasured", **({"reason": "Verified monotonic container-start-to-ready measurements are present for all 20 runs."} if prereg.get("schema_version") == 2 else {"reason": "No container-start-to-ready duration was persisted."})},
         }
-    evidence_gaps = [
-        {
+    evidence_gaps = []
+    if prereg.get("schema_version") != 2:
+        evidence_gaps.append({
             "id": "startup_ms_missing",
             "field": "startup_ms",
-            "reason": "The runner records started_at only after the candidate has passed its health check; the external wrapper does not persist container-start-to-ready duration. Warm-up latency and started_at are not valid substitutes.",
-        },
-        {
-            "id": "failure_assertions_missing",
-            "field": "failure_assertions_passed/failure_assertions_total",
-            "reason": "The published measured run manifests contain no per-run registered failure-assertion counts. Gate 5/6 CI artifacts are candidate-level evidence, not the complete registered D-0015 assertion set repeated for each measured pair.",
-        },
-        {
+            "reason": "The historical runner did not persist container-start-to-ready duration; warm-up latency and started_at are not valid substitutes.",
+        })
+    failure_records = [run for runs in run_metrics.values() for run in runs if "failure_assertion_status" in run]
+    if prereg.get("schema_version") != 2 or len(failure_records) != sum(len(runs) for runs in run_metrics.values()) or any(
+        run.get("failure_assertion_status") != "pass" for run in failure_records
+    ):
+        evidence_gaps.append({
+            "id": "failure_assertions_incomplete",
+            "field": "failure_assertion_status",
+            "reason": "Per-run failure assertions are absent or not all nine registered D-0015 assertions passed. Explicit unmeasured records are not treated as passing evidence; candidate-level Gate 5/6 CI remains supplemental.",
+        })
+    if prereg.get("schema_version") != 2:
+        evidence_gaps.append({
             "id": "bootstrap_seed_missing",
             "field": "preregistration.bootstrap_seed",
-            "reason": "The frozen preregistration records randomization_seed but no distinct preregistered bootstrap_seed. No post-hoc bootstrap seed is introduced.",
-        },
-    ]
+            "reason": "The historical frozen preregistration records randomization_seed but no distinct preregistered bootstrap_seed. No post-hoc bootstrap seed is introduced.",
+        })
     audit = {
         "status": "verified",
         "attempt_id": MEASURED_RUN_ID,
@@ -647,12 +743,18 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
             "preregistration_sha256": PREREG_SHA, "pair_count": 10, "candidate_run_count": 20,
             "candidate_order": {pair["pair_id"]: pair["candidate_order"] for pair in prereg["pairs"]},
             "randomization_seed": prereg["randomization_seed"],
+            **({"bootstrap_seed": prereg["bootstrap_seed"], "bootstrap_resamples": prereg["bootstrap_resamples"]} if prereg.get("schema_version") == 2 else {}),
+            **({"failure_assertion_set_sha256": prereg["failure_assertion_set_sha256"]} if prereg.get("schema_version") == 2 else {}),
+            **({"failure_assertion_executor_ready": prereg["failure_assertion_executor_ready"]} if prereg.get("schema_version") == 2 else {}),
             "workload_spec_sha256": prereg["workload_spec_sha256"],
         },
         "input_digest_attestation": input_digest_attestation,
         "preregistration_attestation": {
             "raw_preregistration_sha256": PREREG_SHA,
             "redacted_projection_sha256": redacted_prereg_sha,
+            **({"bootstrap_seed": prereg["bootstrap_seed"], "bootstrap_resamples": prereg["bootstrap_resamples"]} if prereg.get("schema_version") == 2 else {}),
+            **({"failure_assertion_set_sha256": prereg["failure_assertion_set_sha256"]} if prereg.get("schema_version") == 2 else {}),
+            **({"failure_assertion_executor_ready": prereg["failure_assertion_executor_ready"]} if prereg.get("schema_version") == 2 else {}),
             "host_fingerprint_published": False,
             "note": "The public receipt binds the private frozen preregistration digest. Raw host fingerprints remain withheld; the adapter does not synthesize or republish them.",
         },
@@ -679,6 +781,11 @@ def main() -> int:
     parser.add_argument("--payload-evidence", type=Path, required=True)
     parser.add_argument("--payload-source", type=Path, required=True)
     parser.add_argument("--ecosystem-evidence", type=Path, required=True)
+    parser.add_argument(
+        "--failure-assertion-registry",
+        type=Path,
+        default=Path("experiments/e002/t02/failure-assertions.json"),
+    )
     parser.add_argument("--runner-source", type=Path, required=True)
     parser.add_argument("--workload-spec", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
@@ -692,8 +799,9 @@ def main() -> int:
         preflight_receipt = verify_receipt(args.preflight_receipt, PREFLIGHT_RECEIPT_SHA, PREFLIGHT_RECEIPT_SIZE, "T02-preflight", PREFLIGHT_RUN_ID, PREFLIGHT_ARCHIVE_SHA, PREFLIGHT_ASSET_SIZE)
         if measured_receipt.get("preregistration_sha256") != preflight_receipt.get("preregistration_sha256"):
             raise ValueError("preflight and measured receipts do not bind the same raw preregistration")
+        failure_registry, failure_registry_sha256 = load_registry(args.failure_assertion_registry)
         preflight_files = extract_archive(args.preflight_archive, PREFLIGHT_RUN_ID)
-        prereg, _ = verify_preflight(preflight_files, preflight_receipt)
+        prereg, _ = verify_preflight(preflight_files, preflight_receipt, failure_registry_sha256)
         measured_files = extract_archive(args.measured_archive, MEASURED_RUN_ID)
         payload_bytes = args.payload_evidence.read_bytes()
         payload = load_json(payload_bytes, "candidate payload evidence")
@@ -706,7 +814,7 @@ def main() -> int:
         redacted_prereg_sha = preflight_receipt.get("published_preregistration_sha256")
         if not isinstance(redacted_prereg_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", redacted_prereg_sha):
             raise ValueError("authenticated redacted preregistration projection SHA-256 is missing")
-        analysis_input, audit = verify_measured(measured_files, measured_receipt, prereg, payload, ecosystem, runner_source, workload_spec, redacted_prereg_sha)
+        analysis_input, audit = verify_measured(measured_files, measured_receipt, prereg, payload, ecosystem, runner_source, workload_spec, redacted_prereg_sha, failure_registry, failure_registry_sha256)
         args.output_dir.mkdir(parents=True, exist_ok=True)
         (args.output_dir / "analysis-input.json").write_text(json.dumps(analysis_input, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         (args.output_dir / "evidence-audit.json").write_text(json.dumps(audit, indent=2, sort_keys=True) + "\n", encoding="utf-8")

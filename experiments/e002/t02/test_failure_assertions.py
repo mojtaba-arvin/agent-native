@@ -1,0 +1,84 @@
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from failure_assertions import load_registry, summarize_results, unmeasured_results
+
+
+HERE = Path(__file__).resolve().parent
+
+
+class FailureAssertionContractTests(unittest.TestCase):
+    def setUp(self):
+        self.registry, self.digest = load_registry(HERE / "failure-assertions.json")
+
+    def test_registry_is_exactly_the_nine_registered_d0015_assertions(self):
+        self.assertEqual(len(self.registry["assertions"]), 9)
+        self.assertEqual(len(self.digest), 64)
+
+    def test_registry_covers_the_registered_t02_failure_and_integrity_gates(self):
+        protocol = (HERE.parents[2] / "docs" / "T02_SLO_AND_RUNTIME.md").read_text(encoding="utf-8").lower()
+        registry_text = " ".join(
+            item["id"] + " " + item["requirement"].lower()
+            for item in self.registry["assertions"]
+        )
+        for term in (
+            "deadline", "overload/backpressure", "cancellation acknowledgement",
+            "worker-crash/lease-reclaim", "retry-exhaustion", "duplicate-delivery",
+            "inbox-deduplication", "recovery assertion", "idempotency",
+            "tenant-isolation", "audit-ordering",
+        ):
+            with self.subTest(term=term):
+                self.assertIn(term, protocol)
+        self.assertIn("deadline", registry_text)
+        self.assertIn("overload/backpressure", registry_text)
+        self.assertIn("cancellation", registry_text)
+        self.assertIn("worker-crash/lease-reclaim", registry_text)
+        self.assertIn("retry", registry_text)
+        self.assertIn("duplicate delivery", registry_text)
+        self.assertIn("inbox deduplication", registry_text)
+        self.assertIn("idempotent replay", registry_text)
+        self.assertIn("tenant isolation", registry_text)
+        self.assertIn("audit ordering", registry_text)
+
+    def test_unmeasured_suite_emits_integer_counts_without_fabricating_passes(self):
+        results = unmeasured_results(self.registry, "Comparable candidate-bound execution is not implemented.")
+        summary = summarize_results(self.registry, self.digest, results)
+        self.assertEqual(summary["failure_assertions_passed"], 0)
+        self.assertEqual(summary["failure_assertions_failed"], 0)
+        self.assertEqual(summary["failure_assertions_unmeasured"], 9)
+        self.assertEqual(summary["failure_assertions_total"], 9)
+        self.assertEqual(summary["failure_assertion_status"], "unmeasured")
+        self.assertEqual(summary["failure_assertion_set_sha256"], self.digest)
+
+    def test_measured_results_require_exact_order_and_evidence_references(self):
+        results = [
+            {"id": item["id"], "status": "pass", "evidence_ref": f"pair-01/{item['id']}.json"}
+            for item in self.registry["assertions"]
+        ]
+        summary = summarize_results(self.registry, self.digest, results)
+        self.assertEqual(summary["failure_assertions_passed"], 9)
+        self.assertEqual(summary["failure_assertion_status"], "pass")
+        with self.assertRaisesRegex(ValueError, "registered_set"):
+            summarize_results(self.registry, self.digest, results[:-1])
+        with self.assertRaisesRegex(ValueError, "evidence_ref"):
+            summarize_results(self.registry, self.digest, [dict(results[0], evidence_ref="")] + results[1:])
+
+    def test_unmeasured_assertions_require_a_reason(self):
+        results = unmeasured_results(self.registry, "Not yet executed.")
+        results[0].pop("reason")
+        with self.assertRaisesRegex(ValueError, "requires_reason"):
+            summarize_results(self.registry, self.digest, results)
+
+    def test_any_observed_failure_keeps_the_suite_failed(self):
+        results = unmeasured_results(self.registry, "Not yet executed.")
+        results[0] = {"id": results[0]["id"], "status": "fail", "evidence_ref": "pair-01/failure.json"}
+        summary = summarize_results(self.registry, self.digest, results)
+        self.assertEqual(summary["failure_assertions_failed"], 1)
+        self.assertEqual(summary["failure_assertion_status"], "fail")
+
+
+if __name__ == "__main__":
+    unittest.main()

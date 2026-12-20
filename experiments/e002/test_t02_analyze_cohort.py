@@ -6,12 +6,16 @@ from __future__ import annotations
 import unittest
 
 from t02.analyze_cohort import CANDIDATES, analyze, validate_input
+from t02.failure_assertions import EXPECTED_ASSERTION_IDS
 
 
 def evidence() -> dict:
     prereg = {
         "bootstrap_seed": 71,
         "bootstrap_resamples": 10000,
+        "failure_assertion_set_sha256": "b" * 64,
+        "failure_assertion_executor_ready": True,
+        "randomization_seed": "00000000000000000000000000000001",
         "weights": {
             "p99_ms": 25, "completed_rps": 20, "peak_memory_bytes": 15,
             "cpu_seconds": 10, "ecosystem_score": 10, "failure_semantics": 10,
@@ -49,8 +53,16 @@ def evidence() -> dict:
                 "completed_requests": 5000,
                 "functional_conformance_pass": True,
                 "integrity_violations": 0,
-                "failure_assertions_passed": 12,
-                "failure_assertions_total": 12,
+                "failure_assertions_passed": 9,
+                "failure_assertions_failed": 0,
+                "failure_assertions_unmeasured": 0,
+                "failure_assertions_total": 9,
+                "failure_assertion_set_sha256": prereg["failure_assertion_set_sha256"],
+                "failure_assertion_status": "pass",
+                "failure_assertion_results": [
+                    {"id": assertion_id, "status": "pass", "evidence_ref": f"failure/{index}/{repetition}/{assertion_id}.json"}
+                    for assertion_id in EXPECTED_ASSERTION_IDS
+                ],
                 "oom_events": 0,
                 "raw_trace_sha256": "a" * 64,
                 "ledger_entry": f"ledger/{index}/{repetition}",
@@ -78,6 +90,44 @@ class T02AnalyzerTests(unittest.TestCase):
         valid, errors, _ = validate_input(evidence())
         self.assertTrue(valid)
         self.assertEqual(errors, [])
+
+    def test_bootstrap_seed_must_be_unsigned_64_bit_and_distinct(self):
+        for invalid in (True, -1, 2**64):
+            with self.subTest(invalid=invalid):
+                data = evidence()
+                data["preregistration"]["bootstrap_seed"] = invalid
+                report = analyze(data)
+                self.assertFalse(report["evidence_complete"])
+                self.assertEqual(report["selection"], "no_selection")
+                self.assertIsNone(report["scores"])
+        data = evidence()
+        data["preregistration"]["bootstrap_seed"] = 1
+        report = analyze(data)
+        self.assertFalse(report["evidence_complete"])
+        self.assertEqual(report["selection"], "no_selection")
+        self.assertIn("distinct from randomization_seed", report["evidence_errors"][0])
+
+    def test_failure_assertion_set_must_match_frozen_registry(self):
+        data = evidence()
+        data["candidates"][CANDIDATES[0]]["runs"][0]["failure_assertion_set_sha256"] = "c" * 64
+        report = analyze(data)
+        self.assertFalse(report["evidence_complete"])
+        self.assertEqual(report["selection"], "no_selection")
+        self.assertIn("failure assertion registry digest", report["evidence_errors"][0])
+
+    def test_unmeasured_failure_assertions_cannot_enter_decision_grade_input(self):
+        data = evidence()
+        run = data["candidates"][CANDIDATES[0]]["runs"][0]
+        run["failure_assertions_passed"] = 0
+        run["failure_assertions_unmeasured"] = 9
+        run["failure_assertion_status"] = "unmeasured"
+        run["failure_assertion_results"] = [
+            {"id": assertion_id, "status": "unmeasured", "reason": "Not executed."}
+            for assertion_id in EXPECTED_ASSERTION_IDS
+        ]
+        report = analyze(data)
+        self.assertFalse(report["evidence_complete"])
+        self.assertEqual(report["selection"], "no_selection")
 
     def test_each_run_must_match_candidate_source_image_and_toolchain_pins(self):
         for field, value in (
