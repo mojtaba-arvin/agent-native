@@ -34,6 +34,13 @@ class V01ExecutionStatusDocumentationTests(unittest.TestCase):
         self.assertIn("#1066 — immutable T02 evidence adapter", plan)
         self.assertIn("#484 — final D-0015 decision gate", plan)
 
+    def test_v1_plan_keeps_runtime_unselected_until_complete_t02_evidence(self):
+        plan = (ROOT / "docs/V1_PLAN.md").read_text(encoding="utf-8")
+        self.assertIn("no v0.1 runtime is selected", plan)
+        self.assertIn("paired 95% bootstrap interval excluding zero", plan)
+        self.assertIn("no weighted score or runtime selection is permitted", plan)
+        self.assertNotIn("choose Rust unless Go is clearly better", plan)
+
     def test_historical_status_snapshot_remains_immutable_and_explicitly_historical(self):
         status = (ROOT / "research/v01-execution-status-2026-12-02.md").read_text(
             encoding="utf-8"
