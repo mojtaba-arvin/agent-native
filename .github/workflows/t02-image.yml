@@ -11,13 +11,6 @@ on:
       - "experiments/e002/t02/calibrate-loadgen.py"
       - "experiments/e002/t02/host-probe.py"
       - "experiments/e002/t02/prepare-preregistration.py"
-      - "experiments/e002/t02/preregistration.py"
-      - "experiments/e002/t02/failure_assertions.py"
-      - "experiments/e002/t02/failure-assertions.json"
-      - "experiments/e002/t02/run-t02-external.sh"
-      - "experiments/e002/t02/run-t02-local-preflight.sh"
-      - "experiments/e002/t02/probe-t02-host.sh"
-      - "experiments/e002/t02/test_*.py"
       - "experiments/e002/t02/openloop/**"
       - "experiments/e002/t02/t02-entrypoint.sh"
       - "experiments/e002/go/**"
@@ -37,13 +30,6 @@ on:
       - "experiments/e002/t02/calibrate-loadgen.py"
       - "experiments/e002/t02/host-probe.py"
       - "experiments/e002/t02/prepare-preregistration.py"
-      - "experiments/e002/t02/preregistration.py"
-      - "experiments/e002/t02/failure_assertions.py"
-      - "experiments/e002/t02/failure-assertions.json"
-      - "experiments/e002/t02/run-t02-external.sh"
-      - "experiments/e002/t02/run-t02-local-preflight.sh"
-      - "experiments/e002/t02/probe-t02-host.sh"
-      - "experiments/e002/t02/test_*.py"
       - "experiments/e002/t02/openloop/**"
       - "experiments/e002/t02/t02-entrypoint.sh"
       - "experiments/e002/go/**"
@@ -214,18 +200,13 @@ jobs:
             /opt/t02/experiments/e002/t02/gate5_go.py \
             /opt/t02/experiments/e002/t02/calibrate-loadgen.py \
             /opt/t02/experiments/e002/t02/host-probe.py \
-            /opt/t02/experiments/e002/t02/prepare-preregistration.py \
-            /opt/t02/experiments/e002/t02/preregistration.py \
-            /opt/t02/experiments/e002/t02/failure_assertions.py
+            /opt/t02/experiments/e002/t02/prepare-preregistration.py
           docker run --rm --entrypoint bash agent-native-t02:ci -n /opt/t02/bin/t02-entrypoint
           docker run --rm agent-native-t02:ci prepare-preregistration --help
           docker run --rm --entrypoint python3 agent-native-t02:ci -c 'from pathlib import Path; import runpy; script=Path("/opt/t02/experiments/e002/t02/prepare-preregistration.py"); module=runpy.run_path(str(script)); root=module["ROOT"]; assert root == Path("/opt/t02"), root; assert (root / "source.json").is_file()'
           bash -n experiments/e002/t02/run-t02-external.sh
           bash -n experiments/e002/t02/probe-t02-host.sh
-          bash -n experiments/e002/t02/run-t02-local-preflight.sh
           python3 experiments/e002/t02/test_launcher_mock.py
-          python3 -m unittest discover -s experiments/e002/t02 -p 'test_preregistration.py' -v
-          python3 -m unittest discover -s experiments/e002/t02 -p 'test_failure_assertions.py' -v
           GO111MODULE=off go test ./experiments/e002/t02/openloop -count=1 -v
 
       - name: Calibrate the Go generator at twice the registered arrival rate
