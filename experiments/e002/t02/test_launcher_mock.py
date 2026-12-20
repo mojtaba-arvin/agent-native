@@ -88,7 +88,9 @@ class LauncherMockTest(unittest.TestCase):
                     "candidate_order": order, "schedule_sha256": f"{index:064x}",
                     "fixture_sha256": f"{index + 10:064x}",
                 })
+            failure_registry = json.loads((HERE / "failure-assertions.json").read_text(encoding="utf-8"))
             failure_registry_sha = hashlib.sha256((HERE / "failure-assertions.json").read_bytes()).hexdigest()
+            failure_results_json = json.dumps([{"id": item["id"], "status": "unmeasured", "reason": "Mock suite not executed."} for item in failure_registry["assertions"]])
             prereg = root / "preregistration.json"
             prereg.write_text(json.dumps({
                 "schema_version": 2, "status": "frozen", "frozen_at": "2026-12-08T00:00:00Z",
@@ -180,8 +182,8 @@ case "$1" in
         printf '259:0 rbytes=1000 wbytes=2000 rios=10 wios=20\\n' > "$pg/io.stat"
       done
     elif [[ "$phase" == "measured" ]]; then
-      printf '{"status":"pass","candidate":"%s","pair_id":"%s","controlled_host":false,"capacity_evidence_authorized":false,"latency_ms":{"p99":50.0},"raw_trace_sha256":"%064d","failure_assertions_passed":0,"failure_assertions_failed":0,"failure_assertions_unmeasured":9,"failure_assertions_total":9,"failure_assertion_set_sha256":"%s","failure_assertion_status":"unmeasured"}\\n' \
-        "$candidate" "$pair_id" 1 "$MOCK_FAILURE_ASSERTION_SET_SHA256" > "$destination/run_manifest.json"
+      printf '{"status":"pass","candidate":"%s","pair_id":"%s","controlled_host":false,"capacity_evidence_authorized":false,"latency_ms":{"p99":50.0},"raw_trace_sha256":"%064d","failure_assertions_passed":0,"failure_assertions_failed":0,"failure_assertions_unmeasured":9,"failure_assertions_total":9,"failure_assertion_set_sha256":"%s","failure_assertion_status":"unmeasured","failure_assertion_results":%s}\\n' \
+        "$candidate" "$pair_id" 1 "$MOCK_FAILURE_ASSERTION_SET_SHA256" "$MOCK_FAILURE_ASSERTION_RESULTS_JSON" > "$destination/run_manifest.json"
       printf 'usage_usec 7000000\\nuser_usec 3500000\\nsystem_usec 3500000\\nnr_periods 7\\nnr_throttled 0\\nthrottled_usec 0\\n' > "$MOCK_CANDIDATE_CGROUP_DIR/cpu.stat"
       for pg in "$MOCK_PG_RUST_CGROUP_DIR" "$MOCK_PG_GO_CGROUP_DIR"; do
         printf 'usage_usec 7000000\\nuser_usec 3500000\\nsystem_usec 3500000\\nnr_periods 7\\nnr_throttled 0\\nthrottled_usec 0\\n' > "$pg/cpu.stat"
@@ -204,6 +206,7 @@ esac
                 "PATH": f"{fakebin}:{env['PATH']}", "MOCK_DOCKER_LOG": str(docker_log),
                 "MOCK_SOURCE_SHA": SOURCE_SHA, "MOCK_IMAGE_REF": IMAGE_REF,
                 "MOCK_FAILURE_ASSERTION_SET_SHA256": failure_registry_sha,
+                "MOCK_FAILURE_ASSERTION_RESULTS_JSON": failure_results_json,
                 "MOCK_CANDIDATE_CGROUP_DIR": str(candidate_cgroup),
                 "MOCK_PG_RUST_CGROUP_DIR": str(pg_rust_cgroup), "MOCK_PG_GO_CGROUP_DIR": str(pg_go_cgroup),
                 "T02_RUST_DSN": "postgresql://rust:test@127.0.0.1:5433/agent_native",
@@ -254,6 +257,7 @@ esac
                     self.assertEqual(manifest["failure_assertions_unmeasured"], 9)
                     self.assertEqual(manifest["failure_assertion_status"], "unmeasured")
                     self.assertEqual(manifest["failure_assertion_set_sha256"], failure_registry_sha)
+                    self.assertEqual(len(manifest["failure_assertion_results"]), 9)
                     self.assertGreater(manifest["startup_ms"], 0)
                     startup = manifest["startup_measurement"]
                     self.assertEqual(startup["clock"], "CLOCK_MONOTONIC")
