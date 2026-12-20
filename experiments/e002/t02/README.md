@@ -35,6 +35,7 @@ that records:
 - PostgreSQL version, configuration, durability and resource boundary;
 - fixture, request-schedule and storage-configuration digests;
 - a preregistered bootstrap seed;
+  The local preflight launcher requires it through `T02_BOOTSTRAP_SEED`; the value is stored in the frozen schema-v2 preregistration and may not be added after any candidate run.
 - the frozen 10 repetitions × 5,000 measured requests, 250 warm-up requests,
   100 completed requests/s, concurrency 32, and all T02 hard gates.
 
