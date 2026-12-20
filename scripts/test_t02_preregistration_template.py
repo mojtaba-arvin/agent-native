@@ -22,6 +22,9 @@ class T02PreregistrationTemplateTests(unittest.TestCase):
             "| Open-loop mode | `rate-controlled; no closed-loop substitution>` |",
             template,
         )
+        self.assertIn("| Bootstrap seed |", template)
+        self.assertIn("distinct from the 128-bit hexadecimal `randomization_seed`", template)
+        self.assertIn("10,000-resample paired bootstrap", template)
 
 
 if __name__ == "__main__":
