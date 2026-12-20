@@ -76,7 +76,7 @@ A failing acceptance script that is itself wrong is fixed by a new acceptance PR
 
 Never wait for human approval for anything inside the v0.1 scope. Pick the reasonable option, record it in the issue, continue. Stop only for irreversible actions outside scope (spending money, publishing a release).
 
-Runtime rule (T02/T10): pass all hard gates, p99 and CPU within the envelope, choose Rust unless Go is clearly better in dev speed and build time. If a failure-contract test fails, fix the contract before switching language.
+Runtime rule (T02/T10): no v0.1 runtime is selected. Keep Rust/Tokio + Hyper and Go/net/http as candidates until the registered T02 product workload has complete, comparable evidence and every hard gate passes. Selection additionally requires a weighted-score margin of at least 5 points, a paired 95% bootstrap interval excluding zero, and no rank reversal under ±20% weight sensitivity. Missing startup duration, per-run failure-assertion counts, or the preregistered bootstrap seed are not measured, never zero or a pass; no weighted score or runtime selection is permitted while they remain missing. The 20 December 2026 T02 report remains `no_selection` (see D-0015, D-0016, and issue #484).
 
 ## 7. Parallel branches
 
