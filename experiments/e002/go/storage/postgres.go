@@ -390,7 +390,7 @@ func (adapter *PostgresAdapter) insertV01AuditTx(ctx context.Context, tx *sql.Tx
 		return invalid("invalid_validation_result")
 	}
 	switch event.AdmissionOutcome {
-	case "admitted", "replayed", "rejected_parse", "rejected_principal", "rejected_authz", "rejected_validation", "rejected_idempotency_conflict":
+	case "admitted", "replayed", "rejected_parse", "rejected_principal", "rejected_authz", "rejected_validation", "rejected_idempotency_conflict", "rejected_capacity":
 	default:
 		return invalid("invalid_admission_outcome")
 	}
@@ -633,6 +633,7 @@ func (adapter *PostgresAdapter) AdmitJob(ctx context.Context, request AdmissionR
 			audit := request.AuditEvent
 			audit.TenantID, audit.OperationID = request.TenantID, request.OperationID
 			audit.Decision, audit.ReasonCode, audit.Outcome = "deny", "durable_work_queue_at_capacity", outcome
+			audit.AuthzDecision, audit.AuthzReasonCode = "deny", "durable_work_queue_at_capacity"
 			setV01AdmissionOutcome(&audit, "rejected_capacity", "not_executed", 429)
 			if _, err := adapter.insertAuditTx(ctx, tx, audit); err != nil {
 				return AdmissionResult{}, err
