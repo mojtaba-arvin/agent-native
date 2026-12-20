@@ -620,7 +620,7 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
         "source_sha": SOURCE_SHA,
         "image_ref": IMAGE_REF,
         "raw_preregistration_sha256": PREREG_SHA,
-        "redacted_preregistration_sha256": receipt.get("published_preregistration_sha256"),
+        "redacted_preregistration_sha256": redacted_prereg_sha,
         "measured_archive_sha256": MEASURED_ARCHIVE_SHA,
         "preflight_archive_sha256": PREFLIGHT_ARCHIVE_SHA,
         "measured_manifest_file_count": len(manifest["files"]),
@@ -652,7 +652,7 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
         "input_digest_attestation": input_digest_attestation,
         "preregistration_attestation": {
             "raw_preregistration_sha256": PREREG_SHA,
-            "redacted_projection_sha256": receipt.get("published_preregistration_sha256"),
+            "redacted_projection_sha256": redacted_prereg_sha,
             "host_fingerprint_published": False,
             "note": "The public receipt binds the private frozen preregistration digest. Raw host fingerprints remain withheld; the adapter does not synthesize or republish them.",
         },
