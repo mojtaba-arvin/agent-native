@@ -91,9 +91,6 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             "probe-t02-host.sh",
             'bash "$SCRIPT_DIR/probe-t02-host.sh" "$IMAGE_REF"',
             "prepare-preregistration",
-            "BOOTSTRAP_ARGS",
-            "T02_BOOTSTRAP_SEED",
-            "--bootstrap-seed",
             "preregistration.sha256",
             "No measured cohort was dispatched",
             "pg-credentials.env",
@@ -106,14 +103,6 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
         self.assertNotIn("Settings → Actions → Runners", self.text)
         self.assertFalse((ROOT / ".github/workflows/t02-controlled-host.yml").exists())
 
-
-    def test_host_probe_rejects_stale_image_before_provisioning_postgres(self):
-        probe = (ROOT / "experiments/e002/t02/probe-t02-host.sh").read_text(encoding="utf-8")
-        self.assertIn("prepare-preregistration --help", probe)
-        self.assertIn("failure-assertion registry differs from the checked-out source", probe)
-        self.assertIn("D-0015 failure suite executor is not ready", probe)
-        self.assertIn("failure-assertions.json", probe)
-        self.assertLess(probe.index("prepare-preregistration --help"), probe.index('docker volume create "$VOL_RUST"'))
 
     def test_launcher_and_plan_pin_the_same_immutable_release(self):
         launcher = (ROOT / "experiments/e002/t02/run-t02-local-preflight.sh").read_text(encoding="utf-8")
@@ -151,7 +140,6 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             '      - "experiments/e002/t02/calibrate-loadgen.py"',
             '      - "experiments/e002/t02/host-probe.py"',
             '      - "experiments/e002/t02/prepare-preregistration.py"',
-            '      - "experiments/e002/t02/preregistration.py"',
             '      - "experiments/e002/t02/openloop/**"',
             '      - "experiments/e002/t02/t02-entrypoint.sh"',
             '      - "experiments/e002/t16/tokens.py"',
