@@ -36,7 +36,7 @@ class CurrentEvidenceIndexTests(unittest.TestCase):
         self.assertIn("`startup_ms`", INDEX)
         self.assertIn("`failure_assertions_passed/total`", INDEX)
         self.assertIn("`bootstrap_seed`", INDEX)
-        self.assertIn("No post-hoc seed", INDEX)
+        self.assertIn("no post-hoc seed", INDEX)
 
     def test_historical_evidence_is_preserved_as_historical(self):
         self.assertIn("The dated sections below preserve their original historical context.", INDEX)
