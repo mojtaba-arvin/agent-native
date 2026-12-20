@@ -66,6 +66,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m unittest discover -s experiments/e002/t02 -p 'test_adapt_t02_evidence.py' -v
+          if [[ -f experiments/e002/t02/test_failure_assertions.py ]]; then python3 experiments/e002/t02/test_failure_assertions.py -v; fi
           python3 -m unittest discover -s experiments/e002 -p 'test_t02_analyze_incomplete.py' -v
           python3 -m unittest discover -s experiments/e002 -p 'test_t02_analyze_cohort.py' -v
           python3 -m unittest discover -s experiments/e002/t02 -p 'test_measure_t02_candidate_payload.py' -v
