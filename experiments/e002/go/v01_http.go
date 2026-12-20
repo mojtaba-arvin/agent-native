@@ -427,6 +427,10 @@ func (s *v01Service) handle(w http.ResponseWriter, r *http.Request, route v01Rou
 			writeV01Response(w,http.StatusConflict,requestID,traceID,"IDEMPOTENCY_PAYLOAD_CONFLICT",nil)
 			return
 		}
+		if result.Status == "rate_limited" {
+			writeV01Response(w,http.StatusTooManyRequests,requestID,traceID,"RateLimited",map[string]any{"reason":"durable_work_queue_at_capacity"})
+			return
+		}
 		writeV01Response(w,http.StatusAccepted,requestID,traceID,"",map[string]any{"id":result.Outcome["job_id"],"state":"queued"})
 	case "/control/validate-plan":
 		operation := body["operation_name"].(string)
