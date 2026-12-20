@@ -50,17 +50,17 @@ PostgreSQL is the durable authority. Both candidates must preserve equivalent ob
 - Expose queue age, claim progress, active executions, lease/reclaim/fencing outcomes, retries, cancellation outcomes, and unresolved shutdown work.
 - Use bounded low-cardinality labels. Never expose tenant/job/request identifiers, credentials, payloads, or arbitrary error text in metric labels.
 
-## T02 decision cohort
+## T02 decision cohort — completed controlled-host attempt
 
 #484 is a separate Rust-versus-Go capacity decision, not the broader four-candidate E-002 #58 research track.
 
-Before dispatch, verify:
+The published attempt satisfied the dispatch prerequisites:
 
-1. #483's seven gates and paired semantic/trace equivalence are accepted on exact source SHAs.
-2. #514's lifecycle/readiness acceptance is complete (now closed).
-3. #719's digest-pinned T02 image/runner and reviewed launcher are complete and published.
-4. #571 verifies the owner-controlled Linux amd64 host, 1-vCPU / 1-GiB cgroup-v2 service envelope, equivalent separately measured PostgreSQL instances, and the 100 completed requests/s open-loop generator at concurrency 32; the host must meet the launcher memory preflight and must not register a GitHub Actions runner.
-5. The immutable preregistration pins source/image/config/fixture/toolchain/seed inputs, ten matched repetitions, 5,000 measured requests per candidate, 250 warm-ups, thresholds, failure rules, and D-0015.
+1. #483's seven gates and paired semantic/trace equivalence were accepted on exact source SHAs.
+2. #514's lifecycle/readiness acceptance was complete.
+3. #719's digest-pinned T02 image/runner and reviewed launcher were complete and published.
+4. #571 verified the owner-controlled Linux amd64 host, 1-vCPU / 1-GiB cgroup-v2 service envelope, equivalent separately measured PostgreSQL instances, and the 100 completed requests/s open-loop generator at concurrency 32; the host met the launcher memory preflight and did not register a GitHub Actions runner.
+5. The frozen preregistration pinned source/image/config/fixture/toolchain/seed inputs, ten matched repetitions, 5,000 measured requests per candidate, 250 warm-ups, thresholds, failure rules, and D-0015.
 
 The dispatch contract was executed once and the measured evidence was published. Do not rerun the cohort, substitute GitHub-hosted runners or T16 tooling, change thresholds/weights, or treat missing evidence as zero or a pass. Preserve every failed/invalid run. Apply D-0015 exactly. The missing startup, failure-assertion, and bootstrap-seed inputs prevent the complete decision rule from yielding a winner; D-0016 remains **No Selection**.
 
