@@ -24,10 +24,13 @@
 | Fixture corpus SHA-256 | `<digest>` |
 | Request schedule SHA-256 | `<digest>` |
 | Storage configuration SHA-256 | `<digest>` |
-| Bootstrap seed | `<fixed integer/string>` |
+| Bootstrap seed | `<required unsigned 64-bit integer; distinct from randomization_seed>` |
+| D-0015 failure assertion set SHA-256 | `<digest of failure-assertions.json>` |
 | Preregistration artifact SHA-256 | `<computed after finalization>` |
 
 The same immutable T02 image digest contains both accepted candidate binaries and the runner; candidate source SHAs remain separately recorded and verified. No measured run may begin while any required field is unknown or mutable.
+
+The bootstrap seed is a required integer in `[0, 2^64 - 1]`, distinct from the 128-bit hexadecimal `randomization_seed`. It is used only by the registered 10,000-resample paired bootstrap. The preregistration artifact must include both values before any candidate container starts; a missing seed cannot be supplied after measurement.
 
 ## 2. Controlled service host
 
