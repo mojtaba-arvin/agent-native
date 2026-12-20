@@ -82,8 +82,10 @@ func TestV01JobAdmissionRejectsAtGlobalCapacityAfterIdempotency(t *testing.T) {
 	defer adapter.Close()
 	ctx := context.Background()
 
-	request := testAdmission("capacity-request", "tenant-a", "jobs.submit", "capacity-key", "rebuild")
+	request := testAdmission("00000000-0000-4000-8000-000000000101", "tenant-a", "jobs.submit", "capacity-key", "rebuild")
 	request.AuditEvent.SchemaVersion = 1
+	request.AuditEvent.Route, request.AuditEvent.Method = "/items/rebuild", "POST"
+	request.AuditEvent.AuthzDecision, request.AuditEvent.ValidationResult = "allow", "pass"
 	created, err := adapter.AdmitJob(ctx, request)
 	if err != nil || created.Status != "created" {
 		t.Fatalf("initial admission failed: result=%+v err=%v", created, err)
@@ -103,8 +105,10 @@ func TestV01JobAdmissionRejectsAtGlobalCapacityAfterIdempotency(t *testing.T) {
 		t.Fatalf("idempotent replay must precede capacity rejection: result=%+v err=%v", replay, err)
 	}
 
-	unique := testAdmission("capacity-rejected", "tenant-b", "jobs.submit", "capacity-key-2", "rebuild")
+	unique := testAdmission("00000000-0000-4000-8000-000000000102", "tenant-b", "jobs.submit", "capacity-key-2", "rebuild")
 	unique.AuditEvent.SchemaVersion = 1
+	unique.AuditEvent.Route, unique.AuditEvent.Method = "/items/rebuild", "POST"
+	unique.AuditEvent.AuthzDecision, unique.AuditEvent.ValidationResult = "allow", "pass"
 	rejected, err := adapter.AdmitJob(ctx, unique)
 	if err != nil || rejected.Status != "rate_limited" {
 		t.Fatalf("new admission at global capacity was not rate limited: result=%+v err=%v", rejected, err)
@@ -122,7 +126,7 @@ func TestV01JobAdmissionRejectsAtGlobalCapacityAfterIdempotency(t *testing.T) {
 	}
 	var auditOutcome, auditReason string
 	var auditStatus int
-	if err := adapter.db.QueryRowContext(ctx, "SELECT admission_outcome,authz_reason_code,http_status FROM "+adapter.table("e002_v01_audit")+" WHERE request_id='capacity-rejected'").Scan(&auditOutcome,&auditReason,&auditStatus); err != nil { t.Fatal(err) }
+	if err := adapter.db.QueryRowContext(ctx, "SELECT admission_outcome,authz_reason_code,http_status FROM "+adapter.table("e002_v01_audit")+" WHERE request_id='00000000-0000-4000-8000-000000000102'").Scan(&auditOutcome,&auditReason,&auditStatus); err != nil { t.Fatal(err) }
 	if auditOutcome != "rejected_capacity" || auditReason != "durable_work_queue_at_capacity" || auditStatus != 429 {
 		t.Fatalf("capacity audit mismatch: outcome=%s reason=%s status=%d", auditOutcome,auditReason,auditStatus)
 	}
