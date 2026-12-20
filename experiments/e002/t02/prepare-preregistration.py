@@ -18,6 +18,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 from runner import E002, pg_fingerprint, sha256_file, write_inputs  # noqa: E402
+from preregistration import validate_bootstrap_seed  # noqa: E402
+from failure_assertions import SUITE_EXECUTOR_READY, load_registry  # noqa: E402
 
 ACCEPTED_INTEGRATION_SHA = "1c6d3734eebed800ce95b023a512923ba6281e2e"
 ACCEPTED_CANDIDATES = {
@@ -49,6 +51,7 @@ def main() -> int:
     parser.add_argument("--host-probe-dir", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--randomization-seed", default=secrets.token_hex(16))
+    parser.add_argument("--bootstrap-seed", type=int, default=secrets.randbits(64), help="optional distinct unsigned 64-bit seed; otherwise generated and frozen before any cohort run")
     args = parser.parse_args()
 
     if not re.fullmatch(r"ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}", args.image_ref):
@@ -57,6 +60,10 @@ def main() -> int:
         raise RuntimeError("full_source_sha_required")
     if not re.fullmatch(r"[0-9a-f]{32}", args.randomization_seed):
         raise RuntimeError("randomization_seed_must_be_32_lowercase_hex_chars")
+    bootstrap_seed = validate_bootstrap_seed(args.bootstrap_seed, args.randomization_seed)
+    _, failure_assertion_set_sha256 = load_registry(HERE / "failure-assertions.json")
+    if not SUITE_EXECUTOR_READY:
+        raise RuntimeError("d0015_failure_assertion_executor_not_ready; no new cohort may be preregistered")
 
     host_dir = args.host_probe_dir.resolve()
     host_probe_path = host_dir / "host-probe" / "host-probe.json"
@@ -137,7 +144,7 @@ def main() -> int:
     workload_path = E002 / "v01-rust-go-control-plane.json"
     host_probe_sha = digest(host_probe_path)
     prereg = {
-        "schema_version": 1,
+        "schema_version": 2,
         "status": "frozen",
         "frozen_at": datetime.now(timezone.utc).isoformat(),
         "image_ref": args.image_ref,
@@ -163,6 +170,10 @@ def main() -> int:
         "late_threshold_ms": 10,
         "max_lateness_ms": 250,
         "randomization_seed": args.randomization_seed,
+        "bootstrap_seed": bootstrap_seed,
+        "bootstrap_resamples": 10000,
+        "failure_assertion_set_sha256": failure_assertion_set_sha256,
+        "failure_assertion_executor_ready": SUITE_EXECUTOR_READY,
         "pairs": pairs,
         "capacity_evidence_authorized": False,
         "selection_authorized": False,
@@ -178,6 +189,9 @@ def main() -> int:
         "image_ref": args.image_ref,
         "source_sha": args.source_sha,
         "preregistration_sha256": hashlib.sha256(encoded).hexdigest(),
+        "bootstrap_seed": bootstrap_seed,
+        "bootstrap_resamples": 10000,
+        "failure_assertion_set_sha256": failure_assertion_set_sha256,
         "candidate_order_first_counts": {
             "rust": sum(pair["candidate_order"][0] == "rust" for pair in pairs),
             "go": sum(pair["candidate_order"][0] == "go" for pair in pairs),
