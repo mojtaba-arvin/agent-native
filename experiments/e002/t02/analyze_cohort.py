@@ -261,7 +261,7 @@ def analyze_incomplete(data: dict[str, Any]) -> dict[str, Any]:
                 startup = run.get("startup_ms")
                 measurement = run.get("startup_measurement")
                 if isinstance(startup, bool) or not isinstance(startup, (int, float)) or not math.isfinite(startup) or startup <= 0:
-                    raise ValueError(f"{candidate}:startup_ms_missing_or_invalid")
+                    raise ValueError(f"{candidate}:startup_ms must not be synthesized; positive monotonic measurement required")
                 if not isinstance(measurement, dict) or measurement.get("clock") != "CLOCK_MONOTONIC":
                     raise ValueError(f"{candidate}:startup_monotonic_clock_attestation_missing")
                 start_ns = measurement.get("start_monotonic_ns")
