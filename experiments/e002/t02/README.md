@@ -36,6 +36,8 @@ that records:
 - fixture, request-schedule and storage-configuration digests;
 - a preregistered bootstrap seed;
   The preparation tool generates an unsigned 64-bit bootstrap seed and freezes it before any candidate run; an operator may optionally provide `T02_BOOTSTRAP_SEED` to the local preflight launcher. The seed is stored in the schema-v2 preregistration and may not be added after measurement.
+
+The exact D-0015/T02 failure assertion set is frozen in `failure-assertions.json`; its SHA-256 is recorded in the schema-v2 preregistration and each run. Until a candidate-bound executor produces evidence for all nine registered assertions, the runner emits `0` passed, `0` failed, and `9` unmeasured with status `unmeasured`. This is not a pass and does not authorize runtime scoring; candidate-level Gate 5/6 CI is not copied into per-run results.
 - the frozen 10 repetitions × 5,000 measured requests, 250 warm-up requests,
   100 completed requests/s, concurrency 32, and all T02 hard gates.
 
