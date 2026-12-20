@@ -659,9 +659,12 @@ func (adapter *PostgresAdapter) AdmitJob(ctx context.Context, request AdmissionR
 	}
 	now := request.AuditEvent.CreatedAt
 
-	deadlineAt := now + 3_600_000
-	if deadlineAt < now {
-		return AdmissionResult{}, fmt.Errorf("%w: job_deadline_overflow", ErrInvalid)
+	deadlineAt := int64(0)
+	if request.OperationID == "jobs.submit" {
+		deadlineAt = now + 3_600_000
+		if deadlineAt < now {
+			return AdmissionResult{}, fmt.Errorf("%w: job_deadline_overflow", ErrInvalid)
+		}
 	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`INSERT INTO %s
 		(job_id, tenant_id, operation_id, payload_json, state, created_at, deadline_at)
