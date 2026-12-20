@@ -3621,7 +3621,7 @@ mod tests {
             &v01_replay_record(),
             &v01_conflict_record(),
             Box::new(|| Ok(v01_lifecycle_commit())),
-        ).await?;
+        ).await.map_err(|_| invalid("capacity_initial_admission_failed"))?;
         assert!(matches!(first, IdempotencyCommit::Executed { status: 202, .. }));
 
         let adapter = store.adapters[0].as_ref();
@@ -3643,7 +3643,7 @@ mod tests {
             &v01_replay_record(),
             &v01_conflict_record(),
             Box::new(|| panic!("capacity check must not execute a replayed handler")),
-        ).await?;
+        ).await.map_err(|_| invalid("capacity_replay_failed"))?;
         assert!(matches!(replay, IdempotencyCommit::Replayed { status: 202, .. }));
 
         let mut unique_scope = scope.clone();
@@ -3654,12 +3654,13 @@ mod tests {
         replay_record.state.tenant_id = Some("tenant-b".to_owned());
         let mut conflict_record = v01_conflict_record();
         conflict_record.state.tenant_id = Some("tenant-b".to_owned());
+        replay_record.state.request_id = "00000000-0000-4000-8000-000000000004".to_owned();
         let rejected = store.execute_idempotent(
             &unique_scope,
             &replay_record,
             &conflict_record,
             Box::new(|| panic!("a new handler must not run when global capacity is full")),
-        ).await?;
+        ).await.map_err(|_| invalid("capacity_rejection_failed"))?;
         match rejected {
             IdempotencyCommit::Executed { status, body, state, .. } => {
                 assert_eq!(status, 429);
