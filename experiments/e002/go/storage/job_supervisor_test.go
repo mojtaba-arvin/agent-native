@@ -43,6 +43,30 @@ func TestGlobalRunningCapacityBlocksNewClaimsButAllowsExpiredReclaim(t *testing.
 	}
 }
 
+func TestJobClaimStopsAfterThreeActualExecutionStarts(t *testing.T) {
+	adapter := openTestAdapter(t, true)
+	defer adapter.Close()
+	ctx := context.Background()
+	admitted, err := adapter.AdmitJob(ctx, testAdmission("three-start-bound", "tenant-a", "jobs.submit", "three-start-bound-key", "rebuild"))
+	if err != nil { t.Fatalf("admit job: %v", err) }
+	jobID, _ := admitted.Outcome["job_id"].(string)
+	if jobID == "" { t.Fatalf("admission omitted job id: %+v", admitted) }
+	event, err := adapter.ReadOutboxForJob(ctx, jobID)
+	if err != nil || event == nil { t.Fatalf("read outbox: event=%+v err=%v", event, err) }
+	for attempt := 1; attempt <= 3; attempt++ {
+		claimed, claimErr := adapter.ClaimJobEvents(ctx, "tenant-a", fmt.Sprintf("worker-%d", attempt), 1, 300)
+		if claimErr != nil || len(claimed) != 1 { t.Fatalf("claim attempt %d: claimed=%d err=%v", attempt, len(claimed), claimErr) }
+		if claimed[0].ExecutionGeneration != int64(attempt) { t.Fatalf("attempt %d has generation %d", attempt, claimed[0].ExecutionGeneration) }
+		if _, updateErr := adapter.db.ExecContext(ctx, "UPDATE "+adapter.table("e002_outbox")+" SET lease_until=(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint - 1 WHERE event_id=$1", event.EventID); updateErr != nil { t.Fatalf("expire lease after attempt %d: %v", attempt, updateErr) }
+	}
+	claimed, err := adapter.ClaimJobEvents(ctx, "tenant-a", "worker-four", 1, 300)
+	if err != nil || len(claimed) != 0 { t.Fatalf("fourth execution start was not blocked: claimed=%d err=%v", len(claimed), err) }
+	var state string
+	var attempts int64
+	if err := adapter.db.QueryRowContext(ctx, "SELECT state,attempt_count FROM "+adapter.table("e002_jobs")+" WHERE job_id=$1", jobID).Scan(&state,&attempts); err != nil { t.Fatal(err) }
+	if state != "running" || attempts != 3 { t.Fatalf("retry bound must fail closed pending durable reaping: state=%s attempts=%d",state,attempts) }
+}
+
 func TestClaimJobEventsReclaimFencesStaleWorkerAndCommitsTerminalAudit(t *testing.T) {
 	adapter := openTestAdapter(t, true)
 	ctx := context.Background()
