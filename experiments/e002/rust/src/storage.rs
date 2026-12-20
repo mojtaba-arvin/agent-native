@@ -3631,7 +3631,7 @@ mod tests {
             for _ in 0..999 {
                 let job_id = Uuid::new_v4().to_string();
                 tx.execute(
-                    &format!("INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at,deadline_at) VALUES ($1::text::uuid,'other-tenant','jobs.submit','{}','queued',1000,3601000)", adapter.table("e002_jobs")),
+                    &format!("INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at,deadline_at) VALUES ($1::text::uuid,'other-tenant','jobs.submit','{{}}','queued',1000,3601000)", adapter.table("e002_jobs")),
                     &[&job_id],
                 ).await?;
             }
@@ -3671,7 +3671,7 @@ mod tests {
             other => panic!("unexpected capacity result: {other:?}"),
         }
         let counts = adapter.recover().await?;
-        assert_eq!((counts.jobs, counts.outbox, counts.idempotency_records), (1000, 1, 1));
+        assert_eq!((counts.jobs, counts.outbox, counts.idempotency), (1000, 1, 1));
         let reservation_count: i64 = {
             let client = adapter.client.lock().await;
             client.query_one(
