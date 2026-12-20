@@ -46,9 +46,19 @@ WARMUP_FILES = (
     "load/summary.json", "load/raw_trace.jsonl",
 )
 SENSITIVE_KEYS = re.compile(
-    r"(?:host.?fingerprint|host.?probe.?sha|token.?hmac.?key|system.?identifier|"
-    r"server.?addr|server.?port|postmaster|hostname|machine.?id|ip.?address|mac.?address|"
-    r"database$|data.?directory)",
+    r"(?:host.?fingerprint|host.?probe.?sha|token.?hmac.?key|system.?identifier|server.?addr|server.?port|postmaster|^host$|"
+    r"data.?directory|config.?file|hba.?file|ident.?file|ssl.*file|primary.?conninfo|restore.?command|"
+    r"unix.?socket|log.?directory|temp.?directory|archive.?command|hostname|machine.?id|"
+    r"mac.?address|ip.?address|database$)",
+    re.I,
+)
+REJECT_KEYS = re.compile(
+    r"(?:dsn|password|passwd|secret|credential|private.?key|token(?!_hmac_key_sha256)|docker.?config|username)",
+    re.I,
+)
+SECRET_VALUES = re.compile(
+    r"(?:postgres(?:ql)?://|Bearer\\s+[A-Za-z0-9._~-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|"
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----)",
     re.I,
 )
 
@@ -144,6 +154,8 @@ def verify_receipt(path: Path, expected_sha: str, expected_size: int, expected_t
 def reject_private_fields(value: Any, path: str = "$") -> None:
     if isinstance(value, dict):
         for key, child in value.items():
+            if REJECT_KEYS.search(str(key)):
+                raise ValueError(f"credential field leaked into public evidence: {path}.{key}")
             if SENSITIVE_KEYS.search(str(key)):
                 raise ValueError(f"private host identity field leaked into public evidence: {path}.{key}")
             reject_private_fields(child, f"{path}.{key}")
