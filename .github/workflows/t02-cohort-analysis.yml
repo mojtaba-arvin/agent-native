@@ -42,13 +42,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Checkout exact measured source revision
-        uses: actions/checkout@v4
-        with:
-          ref: c29572fc6e9588feed6fb6085d39a548a88e5938
-          path: t02-source
-          fetch-depth: 1
-
       - name: Download immutable preflight and measured releases
         env:
           PREFLIGHT_TAG: t02-preflight-20261219T184602Z-d13a328da517
