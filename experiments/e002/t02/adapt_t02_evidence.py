@@ -417,7 +417,10 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
             warm_trace = jsonl_rows(files[warm + "load/raw_trace.jsonl"], f"{pair_id}/{candidate} warmup trace")
             warm_summary = load_json(files[warm + "load/summary.json"], f"{pair_id}/{candidate} warmup summary")
             if schedule_document.get("schema_version") != 1 or schedule_document.get("spec_id") != workload_document.get("spec_id"):
-                raise ValueError(f"{pair_id}/{candidate}: published schedule workload specification identity mismatch")
+                raise ValueError(
+                    f"{pair_id}/{candidate}: published schedule workload specification identity mismatch "
+                    f"(schedule={schedule_document.get('spec_id')!r}, workload={workload_document.get('spec_id')!r})"
+                )
             if schedule_document.get("seed") != frozen_pair["seed"] or schedule_document.get("request_count") != 5000:
                 raise ValueError(f"{pair_id}/{candidate}: published request schedule seed/count mismatch")
             if not isinstance(schedule_document.get("schedule"), list) or len(schedule_document["schedule"]) != 5000:
