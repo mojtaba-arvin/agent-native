@@ -174,6 +174,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             '      - "experiments/e002/t02/test_failure_assertions.py"',
             "registry_args=()",
             "--failure-assertion-registry",
+            "test_failure_assertions.py -v",
         ):
             with self.subTest(required=required):
                 self.assertIn(required, workflow)
