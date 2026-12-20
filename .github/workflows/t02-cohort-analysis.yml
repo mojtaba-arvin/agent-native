@@ -83,6 +83,7 @@ jobs:
             --payload-evidence experiments/e002/t02/payload-evidence.json \
             --payload-source experiments/e002/t02/payload-evidence-source.json \
             --ecosystem-evidence experiments/e002/t02/ecosystem-evidence.json \
+            --failure-assertion-registry experiments/e002/t02/failure-assertions.json \
             --runner-source "$RUNNER_TEMP/t02-runner.py" \
             --workload-spec "$RUNNER_TEMP/t02-workload-spec.json" \
             --output-dir "$RUNNER_TEMP/t02-analysis"
