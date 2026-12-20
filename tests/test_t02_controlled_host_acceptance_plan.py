@@ -180,7 +180,12 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
 
     def test_published_launcher_instructions_are_historical_not_a_rerun_request(self):
         readme = (ROOT / "experiments/e002/t02/README.md").read_text(encoding="utf-8")
-        self.assertEqual(readme.count("raw.githubusercontent.com"), 0)
+        self.assertEqual(readme.count("raw.githubusercontent.com"), 1)
+        self.assertIn(
+            "https://raw.githubusercontent.com/mojtaba-arvin/agent-native/621c22a1a552203d4505f57dbb7269aec975ee82/experiments/e002/t02/install-t02-host.sh",
+            readme,
+        )
+        self.assertNotIn("raw.githubusercontent.com/mojtaba-arvin/agent-native/621c22a1a552203d4505f57dbb7269aec975ee82/experiments/e002/t02/run-t02-complete.sh", readme)
         for expected in (
             "t02-preflight-20261219T184602Z-d13a328da517",
             "t02-measured-20261219T190520Z-f1be6c850209",
@@ -193,7 +198,8 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
                 self.assertIn(expected, readme)
         self.assertNotIn("curl -fsSL", readme)
         self.assertNotIn("install-t02-host.sh | bash", readme)
-        self.assertNotIn("run-t02-complete.sh", readme)
+        self.assertIn("run-t02-complete.sh", readme)
+        self.assertIn("Historical source references, not execution instructions", readme)
 
 
 
