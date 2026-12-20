@@ -1,0 +1,102 @@
+name: T02 published cohort evidence analysis
+
+on:
+  pull_request:
+    paths:
+      - "experiments/e002/t02/adapt_t02_evidence.py"
+      - "experiments/e002/t02/analyze_cohort.py"
+      - "experiments/e002/t02/test_adapt_t02_evidence.py"
+      - "experiments/e002/test_t02_analyze_incomplete.py"
+      - "experiments/e002/t02/payload-evidence.json"
+      - "experiments/e002/t02/ecosystem-evidence.json"
+      - "experiments/e002/t02/README.md"
+      - ".github/workflows/t02-cohort-analysis.yml"
+  push:
+    branches: [main]
+    paths:
+      - "experiments/e002/t02/adapt_t02_evidence.py"
+      - "experiments/e002/t02/analyze_cohort.py"
+      - "experiments/e002/t02/test_adapt_t02_evidence.py"
+      - "experiments/e002/test_t02_analyze_incomplete.py"
+      - "experiments/e002/t02/payload-evidence.json"
+      - "experiments/e002/t02/ecosystem-evidence.json"
+      - "experiments/e002/t02/README.md"
+      - ".github/workflows/t02-cohort-analysis.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Verify published T02 evidence and emit fail-closed D-0015 report
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download immutable preflight and measured releases
+        env:
+          PREFLIGHT_TAG: t02-preflight-20261219T184602Z-d13a328da517
+          MEASURED_TAG: t02-measured-20261219T190520Z-f1be6c850209
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 "https://github.com/mojtaba-arvin/agent-native/releases/download/$PREFLIGHT_TAG/t02-preflight-evidence-20261219T184602Z-d13a328da517.tar.gz" -o "$RUNNER_TEMP/t02-preflight.tar.gz"
+          curl --fail --location --retry 3 "https://github.com/mojtaba-arvin/agent-native/releases/download/$PREFLIGHT_TAG/t02-preflight-receipt-20261219T184602Z-d13a328da517.json" -o "$RUNNER_TEMP/t02-preflight-receipt.json"
+          curl --fail --location --retry 3 "https://github.com/mojtaba-arvin/agent-native/releases/download/$MEASURED_TAG/t02-measured-evidence-20261219T190520Z-f1be6c850209.tar.gz" -o "$RUNNER_TEMP/t02-measured.tar.gz"
+          curl --fail --location --retry 3 "https://github.com/mojtaba-arvin/agent-native/releases/download/$MEASURED_TAG/t02-measured-receipt-20261219T190520Z-f1be6c850209.json" -o "$RUNNER_TEMP/t02-measured-receipt.json"
+
+      - name: Run adapter and analyzer unit tests
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s experiments/e002/t02 -p 'test_adapt_t02_evidence.py' -v
+          python3 -m unittest discover -s experiments/e002 -p 'test_t02_analyze_incomplete.py' -v
+          python3 -m unittest discover -s experiments/e002 -p 'test_t02_analyze_cohort.py' -v
+          python3 -m unittest discover -s experiments/e002/t02 -p 'test_measure_t02_candidate_payload.py' -v
+          python3 -m unittest discover -s experiments/e002/t02 -p 'test_t02_ecosystem_evidence.py' -v
+          python3 experiments/e002/t02/validate_t02_ecosystem_evidence.py experiments/e002/t02/ecosystem-evidence.json
+
+      - name: Verify immutable source evidence and adapt the measured cohort
+        run: |
+          set -euo pipefail
+          python3 experiments/e002/t02/adapt_t02_evidence.py \
+            --measured-archive "$RUNNER_TEMP/t02-measured.tar.gz" \
+            --measured-receipt "$RUNNER_TEMP/t02-measured-receipt.json" \
+            --preflight-archive "$RUNNER_TEMP/t02-preflight.tar.gz" \
+            --preflight-receipt "$RUNNER_TEMP/t02-preflight-receipt.json" \
+            --payload-evidence experiments/e002/t02/payload-evidence.json \
+            --ecosystem-evidence experiments/e002/t02/ecosystem-evidence.json \
+            --output-dir "$RUNNER_TEMP/t02-analysis"
+
+      - name: Produce and verify D-0015 no-selection decision report
+        run: |
+          set -euo pipefail
+          python3 experiments/e002/t02/analyze_cohort.py "$RUNNER_TEMP/t02-analysis/analysis-input.json" --output "$RUNNER_TEMP/t02-analysis/decision-report.json"
+          python3 - "$RUNNER_TEMP/t02-analysis/decision-report.json" <<'PY'
+          import json, pathlib, sys
+          report = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          assert report["selection"] == "no_selection"
+          assert report["evidence_complete"] is False
+          assert report["scores"] is None
+          assert report["bootstrap"] is None
+          assert report["weight_sensitivity"] is None
+          assert len(report["evidence_errors"]) == 3
+          assert report["selection_authorized"] is False
+          print("PASS: incomplete T02 evidence produces an explicit no-selection report.")
+          PY
+
+      - name: Publish auditable analysis artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: t02-d0015-analysis-20261219T190520Z-f1be6c850209
+          path: |
+            ${{ runner.temp }}/t02-analysis/analysis-input.json
+            ${{ runner.temp }}/t02-analysis/evidence-audit.json
+            ${{ runner.temp }}/t02-analysis/decision-report.json
+          if-no-files-found: error
+          retention-days: 90
