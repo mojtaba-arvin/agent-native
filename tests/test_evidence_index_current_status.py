@@ -32,7 +32,7 @@ class CurrentEvidenceIndexTests(unittest.TestCase):
         self.assertIn("PR [#995]", INDEX)
         self.assertIn("D-0016 remains **No Selection**", INDEX)
         self.assertIn("Attempt `20261219T190520Z-f1be6c850209`", INDEX)
-        self.assertIn("PR #1070", INDEX)
+        self.assertIn("PR #1071", INDEX)
         self.assertIn("`startup_ms`", INDEX)
         self.assertIn("`failure_assertions_passed/total`", INDEX)
         self.assertIn("`bootstrap_seed`", INDEX)
