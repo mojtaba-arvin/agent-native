@@ -100,7 +100,9 @@ func TestV01JobAdmissionRejectsAtGlobalCapacityAfterIdempotency(t *testing.T) {
 		if err != nil { t.Fatalf("seed outstanding job %d: %v", i, err) }
 	}
 
-	replay, err := adapter.AdmitJob(ctx, request)
+	replayRequest := request
+	replayRequest.AuditEvent.RequestID = "00000000-0000-4000-8000-000000000103"
+	replay, err := adapter.AdmitJob(ctx, replayRequest)
 	if err != nil || replay.Status != "replayed" || replay.Outcome["job_id"] != created.Outcome["job_id"] {
 		t.Fatalf("idempotent replay must precede capacity rejection: result=%+v err=%v", replay, err)
 	}
