@@ -128,6 +128,9 @@ class T10RuntimeDecisionEvidenceTests(unittest.TestCase):
         )
         self.assertIn(T02_WORKFLOW_URL, T10_REPORT.read_text(encoding="utf-8"))
         self.assertIn(T02_ARTIFACT_URL, T10_REPORT.read_text(encoding="utf-8"))
+        self.assertIn("Rust fails the per-repetition 100 requests/second throughput hard gate", decision["selection"]["reason"])
+        self.assertEqual(follow_up["hard_gate_observations"]["rust_pair_03_completed_rps"], 99.99948461065628)
+        self.assertEqual(follow_up["hard_gate_observations"]["go_min_completed_rps"], 100.0013228274985)
 
     def test_canonical_decision_and_t09_source_artifacts_are_present(self):
         self.assertTrue(T10_REPORT.is_file())
