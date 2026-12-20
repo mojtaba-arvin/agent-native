@@ -3610,6 +3610,80 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn v01_postgres_global_capacity_replays_before_rejecting_new_work() -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let store = V01PostgresStore::connect_with_schema(&dsn, "e002_v01_capacity", 2).await?;
+        store.reset_for_testing().await?;
+        let scope = v01_scope();
+        let first = store.execute_idempotent(
+            &scope,
+            &v01_replay_record(),
+            &v01_conflict_record(),
+            Box::new(|| Ok(v01_lifecycle_commit())),
+        ).await?;
+        assert!(matches!(first, IdempotencyCommit::Executed { status: 202, .. }));
+
+        let adapter = store.adapters[0].as_ref();
+        {
+            let mut client = adapter.client.lock().await;
+            let tx = client.transaction().await?;
+            for _ in 0..999 {
+                let job_id = Uuid::new_v4().to_string();
+                tx.execute(
+                    &format!("INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at,deadline_at) VALUES ($1::text::uuid,'other-tenant','jobs.submit','{}','queued',1000,3601000)", adapter.table("e002_jobs")),
+                    &[&job_id],
+                ).await?;
+            }
+            tx.commit().await?;
+        }
+
+        let replay = store.execute_idempotent(
+            &scope,
+            &v01_replay_record(),
+            &v01_conflict_record(),
+            Box::new(|| panic!("capacity check must not execute a replayed handler")),
+        ).await?;
+        assert!(matches!(replay, IdempotencyCommit::Replayed { status: 202, .. }));
+
+        let mut unique_scope = scope.clone();
+        unique_scope.tenant_id = "tenant-b".to_owned();
+        unique_scope.key = "capacity-key-2".to_owned();
+        unique_scope.request_hash = "b".repeat(64);
+        let mut replay_record = v01_replay_record();
+        replay_record.state.tenant_id = Some("tenant-b".to_owned());
+        let mut conflict_record = v01_conflict_record();
+        conflict_record.state.tenant_id = Some("tenant-b".to_owned());
+        let rejected = store.execute_idempotent(
+            &unique_scope,
+            &replay_record,
+            &conflict_record,
+            Box::new(|| panic!("a new handler must not run when global capacity is full")),
+        ).await?;
+        match rejected {
+            IdempotencyCommit::Executed { status, body, state, .. } => {
+                assert_eq!(status, 429);
+                assert_eq!(body["error"]["code"], "RateLimited");
+                assert_eq!(body["error"]["reason"], "durable_work_queue_at_capacity");
+                assert_eq!(state.admission_outcome, "rejected_capacity");
+                assert_eq!(state.execution_outcome, "not_executed");
+            }
+            other => panic!("unexpected capacity result: {other:?}"),
+        }
+        let counts = adapter.recover().await?;
+        assert_eq!((counts.jobs, counts.outbox, counts.idempotency_records), (1000, 1, 1));
+        let reservation_count: i64 = {
+            let client = adapter.client.lock().await;
+            client.query_one(
+                &format!("SELECT COUNT(*) FROM {} WHERE tenant_id='tenant-b' AND idempotency_key='capacity-key-2'", adapter.table("e002_idempotency_reservations")),
+                &[],
+            ).await?.get(0)
+        };
+        assert_eq!(reservation_count, 0, "capacity rejection must not strand an idempotency reservation");
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn v01_postgres_reservation_replay_conflict_and_job_effect_are_atomic(
     ) -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
