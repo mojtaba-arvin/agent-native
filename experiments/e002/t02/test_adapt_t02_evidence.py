@@ -14,6 +14,8 @@ from adapt_t02_evidence import (
     sha256,
     verify_checksums,
     verify_runner_contract,
+    validate_bootstrap_preregistration,
+    validate_startup_measurement,
 )
 
 
@@ -176,6 +178,52 @@ class T02EvidenceAdapterUnitTests(unittest.TestCase):
             verify_runner_contract(b"no prereg checks", workload_spec, prereg)
         with self.assertRaisesRegex(ValueError, "workload specification SHA-256"):
             verify_runner_contract(runner_source, b"tampered", prereg)
+
+    def test_legacy_preregistration_remains_readable_without_bootstrap_seed(self):
+        self.assertIsNone(validate_bootstrap_preregistration({"schema_version": 1}))
+
+    def test_boolean_preregistration_schema_version_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "unsupported preregistration schema version"):
+            validate_bootstrap_preregistration({"schema_version": True})
+
+    def test_schema_v2_requires_distinct_preregistered_bootstrap_seed(self):
+        prereg = {
+            "schema_version": 2,
+            "randomization_seed": "00000000000000000000000000000001",
+            "bootstrap_seed": 42,
+            "bootstrap_resamples": 10000,
+        }
+        self.assertEqual(validate_bootstrap_preregistration(prereg), 42)
+        for invalid in (True, -1, 2**64, "42"):
+            broken = dict(prereg, bootstrap_seed=invalid)
+            with self.subTest(invalid=invalid):
+                with self.assertRaisesRegex(ValueError, "unsigned_64_bit_bootstrap_seed"):
+                    validate_bootstrap_preregistration(broken)
+        with self.assertRaisesRegex(ValueError, "distinct_from_randomization_seed"):
+            validate_bootstrap_preregistration(dict(prereg, bootstrap_seed=1))
+        with self.assertRaisesRegex(ValueError, "bootstrap_resamples_must_equal_10000"):
+            validate_bootstrap_preregistration(dict(prereg, bootstrap_resamples=9999))
+
+    def test_startup_measurement_requires_monotonic_start_and_readiness(self):
+        run = {
+            "startup_ms": 125.0,
+            "startup_measurement": {
+                "clock": "CLOCK_MONOTONIC",
+                "start_monotonic_ns": 1_000_000,
+                "ready_monotonic_ns": 126_000_000,
+                "ready_probe": "GET /health returned a successful response",
+            },
+        }
+        self.assertEqual(validate_startup_measurement(run), 125.0)
+        invalid = dict(run, startup_ms=124.0)
+        with self.assertRaisesRegex(ValueError, "does_not_match_monotonic_timestamps"):
+            validate_startup_measurement(invalid)
+        invalid = {
+            "startup_ms": 125.0,
+            "startup_measurement": dict(run["startup_measurement"], clock="wall-clock"),
+        }
+        with self.assertRaisesRegex(ValueError, "monotonic_clock_attestation_missing"):
+            validate_startup_measurement(invalid)
 
     def test_public_evidence_rejects_private_host_identity_fields(self):
         with self.assertRaisesRegex(ValueError, "private host identity"):
