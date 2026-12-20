@@ -18,6 +18,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 from runner import E002, pg_fingerprint, sha256_file, write_inputs  # noqa: E402
+from preregistration import validate_bootstrap_seed  # noqa: E402
 
 ACCEPTED_INTEGRATION_SHA = "1c6d3734eebed800ce95b023a512923ba6281e2e"
 ACCEPTED_CANDIDATES = {
@@ -25,16 +26,6 @@ ACCEPTED_CANDIDATES = {
     "go": "1a9a41af5e55ba960329ed9cd5635024bf1f23b7",
 }
 TOKEN_KEY_HEX = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
-
-
-def validate_bootstrap_seed(value: object, randomization_seed: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= (2**64 - 1):
-        raise ValueError("bootstrap_seed_must_be_an_unsigned_64_bit_integer")
-    if not re.fullmatch(r"[0-9a-f]{32}", randomization_seed):
-        raise ValueError("randomization_seed_must_be_32_lowercase_hex_chars")
-    if value == int(randomization_seed, 16):
-        raise ValueError("bootstrap_seed_must_be_distinct_from_randomization_seed")
-    return value
 
 
 def digest(path: Path) -> str:
