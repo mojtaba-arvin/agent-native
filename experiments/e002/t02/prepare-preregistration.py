@@ -19,6 +19,7 @@ ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 from runner import E002, pg_fingerprint, sha256_file, write_inputs  # noqa: E402
 from preregistration import validate_bootstrap_seed  # noqa: E402
+from failure_assertions import load_registry  # noqa: E402
 
 ACCEPTED_INTEGRATION_SHA = "1c6d3734eebed800ce95b023a512923ba6281e2e"
 ACCEPTED_CANDIDATES = {
@@ -60,6 +61,7 @@ def main() -> int:
     if not re.fullmatch(r"[0-9a-f]{32}", args.randomization_seed):
         raise RuntimeError("randomization_seed_must_be_32_lowercase_hex_chars")
     bootstrap_seed = validate_bootstrap_seed(args.bootstrap_seed, args.randomization_seed)
+    _, failure_assertion_set_sha256 = load_registry(HERE / "failure-assertions.json")
 
     host_dir = args.host_probe_dir.resolve()
     host_probe_path = host_dir / "host-probe" / "host-probe.json"
@@ -168,6 +170,7 @@ def main() -> int:
         "randomization_seed": args.randomization_seed,
         "bootstrap_seed": bootstrap_seed,
         "bootstrap_resamples": 10000,
+        "failure_assertion_set_sha256": failure_assertion_set_sha256,
         "pairs": pairs,
         "capacity_evidence_authorized": False,
         "selection_authorized": False,
@@ -185,6 +188,7 @@ def main() -> int:
         "preregistration_sha256": hashlib.sha256(encoded).hexdigest(),
         "bootstrap_seed": bootstrap_seed,
         "bootstrap_resamples": 10000,
+        "failure_assertion_set_sha256": failure_assertion_set_sha256,
         "candidate_order_first_counts": {
             "rust": sum(pair["candidate_order"][0] == "rust" for pair in pairs),
             "go": sum(pair["candidate_order"][0] == "go" for pair in pairs),
