@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import math
 import random
 import re
 import statistics
@@ -233,8 +234,31 @@ def analyze_incomplete(data: dict[str, Any]) -> dict[str, Any]:
         if len(run_ids) != 10 or len(set(run_ids)) != 10 or any(not value for value in run_ids):
             raise ValueError(f"{candidate}:schema_v2_run_ids_must_be_unique")
         for run in candidate_runs:
-            if "startup_ms" in run or "failure_assertions_passed" in run or "failure_assertions_total" in run:
-                raise ValueError(f"{candidate}:missing evidence must not be synthesized into run metrics")
+            if "startup_ms" in run:
+                startup = run.get("startup_ms")
+                measurement = run.get("startup_measurement")
+                if isinstance(startup, bool) or not isinstance(startup, (int, float)) or not math.isfinite(startup) or startup <= 0:
+                    raise ValueError(f"{candidate}:startup_ms_missing_or_invalid")
+                if not isinstance(measurement, dict) or measurement.get("clock") != "CLOCK_MONOTONIC":
+                    raise ValueError(f"{candidate}:startup_monotonic_clock_attestation_missing")
+                start_ns = measurement.get("start_monotonic_ns")
+                ready_ns = measurement.get("ready_monotonic_ns")
+                if any(isinstance(value, bool) or not isinstance(value, int) for value in (start_ns, ready_ns)) or start_ns <= 0 or ready_ns <= start_ns:
+                    raise ValueError(f"{candidate}:startup_monotonic_timestamps_invalid")
+                if measurement.get("ready_probe") != "GET /health returned a successful response":
+                    raise ValueError(f"{candidate}:startup_readiness_probe_attestation_mismatch")
+                derived = (ready_ns - start_ns) / 1_000_000
+                if not math.isclose(float(startup), derived, rel_tol=0.0, abs_tol=0.000001):
+                    raise ValueError(f"{candidate}:startup_ms_does_not_match_monotonic_timestamps")
+            elif "startup_measurement" in run:
+                raise ValueError(f"{candidate}:startup_measurement_without_startup_ms")
+            if "failure_assertions_passed" in run or "failure_assertions_total" in run:
+                passed = run.get("failure_assertions_passed")
+                total = run.get("failure_assertions_total")
+                if any(isinstance(value, bool) or not isinstance(value, int) for value in (passed, total)) or total <= 0 or passed < 0 or passed > total:
+                    raise ValueError(f"{candidate}:failure_assertion_counts_invalid")
+                if not isinstance(run.get("failure_assertion_set_sha256"), str) or not HEX_256.fullmatch(run["failure_assertion_set_sha256"]):
+                    raise ValueError(f"{candidate}:failure_assertion_set_digest_missing_or_invalid")
         if not isinstance(hard_gates[candidate], dict):
             raise ValueError(f"{candidate}:schema_v2_hard_gate_observations_invalid")
         for gate, result in hard_gates[candidate].items():
@@ -243,6 +267,18 @@ def analyze_incomplete(data: dict[str, Any]) -> dict[str, Any]:
     attestation = data.get("preregistration_attestation")
     if not isinstance(attestation, dict) or not attestation.get("raw_preregistration_sha256"):
         raise ValueError("schema_v2_frozen_preregistration_attestation_required")
+    if "bootstrap_seed" in attestation:
+        bootstrap_seed = attestation.get("bootstrap_seed")
+        if isinstance(bootstrap_seed, bool) or not isinstance(bootstrap_seed, int) or not 0 <= bootstrap_seed <= (2**64 - 1):
+            raise ValueError("schema_v2_preregistered_bootstrap_seed_invalid")
+        if attestation.get("bootstrap_resamples") != 10000:
+            raise ValueError("schema_v2_preregistered_bootstrap_resamples_invalid")
+        cohort_for_seed = data.get("cohort") or {}
+        randomization_seed = cohort_for_seed.get("randomization_seed")
+        if not isinstance(randomization_seed, str) or not re.fullmatch(r"[0-9a-f]{32}", randomization_seed):
+            raise ValueError("schema_v2_randomization_seed_missing_or_invalid")
+        if bootstrap_seed == int(randomization_seed, 16):
+            raise ValueError("schema_v2_bootstrap_seed_must_be_distinct_from_randomization_seed")
     input_attestation = data.get("input_digest_attestation")
     cohort = data.get("cohort")
     if not isinstance(cohort, dict) or not isinstance(input_attestation, dict):
