@@ -23,7 +23,7 @@ sys.path.insert(0, str(E002 / "t16"))
 sys.path.insert(0, str(E002 / "t02"))
 
 import gate5_go  # noqa: E402
-from failure_assertions import load_registry, summarize_results, unmeasured_results  # noqa: E402
+from failure_assertions import SUITE_EXECUTOR_READY, load_registry, summarize_results, unmeasured_results  # noqa: E402
 from v01_conformance import black_box_violations  # noqa: E402
 from v01_workload import generate_schedule, load_spec  # noqa: E402
 from preregistration import validate_bootstrap_seed  # noqa: E402
@@ -351,6 +351,8 @@ def main() -> int:
         if preregistration.get("bootstrap_resamples") != 10000:
             raise RuntimeError("preregistered_bootstrap_resamples_must_equal_10000")
         failure_registry, failure_registry_sha256 = load_registry(Path(__file__).resolve().parent / "failure-assertions.json")
+        if not SUITE_EXECUTOR_READY or preregistration.get("failure_assertion_executor_ready") is not True:
+            raise RuntimeError("d0015_failure_assertion_executor_not_ready; measured cohort dispatch is prohibited")
         if preregistration.get("failure_assertion_set_sha256") != failure_registry_sha256:
             raise RuntimeError("preregistered_failure_assertion_set_sha256_mismatch")
         failure_assertion_summary = summarize_results(
