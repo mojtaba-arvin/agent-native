@@ -189,6 +189,12 @@ import json, re, sys
 p=json.load(open(sys.argv[1], encoding="utf-8"))
 h=json.load(open(sys.argv[2], encoding="utf-8"))
 assert p.get("status") == "frozen" and p.get("frozen_at")
+assert p.get("schema_version") == 2
+bootstrap_seed=p.get("bootstrap_seed")
+assert isinstance(bootstrap_seed,int) and not isinstance(bootstrap_seed,bool) and 0 <= bootstrap_seed <= (2**64-1)
+assert re.fullmatch(r"[0-9a-f]{32}",p.get("randomization_seed",""))
+assert bootstrap_seed != int(p["randomization_seed"],16)
+assert p.get("bootstrap_resamples") == 10000
 assert p.get("image_ref") == sys.argv[3] and h.get("image_ref") == sys.argv[3]
 assert p.get("source_sha") == sys.argv[4] and h.get("source_sha") == sys.argv[4]
 assert p.get("accepted_integration_sha") == "1c6d3734eebed800ce95b023a512923ba6281e2e"
