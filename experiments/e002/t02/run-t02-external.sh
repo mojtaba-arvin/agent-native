@@ -537,6 +537,17 @@ for pair in prereg["pairs"]:
         pg_cgroup=json.loads(pg_cgroup_path.read_text(encoding="utf-8"))
         if manifest.get("status")!="pass" or manifest.get("pair_id")!=pair_id or manifest.get("candidate")!=candidate:
             raise SystemExit(f"invalid_run_manifest:{pair_id}:{candidate}")
+        assertion_counts = [manifest.get(key) for key in ("failure_assertions_passed", "failure_assertions_failed", "failure_assertions_unmeasured", "failure_assertions_total")]
+        if any(isinstance(value, bool) or not isinstance(value, int) for value in assertion_counts):
+            raise SystemExit(f"failure_assertion_counts_invalid:{pair_id}:{candidate}")
+        passed, failed, unmeasured, total = assertion_counts
+        if total != 9 or min(passed, failed, unmeasured) < 0 or passed + failed + unmeasured != total:
+            raise SystemExit(f"failure_assertion_count_total_mismatch:{pair_id}:{candidate}")
+        if manifest.get("failure_assertion_set_sha256") != prereg.get("failure_assertion_set_sha256"):
+            raise SystemExit(f"failure_assertion_set_digest_mismatch:{pair_id}:{candidate}")
+        expected_assertion_status = "fail" if failed else "unmeasured" if unmeasured else "pass"
+        if manifest.get("failure_assertion_status") != expected_assertion_status or len(manifest.get("failure_assertion_results", [])) != total:
+            raise SystemExit(f"failure_assertion_status_or_result_count_mismatch:{pair_id}:{candidate}")
         if cgroup.get("cpu_seconds_per_5000",1e9)>25 or cgroup.get("memory_peak_bytes",1e18)>1073741824 or cgroup.get("oom_delta") or cgroup.get("oom_kill_delta"):
             raise SystemExit(f"candidate_cgroup_gate_failed:{pair_id}:{candidate}")
         if pg_cgroup.get("memory_peak_bytes",1e18)>4294967296 or pg_cgroup.get("oom_delta") or pg_cgroup.get("oom_kill_delta"):
