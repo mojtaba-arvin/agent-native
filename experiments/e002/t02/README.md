@@ -1,10 +1,18 @@
-# T02 Rust/Go cohort preparation
+# T02 Rust/Go cohort analysis
 
-Preparation tooling is tracked independently in Research issue #508; the decision-grade cohort remains blocked under #484 until #483 is accepted.
+The T02 measured cohort is complete and its immutable evidence is published. This directory contains the D-0015 analysis stage for Issue #484; it does **not** dispatch a benchmark, start containers, generate candidate traffic, or modify D-0016.
 
-This directory contains the D-0015 analysis stage for Issue #484. It does **not**
-dispatch a benchmark, start containers, generate candidate traffic, calculate a
-score from historical evidence, or modify D-0016.
+## Current measured cohort — 20 December 2026
+
+- Attempt: `20261219T190520Z-f1be6c850209`; source SHA: `c29572fc6e9588feed6fb6085d39a548a88e5938`.
+- Immutable image: `ghcr.io/mojtaba-arvin/agent-native-t02@sha256:f7ebf3a20221f53cc931a38dd243b7a8d4be52482d740b8e6bc12fdb451b0a45`.
+- [Preflight Release](https://github.com/mojtaba-arvin/agent-native/releases/tag/t02-preflight-20261219T184602Z-d13a328da517); [measured Release](https://github.com/mojtaba-arvin/agent-native/releases/tag/t02-measured-20261219T190520Z-f1be6c850209).
+- The measured archive is 14,313,775 bytes with SHA-256 `c506453381216ac720564a78f6e5e80f3cc3d66a90fdf45c87ad3e17f76987fc`; its receipt and the preflight receipt bind the same frozen preregistration SHA-256.
+- The cohort contains ten matched pairs and twenty measured runs (5,000 completed requests per candidate run, plus 250 warm-up requests).
+- [PR #1069](https://github.com/mojtaba-arvin/agent-native/pull/1069) merged the candidate payload and ecosystem evidence. The post-merge measurement workflow passed: [run 50590468388](https://github.com/mojtaba-arvin/agent-native/actions/runs/50590468388). The original artifact JSON is preserved as `payload-evidence-source.json` (file SHA-256 `23db21629b632e09643e41cdf0797a580cd376ba8609d734ad6bca894949511b`); artifact ID `17351885661`, digest `sha256:0844a215d41b625d66916f1841832f12566a40f6f60096f2e5829cf5316e8f3e`.
+- Complete candidate-attributable payload: Rust **12,434,928 B**; Go **14,801,200 B**. Rust is 2,366,272 B (15.99%) smaller under the registered payload boundary. Provisional ecosystem scores are **3.0/5 for each**. These are inputs to D-0015, not a runtime selection.
+
+**D-0016 remains No Selection.** Issue [#1066](https://github.com/mojtaba-arvin/agent-native/issues/1066) implements the immutable-evidence adapter. The published cohort does not contain three preregistered inputs required for a decision: `startup_ms`, per-run `failure_assertions_passed/total`, and `bootstrap_seed`. The adapter must preserve these as missing evidence, not invent values or treat missing data as zero. Gate 5/6 CI results are supplemental candidate-level evidence and are not substitutes for the full per-pair D-0015 assertion set. No benchmark rerun is authorized.
 
 ## Frozen protocol and future-cohort boundary
 
