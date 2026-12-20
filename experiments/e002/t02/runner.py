@@ -336,6 +336,15 @@ def main() -> int:
                 raise RuntimeError(f"preregistration_load_generator_host_probe_mismatch:{key}")
         if preregistration.get("status") != "frozen" or not preregistration.get("frozen_at"):
             raise RuntimeError("preregistration_not_frozen")
+        bootstrap_seed = preregistration.get("bootstrap_seed")
+        if preregistration.get("schema_version") != 2:
+            raise RuntimeError("future_t02_preregistration_schema_v2_required")
+        if isinstance(bootstrap_seed, bool) or not isinstance(bootstrap_seed, int) or not 0 <= bootstrap_seed <= (2**64 - 1):
+            raise RuntimeError("preregistered_unsigned_64_bit_bootstrap_seed_required")
+        if bootstrap_seed == int(preregistration.get("randomization_seed", "0"), 16):
+            raise RuntimeError("bootstrap_seed_must_be_distinct_from_randomization_seed")
+        if preregistration.get("bootstrap_resamples") != 10000:
+            raise RuntimeError("preregistered_bootstrap_resamples_must_equal_10000")
         for field, actual in (("source_sha", args.source_sha), ("accepted_integration_sha", args.accepted_integration_sha), ("image_ref", args.image_ref)):
             if preregistration.get(field) != actual:
                 raise RuntimeError(f"preregistration_{field}_mismatch")
