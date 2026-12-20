@@ -66,6 +66,7 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 		  AND o.delivered_at IS NULL
 		  AND (o.lease_until IS NULL OR o.lease_until <= $2)
 		  AND j.state IN ('queued','running')
+		  AND (j.state='queued' OR (j.state='running' AND j.attempt_count < 3))
 		  AND (j.state='running' OR $4::bigint < 16)
 		ORDER BY CASE WHEN j.state='running' THEN 0 ELSE 1 END,o.created_at,o.event_id
 		LIMIT $3::bigint
