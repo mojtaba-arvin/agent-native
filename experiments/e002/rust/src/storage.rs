@@ -239,14 +239,14 @@ impl PostgresAdapter {
             quote_identifier("reject_audit_mutation")
         );
         let statements = vec![
-            format!("CREATE TABLE IF NOT EXISTS {jobs} (job_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, payload_json TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('queued','running','completed','failed','cancelled','cancellation_requested')), created_at BIGINT NOT NULL)"),
+            format!("CREATE TABLE IF NOT EXISTS {jobs} (job_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, payload_json TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('queued','running','completed','failed','cancelled','cancellation_requested','expired')), created_at BIGINT NOT NULL, deadline_at BIGINT NOT NULL DEFAULT 0)"),
             format!("CREATE TABLE IF NOT EXISTS {} (item_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, created_at BIGINT NOT NULL)", self.table("e002_v01_items")),
             format!("CREATE INDEX IF NOT EXISTS e002_v01_items_tenant_name_idx ON {} (tenant_id,name,created_at,item_id)", self.table("e002_v01_items")),
             format!("CREATE TABLE IF NOT EXISTS {idem} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, job_id UUID NOT NULL REFERENCES {jobs}(job_id), outcome_json TEXT NOT NULL, PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {reservations} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {outbox} (event_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, job_id UUID NOT NULL UNIQUE REFERENCES {jobs}(job_id), payload_json TEXT NOT NULL, created_at BIGINT NOT NULL, lease_owner TEXT, lease_token BIGINT NOT NULL DEFAULT 0, lease_until BIGINT, delivered_at BIGINT)"),
             format!("CREATE TABLE IF NOT EXISTS {audit} (sequence BIGSERIAL PRIMARY KEY, event_id UUID NOT NULL UNIQUE, request_id TEXT NOT NULL, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, decision TEXT NOT NULL CHECK(decision IN ('allow','deny')), reason_code TEXT NOT NULL, outcome_json TEXT NOT NULL, created_at BIGINT NOT NULL)"),
-            format!("CREATE TABLE IF NOT EXISTS {} (sequence BIGSERIAL PRIMARY KEY, schema_version SMALLINT NOT NULL DEFAULT 1 CHECK(schema_version = 1), request_id UUID NOT NULL UNIQUE, principal_id TEXT NULL, tenant_id TEXT NULL, route TEXT NULL, method TEXT NULL, authz_decision TEXT NOT NULL CHECK(authz_decision IN ('allow','deny','error','not_evaluated')), authz_reason_code TEXT NULL, validation_result TEXT NOT NULL CHECK(validation_result IN ('pass','fail','skipped')), validation_error_code TEXT NULL, admission_outcome TEXT NOT NULL CHECK(admission_outcome IN ('admitted','replayed','rejected_parse','rejected_principal','rejected_authz','rejected_validation','rejected_idempotency_conflict')), execution_outcome TEXT NOT NULL CHECK(execution_outcome IN ('not_executed','completed','failed')), execution_error_code TEXT NULL, http_status INTEGER NOT NULL CHECK(http_status BETWEEN 100 AND 599), audit_written_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp())", self.table("e002_v01_audit")),
+            format!("CREATE TABLE IF NOT EXISTS {} (sequence BIGSERIAL PRIMARY KEY, schema_version SMALLINT NOT NULL DEFAULT 1 CHECK(schema_version = 1), request_id UUID NOT NULL UNIQUE, principal_id TEXT NULL, tenant_id TEXT NULL, route TEXT NULL, method TEXT NULL, authz_decision TEXT NOT NULL CHECK(authz_decision IN ('allow','deny','error','not_evaluated')), authz_reason_code TEXT NULL, validation_result TEXT NOT NULL CHECK(validation_result IN ('pass','fail','skipped')), validation_error_code TEXT NULL, admission_outcome TEXT NOT NULL CHECK(admission_outcome IN ('admitted','replayed','rejected_parse','rejected_principal','rejected_authz','rejected_validation','rejected_idempotency_conflict','rejected_capacity')), execution_outcome TEXT NOT NULL CHECK(execution_outcome IN ('not_executed','completed','failed')), execution_error_code TEXT NULL, http_status INTEGER NOT NULL CHECK(http_status BETWEEN 100 AND 599), audit_written_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp())", self.table("e002_v01_audit")),
             format!("CREATE TABLE IF NOT EXISTS {v01_results} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, response_status INTEGER NOT NULL CHECK(response_status BETWEEN 100 AND 599), response_body_json TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {consumed} (consumer TEXT NOT NULL, event_id UUID NOT NULL REFERENCES {outbox}(event_id), consumed_at BIGINT NOT NULL, PRIMARY KEY(consumer,event_id))"),
             format!("CREATE TABLE IF NOT EXISTS {effects} (consumer TEXT NOT NULL, event_id UUID NOT NULL, effect_json TEXT NOT NULL, PRIMARY KEY(consumer,event_id), FOREIGN KEY(consumer,event_id) REFERENCES {consumed}(consumer,event_id))"),
@@ -262,11 +262,11 @@ impl PostgresAdapter {
         // A job generation is independent from the outbox lease token. Reclaim
         // advances both so a fresh lease cannot revive a stale execution.
         tx.batch_execute(&format!(
-            "ALTER TABLE {jobs} ADD COLUMN IF NOT EXISTS execution_generation BIGINT NOT NULL DEFAULT 0 CHECK(execution_generation >= 0); ALTER TABLE {jobs} ADD COLUMN IF NOT EXISTS attempt_count BIGINT NOT NULL DEFAULT 0 CHECK(attempt_count >= 0)"
+            "ALTER TABLE {jobs} ADD COLUMN IF NOT EXISTS execution_generation BIGINT NOT NULL DEFAULT 0 CHECK(execution_generation >= 0); ALTER TABLE {jobs} ADD COLUMN IF NOT EXISTS attempt_count BIGINT NOT NULL DEFAULT 0 CHECK(attempt_count >= 0); ALTER TABLE {jobs} ADD COLUMN IF NOT EXISTS deadline_at BIGINT NOT NULL DEFAULT 0"
         )).await?;
         // Evolve the original job-state check for durable cancellation transitions.
         tx.batch_execute(&format!(
-            "ALTER TABLE {jobs} DROP CONSTRAINT IF EXISTS e002_jobs_state_check; ALTER TABLE {jobs} ADD CONSTRAINT e002_jobs_state_check CHECK(state IN ('queued','running','completed','failed','cancelled','cancellation_requested'))"
+            "ALTER TABLE {jobs} DROP CONSTRAINT IF EXISTS e002_jobs_state_check; ALTER TABLE {jobs} ADD CONSTRAINT e002_jobs_state_check CHECK(state IN ('queued','running','completed','failed','cancelled','cancellation_requested','expired'))"
         )).await?;
         tx.batch_execute(&format!(
             "CREATE INDEX IF NOT EXISTS e002_outbox_cancel_claim_idx ON {outbox} (operation_id, delivered_at, lease_until, created_at)"
@@ -713,6 +713,37 @@ impl PostgresAdapter {
             });
         }
 
+        if scope.operation_id == "jobs.submit" {
+            tx.query_one(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                &[&"e002-global-job-capacity-v1"],
+            ).await?;
+            let counts = tx.query_one(
+                &format!(
+                    "SELECT COUNT(*) FILTER (WHERE state IN ('queued','running','cancellation_requested')), COUNT(*) FILTER (WHERE state IN ('running','cancellation_requested')) FROM {} WHERE operation_id='jobs.submit'",
+                    self.table("e002_jobs")
+                ),
+                &[],
+            ).await?;
+            let outstanding: i64 = counts.get(0);
+            let running: i64 = counts.get(1);
+            if outstanding >= 1000 || running >= 16 {
+                tx.execute(
+                    &format!("DELETE FROM {} WHERE tenant_id=$1 AND operation_id=$2 AND idempotency_key=$3", self.table("e002_idempotency_reservations")),
+                    &[&scope.tenant_id, &scope.operation_id, &scope.key],
+                ).await?;
+                let mut record = replay_record.clone();
+                record.state.admission_outcome = "rejected_capacity";
+                record.state.execution_outcome = "not_executed";
+                record.http_status = 429;
+                let state = record.state.clone();
+                let body = json!({"error":{"code":"RateLimited","reason":"durable_work_queue_at_capacity"}});
+                self.insert_v01_audit_tx(&tx, &v01_audit_event(&record)).await?;
+                let committed_at: String = tx.query_one("SELECT clock_timestamp()::text", &[]).await?.get(0);
+                tx.commit().await?;
+                return Ok(IdempotencyCommit::Executed { status: 429, body, state, committed_at });
+            }
+        }
         self.fault("after_reservation")?;
         let committed = execute().map_err(|_| invalid("v01_handler_execution_failed"))?;
         if committed.status < 100
@@ -789,10 +820,10 @@ impl PostgresAdapter {
                         .as_millis() as i64;
                     tx.execute(
                         &format!(
-                            "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,$2,$3,$4,'queued',$5)",
+                            "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at,deadline_at) VALUES ($1::text::uuid,$2,$3,$4,'queued',$5,$6)",
                             self.table("e002_jobs")
                         ),
-                        &[&job_id, &scope.tenant_id, &scope.operation_id, &payload_json, &now],
+                        &[&job_id, &scope.tenant_id, &scope.operation_id, &payload_json, &now, &now.checked_add(3_600_000).ok_or_else(|| invalid("job_deadline_overflow"))?],
                     )
                     .await?;
                     self.fault("after_job")?;
