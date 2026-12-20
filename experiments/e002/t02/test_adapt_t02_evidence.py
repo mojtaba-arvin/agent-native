@@ -110,6 +110,19 @@ class T02EvidenceAdapterUnitTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "archive allow-list mismatch"):
             verify_checksums(files, receipt, "T02-preflight")
 
+    def test_runner_and_workload_are_bound_to_preregistered_source(self):
+        workload = b'{"spec_id":"registered-workload"}\\n'
+        runner = (
+            b"preregistration_workload_spec_hash_mismatch "
+            b"preregistration_schedule_hash_mismatch "
+            b"preregistration_fixture_hash_mismatch"
+        )
+        result = verify_runner_contract(runner, workload, {"workload_spec_sha256": sha256(workload)})
+        self.assertEqual(result["status"], "verified_by_pinned_runner_source")
+        self.assertEqual(result["workload_spec_sha256"], sha256(workload))
+        with self.assertRaisesRegex(ValueError, "lacks frozen input-digest checks"):
+            verify_runner_contract(b"no prereg checks", workload, {"workload_spec_sha256": sha256(workload)})
+
     def test_payload_projection_must_match_original_candidate_artifact(self):
         rust = {
             "source_sha": "d84302138b1ac4fce2d971d2ea8a673d2432605e",
