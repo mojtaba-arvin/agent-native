@@ -115,24 +115,16 @@ class T10RuntimeDecisionEvidenceTests(unittest.TestCase):
         decision = self.decisions["D-0016"]
         self.assertEqual(decision["selection"]["outcome"], "no_selection")
         self.assertEqual(decision["selection"]["weighted_score"], "not_calculated")
-        self.assertIn(T02_WORKFLOW_URL, decision["evidence"])
-        self.assertIn(T02_ARTIFACT_URL, decision["evidence"])
-        follow_up = decision["follow_up_evidence"][-1]
-        self.assertEqual(follow_up["workflow_run"], 50596030377)
-        self.assertEqual(follow_up["measured_pairs"], 10)
-        self.assertEqual(follow_up["measured_runs"], 20)
-        self.assertEqual(follow_up["analysis_result"], "no_selection")
-        self.assertEqual(
-            follow_up["missing_inputs"],
-            ["startup_ms", "failure_assertions_passed/total", "bootstrap_seed"],
-        )
-        self.assertIn(T02_WORKFLOW_URL, T10_REPORT.read_text(encoding="utf-8"))
-        self.assertIn(T02_ARTIFACT_URL, T10_REPORT.read_text(encoding="utf-8"))
-        self.assertEqual(follow_up["hard_gate_observations"]["Go/net/http"], "throughput_pass")
-        self.assertEqual(follow_up["hard_gate_observations"]["Rust/Tokio + Hyper"], "throughput_fail")
         report = T10_REPORT.read_text(encoding="utf-8")
+        self.assertIn(T02_WORKFLOW_URL, report)
+        self.assertIn(T02_ARTIFACT_URL, report)
+        self.assertIn("all ten preregistered pairs, and twenty measured runs", report)
+        self.assertIn("`startup_ms`", report)
+        self.assertIn("`failure_assertions_passed/total`", report)
+        self.assertIn("`bootstrap_seed`", report)
         self.assertIn("Rust failed the per-repetition gate in `pair-03` at **99.99948461065628 req/s**", report)
         self.assertIn("Go passed the throughput hard gate in all ten runs (minimum **100.0013228274985 req/s**)", report)
+        self.assertIn("No weighted score, paired bootstrap, or weight-sensitivity analysis was run", report)
 
     def test_canonical_decision_and_t09_source_artifacts_are_present(self):
         self.assertTrue(T10_REPORT.is_file())
