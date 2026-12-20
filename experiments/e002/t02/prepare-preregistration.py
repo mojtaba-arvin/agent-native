@@ -50,7 +50,7 @@ def main() -> int:
     parser.add_argument("--host-probe-dir", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--randomization-seed", default=secrets.token_hex(16))
-    parser.add_argument("--bootstrap-seed", type=int, required=True, help="distinct unsigned 64-bit seed reserved only for the paired 10,000-resample bootstrap")
+    parser.add_argument("--bootstrap-seed", type=int, default=secrets.randbits(64), help="optional distinct unsigned 64-bit seed; otherwise generated and frozen before any cohort run")
     args = parser.parse_args()
 
     if not re.fullmatch(r"ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}", args.image_ref):
