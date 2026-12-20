@@ -1,6 +1,7 @@
 import unittest
 
 from t02.analyze_cohort import analyze
+from t02.failure_assertions import EXPECTED_ASSERTION_IDS
 
 
 CANDIDATES = ("Rust/Tokio + Hyper", "Go/net/http")
