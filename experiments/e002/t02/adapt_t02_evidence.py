@@ -781,7 +781,11 @@ def main() -> int:
     parser.add_argument("--payload-evidence", type=Path, required=True)
     parser.add_argument("--payload-source", type=Path, required=True)
     parser.add_argument("--ecosystem-evidence", type=Path, required=True)
-    parser.add_argument("--failure-assertion-registry", type=Path, required=True)
+    parser.add_argument(
+        "--failure-assertion-registry",
+        type=Path,
+        default=Path("experiments/e002/t02/failure-assertions.json"),
+    )
     parser.add_argument("--runner-source", type=Path, required=True)
     parser.add_argument("--workload-spec", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
