@@ -34,7 +34,7 @@ The analyzer rejects a cohort with missing candidate records, unmatched pair IDs
 or seeds, absent raw-trace/ledger references, incomplete metrics, or changed
 D-0015 weights. It never turns missing evidence into zero.
 
-## Evidence input
+## Full decision-grade input (schema_version 1)
 
 analyze_cohort.py accepts one JSON object with:
 
@@ -52,19 +52,24 @@ toolchain_version, artifact_size_bytes, the complete Linux amd64 deployable
 payload scope and evidence reference, ecosystem_score (0–5) with five
 evidence entries, and ten runs.
 
-Each run records run_id, pair_id, seed, the latency distribution summaries
-(p50_ms, p95_ms, p99_ms, max_ms), and the other run-level quantitative
-metrics (completed_rps, peak_memory_bytes, cpu_seconds, startup_ms). Each run
-also records exactly 5,000 completed requests, functional conformance,
-integrity-violation count, failure-assertion pass/total, OOM count, raw trace
-SHA-256, ledger reference, and the same host/storage/fixture/schedule identities
-as the preregistration.
+In a complete decision-grade input, each run must record run_id, pair_id, seed,
+the latency distribution summaries (p50_ms, p95_ms, p99_ms, max_ms), and the
+other run-level quantitative metrics (completed_rps, peak_memory_bytes,
+cpu_seconds, startup_ms). Each run must also record exactly 5,000 completed
+requests, functional conformance, integrity-violation count, failure-assertion
+pass/total, OOM count, raw trace SHA-256, ledger reference, and the same
+host/storage/fixture/schedule identities as the preregistration.
+
+This is the full schema required to calculate a decision. It is not a claim that
+the published cohort contains every field: the current adapter reports the
+missing startup and per-run failure-assertion fields explicitly under schema
+version 2 and refuses to synthesize them.
 
 Expected denials count as completed requests, as specified by T02. Candidate
 pairs must share their pair ID and seed. Both candidates must use the same host,
 database, storage durability, fixture and schedule identities.
 
-## Analyze only after the cohort has completed
+## Full decision analysis (only when schema_version 1 is complete)
 
     python3 experiments/e002/t02/analyze_cohort.py \
       /secure/evidence/t02-cohort.json \
@@ -89,7 +94,9 @@ If neither passes, it reports select_neither. If either candidate's evidence is
 incomplete, the analyzer reports no_selection. A candidate with missing evidence
 is never treated as a demonstrated hard-gate failure.
 
-The cohort has been dispatched and published. `adapt_t02_evidence.py` verifies the preflight and measured receipts, archive checksums, redacted preregistration projection, exact pair/candidate membership, fixture and schedule digests, run-manifest hashes, raw traces, candidate/PostgreSQL cgroup evidence, and the committed payload/ecosystem records. It emits ten run-level records per candidate, observed hard-gate states, medians, and stability summaries.
+## Current adapter output (schema_version 2)
+
+The cohort has been dispatched and published. `adapt_t02_evidence.py` verifies the preflight and measured receipts, archive checksums, redacted preregistration projection, the original payload artifact SHA and its normalized projection, the exact Runner and workload-spec files at the measured source SHA, exact pair/candidate membership, fixture and schedule digests reconstructed with the pinned Runner's canonical JSON serialization, run-manifest hashes, raw traces, candidate/PostgreSQL cgroup evidence, and the committed ecosystem records. It emits ten run-level records per candidate, observed hard-gate states, medians, and stability summaries.
 
 The adapter intentionally leaves the following fields absent:
 - `startup_ms`: the recorded run start occurs after readiness; container-start-to-ready time was not persisted.
