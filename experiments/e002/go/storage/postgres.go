@@ -620,7 +620,7 @@ func (adapter *PostgresAdapter) AdmitJob(ctx context.Context, request AdmissionR
 		if err := tx.QueryRowContext(ctx, fmt.Sprintf(`SELECT
 			COUNT(*) FILTER (WHERE state IN ('queued','running','cancellation_requested')),
 			COUNT(*) FILTER (WHERE state IN ('running','cancellation_requested'))
-			FROM %s`, adapter.table("e002_jobs"))).Scan(&outstanding, &running); err != nil {
+			FROM %s WHERE operation_id='jobs.submit'`, adapter.table("e002_jobs"))).Scan(&outstanding, &running); err != nil {
 			return AdmissionResult{}, err
 		}
 		if outstanding >= 1000 || running >= 16 {
