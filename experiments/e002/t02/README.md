@@ -14,6 +14,15 @@ The T02 measured cohort is complete and its immutable evidence is published. Thi
 
 **D-0016 remains No Selection.** Issue [#1066](https://github.com/mojtaba-arvin/agent-native/issues/1066) implements the immutable-evidence adapter. The published cohort does not contain three preregistered inputs required for a decision: `startup_ms`, per-run `failure_assertions_passed/total`, and `bootstrap_seed`. The adapter must preserve these as missing evidence, not invent values or treat missing data as zero. Gate 5/6 CI results are supplemental candidate-level evidence and are not substitutes for the full per-pair D-0015 assertion set. No benchmark rerun is authorized.
 
+## Historical launcher references (do not rerun this cohort)
+
+The complete `run-t02-complete.sh` launcher executes the measured ten-pair cohort in one invocation after validating the exact preregistration SHA; it is not a preflight-only script. The installer and complete launcher are pinned here for audit and provenance only:
+
+- `install-t02-host.sh`: https://raw.githubusercontent.com/mojtaba-arvin/agent-native/621c22a1a552203d4505f57dbb7269aec975ee82/experiments/e002/t02/install-t02-host.sh
+- `run-t02-complete.sh`: https://raw.githubusercontent.com/mojtaba-arvin/agent-native/621c22a1a552203d4505f57dbb7269aec975ee82/experiments/e002/t02/run-t02-complete.sh
+
+These are historical source references, not execution instructions. The measured ten-pair cohort is already complete; do not rerun the installer or launcher for it.
+
 ## Frozen protocol and future-cohort boundary
 
 The accepted Rust/Go candidate sources and immutable image are frozen for this completed cohort. Do not dispatch another cohort to fill missing fields; no benchmark rerun is authorized. Any future cohort requires a new preregistration and a separate explicit authorization. The actual runner/load-generator must remain bound to the exact accepted Rust/Go workload, trusted token fixtures, and immutable candidate image digests. Do not use the legacy E-002 toy HTTP matrix or the T16 product load generator as a substitute.
