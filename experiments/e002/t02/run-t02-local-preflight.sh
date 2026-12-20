@@ -15,6 +15,8 @@ DOCKER_CONFIG_DIR=""
 EVIDENCE_DIR="${T02_EVIDENCE_DIR:-${TMPDIR:-/tmp}/t02-host-preflight-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
 
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 2; }
+BOOTSTRAP_SEED="${T02_BOOTSTRAP_SEED:-}"
+[[ "$BOOTSTRAP_SEED" =~ ^(0|[1-9][0-9]*)$ ]] || fail "set T02_BOOTSTRAP_SEED to a preregistered unsigned 64-bit integer before preparing a future cohort"
 
 [[ "$#" -le 1 ]] || fail "usage: run-t02-local-preflight.sh [ghcr.io/mojtaba-arvin/agent-native-t02@sha256:<64 hex>]"
 if [[ -n "$IMAGE_REF" ]]; then
@@ -142,7 +144,7 @@ T02_IMAGE_REF="$IMAGE_REF"
 T02_TOKEN_HMAC_KEY_SHA256="$TOKEN_KEY_SHA256"
 export T02_IMAGE_REF T02_TOKEN_HMAC_KEY_SHA256
 
-docker run --rm --network host --user "$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 --cpus=2 --memory=2g --memory-swap=2g --tmpfs /tmp:rw,noexec,nosuid,size=128m --env PYTHONDONTWRITEBYTECODE=1 --env T02_RUST_DSN --env T02_GO_DSN --env T02_IMAGE_REF --env T02_TOKEN_HMAC_KEY_SHA256 --volume "$EVIDENCE_DIR:/evidence" "$IMAGE_REF" prepare-preregistration --image-ref "$IMAGE_REF" --source-sha "$IMAGE_SOURCE_SHA" --host-probe-dir /evidence --output /evidence/preregistration.json
+docker run --rm --network host --user "$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 --cpus=2 --memory=2g --memory-swap=2g --tmpfs /tmp:rw,noexec,nosuid,size=128m --env PYTHONDONTWRITEBYTECODE=1 --env T02_RUST_DSN --env T02_GO_DSN --env T02_IMAGE_REF --env T02_TOKEN_HMAC_KEY_SHA256 --volume "$EVIDENCE_DIR:/evidence" "$IMAGE_REF" prepare-preregistration --image-ref "$IMAGE_REF" --source-sha "$IMAGE_SOURCE_SHA" --bootstrap-seed "$BOOTSTRAP_SEED" --host-probe-dir /evidence --output /evidence/preregistration.json
 
 [[ -s "$EVIDENCE_DIR/preregistration.json" ]] || fail "frozen preregistration was not created"
 PREREG_SHA256="$(sha256sum "$EVIDENCE_DIR/preregistration.json" | awk '{print $1}')"
