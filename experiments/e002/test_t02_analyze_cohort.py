@@ -85,14 +85,16 @@ class T02AnalyzerTests(unittest.TestCase):
             with self.subTest(invalid=invalid):
                 data = evidence()
                 data["preregistration"]["bootstrap_seed"] = invalid
-                valid, errors, _ = validate_input(data)
-                self.assertFalse(valid)
-                self.assertTrue(any("bootstrap_seed" in error for error in errors))
+                report = analyze(data)
+                self.assertFalse(report["evidence_complete"])
+                self.assertEqual(report["selection"], "no_selection")
+                self.assertIsNone(report["scores"])
         data = evidence()
         data["preregistration"]["bootstrap_seed"] = 1
-        valid, errors, _ = validate_input(data)
-        self.assertFalse(valid)
-        self.assertTrue(any("distinct from randomization_seed" in error for error in errors))
+        report = analyze(data)
+        self.assertFalse(report["evidence_complete"])
+        self.assertEqual(report["selection"], "no_selection")
+        self.assertIn("distinct from randomization_seed", report["evidence_errors"][0])
 
     def test_each_run_must_match_candidate_source_image_and_toolchain_pins(self):
         for field, value in (
