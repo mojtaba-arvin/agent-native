@@ -1,0 +1,56 @@
+name: T02 candidate payload evidence
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "experiments/e002/t02/measure_t02_candidate_payload.py"
+      - "experiments/e002/t02/test_measure_t02_candidate_payload.py"
+      - "experiments/e002/t02/ecosystem-evidence.json"
+      - "experiments/e002/t02/validate_t02_ecosystem_evidence.py"
+      - "experiments/e002/t02/test_t02_ecosystem_evidence.py"
+      - ".github/workflows/t02-candidate-payload-evidence.yml"
+  push:
+    branches: [main]
+    paths:
+      - "experiments/e002/t02/measure_t02_candidate_payload.py"
+      - "experiments/e002/t02/test_measure_t02_candidate_payload.py"
+      - ".github/workflows/t02-candidate-payload-evidence.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: t02-candidate-payload-evidence
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    name: Measure exact published T02 candidate payloads
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Test fail-closed provenance validation
+        run: python3 -m unittest discover -s experiments/e002/t02 -p 'test_measure_t02_candidate_payload.py' -v
+      - name: Validate the evidence-backed D-0015 ecosystem rubric
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s experiments/e002/t02 -p 'test_t02_ecosystem_evidence.py' -v
+          python3 experiments/e002/t02/validate_t02_ecosystem_evidence.py experiments/e002/t02/ecosystem-evidence.json
+
+      - name: Measure candidate-attributable bytes in the exact cohort image
+        run: |
+          set -euo pipefail
+          python3 experiments/e002/t02/measure_t02_candidate_payload.py \
+            --image-ref ghcr.io/mojtaba-arvin/agent-native-t02@sha256:f7ebf3a20221f53cc931a38dd243b7a8d4be52482d740b8e6bc12fdb451b0a45 \
+            --output "$RUNNER_TEMP/t02-candidate-payload-evidence.json"
+      - name: Publish machine-readable evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: t02-candidate-payload-evidence-c29572fc6e9588feed6fb6085d39a548a88e5938
+          path: ${{ runner.temp }}/t02-candidate-payload-evidence.json
+          if-no-files-found: error
+          retention-days: 30

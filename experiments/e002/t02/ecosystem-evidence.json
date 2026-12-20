@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "decision_record": "D-0015",
+  "status": "provisional_evidence_score",
+  "cohort": {
+    "attempt_id": "20261219T190520Z-f1be6c850209",
+    "source_sha": "c29572fc6e9588feed6fb6085d39a548a88e5938",
+    "image_ref": "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:f7ebf3a20221f53cc931a38dd243b7a8d4be52482d740b8e6bc12fdb451b0a45"
+  },
+  "dimensions": [
+    "toolchain_maturity",
+    "dependency_maintenance",
+    "security_response",
+    "diagnostics_observability",
+    "deployment_operations"
+  ],
+  "candidates": {
+    "Rust/Tokio + Hyper": {
+      "candidate_source_sha": "d84302138b1ac4fce2d971d2ea8a673d2432605e",
+      "toolchain_image": "rust:1.100.0-bookworm@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94",
+      "dimensions": {
+        "toolchain_maturity": {
+          "score": 1,
+          "rationale": "The candidate is built with a pinned stable Rust toolchain image; Cargo.toml pins direct dependency versions exactly, Cargo.lock is committed, and the T02 build uses cargo build --release --locked. The Rust project documents its stable release process and compiler profiling support.",
+          "evidence": [
+            {"kind": "repository", "url": "https://github.com/mojtaba-arvin/agent-native/blob/d84302138b1ac4fce2d971d2ea8a673d2432605e/experiments/e002/rust/Cargo.toml", "claim": "Exact direct dependency versions are declared."},
+            {"kind": "repository", "url": "https://github.com/mojtaba-arvin/agent-native/blob/d84302138b1ac4fce2d971d2ea8a673d2432605e/experiments/e002/rust/Cargo.lock", "claim": "Cargo lockfile pins the complete resolved dependency graph."},
+            {"kind": "repository", "url": "https://github.com/mojtaba-arvin/agent-native/blob/c29572fc6e9588feed6fb6085d39a548a88e5938/experiments/e002/t02/Dockerfile", "claim": "The exact Rust builder image is digest-pinned and the release build uses --locked."},
+            {"kind": "upstream", "url": "https://forge.rust-lang.org/release/process.html", "claim": "Rust documents its stable release process."},
+            {"kind": "upstream", "url": "https://doc.rust-lang.org/rustc/profile-guided-optimization.html", "claim": "The compiler toolchain documents profiling-guided optimization."}
+          ],
+          "limitations": ["The evidence establishes pinned stable toolchain and reproducible dependency resolution; it does not claim that every optional debugger or profiler is integrated into the product."]
+        },
+        "dependency_maintenance": {
+          "score": 0.5,
+          "rationale": "The candidate has an exact direct-dependency manifest and a committed resolved lockfile for Tokio, Hyper, tokio-postgres, and supporting crates. This makes the selected dependency graph auditable, but the repository does not establish a dependency-update cadence, compatibility policy, or automated maintenance SLA.",
+          "evidence": [
+            {"kind": "repository", "url": "https://github.com/mojtaba-arvin/agent-native/blob/d84302138b1ac4fce2d971d2ea8a673d2432605e/experiments/e002/rust/Cargo.toml", "claim": "Direct runtime dependencies and exact versions are declared."},
+            {"kind": "repository", "url": "https://github.com/mojtaba-arvin/agent-native/blob/d84302138b1ac4fce2d971d2ea8a673d2432605e/experiments/e002/rust/Cargo.lock", "claim": "Resolved transitive dependencies and checksums are recorded."},
+            {"kind": "upstream", "url": "https://tokio.rs/", "claim": "Tokio provides its upstream project and maintenance documentation."},
+            {"kind": "upstream", "url": "https://hyper.rs/", "claim": "Hyper provides its upstream project documentation."}
+          ],
+          "limitations": ["No automated dependency update cadence or compatibility support commitment was established for this exact candidate dependency graph."]
+        },
+        "security_response": {
+          "score": 0.5,
+          "rationale": "Rust publishes a security policy and the RustSec advisory database provides crate-level vulnerability advisories. The candidate lockfile makes the selected graph identifiable, but this repository does not demonstrate a required cargo-audit gate or a project-specific patch-response SLA for this candidate.",
+          "evidence": [
+            {"kind": "upstream", "url": "https://www.rust-lang.org/policies/security", "claim": "Rust publishes a security response policy."},
+            {"kind": "upstream", "url": "https://rustsec.org/", "claim": "RustSec publishes Rust package security advisories."},
+            {"kind": "repository", "url": "https://github.com/mojtaba-arvin/agent-native/blob/d84302138b1ac4fce2d971d2ea8a673d2432605e/experiments/e002/rust/Cargo.lock", "claim": "The exact dependency graph can be audited against advisory sources."}
+          ],
+          "limitations": ["No passing cargo-audit run or documented patch-response SLA for this exact candidate was found; do not score this dimension as complete."]
+        },
+        "diagnostics_observability": {
+          "score": 0.5,
+          "rationale": "The Rust candidate exposes authenticated worker health and Prometheus metrics, including claim, lease, retry, execution, cancellation, and drain signals. The current implementation uses eprintln-style operational messages and does not demonstrate distributed tracing or crash-dump collection.",
+          "evidence": [
+            {"kind": "repository", "url": "https://github.com/mojtaba-arvin/agent-native/blob/d84302138b1ac4fce2d971d2ea8a673d2432605e/experiments/e002/rust/src/worker_observability.rs", "claim": "Worker observability tracks lifecycle counters and exports Prometheus metrics."},
+            {"kind": "repository", "url": "https://github.com/mojtaba-arvin/agent-native/blob/d84302138b1ac4fce2d971d2ea8a673d2432605e/experiments/e002/rust/src/main.rs", "claim": "The HTTP server exposes internal worker health and metrics routes."},
+            {"kind": "upstream", "url": "https://tokio.rs/tokio/topics/tracing", "claim": "Tokio documents tracing integration and instrumentation."}
+          ],
+          "limitations": ["No distributed trace export, structured log pipeline, or crash-dump workflow is demonstrated by the candidate."]
+        },
+        "deployment_operations": {
+          "score": 0.5,
+          "rationale": "The exact candidate binary is packaged in a digest-pinned Linux amd64 runtime image with bounded HTTP connections, readiness checks, resource controls in the T02 runner, and graceful signal-driven shutdown. The complete candidate payload is measured separately in the accompanying artifact evidence. Upgrade and rollback procedures are not demonstrated.",
+          "evidence": [
+            {"kind": "repository", "url": "https://github.com/mojtaba-arvin/agent-native/blob/c29572fc6e9588feed6fb6085d39a548a88e5938/experiments/e002/t02/Dockerfile", "claim": "The exact candidate is built from a digest-pinned toolchain and packaged in the immutable Linux amd64 runtime image."},
+            {"kind": "repository", "url": "https://github.com/mojtaba-arvin/agent-native/blob/d84302138b1ac4fce2d971d2ea8a673d2432605e/experiments/e002/rust/src/main.rs", "claim": "The service has health/readiness endpoints, bounded connection handling, and graceful shutdown."},
+            {"kind": "repository", "url": "https://github.com/mojtaba-arvin/agent-native/blob/c29572fc6e9588feed6fb6085d39a548a88e5938/experiments/e002/t02/run-t02-external.sh", "claim": "The controlled-host harness applies CPU and memory bounds and records candidate cgroup evidence."}
+          ],
+          "limitations": ["A production upgrade/rollback exercise and independent service supervisor comparison were not part of the measured cohort."]
+        }
+      },
+      "total_score": 3.0
+    },
+    "Go/net/http": {
+      "candidate_source_sha": "1a9a41af5e55ba960329ed9cd5635024bf1f23b7",
+      "toolchain_image": "golang:1.23.12-bookworm@sha256:167053a2bb901972bf2c1611f8f52c44d5fe7e762e5cab213708d82c421614db",
+      "dimensions": {
+        "toolchain_maturity": {
+          "score": 1,
+          "rationale": "The candidate declares Go 1.23.12 in go.mod, is built with a digest-pinned Go builder image, and uses trimpath with VCS build metadata disabled. The Go project documents its release policy and built-in diagnostics/profiling facilities.",
+          "evidence": [
+            {"kind": "repository", "url": "https://github.com/mojtaba-arvin/agent-native/blob/1a9a41af5e55ba960329ed9cd5635024bf1f23b7/experiments/e002/go/go.mod", "claim": "The candidate pins the Go toolchain version."},
+            {"kind": "repository", "url": "https://github.com/mojtaba-arvin/agent-native/blob/1a9a41af5e55ba960329ed9cd5635024bf1f23b7/experiments/e002/go/go.sum", "claim": "Module checksums are committed."},
+            {"kind": "repository", "url": "https://github.com/mojtaba-arvin/agent-native/blob/c29572fc6e9588feed6fb6085d39a548a88e5938/experiments/e002/t02/Dockerfile", "claim": "The exact Go builder image is digest-pinned and uses trimpath with buildvcs disabled."},
+            {"kind": "upstream", "url": "https://go.dev/doc/devel/release", "claim": "Go documents its release and support policy."},
+            {"kind": "upstream", "url": "https://go.dev/doc/diagnostics", "claim": "Go documents supported runtime diagnostics and profiling."}
+          ],
+          "limitations": ["The evidence establishes the pinned toolchain and reproducible module inputs; it does not claim every optional diagnostics facility is enabled in the candidate."]
+        },
+        "dependency_maintenance": {
+          "score": 0.5,
+          "rationale": "The candidate declares pgx v5.7.6 and records transitive module checksums in go.sum. The repository does not establish an automated dependency-update cadence, compatibility policy, or maintenance SLA for the exact module graph.",
+          "evidence": [
+            {"kind": "repository", "url": "https://github.com/mojtaba-arvin/agent-native/blob/1a9a41af5e55ba960329ed9cd5635024bf1f23b7/experiments/e002/go/go.mod", "claim": "Direct and indirect module versions are declared."},
+            {"kind": "repository", "url": "https://github.com/mojtaba-arvin/agent-native/blob/1a9a41af5e55ba960329ed9cd5635024bf1f23b7/experiments/e002/go/go.sum", "claim": "Resolved module checksums are recorded."},
+            {"kind": "upstream", "url": "https://go.dev/ref/mod", "claim": "Go documents module versioning and checksum semantics."},
+            {"kind": "upstream", "url": "https://pkg.go.dev/github.com/jackc/pgx/v5", "claim": "The candidate's PostgreSQL driver has upstream package documentation."}
+          ],
+          "limitations": ["No automated module-update cadence or compatibility support commitment was established for this exact candidate dependency graph."]
+        },
+        "security_response": {
+          "score": 0.5,
+          "rationale": "Go publishes a vulnerability database and guidance for vulnerability management. The candidate go.sum identifies the exact module graph, but no govulncheck gate or project-specific patch-response SLA for this candidate was found.",
+          "evidence": [
+            {"kind": "upstream", "url": "https://go.dev/doc/security/vuln/", "claim": "Go documents vulnerability management and the vulnerability database."},
+            {"kind": "upstream", "url": "https://go.dev/doc/security/vuln/database", "claim": "The Go vulnerability database is documented."},
+            {"kind": "repository", "url": "https://github.com/mojtaba-arvin/agent-native/blob/1a9a41af5e55ba960329ed9cd5635024bf1f23b7/experiments/e002/go/go.sum", "claim": "The exact candidate module graph is checksum-pinned for vulnerability review."}
+          ],
+          "limitations": ["No govulncheck run or documented patch-response SLA for this exact candidate was found; do not score this dimension as complete."]
+        },
+        "diagnostics_observability": {
+          "score": 0.5,
+          "rationale": "The Go candidate exposes authenticated worker health and Prometheus metrics, including claim, lease, retry, execution, cancellation, and drain signals. Operational messages use log.Printf; distributed tracing and crash-dump collection are not demonstrated.",
+          "evidence": [
+            {"kind": "repository", "url": "https://github.com/mojtaba-arvin/agent-native/blob/1a9a41af5e55ba960329ed9cd5635024bf1f23b7/experiments/e002/go/worker_observability.go", "claim": "Worker observability tracks lifecycle counters and exports Prometheus metrics."},
+            {"kind": "repository", "url": "https://github.com/mojtaba-arvin/agent-native/blob/1a9a41af5e55ba960329ed9cd5635024bf1f23b7/experiments/e002/go/main.go", "claim": "The HTTP server exposes health/readiness routes and supports graceful shutdown."},
+            {"kind": "upstream", "url": "https://go.dev/doc/diagnostics", "claim": "Go documents profiling, tracing, and runtime diagnostics."}
+          ],
+          "limitations": ["No distributed trace export, structured log pipeline, or crash-dump workflow is demonstrated by the candidate."]
+        },
+        "deployment_operations": {
+          "score": 0.5,
+          "rationale": "The Go candidate is built with CGO_ENABLED=0 and packaged in the same digest-pinned Linux amd64 image as the Rust candidate. The server bounds connections, exposes health/readiness, and performs graceful shutdown; the T02 harness applies resource bounds. Upgrade and rollback procedures are not demonstrated.",
+          "evidence": [
+            {"kind": "repository", "url": "https://github.com/mojtaba-arvin/agent-native/blob/c29572fc6e9588feed6fb6085d39a548a88e5938/experiments/e002/t02/Dockerfile", "claim": "The Go binary is built with CGO_ENABLED=0 and packaged in the immutable Linux amd64 image."},
+            {"kind": "repository", "url": "https://github.com/mojtaba-arvin/agent-native/blob/1a9a41af5e55ba960329ed9cd5635024bf1f23b7/experiments/e002/go/main.go", "claim": "The server exposes health endpoints and implements signal-driven graceful shutdown."},
+            {"kind": "repository", "url": "https://github.com/mojtaba-arvin/agent-native/blob/c29572fc6e9588feed6fb6085d39a548a88e5938/experiments/e002/t02/run-t02-external.sh", "claim": "The controlled-host harness applies CPU and memory bounds and records candidate cgroup evidence."}
+          ],
+          "limitations": ["A production upgrade/rollback exercise and independent service supervisor comparison were not part of the measured cohort."]
+        }
+      },
+      "total_score": 3.0
+    }
+  },
+  "interpretation": "Both candidates have equal provisional ecosystem/operability scores (3.0/5). This is not a runtime selection. The equal scores reflect equivalent partial evidence and explicit gaps in dependency maintenance, security scanning/patch SLAs, tracing/crash diagnostics, and upgrade/rollback operations."
+}
