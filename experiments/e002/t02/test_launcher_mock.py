@@ -96,6 +96,7 @@ class LauncherMockTest(unittest.TestCase):
                 "schema_version": 2, "status": "frozen", "frozen_at": "2026-12-08T00:00:00Z",
                 "randomization_seed": "00000000000000000000000000000001", "bootstrap_seed": 42, "bootstrap_resamples": 10000,
                 "failure_assertion_set_sha256": failure_registry_sha,
+                "failure_assertion_executor_ready": True,
                 "image_ref": IMAGE_REF, "source_sha": SOURCE_SHA, "accepted_integration_sha": ACCEPTED_SHA,
                 "candidate_source_shas": {"rust": RUST_SHA, "go": GO_SHA},
                 "host_probe_sha256": host_sha, "host_fingerprint_sha256": fingerprint_sha, "token_hmac_key_sha256": TOKEN_KEY_SHA256,
