@@ -10,7 +10,10 @@ import math
 import random
 import re
 import statistics
-from failure_assertions import EXPECTED_ASSERTION_IDS
+try:
+    from .failure_assertions import EXPECTED_ASSERTION_IDS
+except ImportError:
+    from failure_assertions import EXPECTED_ASSERTION_IDS
 import sys
 from pathlib import Path
 from typing import Any
