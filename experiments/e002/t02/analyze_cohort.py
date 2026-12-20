@@ -10,14 +10,11 @@ import math
 import random
 import re
 import statistics
+import sys
 try:
-    from .failure_assertions import EXPECTED_ASSERTION_IDS
-except ImportError:
-    try:
     from .failure_assertions import EXPECTED_ASSERTION_IDS
 except ImportError:  # Direct script execution from the T02 directory.
     from failure_assertions import EXPECTED_ASSERTION_IDS
-import sys
 from pathlib import Path
 from typing import Any
 
