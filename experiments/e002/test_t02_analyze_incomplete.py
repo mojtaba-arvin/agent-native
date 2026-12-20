@@ -1,6 +1,6 @@
 import unittest
 
-from analyze_cohort import analyze
+from t02.analyze_cohort import analyze
 
 
 CANDIDATES = ("Rust/Tokio + Hyper", "Go/net/http")
