@@ -111,6 +111,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
         probe = (ROOT / "experiments/e002/t02/probe-t02-host.sh").read_text(encoding="utf-8")
         self.assertIn("prepare-preregistration --help", probe)
         self.assertIn("failure-assertion registry differs from the checked-out source", probe)
+        self.assertIn("D-0015 failure suite executor is not ready", probe)
         self.assertIn("failure-assertions.json", probe)
         self.assertLess(probe.index("prepare-preregistration --help"), probe.index('docker volume create "$VOL_RUST"'))
 
