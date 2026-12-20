@@ -239,6 +239,22 @@ def analyze_incomplete(data: dict[str, Any]) -> dict[str, Any]:
     attestation = data.get("preregistration_attestation")
     if not isinstance(attestation, dict) or not attestation.get("raw_preregistration_sha256"):
         raise ValueError("schema_v2_frozen_preregistration_attestation_required")
+    input_attestation = data.get("input_digest_attestation")
+    cohort = data.get("cohort")
+    if not isinstance(cohort, dict) or not isinstance(input_attestation, dict):
+        raise ValueError("schema_v2_pair_input_digest_attestation_required")
+    if input_attestation.get("status") != "verified_by_pinned_runner_source":
+        raise ValueError("schema_v2_pair_input_digest_attestation_required")
+    if input_attestation.get("runner_source_commit") != cohort.get("source_sha"):
+        raise ValueError("schema_v2_runner_source_commit_mismatch")
+    if input_attestation.get("workload_spec_sha256") != cohort.get("workload_spec_sha256"):
+        raise ValueError("schema_v2_workload_spec_attestation_mismatch")
+    if not isinstance(input_attestation.get("runner_source_sha256"), str) or not HEX_256.fullmatch(input_attestation["runner_source_sha256"]):
+        raise ValueError("schema_v2_runner_source_sha256_required")
+    if input_attestation.get("pair_input_hashes_checked_before_execution") is not True:
+        raise ValueError("schema_v2_pair_input_hash_checks_not_attested")
+    if input_attestation.get("published_input_file_hashes_verified_by_archive_manifest") is not True:
+        raise ValueError("schema_v2_published_input_checksums_not_attested")
     if data.get("selection_authorized") is not False:
         raise ValueError("schema_v2_selection_must_remain_unauthorized")
     return {
@@ -249,6 +265,7 @@ def analyze_incomplete(data: dict[str, Any]) -> dict[str, Any]:
         "selection_reason": "The frozen measured cohort is missing preregistered required evidence; no candidate may be selected.",
         "evidence_errors": errors,
         "preregistration_attestation": attestation,
+        "input_digest_attestation": input_attestation,
         "hard_gate_observations": hard_gates,
         "run_level_metrics": runs,
         "run_level_medians": medians,
