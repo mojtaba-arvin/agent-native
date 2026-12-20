@@ -201,7 +201,71 @@ def sensitivity(rust: dict[str, float], go: dict[str, float], best: dict[str, fl
     }
 
 
+def analyze_incomplete(data: dict[str, Any]) -> dict[str, Any]:
+    """Preserve measured observations while failing closed on missing frozen evidence."""
+    errors = data.get("evidence_gaps")
+    if not isinstance(errors, list) or not errors:
+        raise ValueError("schema_v2_requires_explicit_evidence_gaps")
+    if data.get("decision_rule") != "D-0015/T02":
+        raise ValueError("schema_v2_decision_rule_mismatch")
+    expected = set(CANDIDATES)
+    runs = data.get("run_level_metrics")
+    hard_gates = data.get("hard_gate_observations")
+    medians = data.get("run_level_medians")
+    stability = data.get("stability")
+    if not isinstance(runs, dict) or set(runs) != expected:
+        raise ValueError("schema_v2_exact_candidate_run_metrics_required")
+    if not isinstance(hard_gates, dict) or set(hard_gates) != expected:
+        raise ValueError("schema_v2_exact_candidate_hard_gates_required")
+    if not isinstance(medians, dict) or set(medians) != expected:
+        raise ValueError("schema_v2_candidate_medians_required")
+    if not isinstance(stability, dict) or set(stability) != expected:
+        raise ValueError("schema_v2_candidate_stability_required")
+    for candidate in CANDIDATES:
+        candidate_runs = runs[candidate]
+        if not isinstance(candidate_runs, list) or len(candidate_runs) != 10:
+            raise ValueError(f"{candidate}:schema_v2_requires_ten_measured_pair_records")
+        run_ids = [run.get("run_id") for run in candidate_runs if isinstance(run, dict)]
+        if len(run_ids) != 10 or len(set(run_ids)) != 10 or any(not value for value in run_ids):
+            raise ValueError(f"{candidate}:schema_v2_run_ids_must_be_unique")
+        for run in candidate_runs:
+            if "startup_ms" in run or "failure_assertions_passed" in run or "failure_assertions_total" in run:
+                raise ValueError(f"{candidate}:missing evidence must not be synthesized into run metrics")
+        if not isinstance(hard_gates[candidate], dict):
+            raise ValueError(f"{candidate}:schema_v2_hard_gate_observations_invalid")
+        for gate, result in hard_gates[candidate].items():
+            if not isinstance(result, dict) or result.get("status") not in {"pass", "fail", "unmeasured"}:
+                raise ValueError(f"{candidate}:{gate}:hard_gate_status_must_be_pass_fail_or_unmeasured")
+    attestation = data.get("preregistration_attestation")
+    if not isinstance(attestation, dict) or not attestation.get("raw_preregistration_sha256"):
+        raise ValueError("schema_v2_frozen_preregistration_attestation_required")
+    if data.get("selection_authorized") is not False:
+        raise ValueError("schema_v2_selection_must_remain_unauthorized")
+    return {
+        "schema_version": 2,
+        "decision_rule": "D-0015/T02",
+        "evidence_complete": False,
+        "selection": "no_selection",
+        "selection_reason": "The frozen measured cohort is missing preregistered required evidence; no candidate may be selected.",
+        "evidence_errors": errors,
+        "preregistration_attestation": attestation,
+        "hard_gate_observations": hard_gates,
+        "run_level_metrics": runs,
+        "run_level_medians": medians,
+        "stability": stability,
+        "supplemental_ci_evidence": data.get("supplemental_ci_evidence", []),
+        "weighted_analysis_status": "not_run_incomplete_evidence",
+        "bootstrap": None,
+        "weight_sensitivity": None,
+        "scores": None,
+        "selection_authorized": False,
+        "capacity_evidence_authorized": False,
+    }
+
+
 def analyze(data: dict[str, Any]) -> dict[str, Any]:
+    if data.get("schema_version") == 2:
+        return analyze_incomplete(data)
     try:
         _, _, runs = validate_input(data)
     except (ValueError, TypeError, KeyError) as error:
