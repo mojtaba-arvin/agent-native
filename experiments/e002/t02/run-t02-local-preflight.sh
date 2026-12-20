@@ -15,13 +15,13 @@ DOCKER_CONFIG_DIR=""
 EVIDENCE_DIR="${T02_EVIDENCE_DIR:-${TMPDIR:-/tmp}/t02-host-preflight-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
 
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 2; }
-BOOTSTRAP_SEED="${T02_BOOTSTRAP_SEED:-}"
-[[ "$BOOTSTRAP_SEED" =~ ^(0|[1-9][0-9]*)$ ]] || fail "set T02_BOOTSTRAP_SEED to a preregistered unsigned 64-bit integer before preparing a future cohort"
 
 [[ "$#" -le 1 ]] || fail "usage: run-t02-local-preflight.sh [ghcr.io/mojtaba-arvin/agent-native-t02@sha256:<64 hex>]"
 if [[ -n "$IMAGE_REF" ]]; then
   [[ "$IMAGE_REF" =~ ^ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$ ]] || fail "immutable GHCR image digest required"
 fi
+BOOTSTRAP_SEED="${T02_BOOTSTRAP_SEED:-}"
+[[ "$BOOTSTRAP_SEED" =~ ^(0|[1-9][0-9]*)$ ]] || fail "set T02_BOOTSTRAP_SEED to a preregistered unsigned 64-bit integer before preparing a future cohort"
 [[ "$(uname -s)" == "Linux" && "$(uname -m)" == "x86_64" ]] || fail "Linux amd64 required; macOS/Docker Desktop is not accepted"
 [[ -r /sys/fs/cgroup/cgroup.controllers ]] || fail "unified cgroup v2 required"
 
