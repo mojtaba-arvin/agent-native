@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import math
 import re
 import statistics
 import sys
@@ -13,7 +12,6 @@ import tarfile
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-REPO = "mojtaba-arvin/agent-native"
 SOURCE_SHA = "c29572fc6e9588feed6fb6085d39a548a88e5938"
 IMAGE_REF = "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:f7ebf3a20221f53cc931a38dd243b7a8d4be52482d740b8e6bc12fdb451b0a45"
 PREREG_SHA = "f728a775f018c4b9f4385964e3fe7233e9b9d6e18febc77c65878d1ca901ffb2"
@@ -32,10 +30,6 @@ CANDIDATE_NAMES = {"rust": "Rust/Tokio + Hyper", "go": "Go/net/http"}
 CANDIDATE_PINS = {
     "rust": "d84302138b1ac4fce2d971d2ea8a673d2432605e",
     "go": "1a9a41af5e55ba960329ed9cd5635024bf1f23b7",
-}
-BUILDER_IMAGES = {
-    "rust": "rust:1.100.0-bookworm@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94",
-    "go": "golang:1.23.12-bookworm@sha256:167053a2bb901972bf2c1611f8f52c44d5fe7e762e5cab213708d82c421614db",
 }
 MEASURED_BASE_FILES = (
     "run_manifest.json", "candidate_cgroup.json", "postgres_cgroup.json",
