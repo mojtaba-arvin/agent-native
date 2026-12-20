@@ -267,7 +267,7 @@ esac
             self.assertEqual(cohort["candidate_run_count"], 20)
             self.assertFalse(cohort["controlled_host"])
             self.assertFalse(cohort["selection_authorized"])
-            self.assertEqual(cohort["candidates"]["pair-01"]["rust"]["failure_assertions_total"], 9)
+            self.assertEqual(cohort["pairs"][0]["runs"]["rust"]["failure_assertions_total"], 9)
             self.assertTrue((evidence / "cohort_manifest.sha256").is_file())
 
 
