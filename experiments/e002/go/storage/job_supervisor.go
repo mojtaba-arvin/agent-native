@@ -34,9 +34,28 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 	if err := setDurableCommit(ctx, tx); err != nil {
 		return nil, err
 	}
+	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", "e002-global-job-capacity-v1"); err != nil {
+		return nil, err
+	}
 	var now int64
 	if err := tx.QueryRowContext(ctx, "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint").Scan(&now); err != nil {
 		return nil, err
+	}
+	var running, expiredRunning int64
+	if err := tx.QueryRowContext(ctx, fmt.Sprintf(`SELECT
+		COUNT(DISTINCT j.job_id) FILTER (WHERE j.state IN ('running','cancellation_requested')),
+		COUNT(DISTINCT j.job_id) FILTER (WHERE j.state='running' AND o.event_id IS NOT NULL AND o.delivered_at IS NULL AND (o.lease_until IS NULL OR o.lease_until <= $1))
+		FROM %s j LEFT JOIN %s o ON o.job_id=j.job_id AND o.tenant_id=j.tenant_id AND o.operation_id='jobs.submit'
+		WHERE j.operation_id='jobs.submit'`, adapter.table("e002_jobs"), adapter.table("e002_outbox")), now).Scan(&running, &expiredRunning); err != nil {
+		return nil, err
+	}
+	freeSlots := int64(16) - running
+	if freeSlots < 0 { freeSlots = 0 }
+	claimLimit := int64(limit)
+	if eligible := freeSlots + expiredRunning; claimLimit > eligible { claimLimit = eligible }
+	if claimLimit == 0 {
+		if err := tx.Commit(); err != nil { return nil, err }
+		return []OutboxEvent{}, nil
 	}
 
 	rows, err := tx.QueryContext(ctx, fmt.Sprintf(`SELECT o.event_id::text
@@ -47,11 +66,12 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 		  AND o.delivered_at IS NULL
 		  AND (o.lease_until IS NULL OR o.lease_until <= $2)
 		  AND j.state IN ('queued','running')
-		ORDER BY o.created_at,o.event_id
+		  AND (j.state='running' OR $4 < 16)
+		ORDER BY CASE WHEN j.state='running' THEN 0 ELSE 1 END,o.created_at,o.event_id
 		LIMIT $3
 		FOR UPDATE OF j,o SKIP LOCKED`,
 		adapter.table("e002_outbox"), adapter.table("e002_jobs")),
-		tenantID, now, limit,
+		tenantID, now, claimLimit, running,
 	)
 	if err != nil {
 		return nil, err
