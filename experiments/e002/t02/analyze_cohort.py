@@ -53,6 +53,7 @@ def validate_input(data: dict[str, Any]) -> tuple[bool, list[str], dict[str, lis
     require(prereg.get("bootstrap_seed") != int(randomization_seed, 16), "bootstrap_seed must be distinct from randomization_seed")
     require(prereg.get("bootstrap_resamples") == 10000, "D-0015 requires exactly 10,000 bootstrap resamples")
     require(isinstance(prereg.get("failure_assertion_set_sha256"), str) and HEX_256.fullmatch(prereg["failure_assertion_set_sha256"]), "preregistered D-0015 failure assertion set SHA-256 is required")
+    require(prereg.get("failure_assertion_executor_ready") is True, "D-0015 failure assertion executor must be ready before cohort execution")
     require(prereg.get("weights") == WEIGHTS, "weights differ from frozen D-0015/T02 weights")
     require(prereg.get("repetitions_per_candidate") == 10, "exactly 10 repetitions are required")
     require(prereg.get("measured_requests_per_repetition") == 5000, "exactly 5,000 measured requests are required")
@@ -318,6 +319,8 @@ def analyze_incomplete(data: dict[str, Any]) -> dict[str, Any]:
         if "failure_assertion_set_sha256" in run
     ]
     if assertion_set_sha256 is not None:
+        if attestation.get("failure_assertion_executor_ready") is not True:
+            raise ValueError("schema_v2_failure_assertion_executor_not_ready")
         if not isinstance(assertion_set_sha256, str) or not HEX_256.fullmatch(assertion_set_sha256):
             raise ValueError("schema_v2_failure_assertion_set_digest_invalid")
         if len(runs_with_assertions) != 20 or any(run.get("failure_assertion_set_sha256") != assertion_set_sha256 for run in runs_with_assertions):
