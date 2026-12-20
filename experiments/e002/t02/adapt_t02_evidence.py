@@ -334,7 +334,7 @@ def verify_runner_contract(runner_source: bytes, workload_spec: bytes, prereg: d
         "workload_spec_sha256": workload_digest,
         "pair_input_hashes_checked_before_execution": True,
         "published_input_file_hashes_verified_by_archive_manifest": True,
-        "note": "The pinned runner checks each frozen pair's schedule_sha256 and fixture_sha256 before measured execution. Published request_schedule.json and fixtures.json are independently verified against the immutable archive manifest/checksums; their published bytes are not compared to the frozen raw-input digests.",
+        "note": "The pinned runner checks each frozen pair's schedule_sha256 and fixture_sha256 before measured execution. The adapter parses the public pretty-printed JSON and re-encodes it with the pinned runner's canonical serializer to reproduce those preregistered digests; the archive manifest/checksums independently bind the published bytes.",
     }
 
 
