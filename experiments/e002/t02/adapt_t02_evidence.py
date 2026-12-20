@@ -62,6 +62,10 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def canonical_json_bytes(value: Any) -> bytes:
+    return (json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\\n").encode("utf-8")
+
+
 def load_json(data: bytes, label: str) -> dict[str, Any]:
     value = json.loads(data.decode("utf-8"))
     if not isinstance(value, dict):
@@ -374,14 +378,22 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
             pg_cgroup = load_json(pg_bytes, f"{pair_id}/{candidate} PostgreSQL cgroup")
             schedule_bytes = files[base + "request_schedule.json"]
             fixtures_bytes = files[base + "fixtures.json"]
+            schedule_document = load_json(schedule_bytes, f"{pair_id}/{candidate} request schedule")
+            fixtures_document = load_json(fixtures_bytes, f"{pair_id}/{candidate} fixtures")
             trace_bytes = files[base + "load/raw_trace.jsonl"]
             summary = load_json(files[base + "load/summary.json"], f"{pair_id}/{candidate} load summary")
             trace_rows = jsonl_rows(trace_bytes, f"{pair_id}/{candidate} measured trace")
             warm_phase = load_json(files[warm + "phase_manifest.json"], f"{pair_id}/{candidate} warmup manifest")
             warm_trace = jsonl_rows(files[warm + "load/raw_trace.jsonl"], f"{pair_id}/{candidate} warmup trace")
             warm_summary = load_json(files[warm + "load/summary.json"], f"{pair_id}/{candidate} warmup summary")
-            if sha256(schedule_bytes) != frozen_pair["schedule_sha256"] or sha256(fixtures_bytes) != frozen_pair["fixture_sha256"]:
-                raise ValueError(f"{pair_id}/{candidate}: fixture or request schedule digest differs from preregistration")
+            if sha256(canonical_json_bytes(schedule_document)) != frozen_pair["schedule_sha256"] or sha256(canonical_json_bytes(fixtures_document)) != frozen_pair["fixture_sha256"]:
+                raise ValueError(f"{pair_id}/{candidate}: canonical fixture or request schedule digest differs from preregistration")
+            if schedule_document.get("seed") != frozen_pair["seed"] or schedule_document.get("request_count") != 5000:
+                raise ValueError(f"{pair_id}/{candidate}: published request schedule seed/count mismatch")
+            if not isinstance(schedule_document.get("schedule"), list) or len(schedule_document["schedule"]) != 5000:
+                raise ValueError(f"{pair_id}/{candidate}: published request schedule must contain 5,000 requests")
+            if not isinstance(fixtures_document.get("item_ids"), list) or len(fixtures_document["item_ids"]) != 250 or len(set(fixtures_document["item_ids"])) != 250:
+                raise ValueError(f"{pair_id}/{candidate}: published fixture set must contain 250 unique item IDs")
             if run.get("pair_id") != pair_id or run.get("candidate") != candidate or run.get("seed") != frozen_pair["seed"]:
                 raise ValueError(f"{pair_id}/{candidate}: run manifest pair/candidate/seed mismatch")
             if run.get("source_sha") != SOURCE_SHA or run.get("candidate_source_sha") != CANDIDATE_PINS[candidate]:
@@ -470,6 +482,8 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
                 "toolchain_version": payload_record["toolchain_image"],
                 "fixture_digest": frozen_pair["fixture_sha256"],
                 "request_schedule_digest": frozen_pair["schedule_sha256"],
+                "published_fixture_json_sha256": sha256(fixtures_bytes),
+                "published_schedule_json_sha256": sha256(schedule_bytes),
                 "workload_spec_sha256": prereg["workload_spec_sha256"],
                 "host_identity_attestation": PREREG_SHA,
                 "storage_config_digest": prereg["postgres_storage_profile_sha256"],
