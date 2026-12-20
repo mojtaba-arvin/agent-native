@@ -17,13 +17,13 @@ func TestGlobalRunningCapacityBlocksNewClaimsButAllowsExpiredReclaim(t *testing.
 			t.Fatalf("admit running fixture %d: %v", i, err)
 		}
 	}
-	claimed, err := adapter.ClaimJobEvents(ctx, "tenant-a", "worker-a", 16, 30_000)
-	if err != nil || len(claimed) != 16 {
-		t.Fatalf("fill global running capacity: claimed=%d err=%v", len(claimed), err)
-	}
 	queued, err := adapter.AdmitJob(ctx, testAdmission("global-running-queued", "tenant-b", "jobs.submit", "global-running-queued-key", "rebuild"))
 	if err != nil || queued.Status != "created" {
 		t.Fatalf("admit cross-tenant queued fixture: result=%+v err=%v", queued, err)
+	}
+	claimed, err := adapter.ClaimJobEvents(ctx, "tenant-a", "worker-a", 16, 30_000)
+	if err != nil || len(claimed) != 16 {
+		t.Fatalf("fill global running capacity: claimed=%d err=%v", len(claimed), err)
 	}
 	blocked, err := adapter.ClaimJobEvents(ctx, "tenant-b", "worker-b", 1, 30_000)
 	if err != nil || len(blocked) != 0 {
