@@ -7,6 +7,7 @@ from adapt_t02_evidence import (
     IMAGE_REF,
     PREREG_SHA,
     SOURCE_SHA,
+    compare_payload_objects,
     extract_archive,
     reject_private_fields,
     sha256,
@@ -101,6 +102,43 @@ class T02EvidenceAdapterUnitTests(unittest.TestCase):
         receipt = {"run_id": "run-1", "evidence_manifest_sha256": sha256(manifest_bytes)}
         with self.assertRaisesRegex(ValueError, "archive allow-list mismatch"):
             verify_checksums(files, receipt, "T02-preflight")
+
+    def test_payload_projection_must_match_original_candidate_artifact(self):
+        rust = {
+            "source_sha": "d84302138b1ac4fce2d971d2ea8a673d2432605e",
+            "toolchain_image": "rust:1.100.0-bookworm@sha256:" + "a" * 64,
+            "artifact_scope": "complete_linux_amd64_deployable_payload",
+            "component_size_bytes": 100,
+            "runtime_dependency_size_bytes": 20,
+            "payload_size_bytes": 120,
+            "payload_sha256": "b" * 64,
+            "payload_files": [{"path": "/bin/rust", "size_bytes": 100, "sha256": "c" * 64}],
+        }
+        go = {
+            "source_sha": "1a9a41af5e55ba960329ed9cd5635024bf1f23b7",
+            "toolchain_image": "golang:1.23.12-bookworm@sha256:" + "d" * 64,
+            "artifact_scope": "complete_linux_amd64_deployable_payload",
+            "component_size_bytes": 80,
+            "runtime_dependency_size_bytes": 0,
+            "payload_size_bytes": 80,
+            "payload_sha256": "e" * 64,
+            "payload_files": [{"path": "/bin/go", "size_bytes": 80, "sha256": "f" * 64}],
+        }
+        source = {
+            "schema_version": 1,
+            "source_sha": SOURCE_SHA,
+            "image_ref": IMAGE_REF,
+            "platform": "linux/amd64",
+            "measurement": "T02 complete candidate-attributable Linux amd64 deployable payload",
+            "image_size_bytes_informational_only": 1,
+            "boundary": {"included": "candidate files", "rule": "same rule", "shared_excluded_components": ["postgres"]},
+            "candidates": {"Rust/Tokio + Hyper": rust, "Go/net/http": go},
+        }
+        projection = json.loads(json.dumps(source))
+        compare_payload_objects(source, projection)
+        projection["candidates"]["Go/net/http"]["payload_size_bytes"] += 1
+        with self.assertRaisesRegex(ValueError, "projection differs from source artifact"):
+            compare_payload_objects(source, projection)
 
     def test_public_evidence_rejects_private_host_identity_fields(self):
         with self.assertRaisesRegex(ValueError, "private host identity"):
