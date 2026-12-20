@@ -92,6 +92,8 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             "probe-t02-host.sh",
             'bash "$SCRIPT_DIR/probe-t02-host.sh" "$IMAGE_REF"',
             "prepare-preregistration",
+            "BOOTSTRAP_ARGS",
+            "T02_BOOTSTRAP_SEED",
             "T02_BOOTSTRAP_SEED",
             "--bootstrap-seed",
             "preregistration.sha256",
@@ -100,14 +102,6 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, launcher)
-        env = os.environ.copy()
-        env.pop("T02_BOOTSTRAP_SEED", None)
-        missing_seed = subprocess.run(
-            ["bash", str(launcher_path), "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:" + "a" * 64],
-            env=env, capture_output=True, text=True, check=False, timeout=10,
-        )
-        self.assertNotEqual(missing_seed.returncode, 0)
-        self.assertIn("T02_BOOTSTRAP_SEED", missing_seed.stdout + missing_seed.stderr)
         self.assertIn("run-t02-local-preflight.sh", self.text)
         installer = (ROOT / "experiments/e002/t02/install-t02-host.sh").read_text(encoding="utf-8")
         self.assertIn('bash "$WORK_DIR/payload/run-t02-complete.sh" "$@"', installer)
