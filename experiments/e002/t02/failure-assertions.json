@@ -25,7 +25,7 @@
     },
     {
       "id": "idempotent_replay",
-      "requirement": "A replay with the same idempotency key and payload returns the original outcome; conflicting payloads do not create a second effect."
+      "requirement": "Idempotent replay: a replay with the same idempotency key and payload returns the original outcome; conflicting payloads do not create a second effect."
     },
     {
       "id": "outbox_publish_before_ack",
@@ -33,7 +33,7 @@
     },
     {
       "id": "inbox_deduplication",
-      "requirement": "Duplicate delivery is recorded once and does not repeat the local consumer effect."
+      "requirement": "Inbox deduplication: duplicate delivery is recorded once and does not repeat the local consumer effect."
     },
     {
       "id": "tenant_data_integrity",
