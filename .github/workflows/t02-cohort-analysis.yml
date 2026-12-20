@@ -70,6 +70,7 @@ jobs:
             --preflight-archive "$RUNNER_TEMP/t02-preflight.tar.gz" \
             --preflight-receipt "$RUNNER_TEMP/t02-preflight-receipt.json" \
             --payload-evidence experiments/e002/t02/payload-evidence.json \
+            --payload-source experiments/e002/t02/payload-evidence-source.json \
             --ecosystem-evidence experiments/e002/t02/ecosystem-evidence.json \
             --output-dir "$RUNNER_TEMP/t02-analysis"
 
