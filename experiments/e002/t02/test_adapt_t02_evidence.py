@@ -7,6 +7,7 @@ from adapt_t02_evidence import (
     IMAGE_REF,
     PREREG_SHA,
     SOURCE_SHA,
+    canonical_json_bytes,
     compare_payload_objects,
     extract_archive,
     reject_private_fields,
@@ -20,6 +21,11 @@ def canonical(value):
 
 
 class T02EvidenceAdapterUnitTests(unittest.TestCase):
+    def test_canonical_json_bytes_matches_runner_hash_contract(self):
+        value = {"z": [1, 2], "a": {"b": "é"}}
+        expected = (json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\\n").encode("utf-8")
+        self.assertEqual(canonical_json_bytes(value), expected)
+
     def test_extract_archive_reads_only_expected_run_prefix(self):
         raw = io.BytesIO()
         with tarfile.open(fileobj=raw, mode="w:gz") as archive:
