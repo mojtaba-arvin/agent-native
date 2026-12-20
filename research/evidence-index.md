@@ -30,7 +30,7 @@
 ### Branch and PR lifecycle
 
 - The `main` default branch remains the integration branch at `38c2c41294338aa2d4792eba4a9fbe1b30d87f5a`. PR [#1005](https://github.com/mojtaba-arvin/agent-native/pull/1005) is now merged.
-- Live inventory after PR #1071 merge: no open PRs and the branch API lists only `main` (zero non-main refs). PR #1071 merged at main SHA `19515a6db89390a199e3aacd834f97eca620be5b`; PR #1070 is closed as superseded, and its source branch was deleted through Gateway request #10201 after the six obsolete documentation/test snapshots were explicitly discarded. The adapter, analyzer, workflow, payload evidence, and core tests are preserved on main. All other stale refs and aliases have been merged, discarded with owner authorization, or deleted; no branches remain.
+- Branch-lifecycle outcome after PR #1071: the adapter merged at main SHA `19515a6db89390a199e3aacd834f97eca620be5b`; the superseded #1070 source branch was deleted through Gateway request #10201 after six obsolete documentation/test snapshots were explicitly discarded. The adapter, analyzer, workflow, payload evidence, and core tests are preserved on main; no stale implementation refs remain. The only non-main ref at this snapshot is the docs-only follow-up PR #1072 on `docs/t02-post-merge-status`; it contains status/decision-record updates only and is configured for auto-deletion on merge.
 - No protected ref was rewritten, no branch was force-pushed, and no required check was bypassed. The machine-maintained `bootstrap:state` Issue is excluded from project-work classification and was not edited.
 
 ---
