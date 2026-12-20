@@ -36,6 +36,9 @@ class CurrentEvidenceIndexTests(unittest.TestCase):
         self.assertIn("`startup_ms`", INDEX)
         self.assertIn("`failure_assertions_passed/total`", INDEX)
         self.assertIn("`bootstrap_seed`", INDEX)
+        self.assertIn("PR #1071 merged at main SHA", INDEX)
+        self.assertIn("branch API lists only `main` (zero non-main refs)", INDEX)
+        self.assertIn("no open PRs", INDEX)
         self.assertIn("no post-hoc seed", INDEX)
 
     def test_historical_evidence_is_preserved_as_historical(self):

@@ -2,7 +2,7 @@
 
 Status: **HOST ACCEPTANCE AND MEASURED COHORT COMPLETE; EVIDENCE PUBLISHED; D-0016 NO SELECTION. NO RERUN AUTHORIZED.**
 
-Tracking: [#571](https://github.com/mojtaba-arvin/agent-native/issues/571) (completed), parent [#484](https://github.com/mojtaba-arvin/agent-native/issues/484), evidence adapter [#1066](https://github.com/mojtaba-arvin/agent-native/issues/1066) / [PR #1071](https://github.com/mojtaba-arvin/agent-native/pull/1071), payload/ecosystem evidence [#1067](https://github.com/mojtaba-arvin/agent-native/issues/1067) (completed), image/launcher implementation [#719](https://github.com/mojtaba-arvin/agent-native/issues/719) (merged via [#736](https://github.com/mojtaba-arvin/agent-native/pull/736)), release repair [#739](https://github.com/mojtaba-arvin/agent-native/issues/739) (merged via [#740](https://github.com/mojtaba-arvin/agent-native/pull/740)).
+Tracking: [#571](https://github.com/mojtaba-arvin/agent-native/issues/571) (completed), parent [#484](https://github.com/mojtaba-arvin/agent-native/issues/484), evidence adapter [#1066](https://github.com/mojtaba-arvin/agent-native/issues/1066) / [PR #1071](https://github.com/mojtaba-arvin/agent-native/pull/1071) (merged), payload/ecosystem evidence [#1067](https://github.com/mojtaba-arvin/agent-native/issues/1067) (completed), image/launcher implementation [#719](https://github.com/mojtaba-arvin/agent-native/issues/719) (merged via [#736](https://github.com/mojtaba-arvin/agent-native/pull/736)), release repair [#739](https://github.com/mojtaba-arvin/agent-native/issues/739) (merged via [#740](https://github.com/mojtaba-arvin/agent-native/pull/740)).
 
 ## 1. Experiment identity and current prerequisites
 
@@ -129,7 +129,7 @@ The host, image, PostgreSQL equivalence, external generator, preregistration, an
 | Immutable preregistration | Frozen; raw SHA-256 `f728a775f018c4b9f4385964e3fe7233e9b9d6e18febc77c65878d1ca901ffb2`; redacted projection published |
 | External-host execution and durable evidence | Complete; ten matched pairs / twenty measured runs published with authenticated receipts |
 | Candidate payload and ecosystem evidence | Complete via [PR #1069](https://github.com/mojtaba-arvin/agent-native/pull/1069); Rust payload 12,434,928 B, Go payload 14,801,200 B; provisional ecosystem score 3.0/5 each |
-| D-0015 evidence adapter | In progress via [PR #1070](https://github.com/mojtaba-arvin/agent-native/pull/1070) |
+| D-0015 evidence adapter | Complete; merged via [PR #1071](https://github.com/mojtaba-arvin/agent-native/pull/1071) at main SHA `19515a6db89390a199e3aacd834f97eca620be5b` |
 | D-0015 completeness | Incomplete: `startup_ms`, per-run `failure_assertions_passed/total`, and preregistered `bootstrap_seed` are absent |
 | D-0016 runtime decision | **No Selection**; no runtime selected |
 
@@ -141,7 +141,7 @@ Any future cohort requires a new preregistration, new immutable attempt identity
 
 ## 10. Remaining decision sequence
 
-1. Complete the immutable-release adapter and analyzer in [Issue #1066](https://github.com/mojtaba-arvin/agent-native/issues/1066) / [PR #1070](https://github.com/mojtaba-arvin/agent-native/pull/1070).
+1. The immutable-release adapter and analyzer are complete and merged through [Issue #1066](https://github.com/mojtaba-arvin/agent-native/issues/1066) / [PR #1071](https://github.com/mojtaba-arvin/agent-native/pull/1071). Do not rerun this cohort.
 2. Verify its analysis artifact preserves all twenty measured runs, observed hard gates, per-run metrics, medians, stability, checksums, and the three explicit evidence gaps.
 3. Keep the decision at **No Selection** while any required evidence is missing. Do not calculate weighted scores, paired bootstrap, or sensitivity results with invented inputs.
 4. Update D-0016 and close the final gate only after the no-selection decision and evidence limitations are recorded in [Issue #484](https://github.com/mojtaba-arvin/agent-native/issues/484). No runtime is selected by payload size or provisional ecosystem score alone.

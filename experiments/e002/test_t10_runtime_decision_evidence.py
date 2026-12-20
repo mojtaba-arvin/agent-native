@@ -15,6 +15,8 @@ T09_EVIDENCE = ROOT / "experiments" / "e002" / "T09-evidence.md"
 REGISTRY = ROOT / "DECISIONS.json"
 WORKFLOW_URL = "https://github.com/mojtaba-arvin/agent-native/actions/runs/44741277036"
 ARTIFACT_URL = WORKFLOW_URL + "/artifacts/14630464028"
+T02_WORKFLOW_URL = "https://github.com/mojtaba-arvin/agent-native/actions/runs/50596030377"
+T02_ARTIFACT_URL = "https://github.com/mojtaba-arvin/agent-native/actions/runs/50596030377/artifacts/17353936055"
 MARKDOWN_LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 
 
@@ -108,6 +110,24 @@ class T10RuntimeDecisionEvidenceTests(unittest.TestCase):
         # The preregistered matrix is immutable; cross-references belong in the audit report.
         for source in (REPORT, MATRIX):
             assert_local_markdown_links_resolve(self, source)
+
+    def test_t02_follow_up_evidence_is_recorded_without_changing_no_selection(self):
+        decision = self.decisions["D-0016"]
+        self.assertEqual(decision["selection"]["outcome"], "no_selection")
+        self.assertEqual(decision["selection"]["weighted_score"], "not_calculated")
+        self.assertIn(T02_WORKFLOW_URL, decision["evidence"])
+        self.assertIn(T02_ARTIFACT_URL, decision["evidence"])
+        follow_up = decision["follow_up_evidence"][-1]
+        self.assertEqual(follow_up["workflow_run"], 50596030377)
+        self.assertEqual(follow_up["measured_pairs"], 10)
+        self.assertEqual(follow_up["measured_runs"], 20)
+        self.assertEqual(follow_up["analysis_result"], "no_selection")
+        self.assertEqual(
+            follow_up["missing_inputs"],
+            ["startup_ms", "failure_assertions_passed/total", "bootstrap_seed"],
+        )
+        self.assertIn(T02_WORKFLOW_URL, T10_REPORT.read_text(encoding="utf-8"))
+        self.assertIn(T02_ARTIFACT_URL, T10_REPORT.read_text(encoding="utf-8"))
 
     def test_canonical_decision_and_t09_source_artifacts_are_present(self):
         self.assertTrue(T10_REPORT.is_file())

@@ -32,6 +32,9 @@ class V01ExecutionStatusDocumentationTests(unittest.TestCase):
         self.assertIn("forbids installing or registering a GitHub Actions runner", plan)
         self.assertIn("#571 — controlled host and cohort preregistration:** closed", plan)
         self.assertIn("#1066 — immutable T02 evidence adapter", plan)
+        self.assertIn("#1066 — immutable T02 evidence adapter:** complete and closed", plan)
+        self.assertIn("merged at main SHA", plan)
+        self.assertNotIn("in progress through [PR #1071]", plan)
         self.assertIn("#484 — final D-0015 decision gate", plan)
 
     def test_v1_plan_keeps_runtime_unselected_until_complete_t02_evidence(self):

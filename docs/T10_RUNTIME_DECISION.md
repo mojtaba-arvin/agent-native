@@ -98,3 +98,14 @@ Until that evidence exists, the product runtime remains **unselected**. The T09 
 ## 7. Decision integrity
 
 The aggregate `matrix.json` explicitly records `decision_grade: false`. The runner is a **shared GitHub-hosted** environment, not an exclusive physical host. The four candidates are **not rejected as architectures** by this decision; they remain research candidates pending comparable product evidence.
+
+
+## 8. Subsequent T02 cohort evidence update — 20 December 2026
+
+This section records the later immutable T02 cohort analysis. It is a follow-up to the T09 diagnostic audit above; it does not rewrite the retained T09 source evidence, alter the registered D-0015 rule, or change the D-0016 outcome.
+
+The published-evidence adapter completed successfully in [workflow run #50596030377](https://github.com/mojtaba-arvin/agent-native/actions/runs/50596030377) and retained [artifact #17353936055](https://github.com/mojtaba-arvin/agent-native/actions/runs/50596030377/artifacts/17353936055). It verified the raw preregistration digest and non-null redacted projection digest, the pinned runner/workload-spec inputs, all ten preregistered pairs, and twenty measured runs.
+
+The report remains **`no_selection`** and records three missing D-0015 inputs: `startup_ms`, per-run `failure_assertions_passed/total` for the complete registered failure suite, and the preregistered `bootstrap_seed`. Go passed the throughput hard gate; Rust failed that gate in at least one measured run. No weighted score, paired bootstrap, or weight-sensitivity analysis was run while required inputs remain missing.
+
+The adapter and analysis are complete, but the decision gate [#484](https://github.com/mojtaba-arvin/agent-native/issues/484) remains open. D-0015 thresholds, weights, and candidate boundary are unchanged; D-0016 remains **No Selection**. No benchmark rerun or model cohort dispatch was performed.
