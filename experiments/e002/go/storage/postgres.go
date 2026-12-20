@@ -101,9 +101,10 @@ func (adapter *PostgresAdapter) initialize(ctx context.Context) error {
 			tenant_id TEXT NOT NULL,
 			operation_id TEXT NOT NULL,
 			payload_json TEXT NOT NULL,
-			state TEXT NOT NULL CHECK (state IN ('queued','running','completed','failed','cancelled','cancellation_requested')),
+			state TEXT NOT NULL CHECK (state IN ('queued','running','completed','failed','cancelled','cancellation_requested','expired')),
 			cancellation_generation BIGINT NOT NULL DEFAULT 0 CHECK (cancellation_generation >= 0),
-			created_at BIGINT NOT NULL
+			created_at BIGINT NOT NULL,
+			deadline_at BIGINT NOT NULL DEFAULT 0
 		)`, adapter.table("e002_jobs")),
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			item_id UUID PRIMARY KEY,
@@ -215,7 +216,7 @@ func (adapter *PostgresAdapter) initialize(ctx context.Context) error {
 			authz_reason_code TEXT NULL,
 			validation_result TEXT NOT NULL CHECK (validation_result IN ('pass','fail','skipped')),
 			validation_error_code TEXT NULL,
-			admission_outcome TEXT NOT NULL CHECK (admission_outcome IN ('admitted','replayed','rejected_parse','rejected_principal','rejected_authz','rejected_validation','rejected_idempotency_conflict')),
+			admission_outcome TEXT NOT NULL CHECK (admission_outcome IN ('admitted','replayed','rejected_parse','rejected_principal','rejected_authz','rejected_validation','rejected_idempotency_conflict','rejected_capacity')),
 			execution_outcome TEXT NOT NULL CHECK (execution_outcome IN ('not_executed','completed','failed')),
 			execution_error_code TEXT NULL,
 			http_status INTEGER NOT NULL CHECK (http_status BETWEEN 100 AND 599),
@@ -277,13 +278,22 @@ func (adapter *PostgresAdapter) initialize(ctx context.Context) error {
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN IF NOT EXISTS execution_generation BIGINT NOT NULL DEFAULT 0 CHECK (execution_generation >= 0)", adapter.table("e002_jobs"))); err != nil {
 		return fmt.Errorf("migrate_e002_job_execution_generation: %w", err)
 	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN IF NOT EXISTS deadline_at BIGINT NOT NULL DEFAULT 0", adapter.table("e002_jobs"))); err != nil {
+		return fmt.Errorf("migrate_e002_job_deadline: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s DROP CONSTRAINT IF EXISTS e002_v01_audit_admission_outcome_check", adapter.table("e002_v01_audit"))); err != nil {
+		return fmt.Errorf("migrate_e002_v01_audit_admission_outcome_drop: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD CONSTRAINT e002_v01_audit_admission_outcome_check CHECK (admission_outcome IN ('admitted','replayed','rejected_parse','rejected_principal','rejected_authz','rejected_validation','rejected_idempotency_conflict','rejected_capacity'))", adapter.table("e002_v01_audit"))); err != nil {
+		return fmt.Errorf("migrate_e002_v01_audit_admission_outcome_add: %w", err)
+	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN IF NOT EXISTS attempt_count BIGINT NOT NULL DEFAULT 0 CHECK (attempt_count >= 0)", adapter.table("e002_jobs"))); err != nil {
 		return fmt.Errorf("migrate_e002_job_attempt_count: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s DROP CONSTRAINT IF EXISTS e002_jobs_state_check", adapter.table("e002_jobs"))); err != nil {
 		return fmt.Errorf("migrate_e002_job_state_constraint_drop: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD CONSTRAINT e002_jobs_state_check CHECK (state IN ('queued','running','completed','failed','cancelled','cancellation_requested'))", adapter.table("e002_jobs"))); err != nil {
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD CONSTRAINT e002_jobs_state_check CHECK (state IN ('queued','running','completed','failed','cancelled','cancellation_requested','expired'))", adapter.table("e002_jobs"))); err != nil {
 		return fmt.Errorf("migrate_e002_job_state_constraint_add: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("CREATE INDEX IF NOT EXISTS e002_v01_stop_claim_idx ON %s (tenant_id,delivered_at,lease_until,created_at,event_id)", adapter.table("e002_v01_stop_outbox"))); err != nil {
@@ -380,7 +390,7 @@ func (adapter *PostgresAdapter) insertV01AuditTx(ctx context.Context, tx *sql.Tx
 		return invalid("invalid_validation_result")
 	}
 	switch event.AdmissionOutcome {
-	case "admitted", "replayed", "rejected_parse", "rejected_principal", "rejected_authz", "rejected_validation", "rejected_idempotency_conflict":
+	case "admitted", "replayed", "rejected_parse", "rejected_principal", "rejected_authz", "rejected_validation", "rejected_idempotency_conflict", "rejected_capacity":
 	default:
 		return invalid("invalid_admission_outcome")
 	}
@@ -602,6 +612,38 @@ func (adapter *PostgresAdapter) AdmitJob(ctx context.Context, request AdmissionR
 		}
 	}
 
+	if request.OperationID == "jobs.submit" {
+		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", "e002-global-job-capacity-v1"); err != nil {
+			return AdmissionResult{}, err
+		}
+		var outstanding, running int64
+		if err := tx.QueryRowContext(ctx, fmt.Sprintf(`SELECT
+			COUNT(*) FILTER (WHERE state IN ('queued','running','cancellation_requested')),
+			COUNT(*) FILTER (WHERE state IN ('running','cancellation_requested'))
+			FROM %s WHERE operation_id='jobs.submit'`, adapter.table("e002_jobs"))).Scan(&outstanding, &running); err != nil {
+			return AdmissionResult{}, err
+		}
+		if outstanding >= 1000 || running >= 16 {
+			if _, err := tx.ExecContext(ctx, fmt.Sprintf(`DELETE FROM %s
+				WHERE tenant_id=$1 AND operation_id=$2 AND idempotency_key=$3`, adapter.table("e002_idempotency_reservations")),
+				request.TenantID, request.OperationID, request.IdempotencyKey); err != nil {
+				return AdmissionResult{}, err
+			}
+			outcome := map[string]any{"code":"RateLimited","reason":"durable_work_queue_at_capacity"}
+			audit := request.AuditEvent
+			audit.TenantID, audit.OperationID = request.TenantID, request.OperationID
+			audit.Decision, audit.ReasonCode, audit.Outcome = "deny", "durable_work_queue_at_capacity", outcome
+			audit.AuthzReasonCode = "durable_work_queue_at_capacity"
+			setV01AdmissionOutcome(&audit, "rejected_capacity", "not_executed", 429)
+			if _, err := adapter.insertAuditTx(ctx, tx, audit); err != nil {
+				return AdmissionResult{}, err
+			}
+			if err := tx.Commit(); err != nil {
+				return AdmissionResult{}, err
+			}
+			return AdmissionResult{Status:"rate_limited", Outcome:outcome}, nil
+		}
+	}
 	jobID, err := newID()
 	if err != nil {
 		return AdmissionResult{}, err
@@ -617,10 +659,17 @@ func (adapter *PostgresAdapter) AdmitJob(ctx context.Context, request AdmissionR
 	}
 	now := request.AuditEvent.CreatedAt
 
+	deadlineAt := int64(0)
+	if request.OperationID == "jobs.submit" {
+		deadlineAt = now + 3_600_000
+		if deadlineAt < now {
+			return AdmissionResult{}, fmt.Errorf("%w: job_deadline_overflow", ErrInvalid)
+		}
+	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`INSERT INTO %s
-		(job_id, tenant_id, operation_id, payload_json, state, created_at)
-		VALUES ($1,$2,$3,$4,'queued',$5)`, adapter.table("e002_jobs")),
-		jobID, request.TenantID, request.OperationID, payloadJSON, now,
+		(job_id, tenant_id, operation_id, payload_json, state, created_at, deadline_at)
+		VALUES ($1,$2,$3,$4,'queued',$5,$6)`, adapter.table("e002_jobs")),
+		jobID, request.TenantID, request.OperationID, payloadJSON, now, deadlineAt,
 	); err != nil {
 		return AdmissionResult{}, err
 	}
