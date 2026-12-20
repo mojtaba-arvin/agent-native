@@ -588,6 +588,7 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
                 "peak_memory_bytes": memory,
                 "cpu_seconds": float(cpu),
                 **({"startup_ms": startup_ms} if startup_ms is not None else {}),
+                **({"startup_measurement": run["startup_measurement"]} if startup_ms is not None else {}),
                 "oom_events": oom,
                 "functional_conformance_pass": run.get("status") == "pass" and not failures,
                 "trace_validation_failures": len(failures),
@@ -643,23 +644,24 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
             "failure_semantics": {"status": "unmeasured", "reason": "No per-run failure_assertions_passed/total fields exist in the published measured manifests."},
             "startup": {"status": "pass" if prereg.get("schema_version") == 2 else "unmeasured", **({"reason": "Verified monotonic container-start-to-ready measurements are present for all 20 runs."} if prereg.get("schema_version") == 2 else {"reason": "No container-start-to-ready duration was persisted."})},
         }
-    evidence_gaps = [
-        {
+    evidence_gaps = []
+    if prereg.get("schema_version") != 2:
+        evidence_gaps.append({
             "id": "startup_ms_missing",
             "field": "startup_ms",
-            "reason": "The runner records started_at only after the candidate has passed its health check; the external wrapper does not persist container-start-to-ready duration. Warm-up latency and started_at are not valid substitutes.",
-        },
-        {
-            "id": "failure_assertions_missing",
-            "field": "failure_assertions_passed/failure_assertions_total",
-            "reason": "The published measured run manifests contain no per-run registered failure-assertion counts. Gate 5/6 CI artifacts are candidate-level evidence, not the complete registered D-0015 assertion set repeated for each measured pair.",
-        },
-        {
+            "reason": "The historical runner did not persist container-start-to-ready duration; warm-up latency and started_at are not valid substitutes.",
+        })
+    evidence_gaps.append({
+        "id": "failure_assertions_missing",
+        "field": "failure_assertions_passed/failure_assertions_total",
+        "reason": "The measured run manifests do not contain per-run results for the complete registered D-0015 failure suite. Candidate-level Gate 5/6 CI evidence is supplemental and cannot be copied into measured-run records.",
+    })
+    if prereg.get("schema_version") != 2:
+        evidence_gaps.append({
             "id": "bootstrap_seed_missing",
             "field": "preregistration.bootstrap_seed",
-            "reason": "The frozen preregistration records randomization_seed but no distinct preregistered bootstrap_seed. No post-hoc bootstrap seed is introduced.",
-        },
-    ]
+            "reason": "The historical frozen preregistration records randomization_seed but no distinct preregistered bootstrap_seed. No post-hoc bootstrap seed is introduced.",
+        })
     audit = {
         "status": "verified",
         "attempt_id": MEASURED_RUN_ID,
