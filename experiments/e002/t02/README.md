@@ -35,6 +35,10 @@ that records:
 - PostgreSQL version, configuration, durability and resource boundary;
 - fixture, request-schedule and storage-configuration digests;
 - a preregistered bootstrap seed;
+  The preparation tool generates an unsigned 64-bit bootstrap seed and freezes it before any candidate run; an operator may optionally provide `T02_BOOTSTRAP_SEED` to the local preflight launcher. The seed is stored in the schema-v2 preregistration and may not be added after measurement.
+
+The exact D-0015/T02 failure assertion set is frozen in `failure-assertions.json`; its SHA-256 is recorded in schema-v2 preregistration and each run. The fail-closed result contract represents an unexecuted suite as `0` passed, `0` failed, and `9` unmeasured with status `unmeasured`; this is not a pass. The current executor readiness flag remains false, so host preflight, preregistration, and measured-runner entry points refuse a new cohort before provisioning PostgreSQL or sending candidate traffic. Candidate-level Gate 5/6 CI is not copied into per-run results.
+The host probe rejects any image that lacks the schema-v2 preparation option, has a different embedded failure registry, or reports the executor as not ready, before it creates PostgreSQL volumes. The current executor readiness flag is deliberately false; a new reviewed image lock/release and a complete executor implementation are required before a future preflight can pass. No release or cohort dispatch is part of this PR.
 - the frozen 10 repetitions × 5,000 measured requests, 250 warm-up requests,
   100 completed requests/s, concurrency 32, and all T02 hard gates.
 
