@@ -548,6 +548,7 @@ for pair in prereg["pairs"]:
             "candidate_cgroup_sha256":hashlib.sha256(cgroup_path.read_bytes()).hexdigest(),
             "postgres_cgroup_sha256":hashlib.sha256(pg_cgroup_path.read_bytes()).hexdigest(),
             "p99_ms":manifest["latency_ms"]["p99"],
+            "startup_ms":manifest["startup_ms"],
             "cpu_seconds_per_5000":cgroup["cpu_seconds_per_5000"],
             "memory_peak_bytes":cgroup["memory_peak_bytes"],
             "postgres_cpu_seconds":pg_cgroup["cpu_seconds"],
