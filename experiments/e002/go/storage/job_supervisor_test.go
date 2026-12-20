@@ -2,8 +2,46 @@ package storage
 
 import (
 	"context"
+	"fmt"
 	"testing"
 )
+
+func TestGlobalRunningCapacityBlocksNewClaimsButAllowsExpiredReclaim(t *testing.T) {
+	adapter := openTestAdapter(t, true)
+	defer adapter.Close()
+	ctx := context.Background()
+
+	for i := 0; i < 16; i++ {
+		request := testAdmission(fmt.Sprintf("global-running-%d", i), "tenant-a", "jobs.submit", fmt.Sprintf("global-running-key-%d", i), "rebuild")
+		if _, err := adapter.AdmitJob(ctx, request); err != nil {
+			t.Fatalf("admit running fixture %d: %v", i, err)
+		}
+	}
+	queued, err := adapter.AdmitJob(ctx, testAdmission("global-running-queued", "tenant-b", "jobs.submit", "global-running-queued-key", "rebuild"))
+	if err != nil || queued.Status != "created" {
+		t.Fatalf("admit cross-tenant queued fixture: result=%+v err=%v", queued, err)
+	}
+	claimed, err := adapter.ClaimJobEvents(ctx, "tenant-a", "worker-a", 16, 30_000)
+	if err != nil || len(claimed) != 16 {
+		t.Fatalf("fill global running capacity: claimed=%d err=%v", len(claimed), err)
+	}
+	blocked, err := adapter.ClaimJobEvents(ctx, "tenant-b", "worker-b", 1, 30_000)
+	if err != nil || len(blocked) != 0 {
+		t.Fatalf("global running cap allowed an extra worker: claimed=%d err=%v", len(blocked), err)
+	}
+
+	expired := claimed[0]
+	if _, err := adapter.db.ExecContext(ctx, "UPDATE "+adapter.table("e002_outbox")+" SET lease_until=(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint - 1 WHERE event_id=$1", expired.EventID); err != nil {
+		t.Fatal(err)
+	}
+	reclaimed, err := adapter.ClaimJobEvents(ctx, "tenant-a", "worker-c", 1, 30_000)
+	if err != nil || len(reclaimed) != 1 || reclaimed[0].EventID != expired.EventID {
+		t.Fatalf("global cap prevented reclaim of expired running work: reclaimed=%+v err=%v", reclaimed, err)
+	}
+	if reclaimed[0].ExecutionGeneration <= expired.ExecutionGeneration {
+		t.Fatalf("reclaim did not advance execution generation: old=%d new=%d", expired.ExecutionGeneration, reclaimed[0].ExecutionGeneration)
+	}
+}
 
 func TestClaimJobEventsReclaimFencesStaleWorkerAndCommitsTerminalAudit(t *testing.T) {
 	adapter := openTestAdapter(t, true)
