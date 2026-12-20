@@ -1343,6 +1343,10 @@ impl PostgresAdapter {
         let tx = client.transaction().await?;
         tx.batch_execute("SET LOCAL synchronous_commit = on")
             .await?;
+        tx.query_one(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+            &[&"e002-global-job-capacity-v1"],
+        ).await?;
         let now_millis: i64 = tx
             .query_one(
                 "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint",
@@ -1350,15 +1354,30 @@ impl PostgresAdapter {
             )
             .await?
             .get(0);
+        let counts = tx.query_one(
+            &format!(
+                "SELECT COUNT(*) FILTER (WHERE j.state IN ('running','cancellation_requested')), COUNT(*) FILTER (WHERE j.state='running' AND o.delivered_at IS NULL AND (o.lease_until IS NULL OR o.lease_until <= $1)) FROM {} j LEFT JOIN {} o ON o.job_id=j.job_id AND o.tenant_id=j.tenant_id AND o.operation_id='jobs.submit' WHERE j.operation_id='jobs.submit'",
+                self.table("e002_jobs"), self.table("e002_outbox")
+            ),
+            &[&now_millis],
+        ).await?;
+        let running: i64 = counts.get(0);
+        let expired_running: i64 = counts.get(1);
+        let free_slots = (16_i64 - running).max(0);
+        let claim_limit = limit.min(free_slots + expired_running);
+        if claim_limit == 0 {
+            tx.commit().await?;
+            return Ok(Vec::new());
+        }
         let lease_until = now_millis
             .checked_add(lease_millis)
             .ok_or_else(|| invalid("job_lease_overflow"))?;
         let select = format!(
-            "SELECT o.event_id::text FROM {} o JOIN {} j ON j.job_id=o.job_id AND j.tenant_id=o.tenant_id WHERE o.tenant_id=$1 AND o.operation_id='jobs.submit' AND o.delivered_at IS NULL AND (o.lease_until IS NULL OR o.lease_until <= $2) AND j.state IN ('queued','running') ORDER BY o.created_at,o.event_id LIMIT $3 FOR UPDATE OF j,o SKIP LOCKED",
+            "SELECT o.event_id::text FROM {} o JOIN {} j ON j.job_id=o.job_id AND j.tenant_id=o.tenant_id WHERE o.tenant_id=$1 AND o.operation_id='jobs.submit' AND o.delivered_at IS NULL AND (o.lease_until IS NULL OR o.lease_until <= $2) AND j.state IN ('queued','running') AND (j.state='running' OR $4 < 16) ORDER BY CASE WHEN j.state='running' THEN 0 ELSE 1 END,o.created_at,o.event_id LIMIT $3 FOR UPDATE OF j,o SKIP LOCKED",
             self.table("e002_outbox"), self.table("e002_jobs")
         );
         let ids: Vec<String> = tx
-            .query(&select, &[&tenant_id, &now_millis, &limit])
+            .query(&select, &[&tenant_id, &now_millis, &claim_limit, &running])
             .await?
             .iter()
             .map(|row| row.get(0))
