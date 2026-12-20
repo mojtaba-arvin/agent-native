@@ -25,6 +25,7 @@ PREFLIGHT_ASSET_SIZE = 4010
 MEASURED_ASSET_SIZE = 14313775
 PREFLIGHT_RECEIPT_SIZE = 1185
 MEASURED_RECEIPT_SIZE = 1144
+PAYLOAD_SOURCE_SHA = "23db21629b632e09643e41cdf0797a580cd376ba8609d734ad6bca894949511b"
 CANDIDATES = ("rust", "go")
 CANDIDATE_NAMES = {"rust": "Rust/Tokio + Hyper", "go": "Go/net/http"}
 CANDIDATE_PINS = {
@@ -263,6 +264,47 @@ def jsonl_rows(raw: bytes, label: str) -> list[dict[str, Any]]:
         row = load_json(line, f"{label}:{line_number}")
         rows.append(row)
     return rows
+
+
+def compare_payload_objects(source: dict[str, Any], projection: dict[str, Any]) -> None:
+    for key in ("schema_version", "source_sha", "image_ref", "platform", "measurement", "image_size_bytes_informational_only"):
+        if source.get(key) != projection.get(key):
+            raise ValueError(f"candidate payload projection differs from source artifact at {key}")
+    for key in ("included", "rule", "shared_excluded_components"):
+        if source.get("boundary", {}).get(key) != projection.get("boundary", {}).get(key):
+            raise ValueError(f"candidate payload boundary differs from source artifact at {key}")
+    source_candidates = source.get("candidates", {})
+    projected_candidates = projection.get("candidates", {})
+    if set(source_candidates) != set(projected_candidates) or set(source_candidates) != set(CANDIDATE_NAMES.values()):
+        raise ValueError("candidate payload source/projection candidate set mismatch")
+    fields = (
+        "source_sha", "toolchain_image", "artifact_scope", "component_size_bytes",
+        "runtime_dependency_size_bytes", "payload_size_bytes", "payload_sha256", "payload_files",
+    )
+    for candidate in CANDIDATE_NAMES.values():
+        for key in fields:
+            if source_candidates[candidate].get(key) != projected_candidates[candidate].get(key):
+                raise ValueError(f"{candidate}: candidate payload projection differs from source artifact at {key}")
+
+
+def verify_payload_projection(source_bytes: bytes, source: dict[str, Any], projection: dict[str, Any]) -> None:
+    if sha256(source_bytes) != PAYLOAD_SOURCE_SHA:
+        raise ValueError("original candidate payload artifact file SHA-256 mismatch")
+    compare_payload_objects(source, projection)
+    provenance = projection.get("source_artifact", {})
+    expected = {
+        "workflow_run_id": 50590468388,
+        "workflow_run_url": "https://github.com/mojtaba-arvin/agent-native/actions/runs/50590468388",
+        "artifact_id": 17351885661,
+        "artifact_name": "t02-candidate-payload-evidence-c29572fc6e9588feed6fb6085d39a548a88e5938",
+        "artifact_sha256": "0844a215d41b625d66916f1841832f12566a40f6f60096f2e5829cf5316e8f3e",
+        "artifact_file": "t02-candidate-payload-evidence.json",
+        "artifact_file_sha256": PAYLOAD_SOURCE_SHA,
+        "main_sha": "38c2c41294338aa2d4792eba4a9fbe1b30d87f5a",
+    }
+    for key, value in expected.items():
+        if provenance.get(key) != value:
+            raise ValueError(f"candidate payload source-artifact provenance mismatch at {key}")
 
 
 def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: dict[str, Any],
@@ -526,6 +568,7 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
         "candidate_run_count": 20,
         "measured_trace_count": 20,
         "warmup_trace_count": 20,
+        "payload_source_artifact_file_sha256": PAYLOAD_SOURCE_SHA,
         "candidate_source_shas": CANDIDATE_PINS,
         "selection_authorized": False,
         "capacity_evidence_authorized": False,
@@ -567,6 +610,7 @@ def main() -> int:
     parser.add_argument("--preflight-archive", type=Path, required=True)
     parser.add_argument("--preflight-receipt", type=Path, required=True)
     parser.add_argument("--payload-evidence", type=Path, required=True)
+    parser.add_argument("--payload-source", type=Path, required=True)
     parser.add_argument("--ecosystem-evidence", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
@@ -582,7 +626,11 @@ def main() -> int:
         preflight_files = extract_archive(args.preflight_archive, PREFLIGHT_RUN_ID)
         prereg, _ = verify_preflight(preflight_files, preflight_receipt)
         measured_files = extract_archive(args.measured_archive, MEASURED_RUN_ID)
-        payload = load_json(args.payload_evidence.read_bytes(), "candidate payload evidence")
+        payload_bytes = args.payload_evidence.read_bytes()
+        payload = load_json(payload_bytes, "candidate payload evidence")
+        payload_source_bytes = args.payload_source.read_bytes()
+        payload_source = load_json(payload_source_bytes, "original candidate payload artifact")
+        verify_payload_projection(payload_source_bytes, payload_source, payload)
         ecosystem = load_json(args.ecosystem_evidence.read_bytes(), "ecosystem evidence")
         analysis_input, audit = verify_measured(measured_files, measured_receipt, prereg, payload, ecosystem)
         args.output_dir.mkdir(parents=True, exist_ok=True)
