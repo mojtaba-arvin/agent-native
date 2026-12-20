@@ -239,14 +239,14 @@ impl PostgresAdapter {
             quote_identifier("reject_audit_mutation")
         );
         let statements = vec![
-            format!("CREATE TABLE IF NOT EXISTS {jobs} (job_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, payload_json TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('queued','running','completed','failed','cancelled','cancellation_requested')), created_at BIGINT NOT NULL)"),
+            format!("CREATE TABLE IF NOT EXISTS {jobs} (job_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, payload_json TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('queued','running','completed','failed','cancelled','cancellation_requested','expired')), created_at BIGINT NOT NULL, deadline_at BIGINT NOT NULL DEFAULT 0)"),
             format!("CREATE TABLE IF NOT EXISTS {} (item_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, created_at BIGINT NOT NULL)", self.table("e002_v01_items")),
             format!("CREATE INDEX IF NOT EXISTS e002_v01_items_tenant_name_idx ON {} (tenant_id,name,created_at,item_id)", self.table("e002_v01_items")),
             format!("CREATE TABLE IF NOT EXISTS {idem} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, job_id UUID NOT NULL REFERENCES {jobs}(job_id), outcome_json TEXT NOT NULL, PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {reservations} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {outbox} (event_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, job_id UUID NOT NULL UNIQUE REFERENCES {jobs}(job_id), payload_json TEXT NOT NULL, created_at BIGINT NOT NULL, lease_owner TEXT, lease_token BIGINT NOT NULL DEFAULT 0, lease_until BIGINT, delivered_at BIGINT)"),
             format!("CREATE TABLE IF NOT EXISTS {audit} (sequence BIGSERIAL PRIMARY KEY, event_id UUID NOT NULL UNIQUE, request_id TEXT NOT NULL, tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, decision TEXT NOT NULL CHECK(decision IN ('allow','deny')), reason_code TEXT NOT NULL, outcome_json TEXT NOT NULL, created_at BIGINT NOT NULL)"),
-            format!("CREATE TABLE IF NOT EXISTS {} (sequence BIGSERIAL PRIMARY KEY, schema_version SMALLINT NOT NULL DEFAULT 1 CHECK(schema_version = 1), request_id UUID NOT NULL UNIQUE, principal_id TEXT NULL, tenant_id TEXT NULL, route TEXT NULL, method TEXT NULL, authz_decision TEXT NOT NULL CHECK(authz_decision IN ('allow','deny','error','not_evaluated')), authz_reason_code TEXT NULL, validation_result TEXT NOT NULL CHECK(validation_result IN ('pass','fail','skipped')), validation_error_code TEXT NULL, admission_outcome TEXT NOT NULL CHECK(admission_outcome IN ('admitted','replayed','rejected_parse','rejected_principal','rejected_authz','rejected_validation','rejected_idempotency_conflict')), execution_outcome TEXT NOT NULL CHECK(execution_outcome IN ('not_executed','completed','failed')), execution_error_code TEXT NULL, http_status INTEGER NOT NULL CHECK(http_status BETWEEN 100 AND 599), audit_written_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp())", self.table("e002_v01_audit")),
+            format!("CREATE TABLE IF NOT EXISTS {} (sequence BIGSERIAL PRIMARY KEY, schema_version SMALLINT NOT NULL DEFAULT 1 CHECK(schema_version = 1), request_id UUID NOT NULL UNIQUE, principal_id TEXT NULL, tenant_id TEXT NULL, route TEXT NULL, method TEXT NULL, authz_decision TEXT NOT NULL CHECK(authz_decision IN ('allow','deny','error','not_evaluated')), authz_reason_code TEXT NULL, validation_result TEXT NOT NULL CHECK(validation_result IN ('pass','fail','skipped')), validation_error_code TEXT NULL, admission_outcome TEXT NOT NULL CHECK(admission_outcome IN ('admitted','replayed','rejected_parse','rejected_principal','rejected_authz','rejected_validation','rejected_idempotency_conflict','rejected_capacity')), execution_outcome TEXT NOT NULL CHECK(execution_outcome IN ('not_executed','completed','failed')), execution_error_code TEXT NULL, http_status INTEGER NOT NULL CHECK(http_status BETWEEN 100 AND 599), audit_written_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp())", self.table("e002_v01_audit")),
             format!("CREATE TABLE IF NOT EXISTS {v01_results} (tenant_id TEXT NOT NULL, operation_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, response_status INTEGER NOT NULL CHECK(response_status BETWEEN 100 AND 599), response_body_json TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY(tenant_id,operation_id,idempotency_key))"),
             format!("CREATE TABLE IF NOT EXISTS {consumed} (consumer TEXT NOT NULL, event_id UUID NOT NULL REFERENCES {outbox}(event_id), consumed_at BIGINT NOT NULL, PRIMARY KEY(consumer,event_id))"),
             format!("CREATE TABLE IF NOT EXISTS {effects} (consumer TEXT NOT NULL, event_id UUID NOT NULL, effect_json TEXT NOT NULL, PRIMARY KEY(consumer,event_id), FOREIGN KEY(consumer,event_id) REFERENCES {consumed}(consumer,event_id))"),
@@ -262,11 +262,11 @@ impl PostgresAdapter {
         // A job generation is independent from the outbox lease token. Reclaim
         // advances both so a fresh lease cannot revive a stale execution.
         tx.batch_execute(&format!(
-            "ALTER TABLE {jobs} ADD COLUMN IF NOT EXISTS execution_generation BIGINT NOT NULL DEFAULT 0 CHECK(execution_generation >= 0); ALTER TABLE {jobs} ADD COLUMN IF NOT EXISTS attempt_count BIGINT NOT NULL DEFAULT 0 CHECK(attempt_count >= 0)"
+            "ALTER TABLE {jobs} ADD COLUMN IF NOT EXISTS execution_generation BIGINT NOT NULL DEFAULT 0 CHECK(execution_generation >= 0); ALTER TABLE {jobs} ADD COLUMN IF NOT EXISTS attempt_count BIGINT NOT NULL DEFAULT 0 CHECK(attempt_count >= 0); ALTER TABLE {jobs} ADD COLUMN IF NOT EXISTS deadline_at BIGINT NOT NULL DEFAULT 0"
         )).await?;
         // Evolve the original job-state check for durable cancellation transitions.
         tx.batch_execute(&format!(
-            "ALTER TABLE {jobs} DROP CONSTRAINT IF EXISTS e002_jobs_state_check; ALTER TABLE {jobs} ADD CONSTRAINT e002_jobs_state_check CHECK(state IN ('queued','running','completed','failed','cancelled','cancellation_requested'))"
+            "ALTER TABLE {jobs} DROP CONSTRAINT IF EXISTS e002_jobs_state_check; ALTER TABLE {jobs} ADD CONSTRAINT e002_jobs_state_check CHECK(state IN ('queued','running','completed','failed','cancelled','cancellation_requested','expired'))"
         )).await?;
         tx.batch_execute(&format!(
             "CREATE INDEX IF NOT EXISTS e002_outbox_cancel_claim_idx ON {outbox} (operation_id, delivered_at, lease_until, created_at)"
@@ -282,7 +282,7 @@ impl PostgresAdapter {
         // Reinstall the canonical admission-outcome constraint transactionally
         // so upgraded databases accept replay/conflict audit records too.
         tx.batch_execute(&format!(
-            "ALTER TABLE {v01_audit} DROP CONSTRAINT IF EXISTS e002_v01_audit_admission_outcome_check; ALTER TABLE {v01_audit} ADD CONSTRAINT e002_v01_audit_admission_outcome_check CHECK(admission_outcome IN ('admitted','replayed','rejected_parse','rejected_principal','rejected_authz','rejected_validation','rejected_idempotency_conflict'))"
+            "ALTER TABLE {v01_audit} DROP CONSTRAINT IF EXISTS e002_v01_audit_admission_outcome_check; ALTER TABLE {v01_audit} ADD CONSTRAINT e002_v01_audit_admission_outcome_check CHECK(admission_outcome IN ('admitted','replayed','rejected_parse','rejected_principal','rejected_authz','rejected_validation','rejected_idempotency_conflict','rejected_capacity'))"
         )).await?;
         let v01_audit_relation = format!(
             "{}.{}",
@@ -713,6 +713,37 @@ impl PostgresAdapter {
             });
         }
 
+        if scope.operation_id == "jobs.submit" {
+            tx.query_one(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                &[&"e002-global-job-capacity-v1"],
+            ).await?;
+            let counts = tx.query_one(
+                &format!(
+                    "SELECT COUNT(*) FILTER (WHERE state IN ('queued','running','cancellation_requested')), COUNT(*) FILTER (WHERE state IN ('running','cancellation_requested')) FROM {} WHERE operation_id='jobs.submit'",
+                    self.table("e002_jobs")
+                ),
+                &[],
+            ).await?;
+            let outstanding: i64 = counts.get(0);
+            let running: i64 = counts.get(1);
+            if outstanding >= 1000 || running >= 16 {
+                tx.execute(
+                    &format!("DELETE FROM {} WHERE tenant_id=$1 AND operation_id=$2 AND idempotency_key=$3", self.table("e002_idempotency_reservations")),
+                    &[&scope.tenant_id, &scope.operation_id, &scope.key],
+                ).await?;
+                let mut record = replay_record.clone();
+                record.state.admission_outcome = "rejected_capacity";
+                record.state.execution_outcome = "not_executed";
+                record.http_status = 429;
+                let state = record.state.clone();
+                let body = json!({"error":{"code":"RateLimited","reason":"durable_work_queue_at_capacity"}});
+                self.insert_v01_audit_tx(&tx, &v01_audit_event(&record)).await?;
+                let committed_at: String = tx.query_one("SELECT clock_timestamp()::text", &[]).await?.get(0);
+                tx.commit().await?;
+                return Ok(IdempotencyCommit::Executed { status: 429, body, state, committed_at });
+            }
+        }
         self.fault("after_reservation")?;
         let committed = execute().map_err(|_| invalid("v01_handler_execution_failed"))?;
         if committed.status < 100
@@ -787,12 +818,17 @@ impl PostgresAdapter {
                         .duration_since(UNIX_EPOCH)
                         .map_err(|_| invalid("system_clock_before_epoch"))?
                         .as_millis() as i64;
+                    let deadline_at = if scope.operation_id == "jobs.submit" {
+                        now.checked_add(3_600_000).ok_or_else(|| invalid("job_deadline_overflow"))?
+                    } else {
+                        0
+                    };
                     tx.execute(
                         &format!(
-                            "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,$2,$3,$4,'queued',$5)",
+                            "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at,deadline_at) VALUES ($1::text::uuid,$2,$3,$4,'queued',$5,$6)",
                             self.table("e002_jobs")
                         ),
-                        &[&job_id, &scope.tenant_id, &scope.operation_id, &payload_json, &now],
+                        &[&job_id, &scope.tenant_id, &scope.operation_id, &payload_json, &now, &deadline_at],
                     )
                     .await?;
                     self.fault("after_job")?;
@@ -1307,6 +1343,10 @@ impl PostgresAdapter {
         let tx = client.transaction().await?;
         tx.batch_execute("SET LOCAL synchronous_commit = on")
             .await?;
+        tx.query_one(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+            &[&"e002-global-job-capacity-v1"],
+        ).await?;
         let now_millis: i64 = tx
             .query_one(
                 "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint",
@@ -1314,15 +1354,30 @@ impl PostgresAdapter {
             )
             .await?
             .get(0);
+        let counts = tx.query_one(
+            &format!(
+                "SELECT COUNT(DISTINCT j.job_id) FILTER (WHERE j.state IN ('running','cancellation_requested')), COUNT(DISTINCT j.job_id) FILTER (WHERE j.state='running' AND o.event_id IS NOT NULL AND o.delivered_at IS NULL AND (o.lease_until IS NULL OR o.lease_until <= $1)) FROM {} j LEFT JOIN {} o ON o.job_id=j.job_id AND o.tenant_id=j.tenant_id AND o.operation_id='jobs.submit' WHERE j.operation_id='jobs.submit'",
+                self.table("e002_jobs"), self.table("e002_outbox")
+            ),
+            &[&now_millis],
+        ).await?;
+        let running: i64 = counts.get(0);
+        let expired_running: i64 = counts.get(1);
+        let free_slots = (16_i64 - running).max(0);
+        let claim_limit = limit.min(free_slots + expired_running);
+        if claim_limit == 0 {
+            tx.commit().await?;
+            return Ok(Vec::new());
+        }
         let lease_until = now_millis
             .checked_add(lease_millis)
             .ok_or_else(|| invalid("job_lease_overflow"))?;
         let select = format!(
-            "SELECT o.event_id::text FROM {} o JOIN {} j ON j.job_id=o.job_id AND j.tenant_id=o.tenant_id WHERE o.tenant_id=$1 AND o.operation_id='jobs.submit' AND o.delivered_at IS NULL AND (o.lease_until IS NULL OR o.lease_until <= $2) AND j.state IN ('queued','running') ORDER BY o.created_at,o.event_id LIMIT $3 FOR UPDATE OF j,o SKIP LOCKED",
+            "SELECT o.event_id::text FROM {} o JOIN {} j ON j.job_id=o.job_id AND j.tenant_id=o.tenant_id WHERE o.tenant_id=$1 AND o.operation_id='jobs.submit' AND o.delivered_at IS NULL AND (o.lease_until IS NULL OR o.lease_until <= $2) AND j.state IN ('queued','running') AND (j.state='running' OR $4 < 16) ORDER BY CASE WHEN j.state='running' THEN 0 ELSE 1 END,o.created_at,o.event_id LIMIT $3 FOR UPDATE OF j,o SKIP LOCKED",
             self.table("e002_outbox"), self.table("e002_jobs")
         );
         let ids: Vec<String> = tx
-            .query(&select, &[&tenant_id, &now_millis, &limit])
+            .query(&select, &[&tenant_id, &now_millis, &claim_limit, &running])
             .await?
             .iter()
             .map(|row| row.get(0))
@@ -3576,6 +3631,148 @@ mod tests {
     fn postgres_dsn() -> StorageResult<String> {
         std::env::var("AGENT_NATIVE_E002_POSTGRES_DSN")
             .map_err(|_| invalid("AGENT_NATIVE_E002_POSTGRES_DSN is required"))
+    }
+
+    #[tokio::test]
+    async fn v01_postgres_global_capacity_replays_before_rejecting_new_work() -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let store = V01PostgresStore::connect_with_schema(&dsn, "e002_v01_capacity", 2).await?;
+        store.reset_for_testing().await?;
+        let scope = v01_scope();
+        let first = store.execute_idempotent(
+            &scope,
+            &v01_replay_record(),
+            &v01_conflict_record(),
+            Box::new(|| Ok(v01_lifecycle_commit())),
+        ).await.map_err(|_| invalid("capacity_initial_admission_failed"))?;
+        assert!(matches!(first, IdempotencyCommit::Executed { status: 202, .. }));
+
+        let adapter = store.adapters[0].as_ref();
+        {
+            let mut client = adapter.client.lock().await;
+            let tx = client.transaction().await?;
+            for _ in 0..999 {
+                let job_id = Uuid::new_v4().to_string();
+                tx.execute(
+                    &format!("INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at,deadline_at) VALUES ($1::text::uuid,'other-tenant','jobs.submit','{{}}','queued',1000,3601000)", adapter.table("e002_jobs")),
+                    &[&job_id],
+                ).await?;
+            }
+            tx.commit().await?;
+        }
+
+        let replay = store.execute_idempotent(
+            &scope,
+            &v01_replay_record(),
+            &v01_conflict_record(),
+            Box::new(|| panic!("capacity check must not execute a replayed handler")),
+        ).await.map_err(|_| invalid("capacity_replay_failed"))?;
+        assert!(matches!(replay, IdempotencyCommit::Replayed { status: 202, .. }));
+
+        let mut unique_scope = scope.clone();
+        unique_scope.tenant_id = "tenant-b".to_owned();
+        unique_scope.key = "capacity-key-2".to_owned();
+        unique_scope.request_hash = "b".repeat(64);
+        let mut replay_record = v01_replay_record();
+        replay_record.state.tenant_id = Some("tenant-b".to_owned());
+        let mut conflict_record = v01_conflict_record();
+        conflict_record.state.tenant_id = Some("tenant-b".to_owned());
+        replay_record.state.request_id = "00000000-0000-4000-8000-000000000004".to_owned();
+        let rejected = store.execute_idempotent(
+            &unique_scope,
+            &replay_record,
+            &conflict_record,
+            Box::new(|| panic!("a new handler must not run when global capacity is full")),
+        ).await.map_err(|_| invalid("capacity_rejection_failed"))?;
+        match rejected {
+            IdempotencyCommit::Executed { status, body, state, .. } => {
+                assert_eq!(status, 429);
+                assert_eq!(body["error"]["code"], "RateLimited");
+                assert_eq!(body["error"]["reason"], "durable_work_queue_at_capacity");
+                assert_eq!(state.admission_outcome, "rejected_capacity");
+                assert_eq!(state.execution_outcome, "not_executed");
+            }
+            other => panic!("unexpected capacity result: {other:?}"),
+        }
+        let counts = adapter.recover().await?;
+        assert_eq!((counts.jobs, counts.outbox, counts.idempotency), (1000, 1, 1));
+        let reservation_count: i64 = {
+            let client = adapter.client.lock().await;
+            client.query_one(
+                &format!("SELECT COUNT(*) FROM {} WHERE tenant_id='tenant-b' AND idempotency_key='capacity-key-2'", adapter.table("e002_idempotency_reservations")),
+                &[],
+            ).await?.get(0)
+        };
+        assert_eq!(reservation_count, 0, "capacity rejection must not strand an idempotency reservation");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn v01_postgres_global_running_limit_blocks_cross_tenant_claims_and_allows_reclaim() -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let store = V01PostgresStore::connect_with_schema(&dsn, "e002_v01_global_claim", 2).await?;
+        store.reset_for_testing().await?;
+
+        for index in 0..16 {
+            let tenant = "tenant-a";
+            let key = format!("global-running-key-{index}");
+            let mut scope = v01_scope();
+            scope.tenant_id = tenant.to_owned();
+            scope.key = key.clone();
+            let mut lifecycle = v01_lifecycle_commit();
+            lifecycle.record.state.request_id = Uuid::new_v4().to_string();
+            lifecycle.record.state.tenant_id = Some(tenant.to_owned());
+            if let Some(DurableEffect::JobAdmission { tenant_id, idempotency_key, .. }) = lifecycle.effect.as_mut() {
+                *tenant_id = tenant.to_owned();
+                *idempotency_key = key;
+            }
+            store.execute_idempotent(
+                &scope,
+                &v01_replay_record(),
+                &v01_conflict_record(),
+                Box::new(move || Ok(lifecycle)),
+            ).await.map_err(|_| invalid("global_claim_fixture_admission_failed"))?;
+        }
+
+        let mut queued_scope = v01_scope();
+        queued_scope.tenant_id = "tenant-b".to_owned();
+        queued_scope.key = "global-running-queued-key".to_owned();
+        let mut queued_lifecycle = v01_lifecycle_commit();
+        queued_lifecycle.record.state.request_id = Uuid::new_v4().to_string();
+        queued_lifecycle.record.state.tenant_id = Some("tenant-b".to_owned());
+        if let Some(DurableEffect::JobAdmission { tenant_id, idempotency_key, .. }) = queued_lifecycle.effect.as_mut() {
+            *tenant_id = "tenant-b".to_owned();
+            *idempotency_key = queued_scope.key.clone();
+        }
+        store.execute_idempotent(
+            &queued_scope,
+            &v01_replay_record(),
+            &v01_conflict_record(),
+            Box::new(move || Ok(queued_lifecycle)),
+        ).await.map_err(|_| invalid("global_claim_queued_admission_failed"))?;
+        let adapter = store.adapters[0].as_ref();
+        let claimed = adapter.claim_job_events("tenant-a", "worker-a", 16, 30_000).await?;
+        assert_eq!(claimed.len(), 16, "first tenant should fill the global running limit");
+        let blocked = adapter.claim_job_events("tenant-b", "worker-b", 1, 30_000).await?;
+        assert!(blocked.is_empty(), "another tenant must not exceed the global running limit");
+
+        let expired = claimed[0].event.event_id.clone();
+        {
+            let mut client = adapter.client.lock().await;
+            let tx = client.transaction().await?;
+            tx.execute(
+                &format!("UPDATE {} SET lease_until=(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint - 1 WHERE event_id=$1::text::uuid AND tenant_id='tenant-a'", adapter.table("e002_outbox")),
+                &[&expired],
+            ).await?;
+            tx.commit().await?;
+        }
+        let reclaimed = adapter.claim_job_events("tenant-a", "worker-c", 1, 30_000).await?;
+        assert_eq!(reclaimed.len(), 1, "an expired running lease must remain reclaimable at capacity");
+        assert_eq!(reclaimed[0].event.event_id, expired);
+        assert!(reclaimed[0].execution_generation > claimed[0].execution_generation);
+        Ok(())
     }
 
     #[tokio::test]
