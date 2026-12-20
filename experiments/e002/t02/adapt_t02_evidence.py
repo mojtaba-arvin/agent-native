@@ -57,7 +57,7 @@ REJECT_KEYS = re.compile(
     re.I,
 )
 SECRET_VALUES = re.compile(
-    r"(?:postgres(?:ql)?://|Bearer\\s+[A-Za-z0-9._~-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|"
+    r"(?:postgres(?:ql)?://|Bearer\s+[A-Za-z0-9._~-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|"
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----)",
     re.I,
 )
