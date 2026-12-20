@@ -134,6 +134,40 @@ func TestV01JobAdmissionRejectsAtGlobalCapacityAfterIdempotency(t *testing.T) {
 	}
 }
 
+func TestV01JobAdmissionRejectsAtGlobalRunningCapacity(t *testing.T) {
+	adapter := openTestAdapter(t, true)
+	defer adapter.Close()
+	ctx := context.Background()
+
+	for i := 0; i < 16; i++ {
+		if _, err := adapter.AdmitJob(ctx, testAdmission(fmt.Sprintf("running-admission-%d", i), "tenant-a", "jobs.submit", fmt.Sprintf("running-admission-key-%d", i), "rebuild")); err != nil {
+			t.Fatalf("admit running fixture %d: %v", i, err)
+		}
+	}
+	claimed, err := adapter.ClaimJobEvents(ctx, "tenant-a", "worker-a", 16, 30_000)
+	if err != nil || len(claimed) != 16 {
+		t.Fatalf("fill global running capacity: claimed=%d err=%v", len(claimed), err)
+	}
+	request := testAdmission("00000000-0000-4000-8000-000000000201", "tenant-b", "jobs.submit", "running-admission-rejected-key", "rebuild")
+	request.AuditEvent.SchemaVersion = 1
+	request.AuditEvent.Route, request.AuditEvent.Method = "/items/rebuild", "POST"
+	request.AuditEvent.AuthzDecision, request.AuditEvent.ValidationResult = "allow", "pass"
+	rejected, err := adapter.AdmitJob(ctx, request)
+	if err != nil || rejected.Status != "rate_limited" {
+		t.Fatalf("admission at global running capacity was not rate limited: result=%+v err=%v", rejected, err)
+	}
+	if rejected.Outcome["code"] != "RateLimited" || rejected.Outcome["reason"] != "durable_work_queue_at_capacity" {
+		t.Fatalf("unexpected capacity response: %+v", rejected.Outcome)
+	}
+	var jobs, outbox, reservations int64
+	if err := adapter.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+adapter.table("e002_jobs")).Scan(&jobs); err != nil { t.Fatal(err) }
+	if err := adapter.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+adapter.table("e002_outbox")).Scan(&outbox); err != nil { t.Fatal(err) }
+	if err := adapter.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+adapter.table("e002_idempotency_reservations")+" WHERE idempotency_key='running-admission-rejected-key'").Scan(&reservations); err != nil { t.Fatal(err) }
+	if jobs != 16 || outbox != 16 || reservations != 0 {
+		t.Fatalf("running-cap rejection wrote work or stranded reservation: jobs=%d outbox=%d reservations=%d", jobs,outbox,reservations)
+	}
+}
+
 func TestAtomicJobOutboxIdempotencyAuditCommit(t *testing.T) {
 	adapter := openTestAdapter(t, true)
 	ctx := context.Background()
