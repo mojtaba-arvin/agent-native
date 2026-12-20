@@ -27,6 +27,16 @@ ACCEPTED_CANDIDATES = {
 TOKEN_KEY_HEX = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
 
 
+def validate_bootstrap_seed(value: object, randomization_seed: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= (2**64 - 1):
+        raise ValueError("bootstrap_seed_must_be_an_unsigned_64_bit_integer")
+    if not re.fullmatch(r"[0-9a-f]{32}", randomization_seed):
+        raise ValueError("randomization_seed_must_be_32_lowercase_hex_chars")
+    if value == int(randomization_seed, 16):
+        raise ValueError("bootstrap_seed_must_be_distinct_from_randomization_seed")
+    return value
+
+
 def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -49,6 +59,7 @@ def main() -> int:
     parser.add_argument("--host-probe-dir", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--randomization-seed", default=secrets.token_hex(16))
+    parser.add_argument("--bootstrap-seed", type=int, required=True, help="distinct unsigned 64-bit seed reserved only for the paired 10,000-resample bootstrap")
     args = parser.parse_args()
 
     if not re.fullmatch(r"ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}", args.image_ref):
@@ -57,6 +68,7 @@ def main() -> int:
         raise RuntimeError("full_source_sha_required")
     if not re.fullmatch(r"[0-9a-f]{32}", args.randomization_seed):
         raise RuntimeError("randomization_seed_must_be_32_lowercase_hex_chars")
+    bootstrap_seed = validate_bootstrap_seed(args.bootstrap_seed, args.randomization_seed)
 
     host_dir = args.host_probe_dir.resolve()
     host_probe_path = host_dir / "host-probe" / "host-probe.json"
@@ -137,7 +149,7 @@ def main() -> int:
     workload_path = E002 / "v01-rust-go-control-plane.json"
     host_probe_sha = digest(host_probe_path)
     prereg = {
-        "schema_version": 1,
+        "schema_version": 2,
         "status": "frozen",
         "frozen_at": datetime.now(timezone.utc).isoformat(),
         "image_ref": args.image_ref,
@@ -163,6 +175,8 @@ def main() -> int:
         "late_threshold_ms": 10,
         "max_lateness_ms": 250,
         "randomization_seed": args.randomization_seed,
+        "bootstrap_seed": bootstrap_seed,
+        "bootstrap_resamples": 10000,
         "pairs": pairs,
         "capacity_evidence_authorized": False,
         "selection_authorized": False,
@@ -178,6 +192,8 @@ def main() -> int:
         "image_ref": args.image_ref,
         "source_sha": args.source_sha,
         "preregistration_sha256": hashlib.sha256(encoded).hexdigest(),
+        "bootstrap_seed": bootstrap_seed,
+        "bootstrap_resamples": 10000,
         "candidate_order_first_counts": {
             "rust": sum(pair["candidate_order"][0] == "rust" for pair in pairs),
             "go": sum(pair["candidate_order"][0] == "go" for pair in pairs),
