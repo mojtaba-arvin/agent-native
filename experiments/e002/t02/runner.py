@@ -23,6 +23,7 @@ sys.path.insert(0, str(E002 / "t16"))
 sys.path.insert(0, str(E002 / "t02"))
 
 import gate5_go  # noqa: E402
+from failure_assertions import load_registry, summarize_results, unmeasured_results  # noqa: E402
 from v01_conformance import black_box_violations  # noqa: E402
 from v01_workload import generate_schedule, load_spec  # noqa: E402
 
@@ -296,6 +297,7 @@ def main() -> int:
         raise RuntimeError("accepted_candidate_source_pin_mismatch")
     preregistration = None
     pair = None
+    failure_assertion_summary = None
     host_probe = None
     host_probe_sha256 = None
     if args.ci_smoke:
@@ -345,6 +347,17 @@ def main() -> int:
             raise RuntimeError("bootstrap_seed_must_be_distinct_from_randomization_seed")
         if preregistration.get("bootstrap_resamples") != 10000:
             raise RuntimeError("preregistered_bootstrap_resamples_must_equal_10000")
+        failure_registry, failure_registry_sha256 = load_registry(HERE / "failure-assertions.json")
+        if preregistration.get("failure_assertion_set_sha256") != failure_registry_sha256:
+            raise RuntimeError("preregistered_failure_assertion_set_sha256_mismatch")
+        failure_assertion_summary = summarize_results(
+            failure_registry,
+            failure_registry_sha256,
+            unmeasured_results(
+                failure_registry,
+                "The complete comparable D-0015 failure suite is not executed by this runner build.",
+            ),
+        )
         for field, actual in (("source_sha", args.source_sha), ("accepted_integration_sha", args.accepted_integration_sha), ("image_ref", args.image_ref)):
             if preregistration.get(field) != actual:
                 raise RuntimeError(f"preregistration_{field}_mismatch")
@@ -491,6 +504,7 @@ def main() -> int:
         "workload_mix": mix, "warmup_summary": warm_summary,
         "measured_summary": measured_summary, "latency_ms": latency_ms, "raw_trace": str(trace_path.relative_to(output)),
         "raw_trace_sha256": sha256_file(trace_path), "failures": failures[:100],
+        **(failure_assertion_summary or {}),
         "status": "pass" if not failures else "fail",
     }
     manifest_path = output / "run_manifest.json"
