@@ -14,6 +14,7 @@ def evidence() -> dict:
         "bootstrap_seed": 71,
         "bootstrap_resamples": 10000,
         "failure_assertion_set_sha256": "b" * 64,
+        "failure_assertion_executor_ready": True,
         "randomization_seed": "00000000000000000000000000000001",
         "weights": {
             "p99_ms": 25, "completed_rps": 20, "peak_memory_bytes": 15,
