@@ -219,6 +219,8 @@ jobs:
           bash -n experiments/e002/t02/run-t02-external.sh
           bash -n experiments/e002/t02/probe-t02-host.sh
           python3 experiments/e002/t02/test_launcher_mock.py
+          if [[ -f experiments/e002/t02/test_preregistration.py ]]; then python3 experiments/e002/t02/test_preregistration.py -v; fi
+          if [[ -f experiments/e002/t02/test_failure_assertions.py ]]; then python3 experiments/e002/t02/test_failure_assertions.py -v; fi
           GO111MODULE=off go test ./experiments/e002/t02/openloop -count=1 -v
 
       - name: Calibrate the Go generator at twice the registered arrival rate
