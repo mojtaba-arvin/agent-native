@@ -241,6 +241,10 @@ def verify_preflight(files: dict[str, bytes], receipt: dict[str, Any]) -> tuple[
         raise ValueError("preflight SBOM digest missing")
     if host_probe.get("status") != "pass" or host_probe.get("candidate_benchmark_dispatched") is not False:
         raise ValueError("preflight host probe did not pass as a non-dispatching check")
+    if host_probe.get("source_sha") != SOURCE_SHA or host_probe.get("image_ref") != IMAGE_REF:
+        raise ValueError("preflight host-probe source/image identity mismatch")
+    if host_probe.get("candidate_source_shas") != CANDIDATE_PINS:
+        raise ValueError("preflight host-probe candidate source pins mismatch")
     if host_probe.get("preregistration_frozen", False) is not False:
         raise ValueError("host probe must precede preregistration freeze")
     postgres = host_probe.get("postgres", {})
