@@ -115,6 +115,7 @@ class IncompleteEvidenceAnalysisTests(unittest.TestCase):
         data = partial_input()
         digest = "d" * 64
         data["preregistration_attestation"]["failure_assertion_set_sha256"] = digest
+        data["preregistration_attestation"]["failure_assertion_executor_ready"] = True
         for candidate in CANDIDATES:
             for run in data["run_level_metrics"][candidate]:
                 run.update({
