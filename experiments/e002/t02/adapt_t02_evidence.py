@@ -670,11 +670,11 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
             return "pass" if all(values) else "fail"
         failure_records = [r for r in runs if "failure_assertion_status" in r]
         if len(failure_records) == len(runs) and all(r.get("failure_assertion_status") == "pass" for r in failure_records):
-            failure_gate = {"status": "pass"}
+            failure_gate = {"status": "pass", "assertion_set_sha256": prereg.get("failure_assertion_set_sha256")}
         elif any(r.get("failure_assertion_status") == "fail" for r in failure_records):
-            failure_gate = {"status": "fail", "reason": "At least one registered per-run failure assertion failed."}
+            failure_gate = {"status": "fail", "reason": "At least one registered per-run failure assertion failed.", "assertion_set_sha256": prereg.get("failure_assertion_set_sha256")}
         else:
-            failure_gate = {"status": "unmeasured", "reason": "The registered per-run D-0015 failure suite has not been executed with evidence."}
+            failure_gate = {"status": "unmeasured", "reason": "The registered per-run D-0015 failure suite has not been executed with evidence.", "assertion_set_sha256": prereg.get("failure_assertion_set_sha256")}
         hard_gates[candidate_name] = {
             "functional_conformance": {"status": status_for([r["functional_conformance_pass"] for r in runs])},
             "trace_integrity": {"status": status_for([r["trace_validation_failures"] == 0 for r in runs])},
@@ -694,7 +694,7 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
             "reason": "The historical runner did not persist container-start-to-ready duration; warm-up latency and started_at are not valid substitutes.",
         })
     failure_records = [run for runs in run_metrics.values() for run in runs if "failure_assertion_status" in run]
-    if len(failure_records) != sum(len(runs) for runs in run_metrics.values()) or any(
+    if prereg.get("schema_version") != 2 or len(failure_records) != sum(len(runs) for runs in run_metrics.values()) or any(
         run.get("failure_assertion_status") != "pass" for run in failure_records
     ):
         evidence_gaps.append({
@@ -742,6 +742,7 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
             "candidate_order": {pair["pair_id"]: pair["candidate_order"] for pair in prereg["pairs"]},
             "randomization_seed": prereg["randomization_seed"],
             **({"bootstrap_seed": prereg["bootstrap_seed"], "bootstrap_resamples": prereg["bootstrap_resamples"]} if prereg.get("schema_version") == 2 else {}),
+            **({"failure_assertion_set_sha256": prereg["failure_assertion_set_sha256"]} if prereg.get("schema_version") == 2 else {}),
             "workload_spec_sha256": prereg["workload_spec_sha256"],
         },
         "input_digest_attestation": input_digest_attestation,
@@ -749,6 +750,7 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
             "raw_preregistration_sha256": PREREG_SHA,
             "redacted_projection_sha256": redacted_prereg_sha,
             **({"bootstrap_seed": prereg["bootstrap_seed"], "bootstrap_resamples": prereg["bootstrap_resamples"]} if prereg.get("schema_version") == 2 else {}),
+            **({"failure_assertion_set_sha256": prereg["failure_assertion_set_sha256"]} if prereg.get("schema_version") == 2 else {}),
             "host_fingerprint_published": False,
             "note": "The public receipt binds the private frozen preregistration digest. Raw host fingerprints remain withheld; the adapter does not synthesize or republish them.",
         },
