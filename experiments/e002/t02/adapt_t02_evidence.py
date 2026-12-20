@@ -777,6 +777,7 @@ def main() -> int:
     parser.add_argument("--payload-evidence", type=Path, required=True)
     parser.add_argument("--payload-source", type=Path, required=True)
     parser.add_argument("--ecosystem-evidence", type=Path, required=True)
+    parser.add_argument("--failure-assertion-registry", type=Path, required=True)
     parser.add_argument("--runner-source", type=Path, required=True)
     parser.add_argument("--workload-spec", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
@@ -790,8 +791,9 @@ def main() -> int:
         preflight_receipt = verify_receipt(args.preflight_receipt, PREFLIGHT_RECEIPT_SHA, PREFLIGHT_RECEIPT_SIZE, "T02-preflight", PREFLIGHT_RUN_ID, PREFLIGHT_ARCHIVE_SHA, PREFLIGHT_ASSET_SIZE)
         if measured_receipt.get("preregistration_sha256") != preflight_receipt.get("preregistration_sha256"):
             raise ValueError("preflight and measured receipts do not bind the same raw preregistration")
+        failure_registry, failure_registry_sha256 = load_registry(args.failure_assertion_registry)
         preflight_files = extract_archive(args.preflight_archive, PREFLIGHT_RUN_ID)
-        prereg, _ = verify_preflight(preflight_files, preflight_receipt)
+        prereg, _ = verify_preflight(preflight_files, preflight_receipt, failure_registry_sha256)
         measured_files = extract_archive(args.measured_archive, MEASURED_RUN_ID)
         payload_bytes = args.payload_evidence.read_bytes()
         payload = load_json(payload_bytes, "candidate payload evidence")
@@ -804,7 +806,7 @@ def main() -> int:
         redacted_prereg_sha = preflight_receipt.get("published_preregistration_sha256")
         if not isinstance(redacted_prereg_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", redacted_prereg_sha):
             raise ValueError("authenticated redacted preregistration projection SHA-256 is missing")
-        analysis_input, audit = verify_measured(measured_files, measured_receipt, prereg, payload, ecosystem, runner_source, workload_spec, redacted_prereg_sha)
+        analysis_input, audit = verify_measured(measured_files, measured_receipt, prereg, payload, ecosystem, runner_source, workload_spec, redacted_prereg_sha, failure_registry, failure_registry_sha256)
         args.output_dir.mkdir(parents=True, exist_ok=True)
         (args.output_dir / "analysis-input.json").write_text(json.dumps(analysis_input, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         (args.output_dir / "evidence-audit.json").write_text(json.dumps(audit, indent=2, sort_keys=True) + "\n", encoding="utf-8")
