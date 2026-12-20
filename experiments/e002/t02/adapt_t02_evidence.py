@@ -281,8 +281,10 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
         raise ValueError(f"measured archive exact member allow-list mismatch; missing={missing}; extra={extra}")
     attempt = load_json(files["attempt.json"], "measured attempt")
     cohort = load_json(files["cohort_manifest.json"], "cohort manifest")
-    if attempt.get("run_id") != MEASURED_RUN_ID or attempt.get("status") != "completed":
-        raise ValueError("measured attempt ID/status mismatch")
+    if attempt.get("task") != "T02-measured-cohort" or attempt.get("run_id") != MEASURED_RUN_ID or attempt.get("status") != "completed":
+        raise ValueError("measured attempt task/ID/status mismatch")
+    if attempt.get("decision") != "not_selected":
+        raise ValueError("measured attempt must preserve the not-selected decision")
     if attempt.get("source_sha") != SOURCE_SHA or attempt.get("image_ref") != IMAGE_REF or attempt.get("preregistration_sha256") != PREREG_SHA:
         raise ValueError("measured attempt provenance mismatch")
     if attempt.get("capacity_evidence_authorized") is not False or attempt.get("selection_authorized") is not False:
@@ -356,6 +358,10 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
                 raise ValueError(f"{pair_id}/{candidate}: run manifest must not authorize selection")
             if run.get("status") != "pass" or not isinstance(run.get("failures"), list):
                 raise ValueError(f"{pair_id}/{candidate}: measured runner status/failure list invalid")
+            if run.get("measured_requests") != 5000 or run.get("warmup_requests") != 250:
+                raise ValueError(f"{pair_id}/{candidate}: measured/warmup request counts differ from preregistration")
+            if run.get("target_rps") != 100 or run.get("concurrency") != 32:
+                raise ValueError(f"{pair_id}/{candidate}: load envelope differs from preregistration")
             if run.get("candidate_cgroup") != cgroup or run.get("postgres_cgroup") != pg_cgroup:
                 raise ValueError(f"{pair_id}/{candidate}: embedded and standalone cgroup evidence differ")
             if run.get("candidate_cgroup_sha256") != sha256(cgroup_bytes) or run.get("postgres_cgroup_sha256") != sha256(pg_bytes):
