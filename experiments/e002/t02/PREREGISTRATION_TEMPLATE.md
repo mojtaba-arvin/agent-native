@@ -25,6 +25,7 @@
 | Request schedule SHA-256 | `<digest>` |
 | Storage configuration SHA-256 | `<digest>` |
 | Bootstrap seed | `<required unsigned 64-bit integer; distinct from randomization_seed>` |
+| D-0015 failure assertion set SHA-256 | `<digest of failure-assertions.json>` |
 | Preregistration artifact SHA-256 | `<computed after finalization>` |
 
 The same immutable T02 image digest contains both accepted candidate binaries and the runner; candidate source SHAs remain separately recorded and verified. No measured run may begin while any required field is unknown or mutable.
