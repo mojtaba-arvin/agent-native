@@ -216,7 +216,7 @@ func (adapter *PostgresAdapter) initialize(ctx context.Context) error {
 			authz_reason_code TEXT NULL,
 			validation_result TEXT NOT NULL CHECK (validation_result IN ('pass','fail','skipped')),
 			validation_error_code TEXT NULL,
-			admission_outcome TEXT NOT NULL CHECK (admission_outcome IN ('admitted','replayed','rejected_parse','rejected_principal','rejected_authz','rejected_validation','rejected_idempotency_conflict')),
+			admission_outcome TEXT NOT NULL CHECK (admission_outcome IN ('admitted','replayed','rejected_parse','rejected_principal','rejected_authz','rejected_validation','rejected_idempotency_conflict','rejected_capacity')),
 			execution_outcome TEXT NOT NULL CHECK (execution_outcome IN ('not_executed','completed','failed')),
 			execution_error_code TEXT NULL,
 			http_status INTEGER NOT NULL CHECK (http_status BETWEEN 100 AND 599),
@@ -280,6 +280,12 @@ func (adapter *PostgresAdapter) initialize(ctx context.Context) error {
 	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN IF NOT EXISTS deadline_at BIGINT NOT NULL DEFAULT 0", adapter.table("e002_jobs"))); err != nil {
 		return fmt.Errorf("migrate_e002_job_deadline: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s DROP CONSTRAINT IF EXISTS e002_v01_audit_admission_outcome_check", adapter.table("e002_v01_audit"))); err != nil {
+		return fmt.Errorf("migrate_e002_v01_audit_admission_outcome_drop: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD CONSTRAINT e002_v01_audit_admission_outcome_check CHECK (admission_outcome IN ('admitted','replayed','rejected_parse','rejected_principal','rejected_authz','rejected_validation','rejected_idempotency_conflict','rejected_capacity'))", adapter.table("e002_v01_audit"))); err != nil {
+		return fmt.Errorf("migrate_e002_v01_audit_admission_outcome_add: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN IF NOT EXISTS attempt_count BIGINT NOT NULL DEFAULT 0 CHECK (attempt_count >= 0)", adapter.table("e002_jobs"))); err != nil {
 		return fmt.Errorf("migrate_e002_job_attempt_count: %w", err)
