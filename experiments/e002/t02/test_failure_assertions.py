@@ -19,7 +19,7 @@ class FailureAssertionContractTests(unittest.TestCase):
         self.assertEqual(len(self.digest), 64)
 
     def test_registry_covers_the_registered_t02_failure_and_integrity_gates(self):
-        protocol = (HERE.parents[3] / "docs" / "T02_SLO_AND_RUNTIME.md").read_text(encoding="utf-8").lower()
+        protocol = (HERE.parents[2] / "docs" / "T02_SLO_AND_RUNTIME.md").read_text(encoding="utf-8").lower()
         registry_text = " ".join(
             item["id"] + " " + item["requirement"].lower()
             for item in self.registry["assertions"]
