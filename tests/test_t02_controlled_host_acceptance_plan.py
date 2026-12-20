@@ -169,11 +169,11 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
     def test_t02_analysis_workflow_tracks_failure_registry_and_is_backward_compatible(self):
         workflow = (ROOT / ".github/workflows/t02-cohort-analysis.yml").read_text(encoding="utf-8")
         for required in (
-            \'      - "experiments/e002/t02/failure_assertions.py"\',
-            \'      - "experiments/e002/t02/failure-assertions.json"\',
-            \'      - "experiments/e002/t02/test_failure_assertions.py"\',
-            \'registry_args=()\',
-            \'--failure-assertion-registry\',
+            '      - "experiments/e002/t02/failure_assertions.py"',
+            '      - "experiments/e002/t02/failure-assertions.json"',
+            '      - "experiments/e002/t02/test_failure_assertions.py"',
+            "registry_args=()",
+            "--failure-assertion-registry",
         ):
             with self.subTest(required=required):
                 self.assertIn(required, workflow)
