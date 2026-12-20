@@ -6,6 +6,9 @@ on:
     paths:
       - "experiments/e002/t02/measure_t02_candidate_payload.py"
       - "experiments/e002/t02/test_measure_t02_candidate_payload.py"
+      - "experiments/e002/t02/ecosystem-evidence.json"
+      - "experiments/e002/t02/validate_t02_ecosystem_evidence.py"
+      - "experiments/e002/t02/test_t02_ecosystem_evidence.py"
       - ".github/workflows/t02-candidate-payload-evidence.yml"
   push:
     branches: [main]
@@ -32,6 +35,12 @@ jobs:
         uses: actions/checkout@v4
       - name: Test fail-closed provenance validation
         run: python3 -m unittest discover -s experiments/e002/t02 -p 'test_measure_t02_candidate_payload.py' -v
+      - name: Validate the evidence-backed D-0015 ecosystem rubric
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s experiments/e002/t02 -p 'test_t02_ecosystem_evidence.py' -v
+          python3 experiments/e002/t02/validate_t02_ecosystem_evidence.py experiments/e002/t02/ecosystem-evidence.json
+
       - name: Measure candidate-attributable bytes in the exact cohort image
         run: |
           set -euo pipefail
