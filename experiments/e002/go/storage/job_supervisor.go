@@ -68,7 +68,7 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 		  AND j.state IN ('queued','running')
 		  AND (j.state='running' OR $4 < 16)
 		ORDER BY CASE WHEN j.state='running' THEN 0 ELSE 1 END,o.created_at,o.event_id
-		LIMIT $3
+		LIMIT $3::bigint
 		FOR UPDATE OF j,o SKIP LOCKED`,
 		adapter.table("e002_outbox"), adapter.table("e002_jobs")),
 		tenantID, now, claimLimit, running,
