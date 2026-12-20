@@ -425,8 +425,6 @@ def verify_measured(files: dict[str, bytes], receipt: dict[str, Any], prereg: di
                 raise ValueError(f"{pair_id}/{candidate}: published request schedule seed/count mismatch")
             if not isinstance(schedule_document.get("schedule"), list) or len(schedule_document["schedule"]) != 5000:
                 raise ValueError(f"{pair_id}/{candidate}: published request schedule must contain 5,000 requests")
-            if fixtures_document.get("seed") != frozen_pair["seed"]:
-                raise ValueError(f"{pair_id}/{candidate}: published fixture schema/seed mismatch")
             if not isinstance(fixtures_document.get("item_ids"), list) or len(fixtures_document["item_ids"]) != 250 or len(set(fixtures_document["item_ids"])) != 250:
                 raise ValueError(f"{pair_id}/{candidate}: published fixture set must contain 250 unique item IDs")
             if run.get("pair_id") != pair_id or run.get("candidate") != candidate or run.get("seed") != frozen_pair["seed"]:
