@@ -354,7 +354,7 @@
       "selection": {
         "outcome": "no_selection",
         "runtime": null,
-        "reason": "The T09 cohort measures a trivial closed-loop HTTP probe, not the preregistered product workload. Required product semantics, open-loop capacity behavior, 1-GiB memory envelope, controlled-host isolation, security/integrity assertions, and failure-semantics evidence are not measured.",
+        "reason": "The earlier T09 cohort was a trivial closed-loop HTTP probe and is diagnostic only. The later controlled T02 cohort contains ten matched pairs and twenty measured runs, but its frozen evidence omits startup_ms, per-run failure_assertions_passed/total for the registered failure suite, and a preregistered bootstrap_seed. In addition, Rust fails the per-repetition 100 requests/second throughput hard gate in pair-03 (99.99948461065628 requests/second); Go passes that gate in all ten runs. Because required D-0015 evidence is incomplete, no weighted score, paired bootstrap, or weight-sensitivity analysis is valid and no runtime is selected.",
         "weighted_score": "not_calculated"
       },
       "runtime_candidates": [
@@ -497,8 +497,10 @@
             "bootstrap_seed"
           ],
           "hard_gate_observations": {
-            "Go/net/http": "throughput_pass",
-            "Rust/Tokio + Hyper": "throughput_fail"
+            "Go/net/http": "throughput_pass_all_10_runs",
+            "Rust/Tokio + Hyper": "throughput_fail_pair_03",
+            "rust_pair_03_completed_rps": 99.99948461065628,
+            "go_min_completed_rps": 100.0013228274985
           },
           "weighted_score": "not_calculated",
           "paired_bootstrap": "not_run",
