@@ -182,6 +182,10 @@ class T02EvidenceAdapterUnitTests(unittest.TestCase):
     def test_legacy_preregistration_remains_readable_without_bootstrap_seed(self):
         self.assertIsNone(validate_bootstrap_preregistration({"schema_version": 1}))
 
+    def test_boolean_preregistration_schema_version_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "unsupported preregistration schema version"):
+            validate_bootstrap_preregistration({"schema_version": True})
+
     def test_schema_v2_requires_distinct_preregistered_bootstrap_seed(self):
         prereg = {
             "schema_version": 2,
