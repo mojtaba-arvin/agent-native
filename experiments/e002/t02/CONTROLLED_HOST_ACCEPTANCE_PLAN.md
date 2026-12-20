@@ -148,7 +148,9 @@ Any future cohort requires a new preregistration, new immutable attempt identity
 
 ## 11. Historical owner-host execution record (completed)
 
-The one-command owner-host acceptance procedure was executed for attempt `20261219T190520Z-f1be6c850209`. The preflight and measured evidence are published here:
+The one-command owner-host acceptance procedure was executed for attempt `20261219T190520Z-f1be6c850209`.
+
+The historical checksum-verified bundle contained `run-t02-local-preflight.sh`; this filename is retained for audit only and is not an instruction to rerun the installer or measured cohort. The preflight and measured evidence are published here:
 
 - [Preflight Release](https://github.com/mojtaba-arvin/agent-native/releases/tag/t02-preflight-20261219T184602Z-d13a328da517)
 - [Measured Release](https://github.com/mojtaba-arvin/agent-native/releases/tag/t02-measured-20261219T190520Z-f1be6c850209)
