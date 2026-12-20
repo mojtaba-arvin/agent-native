@@ -169,11 +169,11 @@ def reject_private_fields(value: Any, path: str = "$") -> None:
 
 
 def verify_preflight(files: dict[str, bytes], receipt: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    manifest = verify_checksums(files, receipt, "T02-preflight")
-    if manifest.get("published_preregistration_sha256") != redacted_prereg_sha:
-        raise ValueError("preflight redacted-preregistration digest mismatch")
     prereg_bytes = files["preregistration.json"]
     redacted_sha = sha256(prereg_bytes)
+    manifest = verify_checksums(files, receipt, "T02-preflight")
+    if manifest.get("published_preregistration_sha256") != redacted_sha:
+        raise ValueError("preflight redacted-preregistration digest mismatch")
     if redacted_sha != receipt.get("published_preregistration_sha256"):
         raise ValueError("preflight redacted preregistration SHA-256 mismatch")
     sidecar = files["preregistration.sha256"].decode("ascii").strip().split()
