@@ -196,6 +196,7 @@ assert re.fullmatch(r"[0-9a-f]{32}",p.get("randomization_seed",""))
 assert bootstrap_seed != int(p["randomization_seed"],16)
 assert p.get("bootstrap_resamples") == 10000
 assert re.fullmatch(r"[0-9a-f]{64}",p.get("failure_assertion_set_sha256",""))
+assert p.get("failure_assertion_executor_ready") is True
 assert p.get("image_ref") == sys.argv[3] and h.get("image_ref") == sys.argv[3]
 assert p.get("source_sha") == sys.argv[4] and h.get("source_sha") == sys.argv[4]
 assert p.get("accepted_integration_sha") == "1c6d3734eebed800ce95b023a512923ba6281e2e"
