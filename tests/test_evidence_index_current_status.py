@@ -8,9 +8,9 @@ INDEX = (ROOT / "research" / "evidence-index.md").read_text(encoding="utf-8")
 
 class CurrentEvidenceIndexTests(unittest.TestCase):
     def test_current_snapshot_and_integration_branch_are_explicit(self):
-        self.assertIn("**Current snapshot:** 19 December 2026", INDEX)
+        self.assertIn("**Current snapshot:** 20 December 2026", INDEX)
         self.assertIn("**Current integration branch:** `main`", INDEX)
-        self.assertIn("## Current cross-track status — 19 December 2026", INDEX)
+        self.assertIn("## Current cross-track status — 20 December 2026", INDEX)
 
     def test_m3_implementation_and_owner_gates_are_not_overclaimed(self):
         for expected in (
@@ -31,7 +31,12 @@ class CurrentEvidenceIndexTests(unittest.TestCase):
         self.assertIn("PR [#993]", INDEX)
         self.assertIn("PR [#995]", INDEX)
         self.assertIn("D-0016 remains **No Selection**", INDEX)
-        self.assertIn("measured ten-pair cohort has not been evidenced as run after the correction", INDEX)
+        self.assertIn("Attempt `20261219T190520Z-f1be6c850209`", INDEX)
+        self.assertIn("PR #1070", INDEX)
+        self.assertIn("`startup_ms`", INDEX)
+        self.assertIn("`failure_assertions_passed/total`", INDEX)
+        self.assertIn("`bootstrap_seed`", INDEX)
+        self.assertIn("no post-hoc seed", INDEX)
 
     def test_historical_evidence_is_preserved_as_historical(self):
         self.assertIn("The dated sections below preserve their original historical context.", INDEX)

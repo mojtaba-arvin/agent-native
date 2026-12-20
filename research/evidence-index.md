@@ -1,12 +1,12 @@
 # Evidence index
 
-**Current snapshot:** 19 December 2026  
-**Current integration branch:** `main` at `9e06e2dd8ba3b5fac8222429c3093588cc75d900`  
+**Current snapshot:** 20 December 2026  
+**Current integration branch:** `main` at `38c2c41294338aa2d4792eba4a9fbe1b30d87f5a`  
 **Historical evidence rule:** every artifact is classified by what it can support. Diagnostic and initial evidence do not imply a production decision or statistical claim.
 
 > The dated sections below preserve their original historical context. This current cross-track status supersedes older summary statements where they conflict; historical run outcomes and artifact records are not rewritten.
 
-## Current cross-track status — 19 December 2026
+## Current cross-track status — 20 December 2026
 
 ### M3 protected evaluator and real-agent scoring
 
@@ -22,13 +22,15 @@
 
 - The v0.1 Rust/Go lifecycle implementation and conformance work are complete, but functional parity does not establish a capacity winner.
 - The controlled T02 image, measured-run publisher, evidence receipt/read-back, fail-closed cleanup, and corrected terminal approval path are merged. PR [#993](https://github.com/mojtaba-arvin/agent-native/pull/993) contains the `/dev/tty` approval correction; PR [#995](https://github.com/mojtaba-arvin/agent-native/pull/995) documents and tests the exact interactive `RUN-T02:<preregistration-sha256>` authorization contract.
-- The 18 December owner-run attempt generated and froze a preregistration and published/read-back-verified redacted preflight evidence, but stopped before measured dispatch because the then-current launcher could not read approval from the controlling terminal. That defect is fixed in #993/#995; the measured ten-pair cohort has not been evidenced as run after the correction.
-- The next gate remains the owner-run command in [Issue #571](https://github.com/mojtaba-arvin/agent-native/issues/571), followed by the separately authorized ten-pair cohort in [Issue #484](https://github.com/mojtaba-arvin/agent-native/issues/484). D-0016 remains **No Selection** until the complete preregistered evidence and decision rule pass. No paid host/database is authorized.
+- The owner-run preflight and measured cohort are now complete. Attempt `20261219T190520Z-f1be6c850209` used source `c29572fc6e9588feed6fb6085d39a548a88e5938` and immutable image `ghcr.io/mojtaba-arvin/agent-native-t02@sha256:f7ebf3a20221f53cc931a38dd243b7a8d4be52482d740b8e6bc12fdb451b0a45`. The [preflight Release](https://github.com/mojtaba-arvin/agent-native/releases/tag/t02-preflight-20261219T184602Z-d13a328da517) and [measured Release](https://github.com/mojtaba-arvin/agent-native/releases/tag/t02-measured-20261219T190520Z-f1be6c850209) have authenticated receipts and read-back-verified assets; the measured archive SHA-256 is `c506453381216ac720564a78f6e5e80f3cc3d66a90fdf45c87ad3e17f76987fc`. The cohort contains ten matched pairs and twenty measured runs.
+- Issue [#1067](https://github.com/mojtaba-arvin/agent-native/issues/1067) is complete through [PR #1069](https://github.com/mojtaba-arvin/agent-native/pull/1069). Complete candidate-attributable payloads are Rust **12,434,928 B** and Go **14,801,200 B**; provisional ecosystem scores are **3.0/5** each. These are decision inputs, not a runtime selection.
+- [Issue #1066](https://github.com/mojtaba-arvin/agent-native/issues/1066) is being implemented in [PR #1070](https://github.com/mojtaba-arvin/agent-native/pull/1070). The frozen cohort does not contain `startup_ms`, per-run `failure_assertions_passed/total` for the complete registered D-0015 suite, or a preregistered `bootstrap_seed`. Candidate-level Gate 5/6 CI evidence is supplemental and cannot be copied into every measured pair. The adapter preserves these gaps as missing evidence, not zeros, and does not rerun T02.
+- D-0016 remains **No Selection**. No runtime is selected until the complete D-0015 decision rule is supported by immutable evidence; no post-hoc seed or synthetic startup/failure values are permitted.
 
 ### Branch and PR lifecycle
 
-- The `main` default-branch migration is complete; the current integration branch is `main`.
-- The initial 19 December lifecycle pass exhausted branch pagination and open-PR search. Immediately after merging #1004, only `main` remained and the merged source branch was auto-deleted. PR [#1005](https://github.com/mojtaba-arvin/agent-native/pull/1005) is a new, focused evidence-index reconciliation branch; it is the sole active non-default branch/open PR, not stale leftover work. Its exact-head checks must pass before merge.
+- The `main` default branch remains the integration branch at `38c2c41294338aa2d4792eba4a9fbe1b30d87f5a`. PR [#1005](https://github.com/mojtaba-arvin/agent-native/pull/1005) is now merged.
+- Live inventory at this snapshot shows one open PR: [#1070](https://github.com/mojtaba-arvin/agent-native/pull/1070), on `fix/issue-1066-t02-cohort-adapter`. The branch API currently lists 13 non-main refs. Several are legacy aliases sharing identical SHAs; `research/issue-1067-t02-payload-evidence` points to the same payload-evidence commit already merged through #1069, while its earlier PR #1068 is closed unmerged. These refs are not represented as active PR work and still require a separate branch-lifecycle cleanup.
 - No protected ref was rewritten, no branch was force-pushed, and no required check was bypassed. The machine-maintained `bootstrap:state` Issue is excluded from project-work classification and was not edited.
 
 ---

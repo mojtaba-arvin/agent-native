@@ -11,11 +11,10 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
     def setUp(self):
         self.text = PLAN.read_text(encoding="utf-8")
 
-    def test_plan_is_preparation_only_and_blocks_early_dispatch(self):
-        self.assertIn("PREPARATION ONLY", self.text)
-        self.assertIn("NOT A FROZEN PREREGISTRATION", self.text)
-        self.assertIn("NOT AUTHORIZATION TO DISPATCH THE COHORT", self.text)
-        self.assertIn("Do not dispatch the ten-run cohort", self.text)
+    def test_plan_records_completed_execution_and_prohibits_a_rerun(self):
+        self.assertIn("HOST ACCEPTANCE AND MEASURED COHORT COMPLETE", self.text)
+        self.assertIn("D-0016 NO SELECTION", self.text)
+        self.assertIn("Do not rerun the installer, measured launcher, or benchmark", self.text)
         self.assertIn("D-0016 remains **No Selection**", self.text)
 
     def test_plan_requires_controlled_host_and_separate_database_accounting(self):
@@ -48,14 +47,15 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             with self.subTest(expected=expected):
                 self.assertIn(expected, self.text)
 
-    def test_published_image_is_pinned_but_not_capacity_evidence(self):
+    def test_published_image_and_measured_evidence_are_separately_recorded(self):
         for expected in (
             "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:f7ebf3a20221f53cc931a38dd243b7a8d4be52482d740b8e6bc12fdb451b0a45",
             "Release lock asset SHA-256",
             "SBOM asset SHA-256",
-            "external-host launch not run",
             "External-host execution and durable evidence",
-            "T02 cohort dispatch",
+            "ten matched pairs / twenty measured runs",
+            "not capacity evidence",
+            "Additional-dispatch prohibition",
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, self.text)
@@ -160,38 +160,46 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             with self.subTest(non_image_input=non_image_input):
                 self.assertNotIn(non_image_input, workflow)
 
-    def test_plan_keeps_unknown_external_facts_unclaimed(self):
+    def test_plan_records_completed_host_cohort_and_missing_decision_evidence(self):
         for expected in (
-            "not yet independently provisioned or verified",
+            "HOST ACCEPTANCE AND MEASURED COHORT COMPLETE",
+            "Two equivalent separately measured PostgreSQL instances were verified",
+            "External-host execution and durable evidence",
+            "startup_ms",
+            "failure_assertions_passed/total",
+            "bootstrap_seed",
+            "D-0016 runtime decision",
+            "No Selection",
+            "Do not rerun",
             "no paid cloud instance",
             "not capacity evidence",
-            "T02 cohort dispatch",
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, self.text)
 
 
-    def test_published_single_command_launcher_instructions_match_verified_release(self):
+    def test_published_launcher_instructions_are_historical_not_a_rerun_request(self):
         readme = (ROOT / "experiments/e002/t02/README.md").read_text(encoding="utf-8")
         self.assertEqual(readme.count("raw.githubusercontent.com"), 1)
+        self.assertIn(
+            "https://raw.githubusercontent.com/mojtaba-arvin/agent-native/621c22a1a552203d4505f57dbb7269aec975ee82/experiments/e002/t02/install-t02-host.sh",
+            readme,
+        )
+        self.assertNotIn("raw.githubusercontent.com/mojtaba-arvin/agent-native/621c22a1a552203d4505f57dbb7269aec975ee82/experiments/e002/t02/run-t02-complete.sh", readme)
         for expected in (
-            "curl -fsSL https://raw.githubusercontent.com/mojtaba-arvin/agent-native/621c22a1a552203d4505f57dbb7269aec975ee82/experiments/e002/t02/install-t02-host.sh | bash",
-            "latest complete published, non-draft, non-prerelease full-SHA launcher Release",
-            "checks every required payload file",
-            "run-t02-complete.sh",
-            "run-t02-external.sh",
-            "publish-measured-evidence.py",
-            "same command invocation",
-            "No second confirmation phrase or interactive approval prompt is required",
-            "The measured cohort does not require a second interactive approval",
-            "The frozen preregistration SHA is still verified",
+            "t02-preflight-20261219T184602Z-d13a328da517",
+            "t02-measured-20261219T190520Z-f1be6c850209",
+            "20261219T190520Z-f1be6c850209",
+            "Do not rerun the installer or measured launcher for this cohort",
+            "authenticated, read-back-verified evidence",
+            "D-0016 remains **No Selection**",
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, readme)
-        self.assertNotIn("t02-host-preflight-$LAUNCHER_SHA.tar.gz", readme)
-        self.assertNotIn("install-host-preflight.sh", readme)
-        self.assertNotIn("preparation-only command", readme)
-        self.assertNotIn("Do not run the measured command until #894 is merged", readme)
+        self.assertNotIn("curl -fsSL", readme)
+        self.assertNotIn("install-t02-host.sh | bash", readme)
+        self.assertIn("run-t02-complete.sh", readme)
+        self.assertIn("Historical source references, not execution instructions", readme)
 
 
 
