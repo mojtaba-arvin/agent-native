@@ -2955,10 +2955,12 @@ mod tests {
         let job_id = admitted.outcome["job_id"].as_str().unwrap();
         {
             let client = a.client.lock().await;
-            let (deadline_at, database_now): (i64, i64) = client.query_one(
+            let deadline_row = client.query_one(
                 &format!("SELECT deadline_at,(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint FROM {} WHERE job_id=$1::text::uuid", a.table("e002_jobs")),
                 &[&job_id],
-            ).await?.try_into()?;
+            ).await?;
+            let deadline_at: i64 = deadline_row.get(0);
+            let database_now: i64 = deadline_row.get(1);
             assert!(deadline_at > database_now, "job deadline must be based on admission time, not historical audit time");
         }
         let event = a.read_outbox_for_job(job_id).await?.unwrap();
