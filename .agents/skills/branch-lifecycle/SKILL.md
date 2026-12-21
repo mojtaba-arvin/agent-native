@@ -244,3 +244,22 @@ Check agent-customizations/skills/branch-lifecycle.md; if present, load it under
 ### Machine-maintained pending-work indexes
 
 Do not close or edit the Bootstrap pending-work index merely to unblock branch deletion. The pinned Gateway GH-005 executor ignores an open Issue only when it is authored by `github-actions[bot]` and carries the exact `bootstrap:state` or `gateway:state` label. The excluded count is recorded as sanitized preflight evidence. Human-authored Issues and bot Issues without those exact labels remain blockers and must be resolved normally. See the [Gateway GH-005 state-index policy](https://github.com/mojtaba-arvin/github-agent-gateway/blob/main/docs/security/gh005-batch-authorization.md#machine-maintained-state-indexes).
+
+
+## Owner standing authorization and no-prompt continuation
+
+For repositories covered by the configured Gateway `owner-branch-lifecycle-authorization:v1`, do not ask for per-branch delete approval, batch authorization, repeated non-atomic-risk acknowledgement, or confirmation to continue routine branch lifecycle work. Gateway creates any internal GH-005 authorization records and binds them to exact live refs/SHAs. The authorization is scoped by Gateway to the authenticated owner and exact target repository owner; Bootstrap adoption alone does not grant coverage.
+
+Continue autonomously: merge wanted work through reviewed PRs after required checks; repair conflicts and failing CI; close superseded PRs; and request guarded deletion for terminal refs with no active dependency. Port useful unique changes before cleanup. Never silently discard ambiguous content. A failed preflight blocks only that branch action; continue all independent branches, PRs, and roadmap tasks. Default/protected refs, required checks/reviews, privacy boundaries, exact-SHA revalidation, and repository-local stronger controls remain mandatory. The GH-005 race is acknowledged once at policy enrollment and remains non-atomic.
+
+If policy coverage is absent or revoked, continue non-destructive work and record the precise missing capability; do not prompt for an acknowledgement that should be centrally managed.
+
+## Gateway request immutability and replacement
+
+A Gateway request Issue is an immutable transport envelope once it has been admitted. A Preview run, queue marker, admission record, or any result that records the request digest means the request identity is fixed.
+
+- Before submission, validate the complete heads/... ref, exact branch name, full 40-character expected SHA, exact default-branch SHA, disposition, and disposition-specific lifecycle evidence. The lifecycle_evidence text must literally contain the branch name and expected SHA; generic statements are insufficient.
+- After admission, never edit the Issue body, request ID, target, or params and never reuse the Issue to replace a request. A changed body produces an identity/digest mismatch; /gateway retry is not a repair for an immutable admission mismatch.
+- To correct an admitted request, create a new Gateway Request Issue with a new unique request_id and corrected complete evidence. Link the replacement from the old Issue, then close the superseded Issue with the appropriate reason.
+- Correct an Issue in place only when Gateway evidence explicitly confirms that no immutable admission record was created and the request remains pre-admission. If uncertain, fail closed and create a replacement Issue.
+- Before resubmitting a deletion, resolve the exact target ref. If it is already absent, do not recreate it or dispatch another delete; record the read-back and close the stale request.
