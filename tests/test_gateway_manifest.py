@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "bootstrap-manifest.json"
 TASK_WORKFLOW = ROOT / ".github/workflows/agent-task.yml"
 POLICY = ROOT / ".github/agent-policy.json"
+PREVIOUS_CAPABILITY_BASE_SHA256 = "fb2a3c7a1d4df5c9f1e94af6e1fc252a99ab4f0087cdae529ed2ac1ae291821e"
 
 
 class GatewayManifestContractTests(unittest.TestCase):
@@ -96,9 +97,20 @@ class GatewayManifestContractTests(unittest.TestCase):
         self.assertRegex(child["qualification_attestation_sha256"], r"^[0-9a-f]{64}$")
         self.assertEqual(child["source_commit"], self.manifest["gateway"]["commit"])
         self.assertEqual(child["skill_version"], self.manifest["gateway"]["skill_version"])
-        qualification = self.manifest["verification"]["evidence"]["gateway_template_update_qualification"]
+        evidence = self.manifest["verification"]["evidence"]
+        qualification = evidence["gateway_instance_qualification"]
         self.assertEqual(child["qualification_attestation_sha256"], qualification["attestation_sha256"])
+        self.assertEqual(
+            child["files"][".github/agent-capabilities.md"],
+            PREVIOUS_CAPABILITY_BASE_SHA256,
+        )
+        self.assertEqual(
+            self.manifest["desired_state"]["managed_paths"][".github/agent-capabilities.md"]["owner"],
+            "owner-managed",
+        )
         for path, expected in child["files"].items():
+            if path == ".github/agent-capabilities.md":
+                continue
             actual = hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
             with self.subTest(path=path):
                 self.assertEqual(actual, expected)
@@ -126,10 +138,13 @@ class GatewayManifestContractTests(unittest.TestCase):
         self.assertEqual(child_qualification["status"], "GATEWAY_INSTANCE_QUALIFIED")
         self.assertEqual(child_qualification["gateway_ref"], component["commit"])
         self.assertEqual(child_qualification["gateway_skill_version"], component["version"])
-        if qualification["gateway_skill_version"] != component["version"]:
-            self.assertNotEqual(qualification["gateway_ref"], component["commit"])
-        self.assertEqual(qualification["permissions"]["actions"], "write")
-        self.assertEqual(qualification["permissions"]["contents"], "read")
+        self.assertEqual(qualification["gateway_ref"], component["commit"])
+        self.assertEqual(qualification["gateway_skill_version"], component["version"])
+        self.assertEqual(qualification["previous_gateway_ref"], "4e860a14efc0376661e05930d1394481d61162fd")
+        self.assertEqual(qualification["previous_gateway_skill_version"], "0.1.0-dev.19")
+        self.assertEqual(qualification["permissions"], {"contents": "read", "metadata": "read"})
+        self.assertEqual(child_qualification["permissions"]["contents"], "write")
+        self.assertEqual(child_qualification["permissions"]["issues"], "write")
 
     def test_operational_verification_is_verified_with_explicit_actor_trust(self):
         verification = self.manifest["verification"]
