@@ -52,6 +52,9 @@ func TestClaimExpiresOverdueQueuedJobAtomically(t *testing.T) {
 	if err != nil { t.Fatalf("admit job: %v", err) }
 	jobID, _ := admitted.Outcome["job_id"].(string)
 	if jobID == "" { t.Fatalf("admission omitted job id: %+v", admitted) }
+	var deadlineAt, databaseNow int64
+	if err := adapter.db.QueryRowContext(ctx, "SELECT deadline_at,(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint FROM "+adapter.table("e002_jobs")+" WHERE job_id=$1", jobID).Scan(&deadlineAt,&databaseNow); err != nil { t.Fatal(err) }
+	if deadlineAt <= databaseNow { t.Fatalf("job deadline must be based on admission time, not historical audit time: deadline=%d database_now=%d",deadlineAt,databaseNow) }
 	event, err := adapter.ReadOutboxForJob(ctx, jobID)
 	if err != nil || event == nil { t.Fatalf("read outbox: event=%+v err=%v", event, err) }
 	if _, err := adapter.db.ExecContext(ctx, "UPDATE "+adapter.table("e002_jobs")+" SET deadline_at=1 WHERE job_id=$1", jobID); err != nil { t.Fatal(err) }
