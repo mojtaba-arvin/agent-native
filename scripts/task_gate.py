@@ -34,6 +34,7 @@ GOVERNANCE_PIN_PATHS = frozenset({
 })
 BOOTSTRAP_ADOPTION_CONTROL_ARTIFACTS = frozenset({
     "bootstrap-manifest.json",
+    "bootstrap-manifest.schema.json",
     "policies/engineering-baseline/v1/engineering-policy.json",
     "policies/engineering-baseline/v1/engineering-policy.schema.json",
     "schemas/adoption-execution-v1.schema.json",
