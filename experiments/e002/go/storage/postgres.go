@@ -657,7 +657,10 @@ func (adapter *PostgresAdapter) AdmitJob(ctx context.Context, request AdmissionR
 	if err != nil {
 		return AdmissionResult{}, err
 	}
-	now := request.AuditEvent.CreatedAt
+	var now int64
+	if err := tx.QueryRowContext(ctx, "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint").Scan(&now); err != nil {
+		return AdmissionResult{}, err
+	}
 
 	deadlineAt := int64(0)
 	if request.OperationID == "jobs.submit" {
