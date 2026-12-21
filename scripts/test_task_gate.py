@@ -615,6 +615,7 @@ class TaskGateTests(unittest.TestCase):
     def test_bootstrap_adoption_control_artifacts_are_process_ci(self):
         paths = [
             "bootstrap-manifest.json",
+            "bootstrap-manifest.schema.json",
             "policies/engineering-baseline/v1/engineering-policy.json",
             "policies/engineering-baseline/v1/engineering-policy.schema.json",
             "schemas/adoption-execution-v1.schema.json",
