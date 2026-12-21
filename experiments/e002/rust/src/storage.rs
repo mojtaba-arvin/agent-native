@@ -2939,6 +2939,47 @@ mod tests {
         }
     }
     #[tokio::test]
+    async fn test_claim_expires_overdue_queued_job_atomically() -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let a = open(true).await?;
+        let admitted = a.admit_job(request(
+            "queued-deadline-expiry",
+            "tenant-a",
+            "jobs.submit",
+            "queued-deadline-expiry-key",
+            "rebuild",
+        )).await?;
+        let job_id = admitted.outcome["job_id"].as_str().unwrap();
+        let event = a.read_outbox_for_job(job_id).await?.unwrap();
+        {
+            let client = a.client.lock().await;
+            client.execute(
+                &format!("UPDATE {} SET deadline_at=1 WHERE job_id=$1::text::uuid", a.table("e002_jobs")),
+                &[&job_id],
+            ).await?;
+        }
+        let claimed = a.claim_job_events("tenant-a", "worker-a", 1, 300).await?;
+        assert!(claimed.is_empty(), "overdue queued job must not be claimed");
+        let client = a.client.lock().await;
+        let state: String = client.query_one(
+            &format!("SELECT state FROM {} WHERE job_id=$1::text::uuid", a.table("e002_jobs")),
+            &[&job_id],
+        ).await?.get(0);
+        let delivered: Option<i64> = client.query_one(
+            &format!("SELECT delivered_at FROM {} WHERE event_id=$1::text::uuid", a.table("e002_outbox")),
+            &[&event.event_id],
+        ).await?.get(0);
+        let audits: i64 = client.query_one(
+            &format!("SELECT COUNT(*) FROM {} WHERE request_id=$1", a.table("e002_audit")),
+            &[&format!("deadline-expired-{}", event.event_id)],
+        ).await?.get(0);
+        assert_eq!(state, "expired");
+        assert!(delivered.is_some());
+        assert_eq!(audits, 1);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn test_append_audit_durable() -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
         let a = open(true).await?;
