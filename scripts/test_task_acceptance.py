@@ -322,7 +322,7 @@ class NightlyWorkflowContractTests(unittest.TestCase):
         component_version = manifest["desired_state"]["components"]["github-agent-gateway"]["version"]
         validate_job = workflow.split("  validate:", 1)[1].split("  execute:", 1)[0]
         trigger_block = workflow.split("on:", 1)[1].split("permissions:", 1)[0]
-        if component_version == "0.1.0-rc.7":
+        if component_version in {"0.1.0-rc.7", "0.2.0"}:
             self.assertIn("\n    if: >-", validate_job)
             self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", validate_job)
             self.assertIn("github.event.issue.pull_request == null", validate_job)
