@@ -1366,6 +1366,36 @@ impl PostgresAdapter {
             )
             .await?
             .get(0);
+
+        // Queued jobs have no live execution to stop. Expire them atomically
+        // with their submit outbox acknowledgement and one terminal audit row.
+        let expired_sql = format!(
+            "SELECT j.job_id::text,j.tenant_id,o.event_id::text,j.deadline_at FROM {} j JOIN {} o ON o.job_id=j.job_id AND o.tenant_id=j.tenant_id WHERE j.operation_id='jobs.submit' AND j.state='queued' AND j.deadline_at>0 AND j.deadline_at<=$1 AND o.operation_id='jobs.submit' AND o.delivered_at IS NULL ORDER BY j.deadline_at,j.job_id FOR UPDATE OF j,o SKIP LOCKED",
+            self.table("e002_jobs"), self.table("e002_outbox")
+        );
+        let expired_rows = tx.query(&expired_sql, &[&now_millis]).await?;
+        for row in expired_rows {
+            let job_id: String = row.get(0);
+            let expired_tenant: String = row.get(1);
+            let event_id: String = row.get(2);
+            let deadline_at: i64 = row.get(3);
+            let updated = tx.execute(
+                &format!("UPDATE {} SET state='expired' WHERE tenant_id=$1 AND job_id=$2::text::uuid AND state='queued' AND deadline_at<=$3", self.table("e002_jobs")),
+                &[&expired_tenant,&job_id,&now_millis],
+            ).await?;
+            if updated != 1 { return Err(invalid("queued_job_expiry_race")); }
+            let acked = tx.execute(
+                &format!("UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE event_id=$2::text::uuid AND tenant_id=$3 AND delivered_at IS NULL", self.table("e002_outbox")),
+                &[&now_millis,&event_id,&expired_tenant],
+            ).await?;
+            if acked != 1 { return Err(invalid("queued_job_expiry_outbox_race")); }
+            let audit_id = Uuid::new_v4().to_string();
+            let details = json!({"job_id":job_id,"event_id":event_id,"outcome":"expired","deadline_at":deadline_at});
+            tx.execute(
+                &format!("INSERT INTO {} (event_id,request_id,tenant_id,operation_id,decision,reason_code,outcome_json,created_at) VALUES ($1::text::uuid,$2,$3,'jobs.submit','allow','JOB_EXPIRED',$4,$5)", self.table("e002_audit")),
+                &[&audit_id,&format!("deadline-expired-{event_id}"),&expired_tenant,&details.to_string(),&now_millis],
+            ).await?;
+        }
         let counts = tx.query_one(
             &format!(
                 "SELECT COUNT(DISTINCT j.job_id) FILTER (WHERE j.state IN ('running','cancellation_requested')), COUNT(DISTINCT j.job_id) FILTER (WHERE j.state='running' AND o.event_id IS NOT NULL AND o.delivered_at IS NULL AND (o.lease_until IS NULL OR o.lease_until <= $1)) FROM {} j LEFT JOIN {} o ON o.job_id=j.job_id AND o.tenant_id=j.tenant_id AND o.operation_id='jobs.submit' WHERE j.operation_id='jobs.submit'",
