@@ -783,10 +783,13 @@ impl PostgresAdapter {
                         .and_then(Value::as_str)
                         .ok_or_else(|| invalid("item_name_missing_from_durable_effect"))?;
                     let item_id = Uuid::new_v4().to_string();
-                    let now = SystemTime::now()
-                        .duration_since(UNIX_EPOCH)
-                        .map_err(|_| invalid("system_clock_before_epoch"))?
-                        .as_millis() as i64;
+                    let now: i64 = tx
+                        .query_one(
+                            "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint",
+                            &[],
+                        )
+                        .await?
+                        .get(0);
                     tx.execute(
                         &format!(
                             "INSERT INTO {} (item_id,tenant_id,name,created_at) VALUES ($1::text::uuid,$2,$3,$4)",
