@@ -146,6 +146,22 @@ class GatewayManifestContractTests(unittest.TestCase):
         self.assertEqual(child_qualification["permissions"]["contents"], "write")
         self.assertEqual(child_qualification["permissions"]["issues"], "write")
 
+    def test_repository_administration_audit_is_recorded_without_mutation(self):
+        administration = self.manifest["repository_administration"]
+        self.assertEqual(administration["contract_version"], 1)
+        self.assertEqual(administration["observed"]["status"], "OBSERVED")
+        self.assertEqual(administration["observed"]["rulesets"], "PRESERVED")
+        self.assertTrue(administration["observed"]["settings"]["allow_auto_merge"])
+        self.assertTrue(administration["observed"]["settings"]["delete_branch_on_merge"])
+        evidence = administration["observed"]["evidence"]
+        self.assertEqual(evidence["source_merged_pr_number"], 1094)
+        self.assertEqual(
+            evidence["source_merge_sha"],
+            "4efe98e4f2cb52e5d49c2e856f47d213638cfd1c",
+        )
+        self.assertEqual(administration["reconciliation"]["status"], "NOT_REQUESTED")
+        self.assertEqual(administration["reconciliation"]["readback"], "MATCH")
+
     def test_operational_verification_is_verified_with_explicit_actor_trust(self):
         verification = self.manifest["verification"]
         self.assertEqual(verification["state"], "VERIFIED")
