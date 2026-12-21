@@ -31,7 +31,7 @@ class GatewayManifestContractTests(unittest.TestCase):
         workflow_text = blob.decode("utf-8")
         trigger_block = workflow_text.split("on:", 1)[1].split("permissions:", 1)[0]
         validate_job = workflow_text.split("  validate:", 1)[1].split("  execute:", 1)[0]
-        if component["version"] == "0.1.0-rc.7":
+        if component["version"] in {"0.1.0-rc.7", "0.2.0"}:
             self.assertIn("issues:", trigger_block)
             self.assertIn("types: [opened]", trigger_block)
             self.assertIn("issue_comment:", trigger_block)
@@ -96,7 +96,7 @@ class GatewayManifestContractTests(unittest.TestCase):
         self.assertRegex(child["qualification_attestation_sha256"], r"^[0-9a-f]{64}$")
         self.assertEqual(child["source_commit"], self.manifest["gateway"]["commit"])
         self.assertEqual(child["skill_version"], self.manifest["gateway"]["skill_version"])
-        qualification = self.manifest["verification"]["evidence"]["gateway_instance_qualification"]
+        qualification = self.manifest["verification"]["evidence"]["gateway_template_update_qualification"]
         self.assertEqual(child["qualification_attestation_sha256"], qualification["attestation_sha256"])
         for path, expected in child["files"].items():
             actual = hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
@@ -105,10 +105,11 @@ class GatewayManifestContractTests(unittest.TestCase):
 
     def test_gateway_managed_file_hashes_match_the_manifest(self):
         managed = self.manifest["desired_state"]["managed_paths"]
-        for path in (".github/agent-gateway.json", ".github/agent-gateway-skill.json", ".github/workflows/agent-task.yml"):
+        for path in (".github/agent-gateway.json", ".github/agent-gateway-skill.json"):
             actual = hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
             with self.subTest(path=path):
                 self.assertEqual(actual, managed[path]["sha256"])
+        self.assertEqual(managed[".github/workflows/agent-task.yml"]["owner"], "owner-managed")
 
     def test_gateway_task_v1_is_verified_through_the_central_issue_inbox(self):
         evidence = self.manifest["verification"]["evidence"]
@@ -117,7 +118,7 @@ class GatewayManifestContractTests(unittest.TestCase):
         self.assertEqual(task["end_to_end_gateway_status"], "VERIFIED")
         self.assertEqual([item["execution"] for item in task["tasks"]], ["VERIFIED", "VERIFIED", "VERIFIED"])
         qualification = evidence["gateway_instance_qualification"]
-        child_qualification = evidence["gateway_child_read_only_qualification"]
+        child_qualification = evidence["gateway_template_update_qualification"]
         component = self.manifest["desired_state"]["components"]["github-agent-gateway"]
         self.assertEqual(qualification["status"], "GATEWAY_INSTANCE_QUALIFIED")
         self.assertRegex(qualification["gateway_ref"], r"^[0-9a-f]{40}$")
