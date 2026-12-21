@@ -43,6 +43,28 @@ func TestGlobalRunningCapacityBlocksNewClaimsButAllowsExpiredReclaim(t *testing.
 	}
 }
 
+func TestClaimExpiresOverdueQueuedJobAtomically(t *testing.T) {
+	adapter := openTestAdapter(t, true)
+	defer adapter.Close()
+	ctx := context.Background()
+	admitted, err := adapter.AdmitJob(ctx, testAdmission("queued-deadline-expiry", "tenant-a", "jobs.submit", "queued-deadline-expiry-key", "rebuild"))
+	if err != nil { t.Fatalf("admit job: %v", err) }
+	jobID, _ := admitted.Outcome["job_id"].(string)
+	if jobID == "" { t.Fatalf("admission omitted job id: %+v", admitted) }
+	event, err := adapter.ReadOutboxForJob(ctx, jobID)
+	if err != nil || event == nil { t.Fatalf("read outbox: event=%+v err=%v", event, err) }
+	if _, err := adapter.db.ExecContext(ctx, "UPDATE "+adapter.table("e002_jobs")+" SET deadline_at=1 WHERE job_id=$1", jobID); err != nil { t.Fatal(err) }
+	claimed, err := adapter.ClaimJobEvents(ctx, "tenant-a", "worker-a", 1, 300)
+	if err != nil || len(claimed) != 0 { t.Fatalf("expired queued job was claimed: claimed=%d err=%v", len(claimed), err) }
+	var state string
+	if err := adapter.db.QueryRowContext(ctx, "SELECT state FROM "+adapter.table("e002_jobs")+" WHERE job_id=$1", jobID).Scan(&state); err != nil { t.Fatal(err) }
+	var delivered sql.NullInt64
+	if err := adapter.db.QueryRowContext(ctx, "SELECT delivered_at FROM "+adapter.table("e002_outbox")+" WHERE event_id=$1", event.EventID).Scan(&delivered); err != nil { t.Fatal(err) }
+	var audits int64
+	if err := adapter.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+adapter.table("e002_audit")+" WHERE request_id=$1", "deadline-expired-"+event.EventID).Scan(&audits); err != nil { t.Fatal(err) }
+	if state != "expired" || !delivered.Valid || audits != 1 { t.Fatalf("expiry was not atomic: state=%s delivered=%v audits=%d", state, delivered.Valid, audits) }
+}
+
 func TestJobClaimStopsAfterThreeActualExecutionStarts(t *testing.T) {
 	adapter := openTestAdapter(t, true)
 	defer adapter.Close()
