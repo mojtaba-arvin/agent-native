@@ -2953,6 +2953,14 @@ mod tests {
             "rebuild",
         )).await?;
         let job_id = admitted.outcome["job_id"].as_str().unwrap();
+        {
+            let client = a.client.lock().await;
+            let (deadline_at, database_now): (i64, i64) = client.query_one(
+                &format!("SELECT deadline_at,(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint FROM {} WHERE job_id=$1::text::uuid", a.table("e002_jobs")),
+                &[&job_id],
+            ).await?.try_into()?;
+            assert!(deadline_at > database_now, "job deadline must be based on admission time, not historical audit time");
+        }
         let event = a.read_outbox_for_job(job_id).await?.unwrap();
         {
             let client = a.client.lock().await;
