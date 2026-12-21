@@ -1174,8 +1174,20 @@ impl PostgresAdapter {
         let event_id = Uuid::new_v4().to_string();
         let outcome = json!({"job_id":job_id,"state":"queued"});
         let outcome_json = encode_json(&outcome)?;
-        let now = request.audit.created_at;
-        let insert_job = format!("INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,$2,$3,$4,'queued',$5)",self.table("e002_jobs"));
+        let now: i64 = tx
+            .query_one(
+                "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint",
+                &[],
+            )
+            .await?
+            .get(0);
+        let deadline_at = if request.operation_id == "jobs.submit" {
+            now.checked_add(3_600_000)
+                .ok_or_else(|| invalid("job_deadline_overflow"))?
+        } else {
+            0
+        };
+        let insert_job = format!("INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at,deadline_at) VALUES ($1::text::uuid,$2,$3,$4,'queued',$5,$6)",self.table("e002_jobs"));
         tx.execute(
             &insert_job,
             &[
@@ -1184,6 +1196,7 @@ impl PostgresAdapter {
                 &request.operation_id,
                 &payload_json,
                 &now,
+                &deadline_at,
             ],
         )
         .await?;
