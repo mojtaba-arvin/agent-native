@@ -40,11 +40,11 @@
       "source_commit": "3a4c433942f0f35d253efb3114a7ec351d3f075b",
       "skill_version": "0.2.0",
       "files": {
-        ".github/agent-capabilities.md": "a6de704c10d3ee449608845371e9bcf4904e45ae765e5d8fa0aed81b38377e5e",
+        ".github/agent-capabilities.md": "fb2a3c7a1d4df5c9f1e94af6e1fc252a99ab4f0087cdae529ed2ac1ae291821e",
         ".github/agent-gateway-skill.json": "5090871cfd01a4a02911f8fc1d5a59648dbb02a8417e77ebed47215aebc50766",
         ".github/agent-gateway.json": "d55ef3b52742f632ba9c8590d1c0ff48d6e6a29a403b39508ad3ea994b43196e"
       },
-      "qualification_attestation_sha256": "4decfca8ad13520d1275c9dbcb3a15ee6c2ba2c25a8be3d8d24feba97f7d78c4"
+      "qualification_attestation_sha256": "ce472776f22f22ebec7546a1918e9e7e245da62e5c016323e58e670d96c4d843"
     }
   },
   "identity": {
@@ -57,24 +57,102 @@
     "state": "VERIFIED",
     "evidence": {
       "gateway_instance_qualification": {
+        "attestation": {
+          "digest": {
+            "algorithm": "sha256",
+            "value": "ce472776f22f22ebec7546a1918e9e7e245da62e5c016323e58e670d96c4d843"
+          },
+          "gateway": {
+            "ref": "3a4c433942f0f35d253efb3114a7ec351d3f075b",
+            "repository": "mojtaba-arvin/github-agent-gateway",
+            "repository_id": 1485549376,
+            "skill_version": "0.2.0",
+            "visibility": "public"
+          },
+          "installation": {
+            "app_id": 6081322,
+            "installation_id": 189590100,
+            "permissions": {
+              "contents": "read",
+              "metadata": "read"
+            },
+            "verified": true
+          },
+          "predicate_type": "https://github.com/mojtaba-arvin/github-agent-gateway/attestations/gateway-instance-qualification/v1",
+          "schema_version": 1,
+          "source": {
+            "capability_catalog": {
+              "path": "docs/reference/gateway/github-app-capabilities.json",
+              "sha256": "757331b866dd4f639998533a41837e3baef5082745768c6464085c093c3490e6"
+            },
+            "commit": "3a4c433942f0f35d253efb3114a7ec351d3f075b",
+            "routing_document": {
+              "path": ".github/agent-capabilities.md",
+              "sha256": "e62d239d8baae4119ef2584a703be8d3bd0998331e0598ddb6e8699bea8b7458"
+            },
+            "skill": {
+              "path": "skills/github-agent-gateway/SKILL.md",
+              "sha256": "a483dea89aff80a951b3cb7c84343099355f2ecb22e4024712cefe017abdcb19"
+            }
+          },
+          "target": {
+            "repository": "mojtaba-arvin/agent-native",
+            "repository_id": 1459775151,
+            "visibility": "public"
+          }
+        },
+        "gateway": {
+          "ref": "3a4c433942f0f35d253efb3114a7ec351d3f075b",
+          "repository": "mojtaba-arvin/github-agent-gateway",
+          "repository_id": 1485549376,
+          "skill_version": "0.2.0",
+          "visibility": "public"
+        },
+        "installation": {
+          "app_id": 6081322,
+          "installation_id": 189590100,
+          "permissions": {
+            "contents": "read",
+            "metadata": "read"
+          },
+          "verified": true
+        },
+        "qualified": true,
+        "source": {
+          "capability_catalog": {
+            "path": "docs/reference/gateway/github-app-capabilities.json",
+            "sha256": "757331b866dd4f639998533a41837e3baef5082745768c6464085c093c3490e6"
+          },
+          "commit": "3a4c433942f0f35d253efb3114a7ec351d3f075b",
+          "routing_document": {
+            "path": ".github/agent-capabilities.md",
+            "sha256": "e62d239d8baae4119ef2584a703be8d3bd0998331e0598ddb6e8699bea8b7458"
+          },
+          "skill": {
+            "path": "skills/github-agent-gateway/SKILL.md",
+            "sha256": "a483dea89aff80a951b3cb7c84343099355f2ecb22e4024712cefe017abdcb19"
+          }
+        },
         "status": "GATEWAY_INSTANCE_QUALIFIED",
-        "gateway_ref": "72b81a9ec8310aa73dbd326dd56f411b64bac384",
-        "gateway_skill_version": "0.1.0-rc.5",
+        "target": {
+          "repository": "mojtaba-arvin/agent-native",
+          "repository_id": 1459775151,
+          "visibility": "public"
+        },
+        "gateway_ref": "3a4c433942f0f35d253efb3114a7ec351d3f075b",
+        "gateway_skill_version": "0.2.0",
         "target_repository_id": 1459775151,
         "installation_id": 189590100,
         "app_id": 6081322,
         "permissions": {
-          "actions": "write",
           "contents": "read",
           "metadata": "read"
         },
+        "attestation_sha256": "ce472776f22f22ebec7546a1918e9e7e245da62e5c016323e58e670d96c4d843",
+        "qualification_issue_number": 11665,
+        "qualification_request_id": "gh022-bootstrap-v027-agentnative-child-readonly-20261221-02",
         "previous_gateway_ref": "4e860a14efc0376661e05930d1394481d61162fd",
-        "previous_gateway_skill_version": "0.1.0-dev.19",
-        "attestation_sha256": "43e5768a18f3973d66b3d1928c89eee2f6e309e152e6fdda4336d839a5405b8a",
-        "qualification_issue_number": 6869,
-        "qualification_request_id": "agent-native-gh022-qualify-rc5-task-dispatch-permissions-20261216-01",
-        "qualification_apply_run_id": 49706808728,
-        "qualified_at": "2026-12-16T03:04:20Z"
+        "previous_gateway_skill_version": "0.1.0-dev.19"
       },
       "bootstrap_adoption": {
         "status": "VERIFIED",
