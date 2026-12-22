@@ -26,7 +26,7 @@ class FrameworkBaselineMatrixTests(unittest.TestCase):
             self.assertIn("Not implemented", row)
             self.assertIn("Not run", row)
             self.assertIn("Not measured", row)
-        self.assertIn("does **not** show which ecosystem an agent can use more successfully or cheaply", self.text)
+        self.assertIn("do **not** show which ecosystem an agent can use more successfully or cheaply", self.text)
 
     def test_matched_task_covers_the_same_backend_contract(self):
         for required in (
