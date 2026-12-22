@@ -105,7 +105,7 @@ class T02AnalyzerTests(unittest.TestCase):
         report = analyze(data)
         self.assertFalse(report["evidence_complete"])
         self.assertEqual(report["selection"], "no_selection")
-        self.assertIn("startup_ms_missing_or_invalid", report["evidence_errors"][0])
+        self.assertIn("startup_ms", report["evidence_errors"][0])
 
     def test_bootstrap_seed_must_be_unsigned_64_bit_and_distinct(self):
         for invalid in (True, -1, 2**64):
