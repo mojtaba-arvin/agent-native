@@ -4002,12 +4002,10 @@ mod tests {
                 )
                 .await?;
         }
-        assert!(
-            adapter
-                .claim_job_events("tenant-a", "worker-b", 1, 30_000)
-                .await?
-                .is_empty()
-        );
+        assert!(adapter
+            .claim_job_events("tenant-a", "worker-b", 1, 30_000)
+            .await?
+            .is_empty());
         assert!(
             !adapter
                 .finish_job(
