@@ -209,3 +209,136 @@ func TestClaimJobEventsReclaimFencesStaleWorkerAndCommitsTerminalAudit(t *testin
 	}
 	assertV01Audit(t, adapter, "worker-"+event.EventID, "allow", "JOB_COMPLETED")
 }
+
+
+func TestCompletionDeadlineRaceIsFencedByFirstCommit(t *testing.T) {
+	adapter := openTestAdapter(t, true)
+	defer adapter.Close()
+	ctx := context.Background()
+
+	// Completion commits first: a later deadline sweep must not request stop.
+	completedAdmission, err := adapter.AdmitJob(ctx, testAdmission(
+		"completion-before-deadline", "tenant-a", "jobs.submit", "completion-before-deadline-key", "rebuild",
+	))
+	if err != nil {
+		t.Fatalf("admit completion-first job: %v", err)
+	}
+	completedJobID, _ := completedAdmission.Outcome["job_id"].(string)
+	if completedJobID == "" {
+		t.Fatalf("completion-first admission omitted job id: %+v", completedAdmission)
+	}
+	completedClaims, err := adapter.ClaimJobEvents(ctx, "tenant-a", "worker-a", 1, 30_000)
+	if err != nil || len(completedClaims) != 1 || completedClaims[0].ExecutionGeneration != 1 {
+		t.Fatalf("claim completion-first job: claims=%+v err=%v", completedClaims, err)
+	}
+	if _, err := adapter.db.ExecContext(ctx,
+		"UPDATE "+adapter.table("e002_jobs")+" SET deadline_at=1 WHERE tenant_id=$1 AND job_id=$2::uuid",
+		"tenant-a", completedJobID,
+	); err != nil {
+		t.Fatalf("expire completion-first deadline: %v", err)
+	}
+	finished, err := adapter.FinishJob(
+		ctx, completedClaims[0].EventID, "tenant-a", "worker-a",
+		completedClaims[0].LeaseToken, completedClaims[0].ExecutionGeneration, "completed",
+	)
+	if err != nil || !finished {
+		t.Fatalf("completion should win when it commits first: finished=%v err=%v", finished, err)
+	}
+	laterClaims, err := adapter.ClaimJobEvents(ctx, "tenant-a", "worker-b", 1, 30_000)
+	if err != nil || len(laterClaims) != 0 {
+		t.Fatalf("deadline sweep reclaimed completed work: claims=%+v err=%v", laterClaims, err)
+	}
+	completedJob, err := adapter.ReadJob(ctx, completedJobID)
+	if err != nil || completedJob == nil || completedJob.State != "completed" {
+		t.Fatalf("completion-first job state=%+v err=%v", completedJob, err)
+	}
+	var now int64
+	if err := adapter.db.QueryRowContext(ctx,
+		"SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint",
+	).Scan(&now); err != nil {
+		t.Fatal(err)
+	}
+	completedStops, err := adapter.ClaimStopCommands(ctx, "tenant-a", "worker-stop", 1, 30_000, now)
+	if err != nil || len(completedStops) != 0 {
+		t.Fatalf("completed job must not create a stop command: commands=%+v err=%v", completedStops, err)
+	}
+
+	// Deadline commits first: completion is fenced until the exact stop ack.
+	expiredAdmission, err := adapter.AdmitJob(ctx, testAdmission(
+		"deadline-before-completion", "tenant-a", "jobs.submit", "deadline-before-completion-key", "rebuild",
+	))
+	if err != nil {
+		t.Fatalf("admit deadline-first job: %v", err)
+	}
+	expiredJobID, _ := expiredAdmission.Outcome["job_id"].(string)
+	if expiredJobID == "" {
+		t.Fatalf("deadline-first admission omitted job id: %+v", expiredAdmission)
+	}
+	expiredClaims, err := adapter.ClaimJobEvents(ctx, "tenant-a", "worker-a", 1, 30_000)
+	if err != nil || len(expiredClaims) != 1 || expiredClaims[0].ExecutionGeneration != 1 {
+		t.Fatalf("claim deadline-first job: claims=%+v err=%v", expiredClaims, err)
+	}
+	if _, err := adapter.db.ExecContext(ctx,
+		"UPDATE "+adapter.table("e002_jobs")+" SET deadline_at=1 WHERE tenant_id=$1 AND job_id=$2::uuid",
+		"tenant-a", expiredJobID,
+	); err != nil {
+		t.Fatalf("expire deadline-first job: %v", err)
+	}
+	laterClaims, err = adapter.ClaimJobEvents(ctx, "tenant-a", "worker-b", 1, 30_000)
+	if err != nil || len(laterClaims) != 0 {
+		t.Fatalf("deadline transition unexpectedly claimed work: claims=%+v err=%v", laterClaims, err)
+	}
+	finished, err = adapter.FinishJob(
+		ctx, expiredClaims[0].EventID, "tenant-a", "worker-a",
+		expiredClaims[0].LeaseToken, expiredClaims[0].ExecutionGeneration, "completed",
+	)
+	if err != nil || finished {
+		t.Fatalf("completion overrode committed deadline stop: finished=%v err=%v", finished, err)
+	}
+	expiredJob, err := adapter.ReadJob(ctx, expiredJobID)
+	if err != nil || expiredJob == nil || expiredJob.State != "cancellation_requested" {
+		t.Fatalf("deadline-first job must remain non-terminal until stop ack: job=%+v err=%v", expiredJob, err)
+	}
+	if err := adapter.db.QueryRowContext(ctx,
+		"SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint",
+	).Scan(&now); err != nil {
+		t.Fatal(err)
+	}
+	commands, err := adapter.ClaimStopCommands(ctx, "tenant-a", "worker-stop", 1, 30_000, now)
+	if err != nil || len(commands) != 1 {
+		t.Fatalf("deadline-first stop command: commands=%+v err=%v", commands, err)
+	}
+	if commands[0].Payload["terminal_state"] != "expired" ||
+		commands[0].Payload["terminal_reason"] != "deadline_expired" ||
+		commands[0].Payload["execution_generation"] != float64(expiredClaims[0].ExecutionGeneration) {
+		t.Fatalf("deadline-first stop intent/generation mismatch: %+v", commands[0].Payload)
+	}
+	ackID, err := newID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = adapter.AcknowledgeStop(ctx, StopAcknowledgement{
+		AcknowledgementID: ackID,
+		EventID: commands[0].EventID,
+		TenantID: "tenant-a",
+		JobID: expiredJobID,
+		CancellationGeneration: commands[0].CancellationGeneration,
+		WorkerID: "worker-stop",
+		LeaseToken: commands[0].LeaseToken,
+		Outcome: map[string]any{
+			"termination_confirmed": true,
+			"execution_generation": expiredClaims[0].ExecutionGeneration,
+			"terminal_state": "expired",
+			"terminal_reason": "deadline_expired",
+		},
+		Now: now + 1,
+	})
+	if err != nil {
+		t.Fatalf("settle deadline-first stop: %v", err)
+	}
+	expiredJob, err = adapter.ReadJob(ctx, expiredJobID)
+	if err != nil || expiredJob == nil || expiredJob.State != "expired" {
+		t.Fatalf("deadline-first job did not settle expired: job=%+v err=%v", expiredJob, err)
+	}
+}
+
