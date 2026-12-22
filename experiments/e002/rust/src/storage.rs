@@ -3946,12 +3946,10 @@ mod tests {
                 )
                 .await?
         );
-        assert!(
-            adapter
-                .claim_job_events("tenant-a", "worker-b", 1, 30_000)
-                .await?
-                .is_empty()
-        );
+        assert!(adapter
+            .claim_job_events("tenant-a", "worker-b", 1, 30_000)
+            .await?
+            .is_empty());
         let completed_state: String = adapter
             .client
             .lock()
@@ -3967,13 +3965,7 @@ mod tests {
             .get(0);
         assert_eq!(completed_state, "completed");
         let completed_stop_commands = adapter
-            .claim_worker_stop_outbox(
-                "tenant-a",
-                "worker-stop",
-                1,
-                30_000,
-                0,
-            )
+            .claim_worker_stop_outbox("tenant-a", "worker-stop", 1, 30_000, 0)
             .await?;
         assert!(completed_stop_commands.is_empty());
 
