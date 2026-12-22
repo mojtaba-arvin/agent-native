@@ -188,7 +188,6 @@ type Adapter interface {
 	ClaimStopCommands(context.Context, string, string, int, int64, int64) ([]StopCommand, error)
 	RenewStopCommandLease(context.Context, string, string, string, int64, int64, int64) (bool, error)
 	AcknowledgeStop(context.Context, StopAcknowledgement) (map[string]any, error)
-	ExecutionProcessIdentityForCancellation(context.Context, string, string, int64, int64) (ExecutionProcessIdentity, bool, error)
 	Recover(context.Context) (RecoveryCounts, error)
 	Metadata(context.Context) (Metadata, error)
 	Close() error
