@@ -234,6 +234,10 @@ def analyze_incomplete(data: dict[str, Any]) -> dict[str, Any]:
     errors = data.get("evidence_gaps")
     if not isinstance(errors, list) or not errors:
         raise ValueError("schema_v2_requires_explicit_evidence_gaps")
+    startup_gap_recorded = any(
+        isinstance(gap, dict) and gap.get("id") == "startup_ms_missing"
+        for gap in errors
+    )
     if data.get("decision_rule") != "D-0015/T02":
         raise ValueError("schema_v2_decision_rule_mismatch")
     expected = set(CANDIDATES)
@@ -258,6 +262,8 @@ def analyze_incomplete(data: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"{candidate}:schema_v2_run_ids_must_be_unique")
         for run in candidate_runs:
             if "startup_ms" not in run:
+                if startup_gap_recorded and "startup_measurement" not in run:
+                    continue
                 raise ValueError(f"{candidate}:startup_ms_missing_or_invalid")
             startup = run.get("startup_ms")
             measurement = run.get("startup_measurement")
