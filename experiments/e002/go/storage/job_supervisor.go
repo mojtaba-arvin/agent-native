@@ -26,6 +26,10 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 	if limit < 1 || limit > 64 || leaseMillis < 300 {
 		return nil, invalid("invalid_job_claim")
 	}
+	processIdentity, err := CurrentExecutionProcessIdentity()
+	if err != nil {
+		return nil, invalid("execution_process_identity_unavailable")
+	}
 	tx, err := adapter.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return nil, err
@@ -67,6 +71,7 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 		acked, err := tx.ExecContext(ctx, fmt.Sprintf("UPDATE %s SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE event_id=$2::uuid AND tenant_id=$3 AND delivered_at IS NULL", adapter.table("e002_outbox")), now,job.eventID,job.tenantID)
 		if err != nil { return nil, err }
 		if affected, err := acked.RowsAffected(); err != nil || affected != 1 { if err != nil { return nil, err }; return nil, invalid("queued_job_expiry_outbox_race") }
+		if err := adapter.insertTerminalOutcomeTx(ctx, tx, job.tenantID, job.jobID, 0, 0, "expired", "deadline_expired", now, nil); err != nil { return nil, err }
 		if _, err := adapter.insertAuditTx(ctx,tx,AuditEvent{RequestID:"deadline-expired-"+job.eventID,TenantID:job.tenantID,OperationID:"jobs.submit",Decision:"allow",ReasonCode:"JOB_EXPIRED",Outcome:map[string]any{"job_id":job.jobID,"event_id":job.eventID,"outcome":"expired","deadline_at":job.deadlineAt},CreatedAt:now}); err != nil { return nil, err }
 	}
 	// Running deadlines and exhausted attempts require an exact-generation
@@ -176,12 +181,15 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 		}
 		var executionGeneration int64
 		if err := tx.QueryRowContext(ctx, fmt.Sprintf(`UPDATE %s
-			SET state='running',execution_generation=execution_generation+1,attempt_count=attempt_count+1
+			SET state='running',execution_generation=execution_generation+1,attempt_count=attempt_count+1,
+				execution_host_id=$3,execution_boot_id=$4,execution_pid_namespace=$5,
+				execution_pid=$6,execution_process_start_token=$7
 			WHERE job_id=(SELECT job_id FROM %s WHERE event_id=$1 AND tenant_id=$2)
 			  AND tenant_id=$2 AND state IN ('queued','running')
 			RETURNING execution_generation`,
 			adapter.table("e002_jobs"), adapter.table("e002_outbox")),
-			eventID, tenantID,
+			eventID, tenantID, processIdentity.HostID, processIdentity.BootID,
+			processIdentity.PIDNamespace, processIdentity.PID, processIdentity.ProcessStartToken,
 		).Scan(&executionGeneration); err != nil {
 			return nil, err
 		}
@@ -199,6 +207,34 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 		return nil, err
 	}
 	return claimed, nil
+}
+
+func (adapter *PostgresAdapter) ExecutionProcessIdentityForCancellation(ctx context.Context, tenantID, jobID string, cancellationGeneration, executionGeneration int64) (ExecutionProcessIdentity, bool, error) {
+	if validateText(tenantID, "tenant_id") != nil || !uuidPattern.MatchString(jobID) || cancellationGeneration < 1 || executionGeneration < 1 {
+		return ExecutionProcessIdentity{}, false, invalid("invalid_execution_process_identity_lookup")
+	}
+	var hostID, bootID, pidNamespace, startToken sql.NullString
+	var pid sql.NullInt64
+	err := adapter.db.QueryRowContext(ctx, fmt.Sprintf("SELECT execution_host_id,execution_boot_id,execution_pid_namespace,execution_pid,execution_process_start_token FROM %s WHERE tenant_id=$1 AND job_id=$2::uuid AND state='cancellation_requested' AND cancellation_generation=$3 AND execution_generation=$4", adapter.table("e002_jobs")), tenantID, jobID, cancellationGeneration, executionGeneration).Scan(&hostID, &bootID, &pidNamespace, &pid, &startToken)
+	if errors.Is(err, sql.ErrNoRows) { return ExecutionProcessIdentity{}, false, nil }
+	if err != nil { return ExecutionProcessIdentity{}, false, err }
+	if !hostID.Valid || !bootID.Valid || !pidNamespace.Valid || !pid.Valid || !startToken.Valid {
+		return ExecutionProcessIdentity{}, false, invalid("execution_process_identity_missing")
+	}
+	return ExecutionProcessIdentity{HostID:hostID.String,BootID:bootID.String,PIDNamespace:pidNamespace.String,PID:pid.Int64,ProcessStartToken:startToken.String}, true, nil
+}
+
+func (adapter *PostgresAdapter) insertTerminalOutcomeTx(ctx context.Context, tx *sql.Tx, tenantID, jobID string, executionGeneration, cancellationGeneration int64, terminalState, terminalReason string, now int64, proof *TerminationProof) error {
+	valid := validStopTerminalIntent(terminalState, terminalReason) ||
+		(terminalState == "completed" && terminalReason == "job_completed") ||
+		(terminalState == "failed" && terminalReason == "job_failed")
+	if !valid { return invalid("terminal_outcome_intent_invalid") }
+	eventID, err := newID()
+	if err != nil { return err }
+	payload, err := encodeObject(map[string]any{"event_id":eventID,"tenant_id":tenantID,"job_id":jobID,"execution_generation":executionGeneration,"cancellation_generation":cancellationGeneration,"terminal_state":terminalState,"terminal_reason":terminalReason,"termination_proof":proof}, "terminal_outcome_payload")
+	if err != nil { return err }
+	_, err = tx.ExecContext(ctx, fmt.Sprintf("INSERT INTO %s (event_id,tenant_id,job_id,execution_generation,cancellation_generation,terminal_state,terminal_reason,payload_json,created_at) VALUES ($1::uuid,$2,$3::uuid,$4,$5,$6,$7,$8,$9)", adapter.table("e002_v01_terminal_outbox")), eventID,tenantID,jobID,executionGeneration,cancellationGeneration,terminalState,terminalReason,payload,now)
+	return err
 }
 
 // RenewJobLease extends only a still-live lease owned by the same tenant and
@@ -320,6 +356,7 @@ func (adapter *PostgresAdapter) FinishJob(
 		return false, nil
 	}
 	reason := "JOB_" + strings.ToUpper(outcome)
+	if err := adapter.insertTerminalOutcomeTx(ctx, tx, tenantID, jobID, executionGeneration, 0, outcome, "job_"+outcome, now, nil); err != nil { return false, err }
 	if _, err := adapter.insertAuditTx(ctx, tx, AuditEvent{
 		RequestID: "worker-" + eventID,
 		TenantID: tenantID,
