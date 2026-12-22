@@ -90,7 +90,51 @@ func TestJobClaimStopsAfterThreeActualExecutionStarts(t *testing.T) {
 	var state string
 	var attempts int64
 	if err := adapter.db.QueryRowContext(ctx, "SELECT state,attempt_count FROM "+adapter.table("e002_jobs")+" WHERE job_id=$1", jobID).Scan(&state,&attempts); err != nil { t.Fatal(err) }
-	if state != "running" || attempts != 3 { t.Fatalf("retry bound must fail closed pending durable reaping: state=%s attempts=%d",state,attempts) }
+	if state != "cancellation_requested" || attempts != 3 { t.Fatalf("third expired execution must request exact-generation stop without a fourth start: state=%s attempts=%d",state,attempts) }
+	commands, err := adapter.ClaimStopCommands(ctx, "tenant-a", "worker-stop", 1, 30_000, 10_000)
+	if err != nil || len(commands) != 1 { t.Fatalf("retry-exhaustion stop command: commands=%+v err=%v", commands, err) }
+	if commands[0].Payload["terminal_state"] != "failed" || commands[0].Payload["terminal_reason"] != "retry_exhausted" || commands[0].Payload["execution_generation"] != float64(3) { t.Fatalf("retry-exhaustion intent/generation mismatch: %+v", commands[0].Payload) }
+	var now int64
+	if err := adapter.db.QueryRowContext(ctx, "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint").Scan(&now); err != nil { t.Fatal(err) }
+	ackID, err := newID()
+	if err != nil { t.Fatal(err) }
+	_, err = adapter.AcknowledgeStop(ctx, StopAcknowledgement{AcknowledgementID:ackID,EventID:commands[0].EventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:commands[0].CancellationGeneration,WorkerID:"worker-stop",LeaseToken:commands[0].LeaseToken,Outcome:map[string]any{"termination_confirmed":true,"execution_generation":int64(3),"terminal_state":"failed","terminal_reason":"retry_exhausted"},Now:now})
+	if err != nil { t.Fatalf("settle retry exhaustion after exact-generation termination acknowledgement: %v", err) }
+	job, err := adapter.ReadJob(ctx, jobID)
+	if err != nil || job == nil || job.State != "failed" { t.Fatalf("retry exhaustion did not settle failed: job=%+v err=%v", job, err) }
+}
+
+
+func TestRunningDeadlineRequestsExactGenerationStopAndRetainsCapacityUntilAck(t *testing.T) {
+	adapter := openTestAdapter(t, true)
+	defer adapter.Close()
+	ctx := context.Background()
+	admitted, err := adapter.AdmitJob(ctx, testAdmission("running-deadline-expiry", "tenant-a", "jobs.submit", "running-deadline-expiry-key", "rebuild"))
+	if err != nil { t.Fatalf("admit job: %v", err) }
+	jobID, _ := admitted.Outcome["job_id"].(string)
+	claimed, err := adapter.ClaimJobEvents(ctx, "tenant-a", "worker-a", 1, 30_000)
+	if err != nil || len(claimed) != 1 || claimed[0].ExecutionGeneration != 1 { t.Fatalf("claim running job: claimed=%+v err=%v", claimed, err) }
+	if _, err := adapter.db.ExecContext(ctx, "UPDATE "+adapter.table("e002_jobs")+" SET deadline_at=1 WHERE tenant_id=$1 AND job_id=$2::uuid", "tenant-a", jobID); err != nil { t.Fatal(err) }
+	blocked, err := adapter.ClaimJobEvents(ctx, "tenant-a", "worker-b", 1, 30_000)
+	if err != nil || len(blocked) != 0 { t.Fatalf("overdue running job was reclaimed instead of stopped: claimed=%+v err=%v", blocked, err) }
+	var state string
+	var cancellationGeneration, executionGeneration int64
+	if err := adapter.db.QueryRowContext(ctx, "SELECT state,cancellation_generation,execution_generation FROM "+adapter.table("e002_jobs")+" WHERE tenant_id=$1 AND job_id=$2::uuid", "tenant-a", jobID).Scan(&state,&cancellationGeneration,&executionGeneration); err != nil { t.Fatal(err) }
+	if state != "cancellation_requested" || cancellationGeneration != 1 || executionGeneration != 1 { t.Fatalf("deadline stop request lost exact generation: state=%s cancellation=%d execution=%d", state,cancellationGeneration,executionGeneration) }
+	var now int64
+	if err := adapter.db.QueryRowContext(ctx, "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint").Scan(&now); err != nil { t.Fatal(err) }
+	commands, err := adapter.ClaimStopCommands(ctx, "tenant-a", "worker-stop", 1, 30_000, now)
+	if err != nil || len(commands) != 1 { t.Fatalf("deadline stop command: commands=%+v err=%v", commands, err) }
+	if commands[0].Payload["terminal_state"] != "expired" || commands[0].Payload["terminal_reason"] != "deadline_expired" || commands[0].Payload["execution_generation"] != float64(1) { t.Fatalf("deadline stop intent/generation mismatch: %+v", commands[0].Payload) }
+	ackNow := now + 1
+	ackID, err := newID()
+	if err != nil { t.Fatal(err) }
+	_, err = adapter.AcknowledgeStop(ctx, StopAcknowledgement{AcknowledgementID:ackID,EventID:commands[0].EventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-stop",LeaseToken:commands[0].LeaseToken,Outcome:map[string]any{"termination_confirmed":true,"execution_generation":int64(1),"terminal_state":"expired","terminal_reason":"deadline_expired"},Now:ackNow})
+	if err != nil { t.Fatalf("settle deadline after exact-generation termination acknowledgement: %v", err) }
+	job, err := adapter.ReadJob(ctx, jobID)
+	if err != nil || job == nil || job.State != "expired" { t.Fatalf("deadline expiry did not settle expired: job=%+v err=%v", job, err) }
+	outbox, err := adapter.ReadOutboxForJob(ctx, jobID)
+	if err != nil || outbox == nil || outbox.DeliveredAt == nil { t.Fatalf("terminal settlement did not acknowledge submit outbox: outbox=%+v err=%v", outbox, err) }
 }
 
 func TestClaimJobEventsReclaimFencesStaleWorkerAndCommitsTerminalAudit(t *testing.T) {
