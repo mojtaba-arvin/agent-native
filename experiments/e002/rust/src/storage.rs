@@ -3753,7 +3753,11 @@ mod tests {
             stop_event.lease_token,&ack_id,now+1,
         ).await?;
         assert_eq!(accepted["target_state"],"expired");
-        assert_eq!(adapter.job_state_for_testing("tenant-a",&job_id).await?,Some("expired".to_owned()));
+        let final_state: String = adapter.client.lock().await.query_one(
+            &format!("SELECT state FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid", adapter.table("e002_jobs")),
+            &[&"tenant-a",&job_id],
+        ).await?.get(0);
+        assert_eq!(final_state,"expired");
         let submit_delivered: Option<i64> = adapter.client.lock().await.query_one(
             &format!("SELECT delivered_at FROM {} WHERE event_id=$1::text::uuid", adapter.table("e002_outbox")),
             &[&event.event_id],
