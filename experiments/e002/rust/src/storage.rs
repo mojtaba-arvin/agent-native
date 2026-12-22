@@ -2693,6 +2693,7 @@ impl V01PostgresStore {
             return Err(invalid("worker_fixture_timestamp_invalid"));
         }
         let target_job_id = Uuid::new_v4().to_string();
+        let submit_event_id = Uuid::new_v4().to_string();
         let command_job_id = Uuid::new_v4().to_string();
         let event_id = Uuid::new_v4().to_string();
         let command_payload = encode_json(&json!({
@@ -2725,6 +2726,10 @@ impl V01PostgresStore {
             &[&target_job_id, &tenant_id, &now_millis],
         )
         .await?;
+        tx.execute(
+            &format!("INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,$2,'jobs.submit',$3::text::uuid,'{{}}',$4)", adapter.table("e002_outbox")),
+            &[&submit_event_id,&tenant_id,&target_job_id,&now_millis],
+        ).await?;
         tx.execute(
             &format!(
                 "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,$2,'jobs.stop',$3,'queued',$4)",
@@ -3022,6 +3027,11 @@ mod tests {
                 &[&target_id, &tenant_id, &state, &now],
             )
             .await?;
+            let submit_event_id = Uuid::new_v4().to_string();
+            tx.execute(
+                &format!("INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,$2,'jobs.submit',$3::text::uuid,'{{}}',$4)", adapter.table("e002_outbox")),
+                &[&submit_event_id,&tenant_id,&target_id,&now],
+            ).await?;
         }
         let command_payload = encode_json(&json!({"job_id":target_id}))?;
         let outbox_payload = encode_json(&json!({
