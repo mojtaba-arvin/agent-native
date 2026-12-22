@@ -951,7 +951,9 @@ mod postgres_supervisor_tests {
         let command_payload = json!({
             "job_id": cancel_job_id,
             "cancellation_generation": 1,
-            "execution_generation": 1
+            "execution_generation": 1,
+            "terminal_state": "cancelled",
+            "terminal_reason": "manual_cancellation"
         })
         .to_string();
         let outbox_payload = json!({
@@ -959,7 +961,9 @@ mod postgres_supervisor_tests {
             "payload": {
                 "job_id": cancel_job_id,
                 "cancellation_generation": 1,
-                "execution_generation": 1
+                "execution_generation": 1,
+                "terminal_state": "cancelled",
+                "terminal_reason": "manual_cancellation"
             }
         })
         .to_string();
