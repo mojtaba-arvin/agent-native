@@ -262,24 +262,24 @@ def analyze_incomplete(data: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"{candidate}:schema_v2_run_ids_must_be_unique")
         for run in candidate_runs:
             if "startup_ms" not in run:
-                if startup_gap_recorded and "startup_measurement" not in run:
-                    continue
-                raise ValueError(f"{candidate}:startup_ms_missing_or_invalid")
-            startup = run.get("startup_ms")
-            measurement = run.get("startup_measurement")
-            if isinstance(startup, bool) or not isinstance(startup, (int, float)) or not math.isfinite(startup) or startup <= 0:
-                raise ValueError(f"{candidate}:startup_ms must not be synthesized; positive monotonic measurement required")
-            if not isinstance(measurement, dict) or measurement.get("clock") != "CLOCK_MONOTONIC":
-                raise ValueError(f"{candidate}:startup_monotonic_clock_attestation_missing")
-            start_ns = measurement.get("start_monotonic_ns")
-            ready_ns = measurement.get("ready_monotonic_ns")
-            if any(isinstance(value, bool) or not isinstance(value, int) for value in (start_ns, ready_ns)) or start_ns <= 0 or ready_ns <= start_ns:
-                raise ValueError(f"{candidate}:startup_monotonic_timestamps_invalid")
-            if measurement.get("ready_probe") != "GET /health returned a successful response":
-                raise ValueError(f"{candidate}:startup_readiness_probe_attestation_mismatch")
-            derived = (ready_ns - start_ns) / 1_000_000
-            if not math.isclose(float(startup), derived, rel_tol=0.0, abs_tol=0.000001):
-                raise ValueError(f"{candidate}:startup_ms_does_not_match_monotonic_timestamps")
+                if not startup_gap_recorded or "startup_measurement" in run:
+                    raise ValueError(f"{candidate}:startup_ms_missing_or_invalid")
+            else:
+                startup = run.get("startup_ms")
+                measurement = run.get("startup_measurement")
+                if isinstance(startup, bool) or not isinstance(startup, (int, float)) or not math.isfinite(startup) or startup <= 0:
+                    raise ValueError(f"{candidate}:startup_ms must not be synthesized; positive monotonic measurement required")
+                if not isinstance(measurement, dict) or measurement.get("clock") != "CLOCK_MONOTONIC":
+                    raise ValueError(f"{candidate}:startup_monotonic_clock_attestation_missing")
+                start_ns = measurement.get("start_monotonic_ns")
+                ready_ns = measurement.get("ready_monotonic_ns")
+                if any(isinstance(value, bool) or not isinstance(value, int) for value in (start_ns, ready_ns)) or start_ns <= 0 or ready_ns <= start_ns:
+                    raise ValueError(f"{candidate}:startup_monotonic_timestamps_invalid")
+                if measurement.get("ready_probe") != "GET /health returned a successful response":
+                    raise ValueError(f"{candidate}:startup_readiness_probe_attestation_mismatch")
+                derived = (ready_ns - start_ns) / 1_000_000
+                if not math.isclose(float(startup), derived, rel_tol=0.0, abs_tol=0.000001):
+                    raise ValueError(f"{candidate}:startup_ms_does_not_match_monotonic_timestamps")
             failure_fields = (
                 "failure_assertions_passed", "failure_assertions_failed", "failure_assertions_unmeasured",
                 "failure_assertions_total", "failure_assertion_set_sha256", "failure_assertion_status",
