@@ -446,7 +446,7 @@ func (adapter *PostgresAdapter) AcknowledgeStop(ctx context.Context, request Sto
 	if err:=adapter.fault("after_stop_job_transition");err!=nil{return nil,err}
 	// Terminal settlement also acknowledges the original submit event so it
 	// cannot be reclaimed after the stop command commits.
-	submitAcked, submitErr := tx.ExecContext(ctx, fmt.Sprintf("UPDATE %s SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE tenant_id=$2 AND job_id=$3::uuid AND operation_id='jobs.submit' AND delivered_at IS NULL", adapter.table("e002_outbox")), request.Now, request.TenantID, request.JobID)
+	submitAcked, submitErr := tx.ExecContext(ctx, fmt.Sprintf("UPDATE %s SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE tenant_id=$2 AND job_id=$3::uuid AND operation_id=(SELECT operation_id FROM %s WHERE tenant_id=$2 AND job_id=$3::uuid) AND delivered_at IS NULL", adapter.table("e002_outbox"), adapter.table("e002_jobs")), request.Now, request.TenantID, request.JobID)
 	if submitErr != nil { return nil, submitErr }
 	if count, countErr := submitAcked.RowsAffected(); countErr != nil || count != 1 { if countErr != nil { return nil, countErr }; return nil, fmt.Errorf("%w: submit_outbox_not_acknowledged", ErrInvalid) }
 	auditReason := "WORKER_TERMINATED"
