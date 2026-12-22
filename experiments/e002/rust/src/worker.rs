@@ -261,6 +261,12 @@ impl AuthenticatedWorkerAdapter {
             .and_then(Value::as_i64)
             .filter(|value| *value > 0)
             .ok_or(WorkerError::InvalidCommand)?;
+        let terminal_state = payload.get("terminal_state").and_then(Value::as_str).ok_or(WorkerError::InvalidCommand)?;
+        let terminal_reason = payload.get("terminal_reason").and_then(Value::as_str).ok_or(WorkerError::InvalidCommand)?;
+        if !matches!((terminal_state, terminal_reason),
+            ("cancelled", "manual_cancellation") | ("expired", "deadline_expired") | ("failed", "retry_exhausted")) {
+            return Err(WorkerError::InvalidCommand);
+        }
         if command_execution_generation != execution_generation {
             return Err(WorkerError::InvalidCommand);
         }
