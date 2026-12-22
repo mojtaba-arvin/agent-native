@@ -146,3 +146,18 @@ These two adapters establish useful single-node reference evidence, not a produc
 ## 9. Explicit non-goals
 
 This contract does not establish multi-region durability, consensus, exactly-once message delivery, global ordering across shards, backup/PITR policy, tenant encryption-at-rest, online schema migration, or production operational readiness. Those require separate experiments and threat/failure models.
+
+## Product-path job lifecycle extension (D-0015)
+
+The v0.1 product path uses an absolute job deadline and exact execution-generation fencing. These are product semantics, not the legacy T07/T08 `GET /work` transport probe.
+
+- Admission resolves same-key/same-payload replay and same-key/different-payload conflict before checking capacity. A new unique admission at global capacity is rejected with HTTP 429, `RateLimited`, and reason `durable_work_queue_at_capacity`; it does not create an accepted job.
+- The absolute deadline is fixed at admission to 3,600 seconds. The worker's process wall clock is not authoritative; admission timestamps are derived from PostgreSQL transaction time.
+- Global limits are 1,000 outstanding jobs and 16 running jobs. A job in `cancellation_requested` still occupies its running slot until the exact execution generation is confirmed stopped.
+- `execution_generation` fences worker claims, page writes, lease renewal, and completion. `cancellation_generation` fences stop commands and acknowledgements. A stale generation must not mutate or terminalize the job.
+- Stop commands persist a closed terminal intent/reason pair: `cancelled/manual_cancellation`, `expired/deadline_expired`, or `failed/retry_exhausted`. The worker acknowledgement must echo the same pair and exact `execution_generation`.
+- A running deadline supervisor requests stop for the current execution generation when the absolute deadline is reached. Retry exhaustion requests stop for the third execution generation only after its lease expires; it must not start a fourth execution.
+- A lease timeout by itself is not proof that the old worker process stopped. The job remains `cancellation_requested` and capacity remains held until an exact-generation termination acknowledgement or a durable host/process reaper proof exists.
+- Terminal settlement is one transaction: transition the job to its requested terminal state, acknowledge the stop command and original submit outbox event, and append one reason-specific audit record. Completion and stop settlement race on the same job row and generation fence; exactly one terminal transition may win.
+
+Implementation status on 2026-12-22: refreshed Draft PR #1102 adds terminal intent/reason propagation in both Go and Rust, running-deadline and retry-exhaustion stop requests, and exact-generation acknowledgement with submit-outbox settlement. Durable host/process reaper proof and the full restart/duplicate-ack/completion-vs-expiry race acceptance suite remain outstanding. Keep the PR in Draft and keep `SUITE_EXECUTOR_READY=false` until those requirements and the candidate-neutral suite in Issue #1079 pass. No T02 cohort, image publication, or runtime selection is authorized by this document.
