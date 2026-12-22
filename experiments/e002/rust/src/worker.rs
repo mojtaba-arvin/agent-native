@@ -256,6 +256,20 @@ impl AuthenticatedWorkerAdapter {
             Ok(None) => return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::Cancelled)),
             Err(_) => return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::Database)),
         };
+        let command_execution_generation = payload
+            .get("execution_generation")
+            .and_then(Value::as_i64)
+            .filter(|value| *value > 0)
+            .ok_or(WorkerError::InvalidCommand)?;
+        let terminal_state = payload.get("terminal_state").and_then(Value::as_str).ok_or(WorkerError::InvalidCommand)?;
+        let terminal_reason = payload.get("terminal_reason").and_then(Value::as_str).ok_or(WorkerError::InvalidCommand)?;
+        if !matches!((terminal_state, terminal_reason),
+            ("cancelled", "manual_cancellation") | ("expired", "deadline_expired") | ("failed", "retry_exhausted")) {
+            return Err(WorkerError::InvalidCommand);
+        }
+        if command_execution_generation != execution_generation {
+            return Err(WorkerError::InvalidCommand);
+        }
         let Some(handle) = self.registry.resolve(&principal.tenant_id, job_id, execution_generation) else {
             return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::LeaseLost));
         };
@@ -505,7 +519,7 @@ mod tests {
             tenant_id: "tenant-a".to_owned(),
             operation_id: "jobs.stop".to_owned(),
             job_id: "00000000-0000-4000-8000-000000000002".to_owned(),
-            payload: json!({"topic":"jobs.stop","payload":{"job_id":"00000000-0000-4000-8000-000000000003","cancellation_generation":7}}),
+            payload: json!({"topic":"jobs.stop","payload":{"job_id":"00000000-0000-4000-8000-000000000003","cancellation_generation":7,"execution_generation":1,"terminal_state":"cancelled","terminal_reason":"manual_cancellation"}}),
             created_at: 1,
             lease_owner: Some("worker-authenticated".to_owned()),
             lease_token: 4,
@@ -571,6 +585,18 @@ mod tests {
         assert_eq!(acknowledgements[0].4,"worker-authenticated");
         assert_eq!(acknowledgements[0].5,4);
         assert_eq!(acknowledgements[0].6,acknowledgements[0].0);
+    }
+
+    #[tokio::test]
+    async fn stop_command_rejects_payload_generation_mismatch() {
+        let mut event = stop_event();
+        event.payload["payload"]["execution_generation"] = json!(2);
+        let store = Arc::new(TestStore::new(vec![event]));
+        let registry = Arc::new(InMemoryExecutionRegistry::default());
+        let adapter = adapter(store.clone(), registry);
+        let report = adapter.poll_once("Bearer worker-token").await;
+        assert!(report.is_err());
+        assert!(store.acknowledgements.lock().await.is_empty());
     }
 
     #[tokio::test]
