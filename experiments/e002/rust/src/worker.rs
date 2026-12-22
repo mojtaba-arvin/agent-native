@@ -256,6 +256,14 @@ impl AuthenticatedWorkerAdapter {
             Ok(None) => return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::Cancelled)),
             Err(_) => return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::Database)),
         };
+        let command_execution_generation = payload
+            .get("execution_generation")
+            .and_then(Value::as_i64)
+            .filter(|value| *value > 0)
+            .ok_or(WorkerError::InvalidCommand)?;
+        if command_execution_generation != execution_generation {
+            return Err(WorkerError::InvalidCommand);
+        }
         let Some(handle) = self.registry.resolve(&principal.tenant_id, job_id, execution_generation) else {
             return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::LeaseLost));
         };
@@ -505,7 +513,7 @@ mod tests {
             tenant_id: "tenant-a".to_owned(),
             operation_id: "jobs.stop".to_owned(),
             job_id: "00000000-0000-4000-8000-000000000002".to_owned(),
-            payload: json!({"topic":"jobs.stop","payload":{"job_id":"00000000-0000-4000-8000-000000000003","cancellation_generation":7}}),
+            payload: json!({"topic":"jobs.stop","payload":{"job_id":"00000000-0000-4000-8000-000000000003","cancellation_generation":7,"execution_generation":1}}),
             created_at: 1,
             lease_owner: Some("worker-authenticated".to_owned()),
             lease_token: 4,

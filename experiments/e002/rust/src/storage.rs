@@ -475,7 +475,7 @@ impl PostgresAdapter {
         let target = tx
             .query_opt(
                 &format!(
-                    "SELECT state,cancellation_generation FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid FOR UPDATE",
+                    "SELECT state,cancellation_generation,execution_generation FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid FOR UPDATE",
                     self.table("e002_jobs")
                 ),
                 &[&tenant_id, &target_job_id],
@@ -484,6 +484,7 @@ impl PostgresAdapter {
             .ok_or_else(|| invalid("cancellation_target_not_found"))?;
         let current_state: String = target.get(0);
         let current_generation: i64 = target.get(1);
+        let current_execution_generation: i64 = target.get(2);
         let (next_state, next_generation, command_kind) = match current_state.as_str() {
             // Queued work has no live execution handle to stop. Keep the
             // existing durable cancellation consumer path for this case.
@@ -491,13 +492,18 @@ impl PostgresAdapter {
             // Running work is fenced by a new generation and a dedicated
             // jobs.stop command. Only the authenticated worker adapter may
             // acknowledge it after the exact execution handle is terminal.
-            "running" => (
-                "cancellation_requested",
-                current_generation
-                    .checked_add(1)
-                    .ok_or_else(|| invalid("cancellation_generation_overflow"))?,
-                "jobs.stop",
-            ),
+            "running" => {
+                if current_execution_generation < 1 {
+                    return Err(invalid("stop_execution_generation_missing"));
+                }
+                (
+                    "cancellation_requested",
+                    current_generation
+                        .checked_add(1)
+                        .ok_or_else(|| invalid("cancellation_generation_overflow"))?,
+                    "jobs.stop",
+                )
+            },
             // A repeated request reuses the active generation and never
             // creates a second stop command.
             "cancellation_requested" => {
@@ -545,7 +551,8 @@ impl PostgresAdapter {
             let (command_payload, outbox_payload) = if command_kind == "jobs.stop" {
                 let payload = json!({
                     "job_id": target_job_id,
-                    "cancellation_generation": next_generation
+                    "cancellation_generation": next_generation,
+                    "execution_generation": current_execution_generation
                 });
                 (
                     encode_json(&payload)?,
@@ -2111,6 +2118,12 @@ impl PostgresAdapter {
             .and_then(|value| value.get("cancellation_generation"))
             .and_then(Value::as_i64)
             .ok_or_else(|| invalid("worker_stop_payload_generation_missing"))?;
+        let payload_execution_generation = payload
+            .get("payload")
+            .and_then(|value| value.get("execution_generation"))
+            .and_then(Value::as_i64)
+            .filter(|value| *value > 0)
+            .ok_or_else(|| invalid("worker_stop_payload_execution_generation_missing"))?;
         if payload_job != target_job_id || payload_generation != cancellation_generation {
             return Err(invalid("worker_stop_target_mismatch"));
         }
@@ -2118,7 +2131,7 @@ impl PostgresAdapter {
         let target = tx
             .query_opt(
                 &format!(
-                    "SELECT state,cancellation_generation FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid FOR UPDATE",
+                    "SELECT state,cancellation_generation,execution_generation FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid FOR UPDATE",
                     self.table("e002_jobs")
                 ),
                 &[&tenant_id, &target_job_id],
@@ -2127,11 +2140,15 @@ impl PostgresAdapter {
             .ok_or_else(|| invalid("worker_stop_target_not_found"))?;
         let state: String = target.get(0);
         let current_generation: i64 = target.get(1);
+        let current_execution_generation: i64 = target.get(2);
         if state != "cancellation_requested" {
             return Err(invalid("worker_stop_target_not_cancellation_requested"));
         }
         if current_generation != cancellation_generation {
             return Err(invalid("worker_stop_generation_stale"));
+        }
+        if current_execution_generation != payload_execution_generation {
+            return Err(invalid("worker_stop_execution_generation_stale"));
         }
 
         let outcome = json!({
@@ -2140,6 +2157,7 @@ impl PostgresAdapter {
             "tenant_id": tenant_id,
             "job_id": target_job_id,
             "cancellation_generation": cancellation_generation,
+            "execution_generation": payload_execution_generation,
             "worker_id": worker_id,
             "target_state": "cancelled",
             "result": "acknowledged",
@@ -2908,7 +2926,7 @@ mod tests {
         if let Some(state) = target_state {
             tx.execute(
                 &format!(
-                    "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,$2,'jobs.submit','{{}}',$3,$4)",
+                    "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,execution_generation,created_at) VALUES ($1::text::uuid,$2,'jobs.submit','{{}}',$3,1,$4)",
                     adapter.table("e002_jobs")
                 ),
                 &[&target_id, &tenant_id, &state, &now],
