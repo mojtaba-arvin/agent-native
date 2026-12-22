@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "bootstrap-manifest.json"
 TASK_WORKFLOW = ROOT / ".github/workflows/agent-task.yml"
 POLICY = ROOT / ".github/agent-policy.json"
+PREVIOUS_CAPABILITY_BASE_SHA256 = "a6de704c10d3ee449608845371e9bcf4904e45ae765e5d8fa0aed81b38377e5e"
 
 
 class GatewayManifestContractTests(unittest.TestCase):
@@ -31,7 +32,7 @@ class GatewayManifestContractTests(unittest.TestCase):
         workflow_text = blob.decode("utf-8")
         trigger_block = workflow_text.split("on:", 1)[1].split("permissions:", 1)[0]
         validate_job = workflow_text.split("  validate:", 1)[1].split("  execute:", 1)[0]
-        if component["version"] == "0.1.0-rc.7":
+        if component["version"] in {"0.1.0-rc.7", "0.2.0"}:
             self.assertIn("issues:", trigger_block)
             self.assertIn("types: [opened]", trigger_block)
             self.assertIn("issue_comment:", trigger_block)
@@ -96,19 +97,31 @@ class GatewayManifestContractTests(unittest.TestCase):
         self.assertRegex(child["qualification_attestation_sha256"], r"^[0-9a-f]{64}$")
         self.assertEqual(child["source_commit"], self.manifest["gateway"]["commit"])
         self.assertEqual(child["skill_version"], self.manifest["gateway"]["skill_version"])
-        qualification = self.manifest["verification"]["evidence"]["gateway_instance_qualification"]
+        evidence = self.manifest["verification"]["evidence"]
+        qualification = evidence["gateway_instance_qualification"]
         self.assertEqual(child["qualification_attestation_sha256"], qualification["attestation_sha256"])
+        self.assertEqual(
+            child["files"][".github/agent-capabilities.md"],
+            PREVIOUS_CAPABILITY_BASE_SHA256,
+        )
+        self.assertEqual(
+            self.manifest["desired_state"]["managed_paths"][".github/agent-capabilities.md"]["owner"],
+            "owner-managed",
+        )
         for path, expected in child["files"].items():
+            if path == ".github/agent-capabilities.md":
+                continue
             actual = hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
             with self.subTest(path=path):
                 self.assertEqual(actual, expected)
 
     def test_gateway_managed_file_hashes_match_the_manifest(self):
         managed = self.manifest["desired_state"]["managed_paths"]
-        for path in (".github/agent-gateway.json", ".github/agent-gateway-skill.json", ".github/workflows/agent-task.yml"):
+        for path in (".github/agent-gateway.json", ".github/agent-gateway-skill.json"):
             actual = hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
             with self.subTest(path=path):
                 self.assertEqual(actual, managed[path]["sha256"])
+        self.assertEqual(managed[".github/workflows/agent-task.yml"]["owner"], "owner-managed")
 
     def test_gateway_task_v1_is_verified_through_the_central_issue_inbox(self):
         evidence = self.manifest["verification"]["evidence"]
@@ -117,7 +130,7 @@ class GatewayManifestContractTests(unittest.TestCase):
         self.assertEqual(task["end_to_end_gateway_status"], "VERIFIED")
         self.assertEqual([item["execution"] for item in task["tasks"]], ["VERIFIED", "VERIFIED", "VERIFIED"])
         qualification = evidence["gateway_instance_qualification"]
-        child_qualification = evidence["gateway_child_read_only_qualification"]
+        child_qualification = evidence["gateway_template_update_qualification"]
         component = self.manifest["desired_state"]["components"]["github-agent-gateway"]
         self.assertEqual(qualification["status"], "GATEWAY_INSTANCE_QUALIFIED")
         self.assertRegex(qualification["gateway_ref"], r"^[0-9a-f]{40}$")
@@ -125,10 +138,29 @@ class GatewayManifestContractTests(unittest.TestCase):
         self.assertEqual(child_qualification["status"], "GATEWAY_INSTANCE_QUALIFIED")
         self.assertEqual(child_qualification["gateway_ref"], component["commit"])
         self.assertEqual(child_qualification["gateway_skill_version"], component["version"])
-        if qualification["gateway_skill_version"] != component["version"]:
-            self.assertNotEqual(qualification["gateway_ref"], component["commit"])
-        self.assertEqual(qualification["permissions"]["actions"], "write")
-        self.assertEqual(qualification["permissions"]["contents"], "read")
+        self.assertEqual(qualification["gateway_ref"], component["commit"])
+        self.assertEqual(qualification["gateway_skill_version"], component["version"])
+        self.assertEqual(qualification["previous_gateway_ref"], "4e860a14efc0376661e05930d1394481d61162fd")
+        self.assertEqual(qualification["previous_gateway_skill_version"], "0.1.0-dev.19")
+        self.assertEqual(qualification["permissions"], {"contents": "read", "metadata": "read"})
+        self.assertEqual(child_qualification["permissions"]["contents"], "write")
+        self.assertEqual(child_qualification["permissions"]["issues"], "write")
+
+    def test_repository_administration_audit_is_recorded_without_mutation(self):
+        administration = self.manifest["repository_administration"]
+        self.assertEqual(administration["contract_version"], 1)
+        self.assertEqual(administration["observed"]["status"], "OBSERVED")
+        self.assertEqual(administration["observed"]["rulesets"], "PRESERVED")
+        self.assertTrue(administration["observed"]["settings"]["allow_auto_merge"])
+        self.assertTrue(administration["observed"]["settings"]["delete_branch_on_merge"])
+        evidence = administration["observed"]["evidence"]
+        self.assertEqual(evidence["source_merged_pr_number"], 1094)
+        self.assertEqual(
+            evidence["source_merge_sha"],
+            "4efe98e4f2cb52e5d49c2e856f47d213638cfd1c",
+        )
+        self.assertEqual(administration["reconciliation"]["status"], "NOT_REQUESTED")
+        self.assertEqual(administration["reconciliation"]["readback"], "MATCH")
 
     def test_operational_verification_is_verified_with_explicit_actor_trust(self):
         verification = self.manifest["verification"]

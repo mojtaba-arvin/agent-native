@@ -26,7 +26,7 @@ The default Bootstrap baseline is intentionally narrow:
 
 The policy does not infer a desired merge-method set from the source template. A destination may legitimately have a different allowed method set.
 
-Legacy schema-v2 manifests without this optional object remain valid. They are reported as `NOT_CONFIGURED` by administrative audit; they are not silently backfilled as verified.
+Legacy schema-v2 manifests without this optional object remain valid and are reported as `NOT_CONFIGURED` until an explicit Template Update migration is merged. That migration copies only the desired contract from the exact pinned Bootstrap source. It initializes destination observations to `NOT_OBSERVED` (all setting values null and rulesets `UNVERIFIED`) and reconciliation to `NOT_REQUESTED` (`request_id=null`, `readback=NOT_ATTEMPTED`). It never copies source-repository observations, request IDs, terminal results, or read-back evidence. Existing destination administration blocks are preserved rather than replaced.
 
 ## Lifecycle
 
@@ -60,3 +60,23 @@ Legacy schema-v2 manifests without this optional object remain valid. They are r
 - Never use direct Connector REST/GraphQL or a local CLI fallback implicitly when Gateway is the required privileged path.
 - Keep secrets, App private keys, installation tokens, and PATs out of target files and manifests.
 - Reconcile settings only after an explicit administrator authorization; file adoption remains read-only with respect to repository administration.
+
+## Durable evidence and fleet reporting
+
+A post-merge Gateway audit is not complete evidence until its result is recorded in the destination manifest through a reviewed follow-up PR. Use `scripts/github-repository-bootstrap/repository_admin_evidence.py` to normalize the exact Gateway result into `repository_administration.observed.evidence` and `repository_administration.reconciliation.terminal_evidence`. The evidence binds the target repository ID, merged PR number and merge SHA, manifest blob SHA, Gateway audit request ID/idempotency key, observation timestamp, ruleset digest, branch-protection state, GH-024 request ID, terminal result URL/run, and independent read-back.
+
+`APPLIED_VERIFIED` is permitted only when all of the following are true: the exact-target audit is fully `OBSERVED`; the audit binds the merged PR and exact merge SHA; the GH-024 request has a terminal `ok` result; its payload reports `verified=true` and `allow_auto_merge=true`; the independently read-back value is `true`; and the explicit authorization issue is recorded. A failed GH-024 request remains `UNKNOWN` even if a later read observes `true`; do not rewrite a failed operation as success. If the setting is already true and no GH-024 mutation was required, record `NOT_REQUESTED` with `readback=MATCH`.
+
+Retries must reuse the same audit idempotency key for the same target and merge SHA. A different request for an already-recorded merge SHA is rejected to avoid duplicate evidence or duplicate mutation. Never update the target manifest directly on its default branch; the Gateway record path must open a normal reviewable PR.
+
+The configured adopter inventory is `config/repository-administration-adopters.json`. Build the fleet report from the current target manifests with:
+
+```sh
+python3 scripts/github-repository-bootstrap/repository_admin_evidence.py \
+  --config config/repository-administration-adopters.json \
+  --manifests /path/to/target-manifests.json \
+  --source-commit <immutable-bootstrap-source-sha> \
+  --output reports/repository-administration/fleet-audit.json
+```
+
+The report enumerates every configured adopter, including `NOT_RECORDED` entries, and includes desired/observed settings, observation time, exact source PR/merge SHA, audit request/idempotency keys, GH-024 terminal status, and independent read-back. Missing or conflicting evidence must remain visible; it must never be silently omitted.
