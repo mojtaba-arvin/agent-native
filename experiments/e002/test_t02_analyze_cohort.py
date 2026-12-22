@@ -50,6 +50,12 @@ def evidence() -> dict:
                 "peak_memory_bytes": 500_000_000 + index * 50_000_000,
                 "cpu_seconds": 20 + index,
                 "startup_ms": 100 + index * 10,
+                "startup_measurement": {
+                    "clock": "CLOCK_MONOTONIC",
+                    "start_monotonic_ns": 1_000_000,
+                    "ready_monotonic_ns": 1_000_000 + (100 + index * 10) * 1_000_000,
+                    "ready_probe": "GET /health returned a successful response",
+                },
                 "completed_requests": 5000,
                 "functional_conformance_pass": True,
                 "integrity_violations": 0,
@@ -90,6 +96,16 @@ class T02AnalyzerTests(unittest.TestCase):
         valid, errors, _ = validate_input(evidence())
         self.assertTrue(valid)
         self.assertEqual(errors, [])
+
+    def test_startup_measurement_is_required_for_every_candidate_run(self):
+        data = evidence()
+        run = data["candidates"][CANDIDATES[0]]["runs"][0]
+        run.pop("startup_ms")
+        run.pop("startup_measurement")
+        report = analyze(data)
+        self.assertFalse(report["evidence_complete"])
+        self.assertEqual(report["selection"], "no_selection")
+        self.assertIn("startup_ms_missing_or_invalid", report["evidence_errors"][0])
 
     def test_bootstrap_seed_must_be_unsigned_64_bit_and_distinct(self):
         for invalid in (True, -1, 2**64):

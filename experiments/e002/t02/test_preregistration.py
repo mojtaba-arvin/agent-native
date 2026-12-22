@@ -37,38 +37,5 @@ class BootstrapSeedValidationTests(unittest.TestCase):
             validate_bootstrap_seed(1, RANDOMIZATION_SEED)
 
 
-class StartupMeasurementTests(unittest.TestCase):
-    def test_derives_startup_ms_from_monotonic_launch_and_readiness_timestamps(self):
-        from preregistration import build_startup_measurement
-
-        result = build_startup_measurement(1_000_000, 2_500_000)
-        self.assertEqual(result["startup_ms"], 1.5)
-        self.assertEqual(
-            result["startup_measurement"],
-            {
-                "clock": "CLOCK_MONOTONIC",
-                "start_monotonic_ns": 1_000_000,
-                "ready_monotonic_ns": 2_500_000,
-                "ready_probe": "GET /health returned a successful response",
-            },
-        )
-
-    def test_rejects_missing_boolean_or_non_positive_start_timestamp(self):
-        from preregistration import build_startup_measurement
-
-        for value in (None, True, 0, -1, "100"):
-            with self.subTest(value=value):
-                with self.assertRaisesRegex(ValueError, "startup_start_monotonic_ns_must_be_positive_integer"):
-                    build_startup_measurement(value, 2_000_000)
-
-    def test_rejects_boolean_non_integer_or_non_advancing_ready_timestamp(self):
-        from preregistration import build_startup_measurement
-
-        for value in (None, True, 1_000_000, 0, -1, "2000000"):
-            with self.subTest(value=value):
-                with self.assertRaisesRegex(ValueError, "startup_ready_monotonic_ns_must_follow_start"):
-                    build_startup_measurement(1_000_000, value)
-
-
 if __name__ == "__main__":
     unittest.main()

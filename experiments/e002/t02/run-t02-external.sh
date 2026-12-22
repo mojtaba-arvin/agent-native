@@ -403,7 +403,6 @@ run_candidate() {
     --candidate "$candidate" --pair-id "$pair_id" --binary /opt/t02/bin/t02-openloop \
     --source-sha "$SOURCE_SHA" --base-url http://127.0.0.1:8080 \
     --output-dir "/evidence/$pair_id/$candidate" --schema "$schema" --seed "$seed" --phase measured \
-    --startup-start-ns "$startup_start_ns" --startup-ready-ns "$startup_ready_ns" \
     --warmup-manifest "/evidence/$pair_id/$candidate-warmup/phase_manifest.json" \
     --preregistration /preregistration.json --host-probe /host-probe.json --image-ref "$IMAGE_REF"
   docker logs "$name" >/dev/null 2>&1 || true
