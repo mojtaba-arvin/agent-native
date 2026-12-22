@@ -12,7 +12,7 @@ class FrameworkBaselineEvidenceTests(unittest.TestCase):
 
     def test_snapshot_and_external_baseline_boundary_are_explicit(self):
         self.assertIn("**Snapshot:** 2026-12-22", self.text)
-        self.assertIn("external comparison baselines", self.text)
+        self.assertIn("These candidates are external baselines.", self.text)
         self.assertIn("not a framework ranking or technology decision", self.text)
 
     def test_django_6_tasks_are_not_misrepresented_as_a_worker(self):
@@ -23,7 +23,7 @@ class FrameworkBaselineEvidenceTests(unittest.TestCase):
     def test_fastapi_background_tasks_are_distinguished_from_durable_queues(self):
         self.assertIn("`BackgroundTasks`", self.text)
         self.assertIn("same process", self.text)
-        self.assertIn("not equivalent to a durable distributed queue", self.text)
+        self.assertIn("Do not score this as equivalent to a durable distributed queue", self.text)
         self.assertIn("https://fastapi.tiangolo.com/tutorial/background-tasks/", self.text)
 
     def test_go_standard_library_boundary_is_explicit(self):
