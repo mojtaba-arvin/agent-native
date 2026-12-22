@@ -339,7 +339,7 @@ func TestCompletionDeadlineRaceIsFencedByFirstCommit(t *testing.T) {
 		LeaseToken: commands[0].LeaseToken,
 		Outcome: map[string]any{
 			"termination_confirmed": true,
-			"execution_generation": expiredClaims[0].ExecutionGeneration,
+			"execution_generation":  expiredClaims[0].ExecutionGeneration,
 			"terminal_state": "expired",
 			"terminal_reason": "deadline_expired",
 		},
