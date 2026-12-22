@@ -91,11 +91,11 @@ func TestJobClaimStopsAfterThreeActualExecutionStarts(t *testing.T) {
 	var attempts int64
 	if err := adapter.db.QueryRowContext(ctx, "SELECT state,attempt_count FROM "+adapter.table("e002_jobs")+" WHERE job_id=$1", jobID).Scan(&state,&attempts); err != nil { t.Fatal(err) }
 	if state != "cancellation_requested" || attempts != 3 { t.Fatalf("third expired execution must request exact-generation stop without a fourth start: state=%s attempts=%d",state,attempts) }
-	commands, err := adapter.ClaimStopCommands(ctx, "tenant-a", "worker-stop", 1, 30_000, 10_000)
-	if err != nil || len(commands) != 1 { t.Fatalf("retry-exhaustion stop command: commands=%+v err=%v", commands, err) }
-	if commands[0].Payload["terminal_state"] != "failed" || commands[0].Payload["terminal_reason"] != "retry_exhausted" || commands[0].Payload["execution_generation"] != float64(3) { t.Fatalf("retry-exhaustion intent/generation mismatch: %+v", commands[0].Payload) }
 	var now int64
 	if err := adapter.db.QueryRowContext(ctx, "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint").Scan(&now); err != nil { t.Fatal(err) }
+	commands, err := adapter.ClaimStopCommands(ctx, "tenant-a", "worker-stop", 1, 30_000, now)
+	if err != nil || len(commands) != 1 { t.Fatalf("retry-exhaustion stop command: commands=%+v err=%v", commands, err) }
+	if commands[0].Payload["terminal_state"] != "failed" || commands[0].Payload["terminal_reason"] != "retry_exhausted" || commands[0].Payload["execution_generation"] != float64(3) { t.Fatalf("retry-exhaustion intent/generation mismatch: %+v", commands[0].Payload) }
 	ackID, err := newID()
 	if err != nil { t.Fatal(err) }
 	_, err = adapter.AcknowledgeStop(ctx, StopAcknowledgement{AcknowledgementID:ackID,EventID:commands[0].EventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:commands[0].CancellationGeneration,WorkerID:"worker-stop",LeaseToken:commands[0].LeaseToken,Outcome:map[string]any{"termination_confirmed":true,"execution_generation":int64(3),"terminal_state":"failed","terminal_reason":"retry_exhausted"},Now:now})
