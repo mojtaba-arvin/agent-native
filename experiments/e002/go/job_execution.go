@@ -279,6 +279,14 @@ func (supervisor *goJobExecutionSupervisor) processStopCommands(ctx context.Cont
 	commands, err := supervisor.store.ClaimStopCommands(ctx, tenantID, workerID, 16, goWorkerLease, now)
 	if err != nil { return err }
 	for _, command := range commands {
+		terminalState, stateOK := command.Payload["terminal_state"].(string)
+		terminalReason, reasonOK := command.Payload["terminal_reason"].(string)
+		validIntent := stateOK && reasonOK && ((terminalState == "cancelled" && terminalReason == "manual_cancellation") || (terminalState == "expired" && terminalReason == "deadline_expired") || (terminalState == "failed" && terminalReason == "retry_exhausted"))
+		if !validIntent {
+			supervisor.observability.deferCancellation("unknown")
+			logWorkerFailure("stop_terminal_intent_invalid")
+			continue
+		}
 		executionGeneration, current, generationErr := supervisor.store.ExecutionGenerationForCancellation(
 			ctx, command.TenantID, command.JobID, command.CancellationGeneration,
 		)
@@ -338,7 +346,7 @@ func (supervisor *goJobExecutionSupervisor) processStopCommands(ctx context.Cont
 			AcknowledgementID: ackID, EventID: command.EventID, TenantID: tenantID,
 			JobID: command.JobID, CancellationGeneration: command.CancellationGeneration,
 			WorkerID: workerID, LeaseToken: command.LeaseToken,
-			Outcome: map[string]any{"status":"cancelled","execution_generation":execution.executionGen,"termination_confirmed":true},
+			Outcome: map[string]any{"status":terminalState,"terminal_state":terminalState,"terminal_reason":terminalReason,"execution_generation":execution.executionGen,"termination_confirmed":true},
 			Now: time.Now().UnixMilli(),
 		})
 		if ackErr != nil {
