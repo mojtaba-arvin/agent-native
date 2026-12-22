@@ -50,6 +50,23 @@ func TestCancellationGenerationStopOutboxAndAcknowledgement(t *testing.T) {
 	if err:=adapter.db.QueryRowContext(ctx,"SELECT COUNT(*) FROM "+adapter.table("e002_v01_stop_outbox")+" WHERE delivered_at IS NOT NULL").Scan(&delivered);err!=nil||delivered!=1 { t.Fatalf("stop event not acknowledged: delivered=%d err=%v",delivered,err) }
 }
 
+func TestStopAcknowledgementRejectsStaleExecutionGeneration(t *testing.T) {
+	adapter := openTestAdapter(t, true)
+	ctx := context.Background()
+	jobID := runningTestJob(t, adapter, "stale-execution-generation")
+	request := CancellationRequest{TenantID:"tenant-a",JobID:jobID,IdempotencyKey:"stale-exec-cancel",AuditEvent:AuditEvent{RequestID:"stale-exec-request",CreatedAt:111}}
+	result,err:=adapter.RequestCancellation(ctx,request)
+	if err!=nil||result.Status!="requested" { t.Fatalf("request cancellation: result=%+v err=%v",result,err) }
+	claimed,err:=adapter.ClaimStopCommands(ctx,"tenant-a","worker-a",1,1000,112)
+	if err!=nil||len(claimed)!=1 { t.Fatalf("claim stop command: commands=%v err=%v",claimed,err) }
+	if _,err:=adapter.db.ExecContext(ctx,"UPDATE "+adapter.table("e002_jobs")+" SET execution_generation=2 WHERE tenant_id=$1 AND job_id=$2::uuid","tenant-a",jobID);err!=nil { t.Fatal(err) }
+	_,err=adapter.AcknowledgeStop(ctx,StopAcknowledgement{AcknowledgementID:"00000000-0000-4000-8000-000000000091",EventID:result.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:result.CancellationGeneration,WorkerID:"worker-a",LeaseToken:claimed[0].LeaseToken,Outcome:map[string]any{"termination_confirmed":true,"execution_generation":int64(1)},Now:113})
+	if err==nil { t.Fatal("stale execution generation acknowledgement was accepted") }
+	var state string
+	if err:=adapter.db.QueryRowContext(ctx,"SELECT state FROM "+adapter.table("e002_jobs")+" WHERE tenant_id=$1 AND job_id=$2::uuid","tenant-a",jobID).Scan(&state);err!=nil { t.Fatal(err) }
+	if state!="cancellation_requested" { t.Fatalf("stale execution acknowledgement changed target state: %s",state) }
+}
+
 func TestCancellationLeaseFencingRejectsExpiredWorker(t *testing.T) {
 	adapter:=openTestAdapter(t,true)
 	ctx:=context.Background()

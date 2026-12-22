@@ -5159,6 +5159,30 @@ mod tests {
         client
             .execute(
                 &format!(
+                    "UPDATE {} SET execution_generation=2 WHERE tenant_id=$1 AND job_id=$2::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&"tenant-a", &target_id],
+            )
+            .await?;
+        drop(client);
+        assert!(store
+            .acknowledge_worker_stop(
+                &event.event_id,
+                "tenant-a",
+                &target_id,
+                generation,
+                "worker-a",
+                event.lease_token,
+                &Uuid::new_v4().to_string(),
+                now + 5,
+            )
+            .await
+            .is_err());
+        let client = adapter.client.lock().await;
+        client
+            .execute(
+                &format!(
                     "UPDATE {} SET cancellation_generation=$1 WHERE tenant_id=$2 AND job_id=$3::text::uuid",
                     adapter.table("e002_jobs")
                 ),

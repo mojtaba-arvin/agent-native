@@ -582,6 +582,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stop_command_rejects_payload_generation_mismatch() {
+        let mut event = stop_event();
+        event.payload["payload"]["execution_generation"] = json!(2);
+        let store = Arc::new(TestStore::new(vec![event]));
+        let registry = Arc::new(InMemoryExecutionRegistry::default());
+        let adapter = adapter(store.clone(), registry);
+        let report = adapter.poll_once("Bearer worker-token").await;
+        assert!(report.is_err());
+        assert!(store.acknowledgements.lock().await.is_empty());
+    }
+
+    #[tokio::test]
     async fn stop_command_never_falls_back_to_a_different_execution_generation() {
         let store = Arc::new(TestStore::new(vec![stop_event()]));
         let registry = Arc::new(InMemoryExecutionRegistry::default());
