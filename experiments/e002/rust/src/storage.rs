@@ -1727,12 +1727,13 @@ impl PostgresAdapter {
         let target = tx
             .query_opt(
                 &format!(
-                    "SELECT state,cancellation_generation FROM {} WHERE job_id=$1::text::uuid AND tenant_id=$2 FOR UPDATE",
+                    "SELECT state,cancellation_generation,execution_generation FROM {} WHERE job_id=$1::text::uuid AND tenant_id=$2 FOR UPDATE",
                     self.table("e002_jobs")
                 ),
                 &[&target_job_id, &event.tenant_id],
             )
             .await?;
+        let mut target_execution_generation: Option<i64> = None;
         let (
             target_state,
             http_status,
@@ -1752,9 +1753,14 @@ impl PostgresAdapter {
             Some(row) => {
                 let current: String = row.get(0);
                 let current_generation: i64 = row.get(1);
+                let current_execution_generation: i64 = row.get(2);
+                target_execution_generation = Some(current_execution_generation);
                 match current.as_str() {
                     "queued" => (Some(current), 409, "admitted", None, "not_executed", None),
                     "running" => {
+                        if current_execution_generation < 1 {
+                            return Err(invalid("stop_execution_generation_missing"));
+                        }
                         let next_generation = current_generation
                             .checked_add(1)
                             .ok_or_else(|| invalid("cancellation_generation_overflow"))?;
@@ -1811,13 +1817,16 @@ impl PostgresAdapter {
 
         let mut worker_stop_event_id = None;
         if let Some(generation) = stop_generation {
+            let stop_execution_generation = target_execution_generation
+                .filter(|value| *value > 0)
+                .ok_or_else(|| invalid("stop_execution_generation_missing"))?;
             let existing: Option<String> = tx
                 .query_opt(
                     &format!(
-                        "SELECT event_id::text FROM {} WHERE operation_id='jobs.stop' AND tenant_id=$1 AND payload_json::jsonb->'payload'->>'job_id'=$2 AND payload_json::jsonb->'payload'->>'cancellation_generation'=$3 ORDER BY created_at,event_id LIMIT 1",
+                        "SELECT event_id::text FROM {} WHERE operation_id='jobs.stop' AND tenant_id=$1 AND payload_json::jsonb->'payload'->>'job_id'=$2 AND payload_json::jsonb->'payload'->>'cancellation_generation'=$3 AND payload_json::jsonb->'payload'->>'execution_generation'=$4 ORDER BY created_at,event_id LIMIT 1",
                         self.table("e002_outbox")
                     ),
-                    &[&event.tenant_id, &target_job_id, &generation.to_string()],
+                    &[&event.tenant_id, &target_job_id, &generation.to_string(), &stop_execution_generation.to_string()],
                 )
                 .await?
                 .map(|row| row.get(0));
@@ -1829,6 +1838,7 @@ impl PostgresAdapter {
                 let command_payload = json!({
                     "job_id": target_job_id,
                     "cancellation_generation": generation,
+                    "execution_generation": stop_execution_generation,
                 });
                 let command_payload_json = encode_json(&command_payload)?;
                 let outbox_payload = json!({
@@ -2613,13 +2623,15 @@ impl V01PostgresStore {
         let event_id = Uuid::new_v4().to_string();
         let command_payload = encode_json(&json!({
             "job_id": target_job_id,
-            "cancellation_generation": 1
+            "cancellation_generation": 1,
+            "execution_generation": 1
         }))?;
         let outbox_payload = encode_json(&json!({
             "topic": "jobs.stop",
             "payload": {
                 "job_id": target_job_id,
-                "cancellation_generation": 1
+                "cancellation_generation": 1,
+                "execution_generation": 1
             }
         }))?;
         let adapter = self.next_adapter();
