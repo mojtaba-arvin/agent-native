@@ -1691,7 +1691,11 @@ impl PostgresAdapter {
         )
         .await?;
         let terminal_event_id = Uuid::new_v4().to_string();
-        let terminal_reason = if outcome == "completed" { "completed" } else { "execution_failed" };
+        let terminal_reason = if outcome == "completed" {
+            "completed"
+        } else {
+            "execution_failed"
+        };
         let terminal_payload = json!({"job_id":job_id,"execution_generation":execution_generation,"cancellation_generation":0,"terminal_state":outcome,"terminal_reason":terminal_reason,"source_event_id":event_uuid});
         tx.execute(
             &format!("INSERT INTO {} (event_id,tenant_id,job_id,execution_generation,cancellation_generation,terminal_state,terminal_reason,source_event_id,payload_json,created_at) VALUES ($1::text::uuid,$2,$3::text::uuid,$4,0,$5,$6,$7::text::uuid,$8,$9)", self.table("e002_v01_terminal_outbox")),
