@@ -185,6 +185,23 @@ func (adapter *PostgresAdapter) initialize(ctx context.Context) error {
 			UNIQUE (tenant_id,job_id,cancellation_generation)
 		)`, adapter.table("e002_v01_stop_acks"), adapter.table("e002_v01_stop_outbox"), adapter.table("e002_jobs")),
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
+			event_id UUID PRIMARY KEY,
+			tenant_id TEXT NOT NULL,
+			job_id UUID NOT NULL REFERENCES %s(job_id),
+			execution_generation BIGINT NOT NULL CHECK (execution_generation >= 0),
+			cancellation_generation BIGINT NOT NULL CHECK (cancellation_generation >= 0),
+			terminal_state TEXT NOT NULL CHECK (terminal_state IN ('completed','failed','cancelled','expired')),
+			terminal_reason TEXT NOT NULL,
+			source_event_id UUID NOT NULL,
+			payload_json TEXT NOT NULL,
+			created_at BIGINT NOT NULL,
+			lease_owner TEXT,
+			lease_token BIGINT NOT NULL DEFAULT 0,
+			lease_until BIGINT,
+			delivered_at BIGINT,
+			UNIQUE (tenant_id,job_id,execution_generation,cancellation_generation)
+		)`, adapter.table("e002_v01_terminal_outbox"), adapter.table("e002_jobs")),
+		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			tenant_id TEXT NOT NULL,
 			job_id UUID NOT NULL REFERENCES %s(job_id),
 			idempotency_key TEXT NOT NULL,

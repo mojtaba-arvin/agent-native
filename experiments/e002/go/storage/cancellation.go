@@ -443,6 +443,7 @@ func (adapter *PostgresAdapter) AcknowledgeStop(ctx context.Context, request Sto
 	affected,err:=updated.RowsAffected()
 	if err!=nil{return nil,err}
 	if affected!=1{return nil,fmt.Errorf("%w: stop_target_state_changed",ErrInvalid)}
+	if err := adapter.insertTerminalOutcomeTx(ctx, tx, request.TenantID, request.JobID, int64(payloadExecutionGeneration), request.CancellationGeneration, terminalState, terminalReason, request.EventID, request.Now); err != nil { return nil, err }
 	if err:=adapter.fault("after_stop_job_transition");err!=nil{return nil,err}
 	// Terminal settlement also acknowledges the original submit event so it
 	// cannot be reclaimed after the stop command commits.

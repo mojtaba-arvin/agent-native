@@ -97,6 +97,10 @@ Every test runs against each adapter using the same deterministic fixture set.
 
 The suite distinguishes adapter guarantees from the delivery system: the storage contract guarantees atomic durable outbox admission, not exactly-once network delivery or exactly-once external side effects.
 
+### Terminal outcome outbox
+
+Every durable terminal transition MUST append exactly one row to the dedicated e002_v01_terminal_outbox in the same PostgreSQL transaction as the job-state transition and its terminal audit/acknowledgement. This applies to normal completion/failure, queued deadline expiry, and exact-generation cancellation/deadline/retry-exhaustion settlement. The uniqueness key is (tenant_id, job_id, execution_generation, cancellation_generation); queued expiry uses generation 0/0, while an executed generation records its exact positive execution and cancellation generations. Each row binds the source submit/stop event ID and a canonical payload. A stale worker, duplicate acknowledgement, or lease timeout without termination proof MUST NOT create a terminal outcome. Terminal-event persistence and job settlement roll back together.
+
 ## 6. Common result schema
 
 Each test result records:

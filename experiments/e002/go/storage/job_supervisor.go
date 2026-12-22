@@ -68,6 +68,7 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 		if err != nil { return nil, err }
 		if affected, err := acked.RowsAffected(); err != nil || affected != 1 { if err != nil { return nil, err }; return nil, invalid("queued_job_expiry_outbox_race") }
 		if _, err := adapter.insertAuditTx(ctx,tx,AuditEvent{RequestID:"deadline-expired-"+job.eventID,TenantID:job.tenantID,OperationID:"jobs.submit",Decision:"allow",ReasonCode:"JOB_EXPIRED",Outcome:map[string]any{"job_id":job.jobID,"event_id":job.eventID,"outcome":"expired","deadline_at":job.deadlineAt},CreatedAt:now}); err != nil { return nil, err }
+		if err := adapter.insertTerminalOutcomeTx(ctx, tx, job.tenantID, job.jobID, 0, 0, "expired", "deadline_expired", job.eventID, now); err != nil { return nil, err }
 	}
 	// Running deadlines and exhausted attempts require an exact-generation
 	// stop command. A lease timeout alone never terminalizes a running job.
@@ -333,6 +334,11 @@ func (adapter *PostgresAdapter) FinishJob(
 		},
 		CreatedAt: now,
 	}); err != nil {
+		return false, err
+	}
+	terminalReason := "execution_failed"
+	if outcome == "completed" { terminalReason = "completed" }
+	if err := adapter.insertTerminalOutcomeTx(ctx, tx, tenantID, jobID, executionGeneration, 0, outcome, terminalReason, eventID, now); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {

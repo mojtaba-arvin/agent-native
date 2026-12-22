@@ -66,7 +66,13 @@ func TestClaimExpiresOverdueQueuedJobAtomically(t *testing.T) {
 	if err := adapter.db.QueryRowContext(ctx, "SELECT delivered_at FROM "+adapter.table("e002_outbox")+" WHERE event_id=$1", event.EventID).Scan(&delivered); err != nil { t.Fatal(err) }
 	var audits int64
 	if err := adapter.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+adapter.table("e002_audit")+" WHERE request_id=$1", "deadline-expired-"+event.EventID).Scan(&audits); err != nil { t.Fatal(err) }
-	if state != "expired" || !delivered.Valid || audits != 1 { t.Fatalf("expiry was not atomic: state=%s delivered=%v audits=%d", state, delivered.Valid, audits) }
+	var terminalState, terminalReason, sourceEventID string
+	var executionGeneration, cancellationGeneration int64
+	var terminalCount int64
+	if err := adapter.db.QueryRowContext(ctx, "SELECT COUNT(*),MIN(terminal_state),MIN(terminal_reason),MIN(source_event_id::text),MIN(execution_generation),MIN(cancellation_generation) FROM "+adapter.table("e002_v01_terminal_outbox")+" WHERE tenant_id=$1 AND job_id=$2::uuid", "tenant-a", jobID).Scan(&terminalCount,&terminalState,&terminalReason,&sourceEventID,&executionGeneration,&cancellationGeneration); err != nil { t.Fatal(err) }
+	if state != "expired" || !delivered.Valid || audits != 1 || terminalCount != 1 || terminalState != "expired" || terminalReason != "deadline_expired" || sourceEventID != event.EventID || executionGeneration != 0 || cancellationGeneration != 0 {
+		t.Fatalf("expiry was not atomically terminalized: state=%s delivered=%v audits=%d terminal_count=%d terminal=%s/%s source=%s generations=%d/%d", state, delivered.Valid, audits, terminalCount, terminalState, terminalReason, sourceEventID, executionGeneration, cancellationGeneration)
+	}
 }
 
 func TestJobClaimStopsAfterThreeActualExecutionStarts(t *testing.T) {
@@ -135,6 +141,12 @@ func TestRunningDeadlineRequestsExactGenerationStopAndRetainsCapacityUntilAck(t 
 	if err != nil || job == nil || job.State != "expired" { t.Fatalf("deadline expiry did not settle expired: job=%+v err=%v", job, err) }
 	outbox, err := adapter.ReadOutboxForJob(ctx, jobID)
 	if err != nil || outbox == nil || outbox.DeliveredAt == nil { t.Fatalf("terminal settlement did not acknowledge submit outbox: outbox=%+v err=%v", outbox, err) }
+	var terminalState, terminalReason, sourceEventID string
+	var executionGeneration, cancellationGeneration int64
+	if err := adapter.db.QueryRowContext(ctx, "SELECT terminal_state,terminal_reason,source_event_id::text,execution_generation,cancellation_generation FROM "+adapter.table("e002_v01_terminal_outbox")+" WHERE tenant_id=$1 AND job_id=$2::uuid", "tenant-a", jobID).Scan(&terminalState,&terminalReason,&sourceEventID,&executionGeneration,&cancellationGeneration); err != nil { t.Fatal(err) }
+	if terminalState != "expired" || terminalReason != "deadline_expired" || sourceEventID != commands[0].EventID || executionGeneration != 1 || cancellationGeneration != 1 {
+		t.Fatalf("stop acknowledgement did not atomically emit exact terminal outcome: state=%s reason=%s source=%s generations=%d/%d", terminalState, terminalReason, sourceEventID, executionGeneration, cancellationGeneration)
+	}
 }
 
 func TestClaimJobEventsReclaimFencesStaleWorkerAndCommitsTerminalAudit(t *testing.T) {

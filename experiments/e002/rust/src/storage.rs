@@ -251,6 +251,7 @@ impl PostgresAdapter {
             format!("CREATE TABLE IF NOT EXISTS {consumed} (consumer TEXT NOT NULL, event_id UUID NOT NULL REFERENCES {outbox}(event_id), consumed_at BIGINT NOT NULL, PRIMARY KEY(consumer,event_id))"),
             format!("CREATE TABLE IF NOT EXISTS {effects} (consumer TEXT NOT NULL, event_id UUID NOT NULL, effect_json TEXT NOT NULL, PRIMARY KEY(consumer,event_id), FOREIGN KEY(consumer,event_id) REFERENCES {consumed}(consumer,event_id))"),
             format!("CREATE TABLE IF NOT EXISTS {worker_stop_acks} (ack_id UUID PRIMARY KEY, event_id UUID NOT NULL UNIQUE REFERENCES {outbox}(event_id), tenant_id TEXT NOT NULL, job_id UUID NOT NULL REFERENCES {jobs}(job_id), cancellation_generation BIGINT NOT NULL CHECK(cancellation_generation > 0), worker_id TEXT NOT NULL, outcome_json TEXT NOT NULL, acknowledged_at BIGINT NOT NULL, UNIQUE(tenant_id,job_id,cancellation_generation))"),
+            format!("CREATE TABLE IF NOT EXISTS {} (event_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, job_id UUID NOT NULL REFERENCES {jobs}(job_id), execution_generation BIGINT NOT NULL CHECK(execution_generation >= 0), cancellation_generation BIGINT NOT NULL CHECK(cancellation_generation >= 0), terminal_state TEXT NOT NULL CHECK(terminal_state IN ('completed','failed','cancelled','expired')), terminal_reason TEXT NOT NULL, source_event_id UUID NOT NULL, payload_json TEXT NOT NULL, created_at BIGINT NOT NULL, lease_owner TEXT, lease_token BIGINT NOT NULL DEFAULT 0, lease_until BIGINT, delivered_at BIGINT, UNIQUE(tenant_id,job_id,execution_generation,cancellation_generation))", self.table("e002_v01_terminal_outbox")),
             format!("CREATE OR REPLACE FUNCTION {trigger_fn}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'audit_append_only'; END; $$"),
         ];
         for statement in statements {
@@ -1424,6 +1425,12 @@ impl PostgresAdapter {
                 &format!("INSERT INTO {} (event_id,request_id,tenant_id,operation_id,decision,reason_code,outcome_json,created_at) VALUES ($1::text::uuid,$2,$3,'jobs.submit','allow','JOB_EXPIRED',$4,$5)", self.table("e002_audit")),
                 &[&audit_id,&format!("deadline-expired-{event_id}"),&expired_tenant,&details.to_string(),&now_millis],
             ).await?;
+            let terminal_event_id = Uuid::new_v4().to_string();
+            let terminal_payload = json!({"job_id":job_id,"execution_generation":0,"cancellation_generation":0,"terminal_state":"expired","terminal_reason":"deadline_expired","source_event_id":event_id});
+            tx.execute(
+                &format!("INSERT INTO {} (event_id,tenant_id,job_id,execution_generation,cancellation_generation,terminal_state,terminal_reason,source_event_id,payload_json,created_at) VALUES ($1::text::uuid,$2,$3::text::uuid,0,0,'expired','deadline_expired',$4::text::uuid,$5,$6)", self.table("e002_v01_terminal_outbox")),
+                &[&terminal_event_id,&expired_tenant,&job_id,&event_id,&encode_json(&terminal_payload)?,&now_millis],
+            ).await?;
         }
         // Running deadline expiry and retry exhaustion require an exact-generation
         // stop command. Lease expiry alone never terminalizes a running job.
@@ -1683,6 +1690,13 @@ impl PostgresAdapter {
             ],
         )
         .await?;
+        let terminal_event_id = Uuid::new_v4().to_string();
+        let terminal_reason = if outcome == "completed" { "completed" } else { "execution_failed" };
+        let terminal_payload = json!({"job_id":job_id,"execution_generation":execution_generation,"cancellation_generation":0,"terminal_state":outcome,"terminal_reason":terminal_reason,"source_event_id":event_uuid});
+        tx.execute(
+            &format!("INSERT INTO {} (event_id,tenant_id,job_id,execution_generation,cancellation_generation,terminal_state,terminal_reason,source_event_id,payload_json,created_at) VALUES ($1::text::uuid,$2,$3::text::uuid,$4,0,$5,$6,$7::text::uuid,$8,$9)", self.table("e002_v01_terminal_outbox")),
+            &[&terminal_event_id,&tenant_id,&job_id,&execution_generation,&outcome,&terminal_reason,&event_uuid,&encode_json(&terminal_payload)?,&now_millis],
+        ).await?;
         tx.commit().await?;
         Ok(true)
     }
@@ -2286,6 +2300,12 @@ impl PostgresAdapter {
         if updated != 1 {
             return Err(invalid("worker_stop_target_state_changed"));
         }
+        let terminal_event_id = Uuid::new_v4().to_string();
+        let terminal_payload = json!({"job_id":target_job_id,"execution_generation":payload_execution_generation,"cancellation_generation":cancellation_generation,"terminal_state":terminal_state,"terminal_reason":terminal_reason,"source_event_id":event_id});
+        tx.execute(
+            &format!("INSERT INTO {} (event_id,tenant_id,job_id,execution_generation,cancellation_generation,terminal_state,terminal_reason,source_event_id,payload_json,created_at) VALUES ($1::text::uuid,$2,$3::text::uuid,$4,$5,$6,$7,$8::text::uuid,$9,$10)", self.table("e002_v01_terminal_outbox")),
+            &[&terminal_event_id,&tenant_id,&target_job_id,&payload_execution_generation,&cancellation_generation,&terminal_state,&terminal_reason,&event_id,&encode_json(&terminal_payload)?,&now_millis],
+        ).await?;
         self.fault("after_worker_stop_state")?;
         let submit_acked = tx.execute(
             &format!("UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE tenant_id=$2 AND job_id=$3::text::uuid AND operation_id=(SELECT operation_id FROM {} WHERE tenant_id=$2 AND job_id=$3::text::uuid) AND delivered_at IS NULL", self.table("e002_outbox"), self.table("e002_jobs")),
@@ -3181,6 +3201,20 @@ mod tests {
         assert_eq!(state, "expired");
         assert!(delivered.is_some());
         assert_eq!(audits, 1);
+        let terminal = client.query_one(
+            &format!("SELECT terminal_state,terminal_reason,source_event_id::text,execution_generation,cancellation_generation FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid", a.table("e002_v01_terminal_outbox")),
+            &[&"tenant-a",&job_id],
+        ).await?;
+        let terminal_state: String = terminal.get(0);
+        let terminal_reason: String = terminal.get(1);
+        let source_event_id: String = terminal.get(2);
+        let execution_generation: i64 = terminal.get(3);
+        let cancellation_generation: i64 = terminal.get(4);
+        assert_eq!(terminal_state, "expired");
+        assert_eq!(terminal_reason, "deadline_expired");
+        assert_eq!(source_event_id, event.event_id);
+        assert_eq!(execution_generation, 0);
+        assert_eq!(cancellation_generation, 0);
         Ok(())
     }
 
@@ -3893,6 +3927,20 @@ mod tests {
             .await?
             .get(0);
         assert!(submit_delivered.is_some());
+        let terminal = adapter.client.lock().await.query_one(
+            &format!("SELECT terminal_state,terminal_reason,source_event_id::text,execution_generation,cancellation_generation FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid", adapter.table("e002_v01_terminal_outbox")),
+            &[&"tenant-a",&job_id],
+        ).await?;
+        let terminal_state: String = terminal.get(0);
+        let terminal_reason: String = terminal.get(1);
+        let source_event_id: String = terminal.get(2);
+        let execution_generation: i64 = terminal.get(3);
+        let cancellation_generation: i64 = terminal.get(4);
+        assert_eq!(terminal_state, "expired");
+        assert_eq!(terminal_reason, "deadline_expired");
+        assert_eq!(source_event_id, stop_event.event_id);
+        assert_eq!(execution_generation, 1);
+        assert_eq!(cancellation_generation, 1);
         Ok(())
     }
 
@@ -3964,6 +4012,20 @@ mod tests {
             .await?
             .get(0);
         assert_eq!(completed_state, "completed");
+        let completed_terminal = adapter.client.lock().await.query_one(
+            &format!("SELECT terminal_state,terminal_reason,source_event_id::text,execution_generation,cancellation_generation FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid", adapter.table("e002_v01_terminal_outbox")),
+            &[&"tenant-a",&completed_job_id],
+        ).await?;
+        let completed_terminal_state: String = completed_terminal.get(0);
+        let completed_terminal_reason: String = completed_terminal.get(1);
+        let completed_source_event_id: String = completed_terminal.get(2);
+        let completed_execution_generation: i64 = completed_terminal.get(3);
+        let completed_cancellation_generation: i64 = completed_terminal.get(4);
+        assert_eq!(completed_terminal_state, "completed");
+        assert_eq!(completed_terminal_reason, "completed");
+        assert_eq!(completed_source_event_id, completed_claim.event.event_id);
+        assert_eq!(completed_execution_generation, 1);
+        assert_eq!(completed_cancellation_generation, 0);
         let completed_stop_commands = adapter
             .claim_worker_stop_outbox("tenant-a", "worker-stop", 1, 30_000, 0)
             .await?;
