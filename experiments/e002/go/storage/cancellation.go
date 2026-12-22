@@ -428,25 +428,12 @@ func (adapter *PostgresAdapter) AcknowledgeStop(ctx context.Context, request Sto
 	if outcomeTerminalState!=terminalState||outcomeTerminalReason!=terminalReason{return nil,fmt.Errorf("%w: stop_outcome_terminal_intent_mismatch",ErrInvalid)}
 	var state string
 	var currentGeneration, currentExecutionGeneration int64
-	var hostID, bootID, pidNamespace, startToken sql.NullString
-	var pid sql.NullInt64
-	err=tx.QueryRowContext(ctx,fmt.Sprintf("SELECT state,cancellation_generation,execution_generation,execution_host_id,execution_boot_id,execution_pid_namespace,execution_pid,execution_process_start_token FROM %s WHERE tenant_id=$1 AND job_id=$2::uuid FOR UPDATE",adapter.table("e002_jobs")),request.TenantID,request.JobID).Scan(&state,&currentGeneration,&currentExecutionGeneration,&hostID,&bootID,&pidNamespace,&pid,&startToken)
+	err=tx.QueryRowContext(ctx,fmt.Sprintf("SELECT state,cancellation_generation,execution_generation FROM %s WHERE tenant_id=$1 AND job_id=$2::uuid FOR UPDATE",adapter.table("e002_jobs")),request.TenantID,request.JobID).Scan(&state,&currentGeneration,&currentExecutionGeneration)
 	if errors.Is(err,sql.ErrNoRows){return nil,fmt.Errorf("%w: stop_target_not_found",ErrInvalid)}
 	if err!=nil{return nil,err}
 	if state!="cancellation_requested"{return nil,fmt.Errorf("%w: stop_target_not_cancellation_requested",ErrInvalid)}
 	if currentGeneration!=request.CancellationGeneration{return nil,fmt.Errorf("%w: stop_generation_stale",ErrInvalid)}
 	if currentExecutionGeneration!=int64(payloadExecutionGeneration){return nil,fmt.Errorf("%w: stop_execution_generation_stale",ErrInvalid)}
-	var terminationProof *TerminationProof
-	if rawProof, exists := request.Outcome["termination_proof"]; exists && rawProof != nil {
-		encodedProof, encodeErr := json.Marshal(rawProof)
-		if encodeErr != nil { return nil, invalid("termination_proof_encoding_invalid") }
-		var parsed TerminationProof
-		if decodeErr := json.Unmarshal(encodedProof, &parsed); decodeErr != nil { return nil, invalid("termination_proof_encoding_invalid") }
-		if !hostID.Valid || !bootID.Valid || !pidNamespace.Valid || !pid.Valid || !startToken.Valid { return nil, invalid("termination_proof_identity_missing") }
-		stored := ExecutionProcessIdentity{HostID:hostID.String,BootID:bootID.String,PIDNamespace:pidNamespace.String,PID:pid.Int64,ProcessStartToken:startToken.String}
-		if validateErr := ValidateTerminationProof(&parsed, stored, request.TenantID, request.JobID, int64(payloadExecutionGeneration)); validateErr != nil { return nil, validateErr }
-		terminationProof = &parsed
-	}
 	var outcome map[string]any
 	if err:=json.Unmarshal([]byte(outcomeJSON),&outcome);err!=nil{return nil,err}
 	if _,err:=tx.ExecContext(ctx,fmt.Sprintf("INSERT INTO %s (ack_id,event_id,tenant_id,job_id,cancellation_generation,worker_id,outcome_json,acknowledged_at) VALUES ($1::uuid,$2::uuid,$3,$4::uuid,$5,$6,$7,$8)",adapter.table("e002_v01_stop_acks")),request.AcknowledgementID,request.EventID,request.TenantID,request.JobID,request.CancellationGeneration,request.WorkerID,outcomeJSON,request.Now);err!=nil{return nil,err}
@@ -457,7 +444,6 @@ func (adapter *PostgresAdapter) AcknowledgeStop(ctx context.Context, request Sto
 	if err!=nil{return nil,err}
 	if affected!=1{return nil,fmt.Errorf("%w: stop_target_state_changed",ErrInvalid)}
 	if err:=adapter.fault("after_stop_job_transition");err!=nil{return nil,err}
-	if err := adapter.insertTerminalOutcomeTx(ctx, tx, request.TenantID, request.JobID, int64(payloadExecutionGeneration), request.CancellationGeneration, terminalState, terminalReason, request.Now, terminationProof); err != nil { return nil, err }
 	// Terminal settlement also acknowledges the original submit event so it
 	// cannot be reclaimed after the stop command commits.
 	submitAcked, submitErr := tx.ExecContext(ctx, fmt.Sprintf("UPDATE %s SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE tenant_id=$2 AND job_id=$3::uuid AND operation_id=(SELECT operation_id FROM %s WHERE tenant_id=$2 AND job_id=$3::uuid) AND delivered_at IS NULL", adapter.table("e002_outbox"), adapter.table("e002_jobs")), request.Now, request.TenantID, request.JobID)
