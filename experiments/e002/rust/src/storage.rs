@@ -503,7 +503,7 @@ impl PostgresAdapter {
                         .ok_or_else(|| invalid("cancellation_generation_overflow"))?,
                     "jobs.stop",
                 )
-            },
+            }
             // A repeated request reuses the active generation and never
             // creates a second stop command.
             "cancellation_requested" => {
@@ -1441,7 +1441,8 @@ impl PostgresAdapter {
             let deadline_at: i64 = row.get(5);
             let terminal_state: String = row.get(6);
             let terminal_reason: String = row.get(7);
-            let next_generation = cancellation_generation.checked_add(1)
+            let next_generation = cancellation_generation
+                .checked_add(1)
                 .filter(|value| *value > 0)
                 .ok_or_else(|| invalid("cancellation_generation_overflow"))?;
             let updated = tx.execute(
@@ -1472,7 +1473,11 @@ impl PostgresAdapter {
                 &[&stop_event_id,&terminal_tenant,&command_job_id,&outbox_payload_json,&now_millis],
             ).await?;
             let audit_id = Uuid::new_v4().to_string();
-            let audit_reason = if terminal_state == "expired" { "JOB_DEADLINE_STOP_REQUESTED" } else { "JOB_RETRY_EXHAUSTED_STOP_REQUESTED" };
+            let audit_reason = if terminal_state == "expired" {
+                "JOB_DEADLINE_STOP_REQUESTED"
+            } else {
+                "JOB_RETRY_EXHAUSTED_STOP_REQUESTED"
+            };
             let details = json!({"job_id":job_id,"event_id":stop_event_id,"execution_generation":execution_generation,"cancellation_generation":next_generation,"attempt_count":attempt_count,"deadline_at":deadline_at,"terminal_state":terminal_state,"terminal_reason":terminal_reason});
             tx.execute(
                 &format!("INSERT INTO {} (event_id,request_id,tenant_id,operation_id,decision,reason_code,outcome_json,created_at) VALUES ($1::text::uuid,$2,$3,'jobs.submit','allow',$4,$5,$6)", self.table("e002_audit")),
@@ -2193,13 +2198,25 @@ impl PostgresAdapter {
             .and_then(Value::as_i64)
             .filter(|value| *value > 0)
             .ok_or_else(|| invalid("worker_stop_payload_execution_generation_missing"))?;
-        let terminal_state = payload.get("payload").and_then(|value| value.get("terminal_state")).and_then(Value::as_str)
+        let terminal_state = payload
+            .get("payload")
+            .and_then(|value| value.get("terminal_state"))
+            .and_then(Value::as_str)
             .ok_or_else(|| invalid("worker_stop_payload_terminal_state_missing"))?;
-        let terminal_reason = payload.get("payload").and_then(|value| value.get("terminal_reason")).and_then(Value::as_str)
+        let terminal_reason = payload
+            .get("payload")
+            .and_then(|value| value.get("terminal_reason"))
+            .and_then(Value::as_str)
             .ok_or_else(|| invalid("worker_stop_payload_terminal_reason_missing"))?;
-        let valid_terminal_intent = matches!((terminal_state, terminal_reason),
-            ("cancelled", "manual_cancellation") | ("expired", "deadline_expired") | ("failed", "retry_exhausted"));
-        if !valid_terminal_intent { return Err(invalid("worker_stop_payload_terminal_intent_invalid")); }
+        let valid_terminal_intent = matches!(
+            (terminal_state, terminal_reason),
+            ("cancelled", "manual_cancellation")
+                | ("expired", "deadline_expired")
+                | ("failed", "retry_exhausted")
+        );
+        if !valid_terminal_intent {
+            return Err(invalid("worker_stop_payload_terminal_intent_invalid"));
+        }
         if payload_job != target_job_id || payload_generation != cancellation_generation {
             return Err(invalid("worker_stop_target_mismatch"));
         }
@@ -2274,7 +2291,9 @@ impl PostgresAdapter {
             &format!("UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE tenant_id=$2 AND job_id=$3::text::uuid AND operation_id=(SELECT operation_id FROM {} WHERE tenant_id=$2 AND job_id=$3::text::uuid) AND delivered_at IS NULL", self.table("e002_outbox"), self.table("e002_jobs")),
             &[&now_millis,&tenant_id,&target_job_id],
         ).await?;
-        if submit_acked != 1 { return Err(invalid("worker_stop_submit_outbox_not_acknowledged")); }
+        if submit_acked != 1 {
+            return Err(invalid("worker_stop_submit_outbox_not_acknowledged"));
+        }
 
         let audit = V01AuditEvent {
             request_id: acknowledgement_id.to_owned(),
@@ -2283,15 +2302,23 @@ impl PostgresAdapter {
             route: None,
             method: None,
             authz_decision: "allow".to_owned(),
-            authz_reason_code: Some(match terminal_reason {
-                "deadline_expired" => "JOB_EXPIRED",
-                "retry_exhausted" => "JOB_FAILED_RETRY_EXHAUSTED",
-                _ => "WORKER_STOP_ACKNOWLEDGED",
-            }.to_owned()),
+            authz_reason_code: Some(
+                match terminal_reason {
+                    "deadline_expired" => "JOB_EXPIRED",
+                    "retry_exhausted" => "JOB_FAILED_RETRY_EXHAUSTED",
+                    _ => "WORKER_STOP_ACKNOWLEDGED",
+                }
+                .to_owned(),
+            ),
             validation_result: "pass".to_owned(),
             validation_error_code: None,
             admission_outcome: "admitted".to_owned(),
-            execution_outcome: if terminal_state == "cancelled" { "completed" } else { "failed" }.to_owned(),
+            execution_outcome: if terminal_state == "cancelled" {
+                "completed"
+            } else {
+                "failed"
+            }
+            .to_owned(),
             execution_error_code: None,
             http_status: 200,
         };
@@ -3678,46 +3705,109 @@ mod tests {
             .await?;
         let state: String = row.get(0);
         let attempts: i64 = row.get(1);
-        assert_eq!(state, "cancellation_requested", "the third expired execution must request exact-generation stop");
-        assert_eq!(attempts, 3, "the fourth actual execution start must be prevented");
-        let now: i64 = adapter.client.lock().await.query_one(
-            "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint", &[]
-        ).await?.get(0);
-        let stop_event = adapter.claim_worker_stop_outbox("tenant-a", "worker-stop", 1, 30_000, now).await?
-            .into_iter().next().ok_or_else(|| invalid("retry_exhaustion_stop_event_missing"))?;
+        assert_eq!(
+            state, "cancellation_requested",
+            "the third expired execution must request exact-generation stop"
+        );
+        assert_eq!(
+            attempts, 3,
+            "the fourth actual execution start must be prevented"
+        );
+        let now: i64 = adapter
+            .client
+            .lock()
+            .await
+            .query_one(
+                "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint",
+                &[],
+            )
+            .await?
+            .get(0);
+        let stop_event = adapter
+            .claim_worker_stop_outbox("tenant-a", "worker-stop", 1, 30_000, now)
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| invalid("retry_exhaustion_stop_event_missing"))?;
         assert_eq!(stop_event.payload["payload"]["terminal_state"], "failed");
-        assert_eq!(stop_event.payload["payload"]["terminal_reason"], "retry_exhausted");
+        assert_eq!(
+            stop_event.payload["payload"]["terminal_reason"],
+            "retry_exhausted"
+        );
         assert_eq!(stop_event.payload["payload"]["execution_generation"], 3);
-        let cancellation_generation = stop_event.payload["payload"]["cancellation_generation"].as_i64()
+        let cancellation_generation = stop_event.payload["payload"]["cancellation_generation"]
+            .as_i64()
             .ok_or_else(|| invalid("retry_exhaustion_cancellation_generation_missing"))?;
         let ack_id = Uuid::new_v4().to_string();
-        let accepted = adapter.acknowledge_worker_stop(
-            &stop_event.event_id, "tenant-a", &job_id, cancellation_generation, "worker-stop",
-            stop_event.lease_token, &ack_id, now + 1,
-        ).await?;
+        let accepted = adapter
+            .acknowledge_worker_stop(
+                &stop_event.event_id,
+                "tenant-a",
+                &job_id,
+                cancellation_generation,
+                "worker-stop",
+                stop_event.lease_token,
+                &ack_id,
+                now + 1,
+            )
+            .await?;
         assert_eq!(accepted["target_state"], "failed");
-        let final_state: String = adapter.client.lock().await.query_one(
-            &format!("SELECT state FROM {} WHERE job_id=$1::text::uuid", adapter.table("e002_jobs")),
-            &[&job_id],
-        ).await?.get(0);
+        let final_state: String = adapter
+            .client
+            .lock()
+            .await
+            .query_one(
+                &format!(
+                    "SELECT state FROM {} WHERE job_id=$1::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&job_id],
+            )
+            .await?
+            .get(0);
         assert_eq!(final_state, "failed");
-        let submit_delivered: Option<i64> = adapter.client.lock().await.query_one(
-            &format!("SELECT delivered_at FROM {} WHERE event_id=$1::text::uuid", adapter.table("e002_outbox")),
-            &[&event_id],
-        ).await?.get(0);
-        assert!(submit_delivered.is_some(), "terminal settlement must acknowledge the original submit outbox");
+        let submit_delivered: Option<i64> = adapter
+            .client
+            .lock()
+            .await
+            .query_one(
+                &format!(
+                    "SELECT delivered_at FROM {} WHERE event_id=$1::text::uuid",
+                    adapter.table("e002_outbox")
+                ),
+                &[&event_id],
+            )
+            .await?
+            .get(0);
+        assert!(
+            submit_delivered.is_some(),
+            "terminal settlement must acknowledge the original submit outbox"
+        );
         Ok(())
     }
 
     #[tokio::test]
-    async fn v01_running_deadline_requests_exact_generation_stop_and_settles_expired() -> StorageResult<()> {
+    async fn v01_running_deadline_requests_exact_generation_stop_and_settles_expired(
+    ) -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
         let adapter = open(true).await?;
-        let admitted = adapter.admit_job(request(
-            "running-deadline-expiry", "tenant-a", "jobs.submit", "running-deadline-expiry-key", "rebuild",
-        )).await?;
-        let job_id = admitted.outcome["job_id"].as_str().ok_or_else(|| invalid("missing_job_id"))?.to_owned();
-        let event = adapter.read_outbox_for_job(&job_id).await?.ok_or_else(|| invalid("submit_outbox_missing"))?;
+        let admitted = adapter
+            .admit_job(request(
+                "running-deadline-expiry",
+                "tenant-a",
+                "jobs.submit",
+                "running-deadline-expiry-key",
+                "rebuild",
+            ))
+            .await?;
+        let job_id = admitted.outcome["job_id"]
+            .as_str()
+            .ok_or_else(|| invalid("missing_job_id"))?
+            .to_owned();
+        let event = adapter
+            .read_outbox_for_job(&job_id)
+            .await?
+            .ok_or_else(|| invalid("submit_outbox_missing"))?;
         {
             let client = adapter.client.lock().await;
             client.execute(
@@ -3725,7 +3815,10 @@ mod tests {
                 &[&"tenant-a",&job_id],
             ).await?;
         }
-        assert!(adapter.claim_job_events("tenant-a","worker-b",1,30_000).await?.is_empty());
+        assert!(adapter
+            .claim_job_events("tenant-a", "worker-b", 1, 30_000)
+            .await?
+            .is_empty());
         let target = adapter.client.lock().await.query_one(
             &format!("SELECT state,cancellation_generation,execution_generation FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid", adapter.table("e002_jobs")),
             &[&"tenant-a",&job_id],
@@ -3733,32 +3826,72 @@ mod tests {
         let state: String = target.get(0);
         let cancellation_generation: i64 = target.get(1);
         let execution_generation: i64 = target.get(2);
-        assert_eq!(state,"cancellation_requested");
-        assert_eq!(cancellation_generation,1);
-        assert_eq!(execution_generation,1);
-        let now: i64 = adapter.client.lock().await.query_one(
-            "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint", &[]
-        ).await?.get(0);
-        let stop_event = adapter.claim_worker_stop_outbox("tenant-a","worker-stop",1,30_000,now).await?
-            .into_iter().next().ok_or_else(|| invalid("deadline_stop_event_missing"))?;
-        assert_eq!(stop_event.payload["payload"]["terminal_state"],"expired");
-        assert_eq!(stop_event.payload["payload"]["terminal_reason"],"deadline_expired");
-        assert_eq!(stop_event.payload["payload"]["execution_generation"],1);
+        assert_eq!(state, "cancellation_requested");
+        assert_eq!(cancellation_generation, 1);
+        assert_eq!(execution_generation, 1);
+        let now: i64 = adapter
+            .client
+            .lock()
+            .await
+            .query_one(
+                "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint",
+                &[],
+            )
+            .await?
+            .get(0);
+        let stop_event = adapter
+            .claim_worker_stop_outbox("tenant-a", "worker-stop", 1, 30_000, now)
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| invalid("deadline_stop_event_missing"))?;
+        assert_eq!(stop_event.payload["payload"]["terminal_state"], "expired");
+        assert_eq!(
+            stop_event.payload["payload"]["terminal_reason"],
+            "deadline_expired"
+        );
+        assert_eq!(stop_event.payload["payload"]["execution_generation"], 1);
         let ack_id = Uuid::new_v4().to_string();
-        let accepted = adapter.acknowledge_worker_stop(
-            &stop_event.event_id,"tenant-a",&job_id,cancellation_generation,"worker-stop",
-            stop_event.lease_token,&ack_id,now+1,
-        ).await?;
-        assert_eq!(accepted["target_state"],"expired");
-        let final_state: String = adapter.client.lock().await.query_one(
-            &format!("SELECT state FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid", adapter.table("e002_jobs")),
-            &[&"tenant-a",&job_id],
-        ).await?.get(0);
-        assert_eq!(final_state,"expired");
-        let submit_delivered: Option<i64> = adapter.client.lock().await.query_one(
-            &format!("SELECT delivered_at FROM {} WHERE event_id=$1::text::uuid", adapter.table("e002_outbox")),
-            &[&event.event_id],
-        ).await?.get(0);
+        let accepted = adapter
+            .acknowledge_worker_stop(
+                &stop_event.event_id,
+                "tenant-a",
+                &job_id,
+                cancellation_generation,
+                "worker-stop",
+                stop_event.lease_token,
+                &ack_id,
+                now + 1,
+            )
+            .await?;
+        assert_eq!(accepted["target_state"], "expired");
+        let final_state: String = adapter
+            .client
+            .lock()
+            .await
+            .query_one(
+                &format!(
+                    "SELECT state FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&"tenant-a", &job_id],
+            )
+            .await?
+            .get(0);
+        assert_eq!(final_state, "expired");
+        let submit_delivered: Option<i64> = adapter
+            .client
+            .lock()
+            .await
+            .query_one(
+                &format!(
+                    "SELECT delivered_at FROM {} WHERE event_id=$1::text::uuid",
+                    adapter.table("e002_outbox")
+                ),
+                &[&event.event_id],
+            )
+            .await?
+            .get(0);
         assert!(submit_delivered.is_some());
         Ok(())
     }
