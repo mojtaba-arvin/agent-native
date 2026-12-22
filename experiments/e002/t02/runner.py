@@ -26,7 +26,7 @@ import gate5_go  # noqa: E402
 from failure_assertions import SUITE_EXECUTOR_READY, load_registry, summarize_results, unmeasured_results  # noqa: E402
 from v01_conformance import black_box_violations  # noqa: E402
 from v01_workload import generate_schedule, load_spec  # noqa: E402
-from preregistration import build_startup_measurement, validate_bootstrap_seed  # noqa: E402
+from preregistration import validate_bootstrap_seed  # noqa: E402
 
 SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
 SCHEMA_RE = re.compile(r"[a-z][a-z0-9_]{0,62}\Z")
@@ -279,14 +279,7 @@ def main() -> int:
     parser.add_argument("--phase", choices=("full", "warmup", "measured"), default="full")
     parser.add_argument("--warmup-manifest", type=Path)
     parser.add_argument("--requests", type=int, default=5000)
-    parser.add_argument("--startup-start-ns", type=int)
-    parser.add_argument("--startup-ready-ns", type=int)
     args = parser.parse_args()
-    startup_evidence = None
-    if args.phase == "measured" and not args.ci_smoke:
-        startup_evidence = build_startup_measurement(args.startup_start_ns, args.startup_ready_ns)
-    elif args.startup_start_ns is not None or args.startup_ready_ns is not None:
-        raise ValueError("startup_measurement_only_valid_for_measured_phase")
     if not SHA_RE.fullmatch(args.source_sha) or not SHA_RE.fullmatch(args.accepted_integration_sha):
         raise ValueError("full_source_shas_required")
     if not SCHEMA_RE.fullmatch(args.schema):
@@ -530,8 +523,6 @@ def main() -> int:
         **(failure_assertion_summary or {}),
         "status": "pass" if not failures else "fail",
     }
-    if startup_evidence is not None:
-        manifest.update(startup_evidence)
     manifest_path = output / "run_manifest.json"
     encoded = json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8") + b"\n"
     manifest_path.write_bytes(encoded)

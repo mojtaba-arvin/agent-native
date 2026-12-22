@@ -162,7 +162,6 @@ case "$1" in
   run)
     if [[ "$*" == *"--detach"* ]]; then echo "mock-container-id"; exit 0; fi
     phase=""; candidate=""; pair_id=""; source_sha=""; seed=""; output_dir=""
-    startup_start_ns=""; startup_ready_ns=""
     while (($#)); do
       case "$1" in
         --phase) phase="$2"; shift 2 ;;
@@ -171,8 +170,6 @@ case "$1" in
         --source-sha) source_sha="$2"; shift 2 ;;
         --seed) seed="$2"; shift 2 ;;
         --output-dir) output_dir="$2"; shift 2 ;;
-        --startup-start-ns) startup_start_ns="$2"; shift 2 ;;
-        --startup-ready-ns) startup_ready_ns="$2"; shift 2 ;;
         *) shift ;;
       esac
     done
@@ -189,15 +186,8 @@ case "$1" in
         printf '259:0 rbytes=1000 wbytes=2000 rios=10 wios=20\\n' > "$pg/io.stat"
       done
     elif [[ "$phase" == "measured" ]]; then
-      [[ "$startup_start_ns" =~ ^[1-9][0-9]*$ && "$startup_ready_ns" =~ ^[1-9][0-9]*$ ]] || exit 43
-      (( startup_ready_ns > startup_start_ns )) || exit 44
-      startup_ms="$(python3 - "$startup_start_ns" "$startup_ready_ns" <<'PY'
-import sys
-print((int(sys.argv[2]) - int(sys.argv[1])) / 1_000_000)
-PY
-)"
-      printf '{"status":"pass","candidate":"%s","pair_id":"%s","controlled_host":false,"capacity_evidence_authorized":false,"latency_ms":{"p99":50.0},"raw_trace_sha256":"%064d","failure_assertions_passed":0,"failure_assertions_failed":0,"failure_assertions_unmeasured":9,"failure_assertions_total":9,"failure_assertion_set_sha256":"%s","failure_assertion_status":"unmeasured","failure_assertion_results":%s,"startup_ms":%s,"startup_measurement":{"clock":"CLOCK_MONOTONIC","start_monotonic_ns":%s,"ready_monotonic_ns":%s,"ready_probe":"GET /health returned a successful response"}}\\n' \
-        "$candidate" "$pair_id" 1 "$MOCK_FAILURE_ASSERTION_SET_SHA256" "$MOCK_FAILURE_ASSERTION_RESULTS_JSON" "$startup_ms" "$startup_start_ns" "$startup_ready_ns" > "$destination/run_manifest.json"
+      printf '{"status":"pass","candidate":"%s","pair_id":"%s","controlled_host":false,"capacity_evidence_authorized":false,"latency_ms":{"p99":50.0},"raw_trace_sha256":"%064d","failure_assertions_passed":0,"failure_assertions_failed":0,"failure_assertions_unmeasured":9,"failure_assertions_total":9,"failure_assertion_set_sha256":"%s","failure_assertion_status":"unmeasured","failure_assertion_results":%s}\\n' \
+        "$candidate" "$pair_id" 1 "$MOCK_FAILURE_ASSERTION_SET_SHA256" "$MOCK_FAILURE_ASSERTION_RESULTS_JSON" > "$destination/run_manifest.json"
       printf 'usage_usec 7000000\\nuser_usec 3500000\\nsystem_usec 3500000\\nnr_periods 7\\nnr_throttled 0\\nthrottled_usec 0\\n' > "$MOCK_CANDIDATE_CGROUP_DIR/cpu.stat"
       for pg in "$MOCK_PG_RUST_CGROUP_DIR" "$MOCK_PG_GO_CGROUP_DIR"; do
         printf 'usage_usec 7000000\\nuser_usec 3500000\\nsystem_usec 3500000\\nnr_periods 7\\nnr_throttled 0\\nthrottled_usec 0\\n' > "$pg/cpu.stat"
