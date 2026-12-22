@@ -519,7 +519,7 @@ mod tests {
             tenant_id: "tenant-a".to_owned(),
             operation_id: "jobs.stop".to_owned(),
             job_id: "00000000-0000-4000-8000-000000000002".to_owned(),
-            payload: json!({"topic":"jobs.stop","payload":{"job_id":"00000000-0000-4000-8000-000000000003","cancellation_generation":7,"execution_generation":1}}),
+            payload: json!({"topic":"jobs.stop","payload":{"job_id":"00000000-0000-4000-8000-000000000003","cancellation_generation":7,"execution_generation":1,"terminal_state":"cancelled","terminal_reason":"manual_cancellation"}}),
             created_at: 1,
             lease_owner: Some("worker-authenticated".to_owned()),
             lease_token: 4,
