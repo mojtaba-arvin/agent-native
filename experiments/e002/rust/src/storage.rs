@@ -3032,11 +3032,6 @@ mod tests {
                 &format!("INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,$2,'jobs.submit',$3::text::uuid,'{{}}',$4)", adapter.table("e002_outbox")),
                 &[&submit_event_id,&tenant_id,&target_id,&now],
             ).await?;
-            let submit_event_id = Uuid::new_v4().to_string();
-            tx.execute(
-                &format!("INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,$2,'jobs.submit',$3::text::uuid,'{{}}',$4)", adapter.table("e002_outbox")),
-                &[&submit_event_id,&tenant_id,&target_id,&now],
-            ).await?;
         }
         let command_payload = encode_json(&json!({"job_id":target_id}))?;
         let outbox_payload = encode_json(&json!({
