@@ -220,7 +220,6 @@ func TestClaimJobEventsReclaimFencesStaleWorkerAndCommitsTerminalAudit(t *testin
 	}
 	assertV01Audit(t, adapter, "worker-"+event.EventID, "allow", "JOB_COMPLETED")
 	var terminalState, terminalReason, sourceEventID string
-	var terminalState, terminalReason, sourceEventID string
 	var executionGeneration, cancellationGeneration int64
 	if err := adapter.db.QueryRowContext(ctx, "SELECT terminal_state,terminal_reason,source_event_id::text,execution_generation,cancellation_generation FROM "+adapter.table("e002_v01_terminal_outbox")+" WHERE tenant_id=$1 AND job_id=$2::uuid", "tenant-a", jobID).Scan(&terminalState,&terminalReason,&sourceEventID,&executionGeneration,&cancellationGeneration); err != nil { t.Fatal(err) }
 	if terminalState != "completed" || terminalReason != "completed" || sourceEventID != event.EventID || executionGeneration != reclaimed[0].ExecutionGeneration || cancellationGeneration != 0 {
