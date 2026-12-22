@@ -139,6 +139,25 @@ class IncompleteEvidenceAnalysisTests(unittest.TestCase):
             9,
         )
 
+    def test_missing_startup_without_an_explicit_gap_is_rejected(self):
+        data = partial_input()
+        data["evidence_gaps"] = [
+            gap for gap in data["evidence_gaps"] if gap["id"] != "startup_ms_missing"
+        ]
+        with self.assertRaisesRegex(ValueError, "startup_ms_missing_or_invalid"):
+            analyze(data)
+
+    def test_startup_measurement_without_startup_ms_is_rejected(self):
+        data = partial_input()
+        data["run_level_metrics"][CANDIDATES[0]][0]["startup_measurement"] = {
+            "clock": "CLOCK_MONOTONIC",
+            "start_monotonic_ns": 1_000_000,
+            "ready_monotonic_ns": 101_000_000,
+            "ready_probe": "GET /health returned a successful response",
+        }
+        with self.assertRaisesRegex(ValueError, "startup_ms_missing_or_invalid"):
+            analyze(data)
+
     def test_synthetic_startup_value_is_rejected(self):
         data = partial_input()
         data["run_level_metrics"]["Rust/Tokio + Hyper"][0]["startup_ms"] = 0
