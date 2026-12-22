@@ -2269,7 +2269,7 @@ impl PostgresAdapter {
         }
         self.fault("after_worker_stop_state")?;
         let submit_acked = tx.execute(
-            &format!("UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE tenant_id=$2 AND job_id=$3::text::uuid AND operation_id='jobs.submit' AND delivered_at IS NULL", self.table("e002_outbox")),
+            &format!("UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE tenant_id=$2 AND job_id=$3::text::uuid AND operation_id=(SELECT operation_id FROM {} WHERE tenant_id=$2 AND job_id=$3::text::uuid) AND delivered_at IS NULL", self.table("e002_outbox"), self.table("e002_jobs")),
             &[&now_millis,&tenant_id,&target_job_id],
         ).await?;
         if submit_acked != 1 { return Err(invalid("worker_stop_submit_outbox_not_acknowledged")); }
