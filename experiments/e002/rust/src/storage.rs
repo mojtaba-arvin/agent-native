@@ -4068,6 +4068,7 @@ mod tests {
             stop_event.payload["payload"]["execution_generation"],
             expired_claim.execution_generation
         );
+        let ack_id = Uuid::new_v4().to_string();
         let accepted = adapter
             .acknowledge_worker_stop(
                 &stop_event.event_id,
@@ -4076,7 +4077,7 @@ mod tests {
                 1,
                 "worker-stop",
                 stop_event.lease_token,
-                &Uuid::new_v4().to_string(),
+                &ack_id,
                 now + 1,
             )
             .await?;
