@@ -48,6 +48,54 @@ type StopAcknowledgement struct {
 	Now                    int64
 }
 
+func validStopTerminalIntent(state, reason string) bool {
+	switch state {
+	case "cancelled":
+		return reason == "manual_cancellation"
+	case "expired":
+		return reason == "deadline_expired"
+	case "failed":
+		return reason == "retry_exhausted"
+	default:
+		return false
+	}
+}
+
+func (adapter *PostgresAdapter) enqueueStopCommandTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	tenantID, jobID string,
+	cancellationGeneration, executionGeneration int64,
+	terminalState, terminalReason string,
+	now int64,
+) (string, error) {
+	if cancellationGeneration < 1 || executionGeneration < 1 || now < 0 || !validStopTerminalIntent(terminalState, terminalReason) {
+		return "", invalid("invalid_stop_terminal_intent")
+	}
+	eventID, err := newID()
+	if err != nil {
+		return "", err
+	}
+	payload, err := encodeObject(map[string]any{
+		"job_id": jobID,
+		"cancellation_generation": cancellationGeneration,
+		"execution_generation": executionGeneration,
+		"terminal_state": terminalState,
+		"terminal_reason": terminalReason,
+	}, "stop_payload")
+	if err != nil {
+		return "", err
+	}
+	_, err = tx.ExecContext(ctx, fmt.Sprintf(
+		"INSERT INTO %s (event_id,tenant_id,job_id,cancellation_generation,payload_json,created_at) VALUES ($1::uuid,$2,$3::uuid,$4,$5,$6)",
+		adapter.table("e002_v01_stop_outbox"),
+	), eventID, tenantID, jobID, cancellationGeneration, payload, now)
+	if err != nil {
+		return "", err
+	}
+	return eventID, nil
+}
+
 func scanStopCommand(scanner interface{ Scan(...any) error }) (*StopCommand, error) {
 	var command StopCommand
 	var payloadJSON string
@@ -164,7 +212,8 @@ func (adapter *PostgresAdapter) RequestCancellation(ctx context.Context, request
 
 	var state string
 	var generation int64
-	err = tx.QueryRowContext(ctx, fmt.Sprintf("SELECT state,cancellation_generation FROM %s WHERE job_id=$1::uuid AND tenant_id=$2 FOR UPDATE", adapter.table("e002_jobs")), request.JobID, request.TenantID).Scan(&state, &generation)
+	var executionGeneration int64
+	err = tx.QueryRowContext(ctx, fmt.Sprintf("SELECT state,cancellation_generation,execution_generation FROM %s WHERE job_id=$1::uuid AND tenant_id=$2 FOR UPDATE", adapter.table("e002_jobs")), request.JobID, request.TenantID).Scan(&state, &generation, &executionGeneration)
 	if errors.Is(err, sql.ErrNoRows) {
 		status, reason := "not_found", "RESOURCE_NOT_FOUND"
 		var owner string
@@ -224,7 +273,16 @@ func (adapter *PostgresAdapter) RequestCancellation(ctx context.Context, request
 			if err != nil {
 				return CancellationResult{}, err
 			}
-			payload, encodeErr := encodeObject(map[string]any{"job_id": request.JobID, "cancellation_generation": result.CancellationGeneration}, "stop_payload")
+			if executionGeneration < 1 {
+				return CancellationResult{}, fmt.Errorf("%w: stop_execution_generation_missing", ErrInvalid)
+			}
+			payload, encodeErr := encodeObject(map[string]any{
+				"job_id": request.JobID,
+				"cancellation_generation": result.CancellationGeneration,
+				"execution_generation": executionGeneration,
+				"terminal_state": "cancelled",
+				"terminal_reason": "manual_cancellation",
+			}, "stop_payload")
 			if encodeErr != nil {
 				return CancellationResult{}, encodeErr
 			}
@@ -358,24 +416,47 @@ func (adapter *PostgresAdapter) AcknowledgeStop(ctx context.Context, request Sto
 	payloadJob,_:=payload["job_id"].(string)
 	payloadGeneration,ok:=payload["cancellation_generation"].(float64)
 	if !ok||payloadJob!=request.JobID||int64(payloadGeneration)!=request.CancellationGeneration{return nil,fmt.Errorf("%w: stop_payload_mismatch",ErrInvalid)}
+	payloadExecutionGeneration,ok:=payload["execution_generation"].(float64)
+	if !ok||payloadExecutionGeneration<1||float64(int64(payloadExecutionGeneration))!=payloadExecutionGeneration{return nil,fmt.Errorf("%w: stop_payload_execution_generation_invalid",ErrInvalid)}
+	outcomeExecutionGeneration,ok:=request.Outcome["execution_generation"].(int64)
+	if !ok||outcomeExecutionGeneration!=int64(payloadExecutionGeneration){return nil,fmt.Errorf("%w: stop_outcome_execution_generation_mismatch",ErrInvalid)}
+	terminalState,_:=payload["terminal_state"].(string)
+	terminalReason,_:=payload["terminal_reason"].(string)
+	if !validStopTerminalIntent(terminalState,terminalReason){return nil,fmt.Errorf("%w: stop_payload_terminal_intent_invalid",ErrInvalid)}
+	outcomeTerminalState,_:=request.Outcome["terminal_state"].(string)
+	outcomeTerminalReason,_:=request.Outcome["terminal_reason"].(string)
+	if outcomeTerminalState!=terminalState||outcomeTerminalReason!=terminalReason{return nil,fmt.Errorf("%w: stop_outcome_terminal_intent_mismatch",ErrInvalid)}
 	var state string
-	var currentGeneration int64
-	err=tx.QueryRowContext(ctx,fmt.Sprintf("SELECT state,cancellation_generation FROM %s WHERE tenant_id=$1 AND job_id=$2::uuid FOR UPDATE",adapter.table("e002_jobs")),request.TenantID,request.JobID).Scan(&state,&currentGeneration)
+	var currentGeneration, currentExecutionGeneration int64
+	err=tx.QueryRowContext(ctx,fmt.Sprintf("SELECT state,cancellation_generation,execution_generation FROM %s WHERE tenant_id=$1 AND job_id=$2::uuid FOR UPDATE",adapter.table("e002_jobs")),request.TenantID,request.JobID).Scan(&state,&currentGeneration,&currentExecutionGeneration)
 	if errors.Is(err,sql.ErrNoRows){return nil,fmt.Errorf("%w: stop_target_not_found",ErrInvalid)}
 	if err!=nil{return nil,err}
 	if state!="cancellation_requested"{return nil,fmt.Errorf("%w: stop_target_not_cancellation_requested",ErrInvalid)}
 	if currentGeneration!=request.CancellationGeneration{return nil,fmt.Errorf("%w: stop_generation_stale",ErrInvalid)}
+	if currentExecutionGeneration!=int64(payloadExecutionGeneration){return nil,fmt.Errorf("%w: stop_execution_generation_stale",ErrInvalid)}
 	var outcome map[string]any
 	if err:=json.Unmarshal([]byte(outcomeJSON),&outcome);err!=nil{return nil,err}
 	if _,err:=tx.ExecContext(ctx,fmt.Sprintf("INSERT INTO %s (ack_id,event_id,tenant_id,job_id,cancellation_generation,worker_id,outcome_json,acknowledged_at) VALUES ($1::uuid,$2::uuid,$3,$4::uuid,$5,$6,$7,$8)",adapter.table("e002_v01_stop_acks")),request.AcknowledgementID,request.EventID,request.TenantID,request.JobID,request.CancellationGeneration,request.WorkerID,outcomeJSON,request.Now);err!=nil{return nil,err}
 	if err:=adapter.fault("after_stop_ack_insert");err!=nil{return nil,err}
-	updated,err:=tx.ExecContext(ctx,fmt.Sprintf("UPDATE %s SET state='cancelled' WHERE tenant_id=$1 AND job_id=$2::uuid AND state='cancellation_requested' AND cancellation_generation=$3",adapter.table("e002_jobs")),request.TenantID,request.JobID,request.CancellationGeneration)
+	updated,err:=tx.ExecContext(ctx,fmt.Sprintf("UPDATE %s SET state=$1 WHERE tenant_id=$2 AND job_id=$3::uuid AND state='cancellation_requested' AND cancellation_generation=$4",adapter.table("e002_jobs")),terminalState,request.TenantID,request.JobID,request.CancellationGeneration)
 	if err!=nil{return nil,err}
 	affected,err:=updated.RowsAffected()
 	if err!=nil{return nil,err}
 	if affected!=1{return nil,fmt.Errorf("%w: stop_target_state_changed",ErrInvalid)}
 	if err:=adapter.fault("after_stop_job_transition");err!=nil{return nil,err}
-	audit:=AuditEvent{RequestID:"worker-stop-"+request.AcknowledgementID,TenantID:request.TenantID,OperationID:"jobs.stop",Decision:"allow",ReasonCode:"WORKER_TERMINATED",Outcome:map[string]any{"job_id":request.JobID,"cancellation_generation":request.CancellationGeneration,"worker_id":request.WorkerID},CreatedAt:request.Now}
+	// Terminal settlement also acknowledges the original submit event so it
+	// cannot be reclaimed after the stop command commits.
+	submitAcked, submitErr := tx.ExecContext(ctx, fmt.Sprintf("UPDATE %s SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE tenant_id=$2 AND job_id=$3::uuid AND operation_id=(SELECT operation_id FROM %s WHERE tenant_id=$2 AND job_id=$3::uuid) AND delivered_at IS NULL", adapter.table("e002_outbox"), adapter.table("e002_jobs")), request.Now, request.TenantID, request.JobID)
+	if submitErr != nil { return nil, submitErr }
+	if count, countErr := submitAcked.RowsAffected(); countErr != nil || count != 1 { if countErr != nil { return nil, countErr }; return nil, fmt.Errorf("%w: submit_outbox_not_acknowledged", ErrInvalid) }
+	auditReason := "WORKER_TERMINATED"
+	switch terminalReason {
+	case "deadline_expired":
+		auditReason = "JOB_EXPIRED"
+	case "retry_exhausted":
+		auditReason = "JOB_FAILED_RETRY_EXHAUSTED"
+	}
+	audit:=AuditEvent{RequestID:"worker-stop-"+request.AcknowledgementID,TenantID:request.TenantID,OperationID:"jobs.stop",Decision:"allow",ReasonCode:auditReason,Outcome:map[string]any{"job_id":request.JobID,"cancellation_generation":request.CancellationGeneration,"execution_generation":int64(payloadExecutionGeneration),"worker_id":request.WorkerID,"terminal_state":terminalState,"terminal_reason":terminalReason},CreatedAt:request.Now}
 	if _,err:=adapter.insertAuditTx(ctx,tx,audit);err!=nil{return nil,err}
 	if err:=adapter.fault("after_stop_audit");err!=nil{return nil,err}
 	if err:=adapter.fault("before_stop_outbox_ack");err!=nil{return nil,err}
