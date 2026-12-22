@@ -1423,6 +1423,61 @@ impl PostgresAdapter {
                 &[&audit_id,&format!("deadline-expired-{event_id}"),&expired_tenant,&details.to_string(),&now_millis],
             ).await?;
         }
+        // Running deadline expiry and retry exhaustion require an exact-generation
+        // stop command. Lease expiry alone never terminalizes a running job.
+        let stop_sql = format!(
+            "SELECT j.job_id::text,j.tenant_id,j.cancellation_generation,j.execution_generation,j.attempt_count,j.deadline_at,CASE WHEN j.deadline_at>0 AND j.deadline_at<=$1 THEN 'expired' ELSE 'failed' END,CASE WHEN j.deadline_at>0 AND j.deadline_at<=$1 THEN 'deadline_expired' ELSE 'retry_exhausted' END FROM {} j JOIN {} o ON o.job_id=j.job_id AND o.tenant_id=j.tenant_id WHERE j.operation_id='jobs.submit' AND j.state='running' AND o.operation_id='jobs.submit' AND o.delivered_at IS NULL AND ((j.deadline_at>0 AND j.deadline_at<=$1) OR (j.attempt_count>=3 AND (o.lease_until IS NULL OR o.lease_until<=$1))) ORDER BY CASE WHEN j.deadline_at>0 AND j.deadline_at<=$1 THEN 0 ELSE 1 END,j.deadline_at,j.job_id LIMIT 64 FOR UPDATE OF j,o SKIP LOCKED",
+            self.table("e002_jobs"), self.table("e002_outbox")
+        );
+        let terminal_candidates = tx.query(&stop_sql, &[&now_millis]).await?;
+        for row in terminal_candidates {
+            let job_id: String = row.get(0);
+            let terminal_tenant: String = row.get(1);
+            let cancellation_generation: i64 = row.get(2);
+            let execution_generation: i64 = row.get(3);
+            let attempt_count: i64 = row.get(4);
+            let deadline_at: i64 = row.get(5);
+            let terminal_state: String = row.get(6);
+            let terminal_reason: String = row.get(7);
+            let next_generation = cancellation_generation.checked_add(1)
+                .filter(|value| *value > 0)
+                .ok_or_else(|| invalid("cancellation_generation_overflow"))?;
+            let updated = tx.execute(
+                &format!("UPDATE {} SET state='cancellation_requested',cancellation_generation=$1 WHERE tenant_id=$2 AND job_id=$3::text::uuid AND state='running' AND cancellation_generation=$4 AND execution_generation=$5", self.table("e002_jobs")),
+                &[&next_generation,&terminal_tenant,&job_id,&cancellation_generation,&execution_generation],
+            ).await?;
+            if updated != 1 {
+                return Err(invalid("running_job_terminal_request_race"));
+            }
+            let command_job_id = Uuid::new_v4().to_string();
+            let stop_event_id = Uuid::new_v4().to_string();
+            let command_payload = json!({
+                "job_id": job_id,
+                "cancellation_generation": next_generation,
+                "execution_generation": execution_generation,
+                "terminal_state": terminal_state,
+                "terminal_reason": terminal_reason,
+            });
+            let command_payload_json = encode_json(&command_payload)?;
+            let outbox_payload = json!({"topic":"jobs.stop","payload":command_payload});
+            let outbox_payload_json = encode_json(&outbox_payload)?;
+            tx.execute(
+                &format!("INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,$2,'jobs.stop',$3,'queued',$4)", self.table("e002_jobs")),
+                &[&command_job_id,&terminal_tenant,&command_payload_json,&now_millis],
+            ).await?;
+            tx.execute(
+                &format!("INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,$2,'jobs.stop',$3::text::uuid,$4,$5)", self.table("e002_outbox")),
+                &[&stop_event_id,&terminal_tenant,&command_job_id,&outbox_payload_json,&now_millis],
+            ).await?;
+            let audit_id = Uuid::new_v4().to_string();
+            let audit_reason = if terminal_state == "expired" { "JOB_DEADLINE_STOP_REQUESTED" } else { "JOB_RETRY_EXHAUSTED_STOP_REQUESTED" };
+            let details = json!({"job_id":job_id,"event_id":stop_event_id,"execution_generation":execution_generation,"cancellation_generation":next_generation,"attempt_count":attempt_count,"deadline_at":deadline_at,"terminal_state":terminal_state,"terminal_reason":terminal_reason});
+            tx.execute(
+                &format!("INSERT INTO {} (event_id,request_id,tenant_id,operation_id,decision,reason_code,outcome_json,created_at) VALUES ($1::text::uuid,$2,$3,'jobs.submit','allow',$4,$5,$6)", self.table("e002_audit")),
+                &[&audit_id,&format!("termination-request-{stop_event_id}"),&terminal_tenant,&audit_reason,&details.to_string(),&now_millis],
+            ).await?;
+        }
+
         let counts = tx.query_one(
             &format!(
                 "SELECT COUNT(DISTINCT j.job_id) FILTER (WHERE j.state IN ('running','cancellation_requested')), COUNT(DISTINCT j.job_id) FILTER (WHERE j.state='running' AND o.event_id IS NOT NULL AND o.delivered_at IS NULL AND (o.lease_until IS NULL OR o.lease_until <= $1)) FROM {} j LEFT JOIN {} o ON o.job_id=j.job_id AND o.tenant_id=j.tenant_id AND o.operation_id='jobs.submit' WHERE j.operation_id='jobs.submit'",
@@ -1839,6 +1894,8 @@ impl PostgresAdapter {
                     "job_id": target_job_id,
                     "cancellation_generation": generation,
                     "execution_generation": stop_execution_generation,
+                    "terminal_state": "cancelled",
+                    "terminal_reason": "manual_cancellation",
                 });
                 let command_payload_json = encode_json(&command_payload)?;
                 let outbox_payload = json!({
@@ -2134,6 +2191,13 @@ impl PostgresAdapter {
             .and_then(Value::as_i64)
             .filter(|value| *value > 0)
             .ok_or_else(|| invalid("worker_stop_payload_execution_generation_missing"))?;
+        let terminal_state = payload.get("payload").and_then(|value| value.get("terminal_state")).and_then(Value::as_str)
+            .ok_or_else(|| invalid("worker_stop_payload_terminal_state_missing"))?;
+        let terminal_reason = payload.get("payload").and_then(|value| value.get("terminal_reason")).and_then(Value::as_str)
+            .ok_or_else(|| invalid("worker_stop_payload_terminal_reason_missing"))?;
+        let valid_terminal_intent = matches!((terminal_state, terminal_reason),
+            ("cancelled", "manual_cancellation") | ("expired", "deadline_expired") | ("failed", "retry_exhausted"));
+        if !valid_terminal_intent { return Err(invalid("worker_stop_payload_terminal_intent_invalid")); }
         if payload_job != target_job_id || payload_generation != cancellation_generation {
             return Err(invalid("worker_stop_target_mismatch"));
         }
@@ -2169,7 +2233,8 @@ impl PostgresAdapter {
             "cancellation_generation": cancellation_generation,
             "execution_generation": payload_execution_generation,
             "worker_id": worker_id,
-            "target_state": "cancelled",
+            "target_state": terminal_state,
+            "terminal_reason": terminal_reason,
             "result": "acknowledged",
             "replayed": false,
         });
@@ -2193,16 +2258,21 @@ impl PostgresAdapter {
         let updated = tx
             .execute(
                 &format!(
-                    "UPDATE {} SET state='cancelled' WHERE tenant_id=$1 AND job_id=$2::text::uuid AND state='cancellation_requested' AND cancellation_generation=$3",
+                    "UPDATE {} SET state=$1 WHERE tenant_id=$2 AND job_id=$3::text::uuid AND state='cancellation_requested' AND cancellation_generation=$4",
                     self.table("e002_jobs")
                 ),
-                &[&tenant_id, &target_job_id, &cancellation_generation],
+                &[&terminal_state, &tenant_id, &target_job_id, &cancellation_generation],
             )
             .await?;
         if updated != 1 {
             return Err(invalid("worker_stop_target_state_changed"));
         }
         self.fault("after_worker_stop_state")?;
+        let submit_acked = tx.execute(
+            &format!("UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE tenant_id=$2 AND job_id=$3::text::uuid AND operation_id='jobs.submit' AND delivered_at IS NULL", self.table("e002_outbox")),
+            &[&now_millis,&tenant_id,&target_job_id],
+        ).await?;
+        if submit_acked != 1 { return Err(invalid("worker_stop_submit_outbox_not_acknowledged")); }
 
         let audit = V01AuditEvent {
             request_id: acknowledgement_id.to_owned(),
@@ -2211,11 +2281,15 @@ impl PostgresAdapter {
             route: None,
             method: None,
             authz_decision: "allow".to_owned(),
-            authz_reason_code: Some("WORKER_STOP_ACKNOWLEDGED".to_owned()),
+            authz_reason_code: Some(match terminal_reason {
+                "deadline_expired" => "JOB_EXPIRED",
+                "retry_exhausted" => "JOB_FAILED_RETRY_EXHAUSTED",
+                _ => "WORKER_STOP_ACKNOWLEDGED",
+            }.to_owned()),
             validation_result: "pass".to_owned(),
             validation_error_code: None,
             admission_outcome: "admitted".to_owned(),
-            execution_outcome: "completed".to_owned(),
+            execution_outcome: if terminal_state == "cancelled" { "completed" } else { "failed" }.to_owned(),
             execution_error_code: None,
             http_status: 200,
         };
