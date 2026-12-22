@@ -552,7 +552,9 @@ impl PostgresAdapter {
                 let payload = json!({
                     "job_id": target_job_id,
                     "cancellation_generation": next_generation,
-                    "execution_generation": current_execution_generation
+                    "execution_generation": current_execution_generation,
+                    "terminal_state": "cancelled",
+                    "terminal_reason": "manual_cancellation"
                 });
                 (
                     encode_json(&payload)?,
