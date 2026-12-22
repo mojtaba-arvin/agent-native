@@ -29,7 +29,10 @@ class LauncherMockTest(unittest.TestCase):
     def test_measured_run_failure_cleans_candidate_container(self) -> None:
         self._run_full_harness(fail_on_measured=True)
 
-    def _run_full_harness(self, fail_on_measured: bool = False) -> None:
+    def test_readiness_timeout_fails_without_emitting_a_measured_manifest(self) -> None:
+        self._run_full_harness(fail_on_health=True)
+
+    def _run_full_harness(self, fail_on_measured: bool = False, fail_on_health: bool = False) -> None:
         with tempfile.TemporaryDirectory(prefix="t02-launcher-mock-") as temp:
             root = Path(temp)
             fakebin = root / "bin"
@@ -159,6 +162,7 @@ case "$1" in
   run)
     if [[ "$*" == *"--detach"* ]]; then echo "mock-container-id"; exit 0; fi
     phase=""; candidate=""; pair_id=""; source_sha=""; seed=""; output_dir=""
+    startup_start_ns=""; startup_ready_ns=""
     while (($#)); do
       case "$1" in
         --phase) phase="$2"; shift 2 ;;
@@ -167,6 +171,8 @@ case "$1" in
         --source-sha) source_sha="$2"; shift 2 ;;
         --seed) seed="$2"; shift 2 ;;
         --output-dir) output_dir="$2"; shift 2 ;;
+        --startup-start-ns) startup_start_ns="$2"; shift 2 ;;
+        --startup-ready-ns) startup_ready_ns="$2"; shift 2 ;;
         *) shift ;;
       esac
     done
@@ -183,8 +189,15 @@ case "$1" in
         printf '259:0 rbytes=1000 wbytes=2000 rios=10 wios=20\\n' > "$pg/io.stat"
       done
     elif [[ "$phase" == "measured" ]]; then
-      printf '{"status":"pass","candidate":"%s","pair_id":"%s","controlled_host":false,"capacity_evidence_authorized":false,"latency_ms":{"p99":50.0},"raw_trace_sha256":"%064d","failure_assertions_passed":0,"failure_assertions_failed":0,"failure_assertions_unmeasured":9,"failure_assertions_total":9,"failure_assertion_set_sha256":"%s","failure_assertion_status":"unmeasured","failure_assertion_results":%s}\\n' \
-        "$candidate" "$pair_id" 1 "$MOCK_FAILURE_ASSERTION_SET_SHA256" "$MOCK_FAILURE_ASSERTION_RESULTS_JSON" > "$destination/run_manifest.json"
+      [[ "$startup_start_ns" =~ ^[1-9][0-9]*$ && "$startup_ready_ns" =~ ^[1-9][0-9]*$ ]] || exit 43
+      (( startup_ready_ns > startup_start_ns )) || exit 44
+      startup_ms="$(python3 - "$startup_start_ns" "$startup_ready_ns" <<'PY'
+import sys
+print((int(sys.argv[2]) - int(sys.argv[1])) / 1_000_000)
+PY
+)"
+      printf '{"status":"pass","candidate":"%s","pair_id":"%s","controlled_host":false,"capacity_evidence_authorized":false,"latency_ms":{"p99":50.0},"raw_trace_sha256":"%064d","failure_assertions_passed":0,"failure_assertions_failed":0,"failure_assertions_unmeasured":9,"failure_assertions_total":9,"failure_assertion_set_sha256":"%s","failure_assertion_status":"unmeasured","failure_assertion_results":%s,"startup_ms":%s,"startup_measurement":{"clock":"CLOCK_MONOTONIC","start_monotonic_ns":%s,"ready_monotonic_ns":%s,"ready_probe":"GET /health returned a successful response"}}\\n' \
+        "$candidate" "$pair_id" 1 "$MOCK_FAILURE_ASSERTION_SET_SHA256" "$MOCK_FAILURE_ASSERTION_RESULTS_JSON" "$startup_ms" "$startup_start_ns" "$startup_ready_ns" > "$destination/run_manifest.json"
       printf 'usage_usec 7000000\\nuser_usec 3500000\\nsystem_usec 3500000\\nnr_periods 7\\nnr_throttled 0\\nthrottled_usec 0\\n' > "$MOCK_CANDIDATE_CGROUP_DIR/cpu.stat"
       for pg in "$MOCK_PG_RUST_CGROUP_DIR" "$MOCK_PG_GO_CGROUP_DIR"; do
         printf 'usage_usec 7000000\\nuser_usec 3500000\\nsystem_usec 3500000\\nnr_periods 7\\nnr_throttled 0\\nthrottled_usec 0\\n' > "$pg/cpu.stat"
@@ -197,7 +210,15 @@ case "$1" in
 esac
 """, encoding="utf-8")
             docker.chmod(0o755)
-            for name in ("curl", "ss"):
+            curl_script = fakebin / "curl"
+            curl_script.write_text(
+                "#!/usr/bin/env bash" + NL
+                + 'if [[ "$MOCK_FAIL_HEALTH" == "1" && "$*" == *"127.0.0.1:8080/health"* ]]; then exit 22; fi' + NL
+                + "exit 0" + NL,
+                encoding="utf-8",
+            )
+            curl_script.chmod(0o755)
+            for name in ("ss", "sleep"):
                 script = fakebin / name
                 script.write_text("#!/usr/bin/env bash" + NL + "exit 0" + NL, encoding="utf-8")
                 script.chmod(0o755)
@@ -215,6 +236,7 @@ esac
                 "T02_PREREGISTRATION": str(prereg), "T02_HOST_PROBE_DIR": str(host_probe_dir),
                 "T02_EVIDENCE_DIR": str(evidence), "T02_TEST_MODE": "1", "T02_TEST_BIN": str(fakebin),
                 "MOCK_FAIL_MEASURED": "1" if fail_on_measured else "0",
+                "MOCK_FAIL_HEALTH": "1" if fail_on_health else "0",
                 "T02_PROC_ROOT": str(proc_root), "T02_CGROUP_ROOT": str(cgroup_root),
             })
             result = subprocess.run(
@@ -222,6 +244,13 @@ esac
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False, timeout=90,
             )
             calls = docker_log.read_text(encoding="utf-8")
+            if fail_on_health:
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("did not become healthy", result.stdout)
+                self.assertIn("stop --time 10 t02-pair-01-rust", calls)
+                self.assertIn("rm t02-pair-01-rust", calls)
+                self.assertFalse((evidence / "pair-01" / "rust" / "run_manifest.json").exists())
+                return
             if fail_on_measured:
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn("logs t02-pair-01-rust", calls)
@@ -263,6 +292,7 @@ esac
                     startup = manifest["startup_measurement"]
                     self.assertEqual(startup["clock"], "CLOCK_MONOTONIC")
                     self.assertGreater(startup["ready_monotonic_ns"], startup["start_monotonic_ns"])
+                    self.assertEqual(startup["ready_probe"], "GET /health returned a successful response")
                     self.assertAlmostEqual(
                         manifest["startup_ms"],
                         (startup["ready_monotonic_ns"] - startup["start_monotonic_ns"]) / 1_000_000,
