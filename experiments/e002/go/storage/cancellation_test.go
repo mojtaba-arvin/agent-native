@@ -12,7 +12,7 @@ func runningTestJob(t *testing.T, adapter *PostgresAdapter, name string) string 
 	if err != nil { t.Fatalf("admit job: %v", err) }
 	jobID, _ := result.Outcome["job_id"].(string)
 	if jobID == "" { t.Fatal("admission returned no job id") }
-	if _, err := adapter.db.ExecContext(context.Background(), "UPDATE "+adapter.table("e002_jobs")+" SET state='running' WHERE job_id=$1::uuid", jobID); err != nil {
+	if _, err := adapter.db.ExecContext(context.Background(), "UPDATE "+adapter.table("e002_jobs")+" SET state='running',execution_generation=1 WHERE job_id=$1::uuid", jobID); err != nil {
 		t.Fatalf("mark job running: %v", err)
 	}
 	return jobID
@@ -37,7 +37,7 @@ func TestCancellationGenerationStopOutboxAndAcknowledgement(t *testing.T) {
 	renewed,err:=adapter.RenewStopCommandLease(ctx,first.StopEventID,"tenant-a","worker-a",1,30_000,204)
 	if err!=nil||!renewed { t.Fatalf("renew lease: renewed=%v err=%v",renewed,err) }
 	ackID,_:=newID()
-	ack:=StopAcknowledgement{AcknowledgementID:ackID,EventID:first.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-a",LeaseToken:1,Outcome:map[string]any{"termination_confirmed":true},Now:205}
+	ack:=StopAcknowledgement{AcknowledgementID:ackID,EventID:first.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-a",LeaseToken:1,Outcome:map[string]any{"termination_confirmed":true,"execution_generation":int64(1)},Now:205}
 	outcome,err:=adapter.AcknowledgeStop(ctx,ack)
 	if err!=nil||outcome["termination_confirmed"]!=true { t.Fatalf("acknowledge stop: outcome=%v err=%v",outcome,err) }
 	duplicate,err:=adapter.AcknowledgeStop(ctx,ack)
@@ -61,10 +61,10 @@ func TestCancellationLeaseFencingRejectsExpiredWorker(t *testing.T) {
 	second,err:=adapter.ClaimStopCommands(ctx,"tenant-a","worker-new",1,10,112)
 	if err!=nil||len(second)!=1||second[0].LeaseToken!=2 { t.Fatalf("reclaim did not advance fencing token: %+v %v",second,err) }
 	ackID,_:=newID()
-	_,err=adapter.AcknowledgeStop(ctx,StopAcknowledgement{AcknowledgementID:ackID,EventID:request.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-old",LeaseToken:1,Outcome:map[string]any{"termination_confirmed":true},Now:113})
+	_,err=adapter.AcknowledgeStop(ctx,StopAcknowledgement{AcknowledgementID:ackID,EventID:request.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-old",LeaseToken:1,Outcome:map[string]any{"termination_confirmed":true,"execution_generation":int64(1)},Now:113})
 	if err==nil { t.Fatal("expired worker unexpectedly acknowledged stop") }
 	ackID2,_:=newID()
-	_,err=adapter.AcknowledgeStop(ctx,StopAcknowledgement{AcknowledgementID:ackID2,EventID:request.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-new",LeaseToken:2,Outcome:map[string]any{"termination_confirmed":true},Now:113})
+	_,err=adapter.AcknowledgeStop(ctx,StopAcknowledgement{AcknowledgementID:ackID2,EventID:request.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-new",LeaseToken:2,Outcome:map[string]any{"termination_confirmed":true,"execution_generation":int64(1)},Now:113})
 	if err!=nil { t.Fatalf("current lease holder could not acknowledge: %v",err) }
 }
 
@@ -100,7 +100,7 @@ func TestCancellationAcknowledgementRollsBackAsOneUnit(t *testing.T) {
 			claimed,err:=adapter.ClaimStopCommands(ctx,"tenant-a","worker-a",1,30_000,401)
 			if err!=nil||len(claimed)!=1{t.Fatalf("claim: %+v %v",claimed,err)}
 			ackID,_:=newID()
-			_,err=adapter.AcknowledgeStop(ctx,StopAcknowledgement{AcknowledgementID:ackID,EventID:request.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-a",LeaseToken:claimed[0].LeaseToken,Outcome:map[string]any{"termination_confirmed":true},Now:402})
+			_,err=adapter.AcknowledgeStop(ctx,StopAcknowledgement{AcknowledgementID:ackID,EventID:request.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-a",LeaseToken:claimed[0].LeaseToken,Outcome:map[string]any{"termination_confirmed":true,"execution_generation":int64(1)},Now:402})
 			if !errors.Is(err,injected){t.Fatalf("expected injected failure at %s, got %v",stage,err)}
 			job,readErr:=adapter.ReadJob(ctx,jobID)
 			if readErr!=nil||job==nil||job.State!="cancellation_requested"{t.Fatalf("partial terminal state survived rollback: job=%+v err=%v",job,readErr)}
@@ -151,10 +151,10 @@ func TestStopAcknowledgementRejectsStaleGenerationAndConflictingReplay(t *testin
 	if err!=nil||len(claimed)!=1{t.Fatalf("claim: %+v %v",claimed,err)}
 	if _,err:=adapter.db.ExecContext(ctx,"UPDATE "+adapter.table("e002_jobs")+" SET cancellation_generation=2 WHERE job_id=$1::uuid",jobID);err!=nil{t.Fatal(err)}
 	ackID,_:=newID()
-	_,err=adapter.AcknowledgeStop(ctx,StopAcknowledgement{AcknowledgementID:ackID,EventID:request.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-a",LeaseToken:claimed[0].LeaseToken,Outcome:map[string]any{"termination_confirmed":true},Now:702})
+	_,err=adapter.AcknowledgeStop(ctx,StopAcknowledgement{AcknowledgementID:ackID,EventID:request.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-a",LeaseToken:claimed[0].LeaseToken,Outcome:map[string]any{"termination_confirmed":true,"execution_generation":int64(1)},Now:702})
 	if err==nil{t.Fatal("stale cancellation generation was acknowledged")}
 	if _,err:=adapter.db.ExecContext(ctx,"UPDATE "+adapter.table("e002_jobs")+" SET cancellation_generation=1 WHERE job_id=$1::uuid",jobID);err!=nil{t.Fatal(err)}
-	outcome:=map[string]any{"termination_confirmed":true}
+	outcome:=map[string]any{"termination_confirmed":true,"execution_generation":int64(1)}
 	_,err=adapter.AcknowledgeStop(ctx,StopAcknowledgement{AcknowledgementID:ackID,EventID:request.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-a",LeaseToken:claimed[0].LeaseToken,Outcome:outcome,Now:703})
 	if err!=nil{t.Fatalf("valid acknowledgement: %v",err)}
 	_,err=adapter.AcknowledgeStop(ctx,StopAcknowledgement{AcknowledgementID:ackID,EventID:request.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-a",LeaseToken:claimed[0].LeaseToken,Outcome:map[string]any{"termination_confirmed":true,"different":true},Now:704})
@@ -203,7 +203,7 @@ func TestAcknowledgementPostCommitAmbiguityReplaysStableUUID(t *testing.T) {
 	claimed,err:=adapter.ClaimStopCommands(ctx,"tenant-a","worker-a",1,30_000,1001)
 	if err!=nil||len(claimed)!=1{t.Fatalf("claim: %+v %v",claimed,err)}
 	ackID,_:=newID()
-	ack:=StopAcknowledgement{AcknowledgementID:ackID,EventID:request.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-a",LeaseToken:claimed[0].LeaseToken,Outcome:map[string]any{"termination_confirmed":true},Now:1002}
+	ack:=StopAcknowledgement{AcknowledgementID:ackID,EventID:request.StopEventID,TenantID:"tenant-a",JobID:jobID,CancellationGeneration:1,WorkerID:"worker-a",LeaseToken:claimed[0].LeaseToken,Outcome:map[string]any{"termination_confirmed":true,"execution_generation":int64(1)},Now:1002}
 	if _,err:=adapter.AcknowledgeStop(ctx,ack);!errors.Is(err,injected){t.Fatalf("expected ambiguous post-commit error, got %v",err)}
 	outcome,err:=adapter.AcknowledgeStop(ctx,ack)
 	if err!=nil||outcome["termination_confirmed"]!=true{t.Fatalf("stable acknowledgement retry failed: outcome=%v err=%v",outcome,err)}

@@ -164,7 +164,8 @@ func (adapter *PostgresAdapter) RequestCancellation(ctx context.Context, request
 
 	var state string
 	var generation int64
-	err = tx.QueryRowContext(ctx, fmt.Sprintf("SELECT state,cancellation_generation FROM %s WHERE job_id=$1::uuid AND tenant_id=$2 FOR UPDATE", adapter.table("e002_jobs")), request.JobID, request.TenantID).Scan(&state, &generation)
+	var executionGeneration int64
+	err = tx.QueryRowContext(ctx, fmt.Sprintf("SELECT state,cancellation_generation,execution_generation FROM %s WHERE job_id=$1::uuid AND tenant_id=$2 FOR UPDATE", adapter.table("e002_jobs")), request.JobID, request.TenantID).Scan(&state, &generation, &executionGeneration)
 	if errors.Is(err, sql.ErrNoRows) {
 		status, reason := "not_found", "RESOURCE_NOT_FOUND"
 		var owner string
@@ -224,7 +225,10 @@ func (adapter *PostgresAdapter) RequestCancellation(ctx context.Context, request
 			if err != nil {
 				return CancellationResult{}, err
 			}
-			payload, encodeErr := encodeObject(map[string]any{"job_id": request.JobID, "cancellation_generation": result.CancellationGeneration}, "stop_payload")
+			if executionGeneration < 1 {
+				return CancellationResult{}, fmt.Errorf("%w: stop_execution_generation_missing", ErrInvalid)
+			}
+			payload, encodeErr := encodeObject(map[string]any{"job_id": request.JobID, "cancellation_generation": result.CancellationGeneration, "execution_generation": executionGeneration}, "stop_payload")
 			if encodeErr != nil {
 				return CancellationResult{}, encodeErr
 			}
@@ -358,13 +362,18 @@ func (adapter *PostgresAdapter) AcknowledgeStop(ctx context.Context, request Sto
 	payloadJob,_:=payload["job_id"].(string)
 	payloadGeneration,ok:=payload["cancellation_generation"].(float64)
 	if !ok||payloadJob!=request.JobID||int64(payloadGeneration)!=request.CancellationGeneration{return nil,fmt.Errorf("%w: stop_payload_mismatch",ErrInvalid)}
+	payloadExecutionGeneration,ok:=payload["execution_generation"].(float64)
+	if !ok||payloadExecutionGeneration<1||float64(int64(payloadExecutionGeneration))!=payloadExecutionGeneration{return nil,fmt.Errorf("%w: stop_payload_execution_generation_invalid",ErrInvalid)}
+	outcomeExecutionGeneration,ok:=request.Outcome["execution_generation"].(int64)
+	if !ok||outcomeExecutionGeneration!=int64(payloadExecutionGeneration){return nil,fmt.Errorf("%w: stop_outcome_execution_generation_mismatch",ErrInvalid)}
 	var state string
-	var currentGeneration int64
-	err=tx.QueryRowContext(ctx,fmt.Sprintf("SELECT state,cancellation_generation FROM %s WHERE tenant_id=$1 AND job_id=$2::uuid FOR UPDATE",adapter.table("e002_jobs")),request.TenantID,request.JobID).Scan(&state,&currentGeneration)
+	var currentGeneration, currentExecutionGeneration int64
+	err=tx.QueryRowContext(ctx,fmt.Sprintf("SELECT state,cancellation_generation,execution_generation FROM %s WHERE tenant_id=$1 AND job_id=$2::uuid FOR UPDATE",adapter.table("e002_jobs")),request.TenantID,request.JobID).Scan(&state,&currentGeneration,&currentExecutionGeneration)
 	if errors.Is(err,sql.ErrNoRows){return nil,fmt.Errorf("%w: stop_target_not_found",ErrInvalid)}
 	if err!=nil{return nil,err}
 	if state!="cancellation_requested"{return nil,fmt.Errorf("%w: stop_target_not_cancellation_requested",ErrInvalid)}
 	if currentGeneration!=request.CancellationGeneration{return nil,fmt.Errorf("%w: stop_generation_stale",ErrInvalid)}
+	if currentExecutionGeneration!=int64(payloadExecutionGeneration){return nil,fmt.Errorf("%w: stop_execution_generation_stale",ErrInvalid)}
 	var outcome map[string]any
 	if err:=json.Unmarshal([]byte(outcomeJSON),&outcome);err!=nil{return nil,err}
 	if _,err:=tx.ExecContext(ctx,fmt.Sprintf("INSERT INTO %s (ack_id,event_id,tenant_id,job_id,cancellation_generation,worker_id,outcome_json,acknowledged_at) VALUES ($1::uuid,$2::uuid,$3,$4::uuid,$5,$6,$7,$8)",adapter.table("e002_v01_stop_acks")),request.AcknowledgementID,request.EventID,request.TenantID,request.JobID,request.CancellationGeneration,request.WorkerID,outcomeJSON,request.Now);err!=nil{return nil,err}

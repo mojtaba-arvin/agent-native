@@ -291,6 +291,11 @@ func (supervisor *goJobExecutionSupervisor) processStopCommands(ctx context.Cont
 			supervisor.observability.deferCancellation("cancelled")
 			continue
 		}
+		commandExecutionGeneration, ok := command.Payload["execution_generation"].(float64)
+		if !ok || commandExecutionGeneration < 1 || int64(commandExecutionGeneration) != executionGeneration {
+			supervisor.observability.deferCancellation("stale_execution_generation")
+			continue
+		}
 		execution := supervisor.resolve(command.TenantID, command.JobID, executionGeneration)
 		if execution == nil || !execution.requestStop(ctx, command.CancellationGeneration) {
 			supervisor.observability.deferCancellation("lease_lost")
