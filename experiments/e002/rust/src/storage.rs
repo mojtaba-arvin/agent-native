@@ -3014,6 +3014,7 @@ mod tests {
     ) -> StorageResult<(String, String, String)> {
         let adapter = store.adapters[0].as_ref();
         let target_id = Uuid::new_v4().to_string();
+        let submit_event_id = Uuid::new_v4().to_string();
         let command_id = Uuid::new_v4().to_string();
         let event_id = Uuid::new_v4().to_string();
         let mut client = adapter.client.lock().await;
@@ -3027,6 +3028,10 @@ mod tests {
                 &[&target_id, &tenant_id, &state, &now],
             )
             .await?;
+            tx.execute(
+                &format!("INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,$2,'jobs.submit',$3::text::uuid,'{{}}',$4)", adapter.table("e002_outbox")),
+                &[&submit_event_id,&tenant_id,&target_id,&now],
+            ).await?;
             let submit_event_id = Uuid::new_v4().to_string();
             tx.execute(
                 &format!("INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,$2,'jobs.submit',$3::text::uuid,'{{}}',$4)", adapter.table("e002_outbox")),
