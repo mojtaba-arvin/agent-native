@@ -362,11 +362,14 @@ run_candidate() {
   ACTIVE_CONTAINER="$name"
   for _ in $(seq 1 120); do
     if ! docker inspect --format '{{.State.Running}}' "$name" 2>/dev/null | grep -q true; then break; fi
-    if curl --silent --max-time 2 --fail http://127.0.0.1:8080/health >/dev/null; then ready=1; break; fi
+    if curl --silent --max-time 2 --fail http://127.0.0.1:8080/health >/dev/null; then
+      startup_ready_ns="$(python3 -c 'import time; print(time.monotonic_ns())')"
+      ready=1
+      break
+    fi
     sleep 1
   done
   [[ "$ready" == "1" ]] || fail "$candidate candidate did not become healthy; inspect $EVIDENCE_DIR/$pair_id/$name.log"
-  startup_ready_ns="$(python3 -c 'import time; print(time.monotonic_ns())')"
   [[ "$startup_ready_ns" =~ ^[0-9]+$ && "$startup_start_ns" =~ ^[0-9]+$ ]] || fail "monotonic startup timestamps are invalid"
   (( startup_ready_ns > startup_start_ns )) || fail "candidate readiness timestamp did not follow container start"
   cgroup_dir="$(container_cgroup_dir "$name")"
@@ -400,6 +403,7 @@ run_candidate() {
     --candidate "$candidate" --pair-id "$pair_id" --binary /opt/t02/bin/t02-openloop \
     --source-sha "$SOURCE_SHA" --base-url http://127.0.0.1:8080 \
     --output-dir "/evidence/$pair_id/$candidate" --schema "$schema" --seed "$seed" --phase measured \
+    --startup-start-ns "$startup_start_ns" --startup-ready-ns "$startup_ready_ns" \
     --warmup-manifest "/evidence/$pair_id/$candidate-warmup/phase_manifest.json" \
     --preregistration /preregistration.json --host-probe /host-probe.json --image-ref "$IMAGE_REF"
   docker logs "$name" >/dev/null 2>&1 || true
