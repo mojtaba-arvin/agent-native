@@ -1399,12 +1399,16 @@ impl PostgresAdapter {
                 &format!("UPDATE {} SET state='expired' WHERE tenant_id=$1 AND job_id=$2::text::uuid AND state='queued' AND deadline_at<=$3", self.table("e002_jobs")),
                 &[&expired_tenant,&job_id,&now_millis],
             ).await?;
-            if updated != 1 { return Err(invalid("queued_job_expiry_race")); }
+            if updated != 1 {
+                return Err(invalid("queued_job_expiry_race"));
+            }
             let acked = tx.execute(
                 &format!("UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE event_id=$2::text::uuid AND tenant_id=$3 AND delivered_at IS NULL", self.table("e002_outbox")),
                 &[&now_millis,&event_id,&expired_tenant],
             ).await?;
-            if acked != 1 { return Err(invalid("queued_job_expiry_outbox_race")); }
+            if acked != 1 {
+                return Err(invalid("queued_job_expiry_outbox_race"));
+            }
             let audit_id = Uuid::new_v4().to_string();
             let details = json!({"job_id":job_id,"event_id":event_id,"outcome":"expired","deadline_at":deadline_at});
             tx.execute(
@@ -2958,13 +2962,15 @@ mod tests {
     async fn test_claim_expires_overdue_queued_job_atomically() -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
         let a = open(true).await?;
-        let admitted = a.admit_job(request(
-            "queued-deadline-expiry",
-            "tenant-a",
-            "jobs.submit",
-            "queued-deadline-expiry-key",
-            "rebuild",
-        )).await?;
+        let admitted = a
+            .admit_job(request(
+                "queued-deadline-expiry",
+                "tenant-a",
+                "jobs.submit",
+                "queued-deadline-expiry-key",
+                "rebuild",
+            ))
+            .await?;
         let job_id = admitted.outcome["job_id"].as_str().unwrap();
         {
             let client = a.client.lock().await;
@@ -2974,31 +2980,57 @@ mod tests {
             ).await?;
             let deadline_at: i64 = deadline_row.get(0);
             let database_now: i64 = deadline_row.get(1);
-            assert!(deadline_at > database_now, "job deadline must be based on admission time, not historical audit time");
+            assert!(
+                deadline_at > database_now,
+                "job deadline must be based on admission time, not historical audit time"
+            );
         }
         let event = a.read_outbox_for_job(job_id).await?.unwrap();
         {
             let client = a.client.lock().await;
-            client.execute(
-                &format!("UPDATE {} SET deadline_at=1 WHERE job_id=$1::text::uuid", a.table("e002_jobs")),
-                &[&job_id],
-            ).await?;
+            client
+                .execute(
+                    &format!(
+                        "UPDATE {} SET deadline_at=1 WHERE job_id=$1::text::uuid",
+                        a.table("e002_jobs")
+                    ),
+                    &[&job_id],
+                )
+                .await?;
         }
         let claimed = a.claim_job_events("tenant-a", "worker-a", 1, 300).await?;
         assert!(claimed.is_empty(), "overdue queued job must not be claimed");
         let client = a.client.lock().await;
-        let state: String = client.query_one(
-            &format!("SELECT state FROM {} WHERE job_id=$1::text::uuid", a.table("e002_jobs")),
-            &[&job_id],
-        ).await?.get(0);
-        let delivered: Option<i64> = client.query_one(
-            &format!("SELECT delivered_at FROM {} WHERE event_id=$1::text::uuid", a.table("e002_outbox")),
-            &[&event.event_id],
-        ).await?.get(0);
-        let audits: i64 = client.query_one(
-            &format!("SELECT COUNT(*) FROM {} WHERE request_id=$1", a.table("e002_audit")),
-            &[&format!("deadline-expired-{}", event.event_id)],
-        ).await?.get(0);
+        let state: String = client
+            .query_one(
+                &format!(
+                    "SELECT state FROM {} WHERE job_id=$1::text::uuid",
+                    a.table("e002_jobs")
+                ),
+                &[&job_id],
+            )
+            .await?
+            .get(0);
+        let delivered: Option<i64> = client
+            .query_one(
+                &format!(
+                    "SELECT delivered_at FROM {} WHERE event_id=$1::text::uuid",
+                    a.table("e002_outbox")
+                ),
+                &[&event.event_id],
+            )
+            .await?
+            .get(0);
+        let audits: i64 = client
+            .query_one(
+                &format!(
+                    "SELECT COUNT(*) FROM {} WHERE request_id=$1",
+                    a.table("e002_audit")
+                ),
+                &[&format!("deadline-expired-{}", event.event_id)],
+            )
+            .await?
+            .get(0);
         assert_eq!(state, "expired");
         assert!(delivered.is_some());
         assert_eq!(audits, 1);
