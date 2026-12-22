@@ -248,9 +248,15 @@ func TestCompletionDeadlineRaceIsFencedByFirstCommit(t *testing.T) {
 	if err != nil || len(laterClaims) != 0 {
 		t.Fatalf("deadline sweep reclaimed completed work: claims=%+v err=%v", laterClaims, err)
 	}
-	completedJob, err := adapter.ReadJob(ctx, completedJobID)
-	if err != nil || completedJob == nil || completedJob.State != "completed" {
-		t.Fatalf("completion-first job state=%+v err=%v", completedJob, err)
+	var completedState string
+	if err := adapter.db.QueryRowContext(ctx,
+		"SELECT state FROM "+adapter.table("e002_jobs")+" WHERE tenant_id=$1 AND job_id=$2::uuid",
+		"tenant-a", completedJobID,
+	).Scan(&completedState); err != nil {
+		t.Fatal(err)
+	}
+	if completedState != "completed" {
+		t.Fatalf("completion-first job state=%q", completedState)
 	}
 	var now int64
 	if err := adapter.db.QueryRowContext(ctx,
@@ -295,9 +301,15 @@ func TestCompletionDeadlineRaceIsFencedByFirstCommit(t *testing.T) {
 	if err != nil || finished {
 		t.Fatalf("completion overrode committed deadline stop: finished=%v err=%v", finished, err)
 	}
-	expiredJob, err := adapter.ReadJob(ctx, expiredJobID)
-	if err != nil || expiredJob == nil || expiredJob.State != "cancellation_requested" {
-		t.Fatalf("deadline-first job must remain non-terminal until stop ack: job=%+v err=%v", expiredJob, err)
+	var cancellationState string
+	if err := adapter.db.QueryRowContext(ctx,
+		"SELECT state FROM "+adapter.table("e002_jobs")+" WHERE tenant_id=$1 AND job_id=$2::uuid",
+		"tenant-a", expiredJobID,
+	).Scan(&cancellationState); err != nil {
+		t.Fatal(err)
+	}
+	if cancellationState != "cancellation_requested" {
+		t.Fatalf("deadline-first job must remain non-terminal until stop ack: state=%q", cancellationState)
 	}
 	if err := adapter.db.QueryRowContext(ctx,
 		"SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint",
@@ -336,9 +348,15 @@ func TestCompletionDeadlineRaceIsFencedByFirstCommit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("settle deadline-first stop: %v", err)
 	}
-	expiredJob, err = adapter.ReadJob(ctx, expiredJobID)
-	if err != nil || expiredJob == nil || expiredJob.State != "expired" {
-		t.Fatalf("deadline-first job did not settle expired: job=%+v err=%v", expiredJob, err)
+	var finalState string
+	if err := adapter.db.QueryRowContext(ctx,
+		"SELECT state FROM "+adapter.table("e002_jobs")+" WHERE tenant_id=$1 AND job_id=$2::uuid",
+		"tenant-a", expiredJobID,
+	).Scan(&finalState); err != nil {
+		t.Fatal(err)
+	}
+	if finalState != "expired" {
+		t.Fatalf("deadline-first job did not settle expired: state=%q", finalState)
 	}
 }
 
