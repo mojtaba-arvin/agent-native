@@ -106,7 +106,8 @@ impl ExecutionProcessIdentity {
                 return Ok(None);
             }
             match read_process_start_token(self.pid) {
-                Err(_) => "process_absent",
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => "process_absent",
+                Err(_) => return Ok(None),
                 Ok(actual) if actual != self.process_start_token => "pid_reused",
                 Ok(_) => return Ok(None),
             }
@@ -183,24 +184,23 @@ impl TerminationProof {
     }
 }
 
-fn read_process_start_token(pid: i64) -> Result<String, String> {
+fn read_process_start_token(pid: i64) -> Result<String, std::io::Error> {
     if pid < 1 {
-        return Err("process_pid_invalid".to_owned());
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "process_pid_invalid"));
     }
     let path = format!("/proc/{pid}/stat");
-    let contents = fs::read_to_string(Path::new(&path))
-        .map_err(|_| "process_stat_unavailable")?;
+    let contents = fs::read_to_string(Path::new(&path))?;
     let close_paren = contents
         .rfind(')')
-        .ok_or_else(|| "process_stat_malformed".to_owned())?;
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "process_stat_malformed"))?;
     let fields: Vec<&str> = contents[close_paren + 1..].split_whitespace().collect();
     // After comm, fields[0] is field 3 (state); starttime is field 22.
     let token = fields
         .get(19)
-        .ok_or_else(|| "process_start_token_missing".to_owned())?;
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "process_start_token_missing"))?;
     token
         .parse::<u64>()
-        .map_err(|_| "process_start_token_invalid".to_owned())?;
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "process_start_token_invalid"))?;
     Ok((*token).to_owned())
 }
 
