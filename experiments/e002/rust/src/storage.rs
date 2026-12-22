@@ -2698,14 +2698,18 @@ impl V01PostgresStore {
         let command_payload = encode_json(&json!({
             "job_id": target_job_id,
             "cancellation_generation": 1,
-            "execution_generation": 1
+            "execution_generation": 1,
+            "terminal_state": "cancelled",
+            "terminal_reason": "manual_cancellation"
         }))?;
         let outbox_payload = encode_json(&json!({
             "topic": "jobs.stop",
             "payload": {
                 "job_id": target_job_id,
                 "cancellation_generation": 1,
-                "execution_generation": 1
+                "execution_generation": 1,
+                "terminal_state": "cancelled",
+                "terminal_reason": "manual_cancellation"
             }
         }))?;
         let adapter = self.next_adapter();
