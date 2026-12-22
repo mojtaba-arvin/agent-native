@@ -305,10 +305,41 @@ func (supervisor *goJobExecutionSupervisor) processStopCommands(ctx context.Cont
 			continue
 		}
 		execution := supervisor.resolve(command.TenantID, command.JobID, executionGeneration)
-		if execution == nil || !execution.requestStop(ctx, command.CancellationGeneration) {
+		if execution == nil {
+			identity, found, identityErr := supervisor.store.ExecutionProcessIdentityForCancellation(ctx, command.TenantID, command.JobID, command.CancellationGeneration, executionGeneration)
+			if identityErr != nil || !found {
+				supervisor.observability.deferCancellation("lease_lost")
+				continue
+			}
+			observer, observerErr := storage.CurrentExecutionProcessIdentity()
+			if observerErr != nil {
+				supervisor.observability.deferCancellation("database")
+				continue
+			}
+			proof, proved, proofErr := identity.ProveTermination(command.TenantID, command.JobID, executionGeneration, observer, time.Now().UnixMilli())
+			if proofErr != nil || !proved {
+				supervisor.observability.deferCancellation("lease_lost")
+				continue
+			}
+			ackID, idErr := newV01RequestID()
+			if idErr != nil { continue }
+			_, ackErr := supervisor.store.AcknowledgeStop(ctx, storage.StopAcknowledgement{
+				AcknowledgementID: ackID, EventID: command.EventID, TenantID: tenantID,
+				JobID: command.JobID, CancellationGeneration: command.CancellationGeneration,
+				WorkerID: workerID, LeaseToken: command.LeaseToken,
+				Outcome: map[string]any{"status":terminalState,"terminal_state":terminalState,"terminal_reason":terminalReason,"execution_generation":executionGeneration,"termination_confirmed":true,"termination_proof":proof},
+				Now: time.Now().UnixMilli(),
+			})
+			if ackErr != nil {
+				supervisor.observability.deferCancellation("database")
+				logWorkerFailure("reaper_stop_acknowledgement")
+			} else {
+				supervisor.observability.cancellationConfirmed.Add(1)
+			}
+			continue
+		}
+		if !execution.requestStop(ctx, command.CancellationGeneration) {
 			supervisor.observability.deferCancellation("lease_lost")
-			// An absent or stale handle is not proof of termination. Leave the
-			// command leased only until expiry so another worker can retry.
 			continue
 		}
 		renewTicker := time.NewTicker(time.Duration(goWorkerLease/3) * time.Millisecond)
