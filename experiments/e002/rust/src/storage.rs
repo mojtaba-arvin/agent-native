@@ -3897,6 +3897,208 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn v01_completion_deadline_race_is_fenced_by_first_commit() -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let adapter = open(true).await?;
+
+        // Completion commits first: a later deadline sweep must not request stop.
+        let completed_admission = adapter
+            .admit_job(request(
+                "completion-before-deadline",
+                "tenant-a",
+                "jobs.submit",
+                "completion-before-deadline-key",
+                "rebuild",
+            ))
+            .await?;
+        let completed_job_id = completed_admission.outcome["job_id"]
+            .as_str()
+            .ok_or_else(|| invalid("completion_race_job_id_missing"))?
+            .to_owned();
+        let completed_claim = adapter
+            .claim_job_events("tenant-a", "worker-a", 1, 30_000)
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| invalid("completion_race_claim_missing"))?;
+        assert_eq!(completed_claim.execution_generation, 1);
+        {
+            let client = adapter.client.lock().await;
+            client
+                .execute(
+                    &format!(
+                        "UPDATE {} SET deadline_at=1 WHERE tenant_id=$1 AND job_id=$2::text::uuid",
+                        adapter.table("e002_jobs")
+                    ),
+                    &[&"tenant-a", &completed_job_id],
+                )
+                .await?;
+        }
+        assert!(
+            adapter
+                .finish_job(
+                    &completed_claim.event.event_id,
+                    "tenant-a",
+                    "worker-a",
+                    completed_claim.event.lease_token,
+                    completed_claim.execution_generation,
+                    "completed",
+                )
+                .await?
+        );
+        assert!(
+            adapter
+                .claim_job_events("tenant-a", "worker-b", 1, 30_000)
+                .await?
+                .is_empty()
+        );
+        let completed_state: String = adapter
+            .client
+            .lock()
+            .await
+            .query_one(
+                &format!(
+                    "SELECT state FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&"tenant-a", &completed_job_id],
+            )
+            .await?
+            .get(0);
+        assert_eq!(completed_state, "completed");
+        let completed_stop_commands = adapter
+            .claim_worker_stop_outbox(
+                "tenant-a",
+                "worker-stop",
+                1,
+                30_000,
+                0,
+            )
+            .await?;
+        assert!(completed_stop_commands.is_empty());
+
+        // Deadline commits first: completion is fenced until the exact stop ack.
+        let expired_admission = adapter
+            .admit_job(request(
+                "deadline-before-completion",
+                "tenant-a",
+                "jobs.submit",
+                "deadline-before-completion-key",
+                "rebuild",
+            ))
+            .await?;
+        let expired_job_id = expired_admission.outcome["job_id"]
+            .as_str()
+            .ok_or_else(|| invalid("deadline_race_job_id_missing"))?
+            .to_owned();
+        let expired_claim = adapter
+            .claim_job_events("tenant-a", "worker-a", 1, 30_000)
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| invalid("deadline_race_claim_missing"))?;
+        assert_eq!(expired_claim.execution_generation, 1);
+        {
+            let client = adapter.client.lock().await;
+            client
+                .execute(
+                    &format!(
+                        "UPDATE {} SET deadline_at=1 WHERE tenant_id=$1 AND job_id=$2::text::uuid",
+                        adapter.table("e002_jobs")
+                    ),
+                    &[&"tenant-a", &expired_job_id],
+                )
+                .await?;
+        }
+        assert!(
+            adapter
+                .claim_job_events("tenant-a", "worker-b", 1, 30_000)
+                .await?
+                .is_empty()
+        );
+        assert!(
+            !adapter
+                .finish_job(
+                    &expired_claim.event.event_id,
+                    "tenant-a",
+                    "worker-a",
+                    expired_claim.event.lease_token,
+                    expired_claim.execution_generation,
+                    "completed",
+                )
+                .await?
+        );
+        let cancellation_state: String = adapter
+            .client
+            .lock()
+            .await
+            .query_one(
+                &format!(
+                    "SELECT state FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&"tenant-a", &expired_job_id],
+            )
+            .await?
+            .get(0);
+        assert_eq!(cancellation_state, "cancellation_requested");
+
+        let now: i64 = adapter
+            .client
+            .lock()
+            .await
+            .query_one(
+                "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint",
+                &[],
+            )
+            .await?
+            .get(0);
+        let stop_event = adapter
+            .claim_worker_stop_outbox("tenant-a", "worker-stop", 1, 30_000, now)
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| invalid("deadline_race_stop_event_missing"))?;
+        assert_eq!(stop_event.payload["payload"]["terminal_state"], "expired");
+        assert_eq!(
+            stop_event.payload["payload"]["terminal_reason"],
+            "deadline_expired"
+        );
+        assert_eq!(
+            stop_event.payload["payload"]["execution_generation"],
+            expired_claim.execution_generation
+        );
+        let accepted = adapter
+            .acknowledge_worker_stop(
+                &stop_event.event_id,
+                "tenant-a",
+                &expired_job_id,
+                1,
+                "worker-stop",
+                stop_event.lease_token,
+                &Uuid::new_v4().to_string(),
+                now + 1,
+            )
+            .await?;
+        assert_eq!(accepted["target_state"], "expired");
+        let expired_state: String = adapter
+            .client
+            .lock()
+            .await
+            .query_one(
+                &format!(
+                    "SELECT state FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&"tenant-a", &expired_job_id],
+            )
+            .await?
+            .get(0);
+        assert_eq!(expired_state, "expired");
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn v01_job_claim_reclaim_fences_stale_worker_and_commits_terminal_audit(
     ) -> StorageResult<()> {
         let _guard = TEST_LOCK.lock().await;
