@@ -940,6 +940,7 @@ mod tests {
         assert_eq!(stop_commands[0].operation_id, "jobs.stop");
         assert_eq!(stop_commands[0].payload["payload"]["job_id"], running_job);
         assert_eq!(stop_commands[0].payload["payload"]["cancellation_generation"], 1);
+        assert_eq!(stop_commands[0].payload["payload"]["execution_generation"], 1);
         assert_eq!(
             store.job_state_for_testing("tenant-a", &running_job).await.unwrap(),
             Some("cancellation_requested".to_owned())
