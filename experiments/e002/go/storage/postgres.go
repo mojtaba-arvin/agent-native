@@ -281,6 +281,22 @@ func (adapter *PostgresAdapter) initialize(ctx context.Context) error {
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN IF NOT EXISTS deadline_at BIGINT NOT NULL DEFAULT 0", adapter.table("e002_jobs"))); err != nil {
 		return fmt.Errorf("migrate_e002_job_deadline: %w", err)
 	}
+	for _, column := range []string{"execution_host_id TEXT","execution_boot_id TEXT","execution_pid_namespace TEXT","execution_pid BIGINT","execution_process_start_token TEXT"} {
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN IF NOT EXISTS %s", adapter.table("e002_jobs"), column)); err != nil {
+			return fmt.Errorf("migrate_e002_job_process_identity: %w", err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
+		event_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, job_id UUID NOT NULL REFERENCES %s(job_id),
+		execution_generation BIGINT NOT NULL CHECK (execution_generation >= 0),
+		cancellation_generation BIGINT NOT NULL CHECK (cancellation_generation >= 0),
+		terminal_state TEXT NOT NULL CHECK (terminal_state IN ('completed','failed','cancelled','expired')),
+		terminal_reason TEXT NOT NULL, payload_json TEXT NOT NULL, created_at BIGINT NOT NULL,
+		lease_owner TEXT, lease_token BIGINT NOT NULL DEFAULT 0, lease_until BIGINT, delivered_at BIGINT,
+		UNIQUE (tenant_id,job_id)
+	)`, adapter.table("e002_v01_terminal_outbox"), adapter.table("e002_jobs"))); err != nil {
+		return fmt.Errorf("migrate_e002_terminal_outbox: %w", err)
+	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s DROP CONSTRAINT IF EXISTS e002_v01_audit_admission_outcome_check", adapter.table("e002_v01_audit"))); err != nil {
 		return fmt.Errorf("migrate_e002_v01_audit_admission_outcome_drop: %w", err)
 	}
