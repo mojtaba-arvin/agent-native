@@ -1,7 +1,7 @@
 # Existing backend frameworks — source-backed baseline audit
 
 **Tracking:** Issue [#3](https://github.com/mojtaba-arvin/agent-native/issues/3)  
-**Snapshot:** 2026-11-30  
+**Snapshot:** 2026-12-22  
 **Status:** source audit started; experimental agent comparison **not yet run**. This document is not a framework ranking or technology decision.
 
 ## Boundary
@@ -17,7 +17,7 @@ This audit deliberately separates:
 
 | Candidate | Official source set | Documented strengths / baseline shape | Important qualification to measure |
 |---|---|---|---|
-| Django | [Topics and API reference](https://docs.djangoproject.com/en/5.2/), [models and migrations](https://docs.djangoproject.com/en/5.2/topics/migrations/), [auth](https://docs.djangoproject.com/en/5.2/topics/auth/), [testing](https://docs.djangoproject.com/en/5.2/topics/testing/), [deployment checklist](https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/) | Integrated project/app commands, ORM and migration system, authentication, middleware, forms/validation, test client and deployment guidance. | Python annotations are not by themselves a complete API contract. Compare idiomatic typed API patterns, schema generation, async boundaries, and task durability rather than crediting the framework for optional third-party packages. |
+| Django | [Django 6.0 documentation](https://docs.djangoproject.com/en/6.0/), [models and migrations](https://docs.djangoproject.com/en/6.0/topics/migrations/), [auth](https://docs.djangoproject.com/en/6.0/topics/auth/), [testing](https://docs.djangoproject.com/en/6.0/topics/testing/), [Tasks](https://docs.djangoproject.com/en/6.0/topics/tasks/), [deployment checklist](https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/) | Integrated project/app commands, ORM and migration system, authentication, middleware, forms/validation, test client, deployment guidance, and the Django 6.0 Tasks API. | Python annotations are not by themselves a complete API contract. The Tasks API does not provide worker execution; production backends/workers are external. Compare idiomatic typed API patterns, schema generation, async boundaries, and task durability rather than crediting optional third-party packages. |
 | FastAPI | [Tutorial](https://fastapi.tiangolo.com/tutorial/), [dependencies](https://fastapi.tiangolo.com/tutorial/dependencies/), [security](https://fastapi.tiangolo.com/tutorial/security/), [background tasks](https://fastapi.tiangolo.com/tutorial/background-tasks/), [testing](https://fastapi.tiangolo.com/tutorial/testing/), [deployment](https://fastapi.tiangolo.com/deployment/) | Python type-annotation-driven request/response validation and OpenAPI, dependency injection, security helpers, in-process background tasks, and ASGI testing/deployment patterns. | Persistence, migrations, durable queues, and many auth flows are integrations, not a single built-in end-to-end stack. Distinguish in-process background callbacks from durable jobs. |
 | Go `net/http` | [`net/http` package](https://pkg.go.dev/net/http), [`database/sql`](https://pkg.go.dev/database/sql), [`testing`](https://pkg.go.dev/testing), [`httptest`](https://pkg.go.dev/net/http/httptest), [diagnostics](https://go.dev/doc/diagnostics) | Standard-library HTTP server, method-aware ServeMux patterns, explicit handler composition, SQL interfaces, testing and profiling primitives. | This is a standard-library baseline, not a full-stack framework. Project generation, migrations, typed API schemas, auth policy, durable jobs, and structured diagnostics require application code or separately selected libraries. |
 | Gin (representative Go framework) | [Gin documentation](https://gin-gonic.com/docs/), [middleware](https://gin-gonic.com/docs/middleware/), [testing](https://gin-gonic.com/docs/testing/) | Routing, middleware, request binding/validation integration, and testable HTTP handlers on Go. | ORM, migrations, durable queue, auth policy and production operations remain separately composed. Record every extra library and its version; do not compare a bare `net/http` app against a fully provisioned Gin stack. |
@@ -53,3 +53,14 @@ The following distinctions must survive any scoring:
 ## What this audit does not establish
 
 No agent-generated application has yet been run through the matched framework task in this repository. There are no Issue #3 measurements for task completion, tokens, tool calls, artifacts, errors, repair loops, wall time, cost per accepted task, runtime latency, throughput, memory, or failure recovery. The source matrix cannot satisfy Issue #3's experimental acceptance criterion. No candidate is ranked or selected, and no existing-framework dependency is added to Agent Native.
+
+
+## Release-sensitive clarifications — 2026-12-22
+
+The source audit is refreshed against the current Django 6.0 and Go 1.27 documentation. These clarifications refine capability boundaries; they are not experimental findings.
+
+- **Django 6.0 Tasks:** Django now documents a first-party Tasks API for task definition, validation, queueing, and result handling. It explicitly does not provide the worker mechanism that executes tasks. Its built-in backends are for development/testing; production execution requires separately configured infrastructure. This is a task API, not a bundled durable production queue or worker. [Django 6.0 Tasks documentation](https://docs.djangoproject.com/en/6.0/topics/tasks/)
+- **FastAPI background work:** `BackgroundTasks` schedules work after the response in the application process. The official guide recommends larger external tools such as Celery when heavy work need not run in the same process or must be distributed across processes/servers. Do not score this as equivalent to a durable distributed queue. [FastAPI Background Tasks](https://fastapi.tiangolo.com/tutorial/background-tasks/)
+- **Go standard library:** `net/http.ServeMux` provides method-aware and wildcard path patterns, while `database/sql` remains a generic SQL interface that requires a separately supplied driver. These primitives do not supply an ORM, schema migration engine, or durable job queue. [Go net/http](https://pkg.go.dev/net/http) · [Go database/sql](https://pkg.go.dev/database/sql)
+
+The existing candidate set remains unchanged. Versioned documentation, exact dependency locks, and image digests still need to be recorded in each executable run manifest.
