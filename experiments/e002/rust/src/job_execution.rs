@@ -342,7 +342,7 @@ mod postgres_supervisor_tests {
         storage::V01PostgresStore,
         v01::{CapabilityGrant, Principal, RawRequest},
         v01_product::{V01CapabilityAuthorizer, V01CommandHandler, V01RequestValidator},
-        worker::ExecutionRegistry,
+        worker::{AuthenticatedWorkerAdapter, ExecutionRegistry, WorkerStore},
     };
     use serde_json::json;
     use std::{
@@ -1120,7 +1120,7 @@ mod postgres_supervisor_tests {
         // handle at an absent PID, then let an empty registry invoke the
         // trusted same-host reaper through the authenticated stop adapter.
         let reaper_job_id = admit_rebuild_job(&store, "reaper").await;
-        let reaper_claims = store.claim_jobs("tenant-a", "worker-a", 1, LEASE_MILLIS)
+        let reaper_claims = store.claim_jobs("tenant-a", "worker-a", 1, 30_000)
             .await.expect("claim reaper proof fixture");
         assert_eq!(reaper_claims.len(), 1);
         assert_eq!(reaper_claims[0].event.job_id, reaper_job_id);
