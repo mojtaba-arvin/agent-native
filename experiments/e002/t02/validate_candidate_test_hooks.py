@@ -63,7 +63,7 @@ def normalize_rust(source: str) -> str:
         "#[cfg(test)]",
     )
     source = remove_rust_crash_hook(source)
-    test_module = "\\n#[cfg(test)]\\nmod postgres_supervisor_tests {"
+    test_module = "\n#[cfg(test)]\nmod postgres_supervisor_tests {"
     start = source.find(test_module)
     if start < 0:
         raise ValueError("rust_postgres_test_module_missing")
@@ -104,7 +104,7 @@ def validate(rust_sha: str, go_sha: str, source_sha: str) -> None:
     feature_block = "\n[features]\ne002test = []\n"
     if current_manifest.count(feature_block) != 1:
         raise ValueError("rust_e002test_feature_declaration_invalid")
-    if current_manifest.replace(feature_block, "\n", 1) != accepted_manifest:
+    if current_manifest.replace(feature_block, "", 1) != accepted_manifest:
         raise ValueError("rust_manifest_changed_beyond_test_feature")
 
     accepted_rust = git_show(rust_sha, RUST_SOURCE)
