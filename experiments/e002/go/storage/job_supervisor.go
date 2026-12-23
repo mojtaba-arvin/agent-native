@@ -26,6 +26,10 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 	if limit < 1 || limit > 64 || leaseMillis < 300 {
 		return nil, invalid("invalid_job_claim")
 	}
+	processIdentity, err := CurrentProcessIdentity()
+	if err != nil {
+		return nil, fmt.Errorf("execution_process_identity_unavailable: %w", err)
+	}
 	tx, err := adapter.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return nil, err
@@ -177,12 +181,15 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 		}
 		var executionGeneration int64
 		if err := tx.QueryRowContext(ctx, fmt.Sprintf(`UPDATE %s
-			SET state='running',execution_generation=execution_generation+1,attempt_count=attempt_count+1
+			SET state='running',execution_generation=execution_generation+1,attempt_count=attempt_count+1,
+			    execution_host_id=$3,execution_pid_namespace=$4,execution_boot_id=$5,
+			    execution_pid=$6,execution_start_token=$7
 			WHERE job_id=(SELECT job_id FROM %s WHERE event_id=$1 AND tenant_id=$2)
 			  AND tenant_id=$2 AND state IN ('queued','running')
 			RETURNING execution_generation`,
 			adapter.table("e002_jobs"), adapter.table("e002_outbox")),
-			eventID, tenantID,
+			eventID, tenantID, processIdentity.HostID, processIdentity.PIDNamespaceID,
+			processIdentity.BootID, processIdentity.PID, processIdentity.StartToken,
 		).Scan(&executionGeneration); err != nil {
 			return nil, err
 		}
