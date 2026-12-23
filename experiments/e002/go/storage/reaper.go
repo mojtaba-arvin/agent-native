@@ -36,9 +36,6 @@ func (adapter *PostgresAdapter) ReapStopCommand(
 	if errors.Is(err, sql.ErrNoRows) { return nil, fmt.Errorf("%w: reaper_stop_event_not_found", ErrInvalid) }
 	if err != nil { return nil, err }
 	if eventJob != command.JobID || eventGeneration != command.CancellationGeneration { return nil, fmt.Errorf("%w: reaper_stop_target_mismatch", ErrInvalid) }
-	if leaseOwner != workerID || leaseToken != command.LeaseToken || !leaseUntil.Valid || leaseUntil.Int64 <= now || delivered.Valid {
-		return nil, fmt.Errorf("%w: reaper_stop_lease_lost", ErrInvalid)
-	}
 	var payload map[string]any
 	if err := json.Unmarshal([]byte(payloadJSON), &payload); err != nil { return nil, err }
 	payloadJob, _ := payload["job_id"].(string)
@@ -65,6 +62,9 @@ func (adapter *PostgresAdapter) ReapStopCommand(
 		return prior, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) { return nil, err }
+	if leaseOwner != workerID || leaseToken != command.LeaseToken || !leaseUntil.Valid || leaseUntil.Int64 <= now || delivered.Valid {
+		return nil, fmt.Errorf("%w: reaper_stop_lease_lost", ErrInvalid)
+	}
 
 	var state, hostID, namespaceID, bootID, startToken string
 	var currentCancellation, currentExecution int64
