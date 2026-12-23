@@ -21,6 +21,19 @@ class E012ReferenceAppsWorkflowTests(unittest.TestCase):
         self.assertIn('git config user.name "github-actions[bot]"', self.commit_job)
         self.assertIn('41898282+github-actions[bot]@users.noreply.github.com', self.commit_job)
 
+
+    def test_migration_command_uses_container_environment_not_compose_interpolation(self):
+        compose = (ROOT / "experiments" / "e012" / "reference-apps" / "compose.yml").read_text(encoding="utf-8")
+        self.assertIn('psql "$E012_MIGRATOR_DSN"', compose)
+        self.assertNotIn('psql "$E012_MIGRATOR_DSN"', compose)
+
+    def test_rails_image_builds_native_gems_and_keeps_runtime_slim(self):
+        dockerfile = (ROOT / "experiments" / "e012" / "reference-apps" / "rails" / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("AS build", dockerfile)
+        self.assertIn("build-essential libpq-dev", dockerfile)
+        self.assertIn("libpq5", dockerfile)
+        self.assertIn("COPY --from=build /app /app/", dockerfile)
+
     def test_clean_room_smoke_waits_for_committed_locks_and_checks_out_updated_head(self):
         self.assertIn("needs: [lock-generation, commit-locks]", self.smoke_job)
         self.assertIn("needs.commit-locks.outputs.lock_ready", self.smoke_job)
