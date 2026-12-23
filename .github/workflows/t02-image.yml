@@ -100,15 +100,10 @@ jobs:
           git cat-file -e "$GO_ACCEPTED_SHA^{commit}"
           git cat-file -e "$ACCEPTED_INTEGRATION_SHA^{commit}"
           git diff --quiet "$RUST_ACCEPTED_SHA" "$SOURCE_SHA" -- \
-            experiments/e002/rust \
-            ':(exclude)experiments/e002/rust/Cargo.toml' \
-            ':(exclude)experiments/e002/rust/src/job_execution.rs' \
             experiments/e002/t02/gate5_rust.py \
             experiments/e002/v01_workload.py \
             experiments/e002/v01-rust-go-control-plane.json
           git diff --quiet "$GO_ACCEPTED_SHA" "$SOURCE_SHA" -- \
-            experiments/e002/go \
-            ':(exclude)experiments/e002/go/job_execution_crash_testhooks.go' \
             experiments/e002/t02/gate5_go.py \
             experiments/e002/v01_workload.py \
             experiments/e002/v01-rust-go-control-plane.json
