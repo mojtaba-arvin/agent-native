@@ -87,6 +87,8 @@ class ReferenceAppsContractTests(unittest.TestCase):
                 "python": "python:3.14.11-slim-bookworm",
                 "ruby": "ruby:4.0.10-slim-bookworm",
                 "node": "node:26.13.0-slim-bookworm",
+                "dotnet-sdk": "mcr.microsoft.com/dotnet/sdk:10.0.16-bookworm-slim",
+                "dotnet-aspnet": "mcr.microsoft.com/dotnet/aspnet:10.0.16-bookworm-slim",
             },
         )
 
@@ -97,6 +99,11 @@ class ReferenceAppsContractTests(unittest.TestCase):
                 self.assertIn("ARG BASE_IMAGE", dockerfile)
                 self.assertIn("FROM --platform=linux/amd64 " + chr(36) + "{BASE_IMAGE}", dockerfile)
                 self.assertNotRegex(dockerfile, r"(?m)^FROM (python|ruby|node):")
+        dotnet_dockerfile = (REFERENCE_ROOT / "aspnet-core" / "Dockerfile").read_text()
+        self.assertIn("ARG SDK_IMAGE", dotnet_dockerfile)
+        self.assertIn("ARG RUNTIME_IMAGE", dotnet_dockerfile)
+        self.assertIn("FROM --platform=linux/amd64 " + chr(36) + "{SDK_IMAGE}", dotnet_dockerfile)
+        self.assertIn("FROM --platform=linux/amd64 " + chr(36) + "{RUNTIME_IMAGE}", dotnet_dockerfile)
 
     def test_migration_and_application_credentials_are_separated(self) -> None:
         self.assertIn("E012_MIGRATOR_DSN", self.compose)
@@ -106,7 +113,7 @@ class ReferenceAppsContractTests(unittest.TestCase):
         migrate_block = self.compose[migrate_start:migrate_end]
         self.assertIn("E012_MIGRATOR_DSN", migrate_block)
         self.assertNotIn("E012_DATABASE_DSN", migrate_block)
-        for candidate in ("django", "fastapi", "rails", "nestjs"):
+        for candidate in ("django", "fastapi", "rails", "nestjs", "aspnet-core"):
             start = self.compose.index(f"  {candidate}:")
             next_service = self.compose.find("\n  ", start + 3)
             block = self.compose[start: next_service if next_service >= 0 else None]
@@ -135,7 +142,7 @@ class ReferenceAppsContractTests(unittest.TestCase):
         repo_root = ROOT.parent.parent
         manifest_script = (repo_root / "scripts" / "e012" / "create_candidate_manifest.py").read_text()
         workflow = (repo_root / ".github" / "workflows" / "e012-reference-apps.yml").read_text()
-        for field in ("source_sha", "runtime", "framework", "dependency_lock", "schema", "image_lock_sha256", "images"):
+        for field in ("source_sha", "runtime", "framework", "dependency_lock", "schema_migrations", "image_lock_sha256", "images"):
             with self.subTest(field=field):
                 self.assertIn('"' + field + '"', manifest_script)
         for forbidden in ("E012_DATABASE_DSN", "E012_MIGRATOR_DSN", "E012_TOKEN_TENANT_A", "password"):
@@ -143,6 +150,23 @@ class ReferenceAppsContractTests(unittest.TestCase):
                 self.assertNotIn(forbidden, manifest_script.lower())
         self.assertIn("create_candidate_manifest.py", workflow)
         self.assertIn("manifest.json", workflow)
+
+
+    def test_optional_description_migration_is_additive(self) -> None:
+        migration = (REFERENCE_ROOT / "schema" / "002_optional_description.sql").read_text()
+        self.assertIn("ADD COLUMN IF NOT EXISTS description TEXT", migration)
+        self.assertIn("002_optional_description", migration)
+        self.assertIn("002_optional_description.sql", self.compose)
+        self.assertIn("optional description", self.readme.lower())
+
+    def test_dotnet_lock_and_images_are_in_the_clean_room_gate(self) -> None:
+        repo_root = ROOT.parent.parent
+        lock_gate = (repo_root / "scripts" / "e012" / "check_reference_lock_state.py").read_text()
+        workflow = (repo_root / ".github" / "workflows" / "e012-reference-apps.yml").read_text()
+        self.assertIn('ROOT / "aspnet-core/packages.lock.json"', lock_gate)
+        self.assertIn('"dotnet-sdk"', lock_gate)
+        self.assertIn("dotnet restore --use-lock-file", workflow)
+        self.assertIn("aspnet-core", workflow)
 
 
 if __name__ == "__main__":
