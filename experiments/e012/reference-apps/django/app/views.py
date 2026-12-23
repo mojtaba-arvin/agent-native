@@ -40,8 +40,13 @@ def items(request):
         return JsonResponse({"error": "unauthorized"}, status=401)
     try:
         payload = json.loads(request.body.decode("utf-8"))
-        title = validate_item_payload(payload)
-        item = create_item(principal, request.headers.get("Idempotency-Key"), title)
+        item_payload = validate_item_payload(payload)
+        item = create_item(
+            principal,
+            request.headers.get("Idempotency-Key"),
+            item_payload["title"],
+            item_payload["description"],
+        )
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
         return JsonResponse({"error": "invalid_request"}, status=400)
     except Forbidden:
