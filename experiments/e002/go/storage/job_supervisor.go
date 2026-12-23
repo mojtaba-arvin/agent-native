@@ -183,13 +183,13 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 		if err := tx.QueryRowContext(ctx, fmt.Sprintf(`UPDATE %s
 			SET state='running',execution_generation=execution_generation+1,attempt_count=attempt_count+1,
 			    execution_host_id=$3,execution_pid_namespace=$4,execution_boot_id=$5,
-			    execution_pid=$6,execution_start_token=$7
+			    execution_pid=$6,execution_start_token=$7,execution_worker_id=$8
 			WHERE job_id=(SELECT job_id FROM %s WHERE event_id=$1 AND tenant_id=$2)
 			  AND tenant_id=$2 AND state IN ('queued','running')
 			RETURNING execution_generation`,
 			adapter.table("e002_jobs"), adapter.table("e002_outbox")),
 			eventID, tenantID, processIdentity.HostID, processIdentity.PIDNamespaceID,
-			processIdentity.BootID, processIdentity.PID, processIdentity.StartToken,
+			processIdentity.BootID, processIdentity.PID, processIdentity.StartToken, workerID,
 		).Scan(&executionGeneration); err != nil {
 			return nil, err
 		}
