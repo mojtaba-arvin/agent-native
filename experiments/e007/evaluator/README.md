@@ -40,9 +40,18 @@ or WireGuard secret or Environment access. The preflight entrypoint requires a f
 M3 cohort manifest plus digest-pinned per-tier run locks before it opens a
 database connection. It emits only a sanitized custody attestation.
 
-This mode does not dispatch a model, evaluate a candidate, or authorize a
-cohort. The real agent/evaluator scoring workflow still needs to consume the
-candidate artifact and invoke this preflight before any reference-data query.
+This mode by itself does not dispatch a model or evaluate a candidate. The
+workflow also exposes an owner-gated `real-cohort` mode described in
+[REAL_COHORT_DISPATCH.md](REAL_COHORT_DISPATCH.md). It validates Gateway
+provenance and frozen preregistration/run-locks, runs protected PostgreSQL
+preflight, then generates a candidate in a separate no-network agent job
+outside the Environment and scores it in a protected evaluator job. The agent
+job never receives database or WireGuard secrets. This path remains inert until
+the owner-provisioned prerequisites exist and a successful owner-authored
+Gateway request explicitly authorizes one preregistered cell.
+
+See [AGENT_IMAGE_CONTRACT.md](AGENT_IMAGE_CONTRACT.md) for the public,
+digest-pinned, no-network agent image interface.
 The current PostgreSQL design is an unregistered draft at
 `experiments/e007/m3-cohort-draft-postgres.json`. The earlier
 `experiments/e007/m3-cohort-draft.json` is an immutable historical snapshot
@@ -156,10 +165,13 @@ non-executable draft.
   entrypoint, but the real scoring workflow still needs to consume agent output
   and run the evaluator after custody verification.
 
-These are preparation/evaluation primitives, not authorization to run an agent
+The workflow path is implemented but is not authorization to run an agent
 cohort. Real evaluation remains blocked until PostgreSQL reference custody, a
-separate ephemeral evaluator runner, and all owner setup requirements are
-verified. No productivity or cost claim is supported by these components.
+pinned public agent image, frozen preregistration/run-locks, owner Gateway
+authorization, a separate ephemeral evaluator runner, and all owner setup
+requirements are verified. No cohort has been dispatched by this
+implementation. No productivity or cost claim is supported by these
+components.
 
 The public trace schema and metrics aggregator accept partial model-usage
 events. Token completeness and cost completeness are evaluated independently,
