@@ -60,8 +60,13 @@ def create_item_route(
 ):
     principal = _principal(authorization)
     try:
-        title = validate_item_payload(payload.model_dump())
-        return create_item(principal, idempotency_key, title)
+        item_payload = validate_item_payload(payload.model_dump())
+        return create_item(
+            principal,
+            idempotency_key,
+            item_payload["title"],
+            item_payload["description"],
+        )
     except ValueError:
         raise HTTPException(status_code=400, detail={"error": "invalid_request"})
     except Forbidden:
