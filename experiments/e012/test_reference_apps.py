@@ -115,12 +115,14 @@ class ReferenceAppsContractTests(unittest.TestCase):
         self.assertIn("FROM --platform=linux/amd64 " + chr(36) + "{RUNTIME_IMAGE}", dotnet_dockerfile)
 
     def test_migration_and_application_credentials_are_separated(self) -> None:
-        self.assertIn("E012_MIGRATOR_DSN", self.compose)
+        self.assertIn("E012_MIGRATOR_PASSWORD", self.compose)
         self.assertIn("E012_DATABASE_DSN", self.compose)
+        self.assertNotIn("E012_MIGRATOR_DSN", self.compose)
         migrate_start = self.compose.index("  migrate:")
         migrate_end = self.compose.index("\n  django:", migrate_start)
         migrate_block = self.compose[migrate_start:migrate_end]
-        self.assertIn("E012_MIGRATOR_DSN", migrate_block)
+        self.assertIn("E012_MIGRATOR_PASSWORD", migrate_block)
+        self.assertIn('psql "postgresql://e012_migrator:$E012_MIGRATOR_PASSWORD@db:5432/e012"', migrate_block)
         self.assertNotIn("E012_DATABASE_DSN", migrate_block)
         for candidate in ("django", "fastapi", "rails", "nestjs", "aspnet-core"):
             match = re.search(
@@ -131,6 +133,7 @@ class ReferenceAppsContractTests(unittest.TestCase):
                 self.assertIsNotNone(match, f"missing Compose service {candidate}")
                 block = match.group(1)
                 self.assertIn("E012_DATABASE_DSN", block)
+                self.assertNotIn("E012_MIGRATOR_PASSWORD", block)
                 self.assertNotIn("E012_MIGRATOR_DSN", block)
 
     def test_database_role_bootstrap_reads_ephemeral_passwords(self) -> None:
