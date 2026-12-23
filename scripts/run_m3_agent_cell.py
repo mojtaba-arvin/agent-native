@@ -47,12 +47,13 @@ def build_docker_command(
         "--network", "none",
         "--read-only",
         "--user=65532:65532",
+        "--entrypoint", "/usr/local/bin/m3-agent",
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
         f"--cpus={limits['cpus']}",
         f"--memory={limits['memory']}",
         f"--pids-limit={limits['pids']}",
-        "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
+        "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m",
         "--mount", f"type=bind,src={cohort_path},dst=/input/cohort.json,readonly",
         "--mount", f"type=bind,src={run_lock_path},dst=/input/run-lock.json,readonly",
         "--mount", f"type=bind,src={task_path},dst=/input/task.json,readonly",
@@ -175,6 +176,9 @@ def run_cell(
                 continue
 
             try:
+                entries = {entry.name for entry in trial_output.iterdir()}
+                if entries != {"candidate.json", "trace.jsonl"}:
+                    raise AgentTrialError("agent_output_entries_invalid")
                 candidate_raw = _regular_file(trial_output / "candidate.json", max_bytes=64 * 1024)
                 trace_raw = _regular_file(trial_output / "trace.jsonl", max_bytes=10 * 1024 * 1024)
                 candidate = json.loads(candidate_raw)
