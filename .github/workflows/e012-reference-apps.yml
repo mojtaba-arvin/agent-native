@@ -1,0 +1,246 @@
+name: E-012 reference app matrix
+run-name: E-012 reference app matrix / ${{ inputs.gateway_request_id || github.event.pull_request.number || github.run_id }}
+
+on:
+  pull_request:
+    paths:
+      - "experiments/e012/**"
+      - "scripts/e012/**"
+      - ".github/workflows/e012-reference-apps.yml"
+  push:
+    branches: [main]
+    paths:
+      - "experiments/e012/**"
+      - "scripts/e012/**"
+      - ".github/workflows/e012-reference-apps.yml"
+  workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Correlation identifier injected by the central Gateway.
+        required: false
+        type: string
+      source_issue_number:
+        description: Source issue number injected by the central Gateway.
+        required: false
+        type: string
+      actor_id:
+        description: Trusted actor ID injected by the central Gateway.
+        required: false
+        type: string
+      actor_login:
+        description: Trusted actor login injected by the central Gateway.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e012-reference-apps-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  lock-generation:
+    name: Generate and verify dependency/image locks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      lock_ready: ${{ steps.state.outputs.lock_ready }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14.11"
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.0.10"
+          bundler-cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.13.0"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.405"
+
+      - name: Install pinned Python lock generator
+        run: python -m pip install --disable-pip-version-check "pip==25.3" "pip-tools==7.5.2"
+
+      - name: Generate Python dependency locks
+        shell: bash
+        run: |
+          set -euo pipefail
+          pip-compile --generate-hashes --resolver=backtracking --output-file experiments/e012/reference-apps/django/requirements.lock experiments/e012/reference-apps/django/requirements.in
+          pip-compile --generate-hashes --resolver=backtracking --output-file experiments/e012/reference-apps/fastapi/requirements.lock experiments/e012/reference-apps/fastapi/requirements.in
+
+      - name: Generate Ruby dependency lock
+        working-directory: experiments/e012/reference-apps/rails
+        run: bundle lock --add-platform x86_64-linux
+
+      - name: Generate Node dependency lock
+        working-directory: experiments/e012/reference-apps/nestjs
+        run: npm install --package-lock-only --ignore-scripts
+
+      - name: Generate .NET dependency lock
+        working-directory: experiments/e012/reference-apps/aspnet-core
+        run: dotnet restore --use-lock-file
+
+      - name: Resolve immutable OCI image digests
+        run: python scripts/e012/resolve_image_digests.py
+
+      - name: Determine whether locks are committed and reproducible
+        id: state
+        run: python scripts/e012/check_reference_lock_state.py
+
+      - name: Upload generated lock artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e012-reference-lock-generation
+          path: |
+            experiments/e012/reference-apps/django/requirements.lock
+            experiments/e012/reference-apps/fastapi/requirements.lock
+            experiments/e012/reference-apps/rails/Gemfile.lock
+            experiments/e012/reference-apps/nestjs/package-lock.json
+            experiments/e012/reference-apps/aspnet-core/packages.lock.json
+            experiments/e012/reference-apps/images.lock.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Explain lock-generation-only run
+        if: steps.state.outputs.lock_ready != 'true'
+        run: |
+          {
+            echo "## E-012 lock generation"
+            echo
+            echo "Dependency lockfiles and immutable image digests were generated as an artifact."
+            echo "No application build or conformance claim was made. Commit the generated lock artifacts and rerun CI."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  smoke:
+    name: Clean-room smoke / ${{ matrix.candidate }}
+    needs: lock-generation
+    if: needs.lock-generation.outputs.lock_ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        candidate: [django, fastapi, rails, nestjs, aspnet-core]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14.11"
+
+      - name: Export immutable image references
+        run: python scripts/e012/export_image_lock_env.py
+
+      - name: Create immutable candidate build manifest
+        env:
+          CANDIDATE: ${{ matrix.candidate }}
+        run: python scripts/e012/create_candidate_manifest.py --candidate "$CANDIDATE" --output "$RUNNER_TEMP/e012-$CANDIDATE-manifest.json"
+
+      - name: Generate isolated test-only credentials
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os
+          import secrets
+
+          names = (
+              "E012_POSTGRES_PASSWORD",
+              "E012_MIGRATOR_PASSWORD",
+              "E012_APP_PASSWORD",
+              "E012_TOKEN_TENANT_A",
+              "E012_TOKEN_TENANT_B",
+              "E012_TOKEN_READ_ONLY",
+              "E012_DJANGO_SECRET_KEY",
+              "E012_SECRET_KEY_BASE",
+          )
+          values = {name: secrets.token_urlsafe(32) for name in names}
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+              for name, value in values.items():
+                  print(f"::add-mask::{value}")
+                  env_file.write(name + "=" + value + chr(10))
+          PY
+
+      - name: Build and start isolated candidate
+        shell: bash
+        run: |
+          set -o pipefail
+          docker compose -f experiments/e012/reference-apps/compose.yml up -d --build db migrate ${{ matrix.candidate }} 2>&1 | tee "$RUNNER_TEMP/e012-${{ matrix.candidate }}-compose-up.log"
+
+      - name: Wait for readiness
+        shell: bash
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8000/healthz >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose -f experiments/e012/reference-apps/compose.yml logs --no-color db migrate ${{ matrix.candidate }} || true
+          echo "Candidate did not become ready within 120 seconds."
+          exit 1
+
+      - name: Run black-box E-012 conformance probe
+        run: python experiments/e012/conformance.py --base-url http://127.0.0.1:8000 --run-id "github-${GITHUB_RUN_ID}-${{ matrix.candidate }}" --output "$RUNNER_TEMP/e012-${{ matrix.candidate }}-trace.json"
+
+      - name: Derive sanitized evidence summary
+        if: always()
+        env:
+          CANDIDATE: ${{ matrix.candidate }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          candidate = os.environ["CANDIDATE"]
+          trace_path = Path(os.environ["RUNNER_TEMP"]) / ("e012-" + candidate + "-trace.json")
+          summary_path = Path(os.environ["RUNNER_TEMP"]) / ("e012-" + candidate + "-summary.json")
+          if trace_path.exists():
+              trace = json.loads(trace_path.read_text(encoding="utf-8"))
+              summary = {
+                  "candidate": candidate,
+                  "run_id": trace.get("run_id"),
+                  "base_url": trace.get("base_url"),
+                  "passed": trace.get("passed"),
+                  "failed": trace.get("failed"),
+                  "checks": trace.get("checks", []),
+                  "source_trace": trace_path.name,
+              }
+          else:
+              summary = {"candidate": candidate, "status": "not_run", "reason": "trace file was not produced"}
+          summary_path.write_text(json.dumps(summary, indent=2) + chr(10), encoding="utf-8")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+              handle.write("## E-012 candidate: " + candidate + chr(10) + chr(10))
+              handle.write("JSON summary: " + summary_path.name + chr(10))
+          PY
+
+      - name: Capture candidate and database logs
+        if: always()
+        run: |
+          docker compose -f experiments/e012/reference-apps/compose.yml logs --no-color ${{ matrix.candidate }} > "$RUNNER_TEMP/e012-${{ matrix.candidate }}-app.log" 2>&1 || true
+          docker compose -f experiments/e012/reference-apps/compose.yml logs --no-color db migrate > "$RUNNER_TEMP/e012-${{ matrix.candidate }}-database.log" 2>&1 || true
+
+      - name: Tear down isolated environment
+        if: always()
+        run: docker compose -f experiments/e012/reference-apps/compose.yml down --volumes --remove-orphans
+
+      - name: Retain raw trace, summary, build output, and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e012-${{ matrix.candidate }}-clean-room-evidence
+          path: |
+            ${{ runner.temp }}/e012-${{ matrix.candidate }}-manifest.json
+            ${{ runner.temp }}/e012-${{ matrix.candidate }}-trace.json
+            ${{ runner.temp }}/e012-${{ matrix.candidate }}-summary.json
+            ${{ runner.temp }}/e012-${{ matrix.candidate }}-compose-up.log
+            ${{ runner.temp }}/e012-${{ matrix.candidate }}-app.log
+            ${{ runner.temp }}/e012-${{ matrix.candidate }}-database.log
+          if-no-files-found: warn
+          retention-days: 30
