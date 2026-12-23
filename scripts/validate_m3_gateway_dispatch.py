@@ -216,26 +216,22 @@ def validate_gateway_dispatch(
     }
 
 
-def _github_api_headers() -> dict[str, str]:
-    headers = {
-        "Accept": "application/vnd.github+json",
-        "User-Agent": "agent-native-m3-cohort-authorization",
-        "X-GitHub-Api-Version": "2022-11-28",
-    }
-    token = os.environ.get("GITHUB_TOKEN", "").strip()
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    return headers
-
-
 def _fetch_json(url: str) -> Any:
-    request = urllib.request.Request(url, headers=_github_api_headers())
+    # The Gateway source Issue is public and belongs to a different repository;
+    # the target-repository GITHUB_TOKEN is intentionally not sent cross-repo.
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "agent-native-m3-cohort-authorization",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+    )
     try:
         with urllib.request.urlopen(request, timeout=15) as response:
             return json.loads(response.read().decode("utf-8"))
     except (urllib.error.URLError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise GatewayAuthorizationError("gateway_source_unavailable") from error
-
 
 def main() -> int:
     try:
