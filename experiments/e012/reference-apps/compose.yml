@@ -20,7 +20,6 @@ services:
     image: ${POSTGRES_IMAGE:?POSTGRES_IMAGE must be set}
     platform: linux/amd64
     entrypoint: ["/bin/sh", "-ec"]
-    entrypoint: ["/bin/sh", "-ec"]
     command:
       - 'test -n "$$E012_MIGRATOR_PASSWORD" && psql "postgresql://e012_migrator:$$E012_MIGRATOR_PASSWORD@db:5432/e012" -v ON_ERROR_STOP=1 -f /schema/001_reference_contract.sql -f /schema/002_optional_description.sql'
     environment:
