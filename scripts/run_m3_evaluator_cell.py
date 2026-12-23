@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Evaluate one M3 cell in the protected evaluator job and publish only public scores."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any, Callable
+
+EVALUATOR_DIR = Path(__file__).resolve().parents[1] / "experiments" / "e007" / "evaluator"
+sys.path.insert(0, str(EVALUATOR_DIR))
+
+import adapter  # noqa: E402
+from validate_m3_real_cohort_contract import validate_contract  # noqa: E402
+
+
+class EvaluatorTrialError(RuntimeError):
+    """Stable evaluator failure that never includes private logs."""
+
+
+def _regular_file(path: Path, *, max_bytes: int) -> bytes:
+    if path.is_symlink() or not path.is_file():
+        raise EvaluatorTrialError("agent_artifact_file_invalid")
+    stat = path.stat()
+    if stat.st_nlink != 1 or stat.st_size < 1 or stat.st_size > max_bytes:
+        raise EvaluatorTrialError("agent_artifact_file_size_invalid")
+    return path.read_bytes()
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def run_cell(
+    *,
+    root: Path,
+    preregistration_id: str,
+    tier: str,
+    cell_id: str,
+    sequence_index: int,
+    agent_artifact_dir: Path,
+    output_dir: Path,
+    private_log_dir: Path,
+    runner: Callable[..., Any] = subprocess.run,
+) -> list[dict[str, Any]]:
+    contract = validate_contract(
+        root,
+        preregistration_id=preregistration_id,
+        tier=tier,
+        cell_id=cell_id,
+        sequence_index=sequence_index,
+    )
+    cohort = json.loads(
+        (root / "experiments/e007/m3-cohort-preregistration.json").read_text(encoding="utf-8")
+    )
+    lock = json.loads(
+        (root / "experiments/e007/evaluator/run-locks" / f"{tier}.json").read_text(encoding="utf-8")
+    )
+    reference = cohort["evaluator_isolation"]["reference_store"]
+    task_id = contract["task_id"]
+    repetitions = contract["repetitions"]
+
+    if output_dir.exists() and any(output_dir.iterdir()):
+        raise EvaluatorTrialError("public_score_output_not_empty")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    private_log_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    workspace_artifact_dir = root / ".m3-agent-output"
+    if workspace_artifact_dir.exists():
+        if workspace_artifact_dir.is_symlink():
+            raise EvaluatorTrialError("agent_workspace_artifact_path_invalid")
+        shutil.rmtree(workspace_artifact_dir)
+    workspace_artifact_dir.mkdir(mode=0o700)
+
+    evidence: list[dict[str, Any]] = []
+    failures: list[dict[str, Any]] = []
+    adapter_path = EVALUATOR_DIR / "adapter.py"
+    for repetition in range(1, repetitions + 1):
+        stem = f"{task_id}-{tier}-{repetition:02d}"
+        source_trial = agent_artifact_dir / f"trial-{stem}"
+        candidate_raw = _regular_file(source_trial / "candidate.json", max_bytes=64 * 1024)
+        trace_raw = _regular_file(source_trial / "trace.jsonl", max_bytes=10 * 1024 * 1024)
+        trial_workspace = workspace_artifact_dir / f"trial-{stem}"
+        trial_workspace.mkdir(mode=0o700)
+        candidate_path = trial_workspace / "candidate.json"
+        trace_path = trial_workspace / "trace.jsonl"
+        candidate_path.write_bytes(candidate_raw)
+        trace_path.write_bytes(trace_raw)
+
+        try:
+            candidate_path_resolved, candidate_digest, candidate_document = adapter._candidate_evidence(
+                root, candidate_path
+            )
+            if candidate_document.get("task_id") != task_id:
+                raise EvaluatorTrialError("candidate_task_mismatch")
+            trial_output = output_dir / f"output-{stem}"
+            trial_private_logs = private_log_dir / f"private-{stem}"
+            command = [
+                sys.executable,
+                str(adapter_path),
+                "--root", str(root),
+                "--tier", tier,
+                "--workspace", str(root),
+                "--candidate", str(candidate_path_resolved),
+                "--output", str(trial_output),
+                "--private-log-dir", str(trial_private_logs),
+                "--execute",
+            ]
+            result = runner(
+                command,
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=lock["limits"]["wall_seconds"],
+                env=os.environ.copy(),
+            )
+            if result.returncode != 0:
+                failures.append({
+                    "task_id": task_id,
+                    "tier": tier,
+                    "repetition": repetition,
+                    "status": "failed",
+                    "failure_class": "evaluator_failure",
+                    "exit_code": result.returncode,
+                })
+                continue
+            expected = {
+                "cohort_id": cohort["cohort_id"],
+                "task_id": task_id,
+                "tier": tier,
+                "model_id": cohort["model_tiers"][tier]["model_id"],
+                "model_revision": cohort["model_tiers"][tier]["model_revision"],
+                "candidate_sha256": candidate_digest,
+                "dataset_revision": reference["dataset_revision"],
+                "dataset_sha256": reference["dataset_sha256"],
+            }
+            public_score = adapter.validate_public_score_summary(trial_output, expected)
+            score_raw = (trial_output / "score.json").read_bytes()
+            destination = output_dir / f"score-{stem}.json"
+            destination.write_bytes(score_raw)
+            evidence.append({
+                "task_id": task_id,
+                "tier": tier,
+                "repetition": repetition,
+                "candidate_sha256": candidate_digest,
+                "score_sha256": _sha256(score_raw),
+                "status": public_score["status"],
+                "accepted": public_score["accepted"],
+            })
+        except (adapter.AdapterError, EvaluatorTrialError, OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+            failure_class = "evaluator_timeout" if isinstance(error, subprocess.TimeoutExpired) else "evaluator_failure"
+            failures.append({
+                "task_id": task_id,
+                "tier": tier,
+                "repetition": repetition,
+                "status": "failed",
+                "failure_class": failure_class,
+                "error_code": str(error) if isinstance(error, (adapter.AdapterError, EvaluatorTrialError)) else "evaluator_trial_invalid",
+            })
+        finally:
+            # Raw evaluator logs are private runner-temporary material, never public artifacts.
+            pass
+
+    if failures:
+        (output_dir / "failures.json").write_text(
+            json.dumps(failures, sort_keys=True, indent=2) + "\n", encoding="utf-8"
+        )
+    (output_dir / "evidence.json").write_text(
+        json.dumps(evidence, sort_keys=True, indent=2) + "\n", encoding="utf-8"
+    )
+    if failures:
+        raise EvaluatorTrialError("m3_evaluator_cell_incomplete")
+    return evidence
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--preregistration-id", required=True)
+    parser.add_argument("--tier", required=True)
+    parser.add_argument("--cell-id", required=True)
+    parser.add_argument("--sequence-index", required=True, type=int)
+    parser.add_argument("--agent-artifact-dir", type=Path, required=True)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--private-log-dir", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        evidence = run_cell(
+            root=args.root.resolve(),
+            preregistration_id=args.preregistration_id,
+            tier=args.tier,
+            cell_id=args.cell_id,
+            sequence_index=args.sequence_index,
+            agent_artifact_dir=args.agent_artifact_dir.resolve(),
+            output_dir=args.output_dir.resolve(),
+            private_log_dir=args.private_log_dir.resolve(),
+        )
+    except (EvaluatorTrialError, OSError, ValueError, KeyError) as error:
+        print(f"EVALUATOR_CELL_FAILED: {error}", file=sys.stderr)
+        return 2
+    print(json.dumps({"completed_trials": len(evidence), "evidence": evidence}, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
