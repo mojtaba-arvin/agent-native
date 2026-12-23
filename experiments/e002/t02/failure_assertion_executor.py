@@ -223,11 +223,24 @@ def marker_count(marker: Path) -> int:
         return 0
 
 
+def normalize_marker_permissions(marker: Path) -> None:
+    """Make candidate-created marker evidence readable by the host artifact uploader.
+
+    The Go crash hook deliberately creates marker/count files as 0600. The suite
+    runner and candidate subprocess share a UID inside the acceptance container,
+    so normalize permissions here while that UID still owns the files.
+    """
+    for path in (marker, Path(str(marker) + ".count")):
+        if path.exists():
+            path.chmod(0o644)
+
+
 def wait_marker(marker: Path, expected: int, timeout_seconds: int = WORKER_TIMEOUT_SECONDS) -> int:
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
         count = marker_count(marker)
         if count >= expected:
+            normalize_marker_permissions(marker)
             return count
         time.sleep(0.1)
     raise TimeoutError(f"failure_suite_crash_marker_timeout:{expected}:{marker_count(marker)}")
