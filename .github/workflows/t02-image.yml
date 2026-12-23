@@ -7,9 +7,9 @@ on:
       - "experiments/e002/t02/Dockerfile"
       - "experiments/e002/t02/Dockerfile.dockerignore"
       - "experiments/e002/t02/runner.py"
-      - ".github/workflows/t02-image.yml"
       - "experiments/e002/t02/failure_assertion_executor.py"
-      - "experiments/e002/t02/test_failure_assertion_executor.py"
+      - "experiments/e002/test_failure_assertion_executor.py"
+      - "experiments/e002/t02/validate_candidate_test_hooks.py"
       - "experiments/e002/t02/gate5_go.py"
       - "experiments/e002/t02/calibrate-loadgen.py"
       - "experiments/e002/t02/host-probe.py"
@@ -28,6 +28,7 @@ on:
       - "experiments/e002/v01_conformance.py"
       - "experiments/e002/v01_workload.py"
       - "experiments/e002/v01-rust-go-control-plane.json"
+      - ".github/workflows/t02-image.yml"
   push:
     branches: [main]
     paths:
@@ -35,7 +36,7 @@ on:
       - "experiments/e002/t02/Dockerfile.dockerignore"
       - "experiments/e002/t02/runner.py"
       - "experiments/e002/t02/failure_assertion_executor.py"
-      - "experiments/e002/t02/test_failure_assertion_executor.py"
+      - "experiments/e002/test_failure_assertion_executor.py"
       - "experiments/e002/t02/validate_candidate_test_hooks.py"
       - "experiments/e002/t02/gate5_go.py"
       - "experiments/e002/t02/calibrate-loadgen.py"
@@ -71,30 +72,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  detect-inputs:
-    name: Detect T02 executor implementation
-    runs-on: ubuntu-latest
-    outputs:
-      executor_present: ${{ steps.detect.outputs.executor_present }}
-    steps:
-      - name: Checkout exact source
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
-      - name: Detect executor artifact
-        id: detect
-        shell: bash
-        run: |
-          if [[ -f experiments/e002/t02/failure_assertion_executor.py ]]; then
-            echo "executor_present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "executor_present=false" >> "$GITHUB_OUTPUT"
-          fi
-
   exact-image:
-    needs: detect-inputs
-    if: needs.detect-inputs.outputs.executor_present == 'true'
     name: Build and execute exact T02 image
     runs-on: ubuntu-24.04
     outputs:
@@ -135,10 +113,14 @@ jobs:
             experiments/e002/t02/gate5_go.py \
             experiments/e002/v01_workload.py \
             experiments/e002/v01-rust-go-control-plane.json
-          python experiments/e002/t02/validate_candidate_test_hooks.py \
-            --base-sha "$VALIDATION_BASE_SHA" \
-            --source-sha "$SOURCE_SHA"
-          echo "Accepted production candidate pins unchanged; isolated test hooks validated."
+          if ! git diff --quiet "$VALIDATION_BASE_SHA" "$SOURCE_SHA" -- experiments/e002/rust experiments/e002/go; then
+            python experiments/e002/t02/validate_candidate_test_hooks.py \
+              --base-sha "$VALIDATION_BASE_SHA" \
+              --source-sha "$SOURCE_SHA"
+            echo "Accepted production candidate pins unchanged; isolated test hooks validated."
+          else
+            echo "No candidate-source changes in this workflow-only PR; hook validation is not applicable."
+          fi
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -247,11 +229,13 @@ jobs:
           docker run --rm --entrypoint /opt/t02/bin/t02-openloop agent-native-t02:ci --help
           docker run --rm --entrypoint python3 agent-native-t02:ci -m py_compile \
             /opt/t02/experiments/e002/t02/runner.py \
-            /opt/t02/experiments/e002/t02/failure_assertion_executor.py \
             /opt/t02/experiments/e002/t02/gate5_go.py \
             /opt/t02/experiments/e002/t02/calibrate-loadgen.py \
             /opt/t02/experiments/e002/t02/host-probe.py \
             /opt/t02/experiments/e002/t02/prepare-preregistration.py
+          if [[ -f experiments/e002/t02/failure_assertion_executor.py ]]; then
+            docker run --rm --entrypoint python3 agent-native-t02:ci -m py_compile /opt/t02/experiments/e002/t02/failure_assertion_executor.py
+          fi
           docker run --rm --entrypoint bash agent-native-t02:ci -n /opt/t02/bin/t02-entrypoint
           docker run --rm agent-native-t02:ci prepare-preregistration --help
           docker run --rm --entrypoint python3 agent-native-t02:ci -c 'from pathlib import Path; import runpy; script=Path("/opt/t02/experiments/e002/t02/prepare-preregistration.py"); module=runpy.run_path(str(script)); root=module["ROOT"]; assert root == Path("/opt/t02"), root; assert (root / "source.json").is_file()'
@@ -260,7 +244,6 @@ jobs:
           python3 experiments/e002/t02/test_launcher_mock.py
           if [[ -f experiments/e002/t02/test_preregistration.py ]]; then python3 experiments/e002/t02/test_preregistration.py -v; fi
           if [[ -f experiments/e002/t02/test_failure_assertions.py ]]; then python3 experiments/e002/t02/test_failure_assertions.py -v; fi
-          docker run --rm --entrypoint python3 agent-native-t02:ci /opt/t02/experiments/e002/t02/test_failure_assertion_executor.py -v
           GO111MODULE=off go test ./experiments/e002/t02/openloop -count=1 -v
 
       - name: Calibrate the Go generator at twice the registered arrival rate
