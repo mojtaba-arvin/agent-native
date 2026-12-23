@@ -905,6 +905,23 @@ mod postgres_supervisor_tests {
         let (_, generation, attempts) =
             wait_job_state(&client, &schema, &user_job_id, "completed", Duration::from_secs(30)).await;
         assert_eq!((generation, attempts), (1, 1));
+        let process_identity = crate::process_identity::current_process_identity()
+            .expect("read Rust supervisor process identity");
+        let persisted_identity = client.query_one(
+            &format!("SELECT execution_host_id,execution_pid_namespace,execution_boot_id,execution_pid,execution_start_token FROM \"{schema}\".e002_jobs WHERE tenant_id='tenant-a' AND job_id=$1::text::uuid"),
+            &[&user_job_id],
+        ).await.expect("read persisted Rust execution process identity");
+        let host_id: String = persisted_identity.get(0);
+        let namespace_id: String = persisted_identity.get(1);
+        let boot_id: String = persisted_identity.get(2);
+        let pid: i64 = persisted_identity.get(3);
+        let start_token: String = persisted_identity.get(4);
+        assert_eq!(host_id, process_identity.host_id);
+        assert_eq!(namespace_id, process_identity.pid_namespace_id);
+        assert_eq!(boot_id, process_identity.boot_id);
+        assert_eq!(pid, process_identity.pid as i64);
+        assert_eq!(start_token, process_identity.start_token);
+        evidence.record("execution_process_identity_persisted", json!({"execution_generation":generation,"pid_namespace_id":namespace_id,"pid":pid,"start_token":start_token}));
         let unregister_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         while registry.resolve("tenant-a", &user_job_id, generation).is_some()
             && tokio::time::Instant::now() < unregister_deadline
