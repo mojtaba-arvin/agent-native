@@ -27,6 +27,8 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[3]
 T02 = ROOT / "experiments" / "e002" / "t02"
+T16 = ROOT / "experiments" / "e002" / "t16"
+sys.path.insert(0, str(T16))
 sys.path.insert(0, str(T02))
 import gate5_go as api  # noqa: E402
 from failure_assertions import EXPECTED_ASSERTION_IDS, load_registry  # noqa: E402
