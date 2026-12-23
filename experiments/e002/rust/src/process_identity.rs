@@ -18,9 +18,14 @@ pub fn current_process_identity() -> io::Result<ProcessIdentity> {
     if machine_id.len() < 16 || host_name.is_empty() {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "process_identity_host_invalid"));
     }
-    // Include the runtime hostname so cloned container images with the same
-    // machine-id cannot be mistaken for the same host after relocation.
-    let host_id = format!("{machine_id}:{host_name}");
+    // Only an operator-provided stable host ID can authorize a reboot
+    // proof. Runtime-derived identity is sufficient for same-boot checks,
+    // but container images can clone machine IDs.
+    let host_id = match std::env::var("AGENT_NATIVE_REAPER_HOST_ID") {
+        Ok(configured) if configured.trim().len() >= 16 => format!("operator:{}", configured.trim()),
+        Ok(_) => return Err(io::Error::new(io::ErrorKind::InvalidData, "process_identity_configured_host_invalid")),
+        Err(_) => format!("runtime:{machine_id}:{host_name}"),
+    };
     let boot_id = fs::read_to_string("/proc/sys/kernel/random/boot_id")?.trim().to_owned();
     if boot_id.is_empty() {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "process_identity_boot_invalid"));
@@ -78,6 +83,9 @@ pub fn inspect_process_incarnation(
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, "process_identity_host_mismatch"));
     }
     if expected.boot_id != observer.boot_id {
+        if !expected.host_id.starts_with("operator:") {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "process_identity_reboot_requires_operator_host_id"));
+        }
         return Ok(TerminationObservation::HostRebooted);
     }
     if expected.pid_namespace_id != observer.pid_namespace_id {
@@ -128,7 +136,7 @@ mod tests {
         ));
         fs::create_dir_all(root.join("42")).unwrap();
         let expected = ProcessIdentity {
-            host_id: "host-a".into(), pid_namespace_id: "pid:[100]".into(),
+            host_id: "operator:host-a".into(), pid_namespace_id: "pid:[100]".into(),
             boot_id: "boot-a".into(), pid: 42, start_token: "123456".into(),
         };
         let observer = ProcessIdentity {
@@ -148,7 +156,10 @@ mod tests {
         assert_eq!(inspect_process_incarnation(root.to_str().unwrap(), &expected, &observer).unwrap(), TerminationObservation::ProcessAbsent);
         let rebooted = ProcessIdentity { boot_id:"boot-b".into(), pid_namespace_id:"pid:[200]".into(), ..observer.clone() };
         assert_eq!(inspect_process_incarnation(root.to_str().unwrap(), &expected, &rebooted).unwrap(), TerminationObservation::HostRebooted);
-        let foreign = ProcessIdentity { host_id:"host-b".into(), ..observer.clone() };
+        let runtime_expected = ProcessIdentity { host_id:"runtime:host-a".into(), ..expected.clone() };
+        let runtime_observer = ProcessIdentity { host_id:"runtime:host-a".into(), ..rebooted.clone() };
+        assert!(inspect_process_incarnation(root.to_str().unwrap(), &runtime_expected, &runtime_observer).is_err());
+        let foreign = ProcessIdentity { host_id:"operator:host-b".into(), ..observer.clone() };
         assert!(inspect_process_incarnation(root.to_str().unwrap(), &expected, &foreign).is_err());
         let foreign = ProcessIdentity { pid_namespace_id:"pid:[200]".into(), ..observer.clone() };
         assert!(inspect_process_incarnation(root.to_str().unwrap(), &expected, &foreign).is_err());
