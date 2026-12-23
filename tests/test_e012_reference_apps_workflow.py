@@ -25,8 +25,9 @@ class E012ReferenceAppsWorkflowTests(unittest.TestCase):
 
     def test_migration_command_uses_container_environment_not_compose_interpolation(self):
         compose = (ROOT / "experiments" / "e012" / "reference-apps" / "compose.yml").read_text(encoding="utf-8")
-        self.assertIn('entrypoint: ["/bin/sh", "-ec"]', compose)
-        self.assertIn('psql "$$E012_MIGRATOR_DSN"', compose)
+        self.assertEqual(compose.count('entrypoint: ["/bin/sh", "-ec"]'), 1)
+        self.assertIn('E012_MIGRATOR_PASSWORD: ${E012_MIGRATOR_PASSWORD:?}', compose)
+        self.assertIn('psql "postgresql://e012_migrator:$$E012_MIGRATOR_PASSWORD@db:5432/e012"', compose)
         self.assertNotIn('psql "$E012_MIGRATOR_DSN"', compose)
 
     def test_rails_image_builds_native_gems_and_keeps_runtime_slim(self):
