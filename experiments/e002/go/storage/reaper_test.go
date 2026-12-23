@@ -44,7 +44,8 @@ func TestReaperAtomicallySettlesOnlyAbsentProcessAndReplaysProof(t *testing.T) {
 	now := time.Now().UnixMilli()
 	proof, err := adapter.ReapStopCommand(ctx, command, "worker-reaper", now)
 	if err != nil { t.Fatalf("reap absent process: %v", err) }
-	if proof["observation"] != string(ProcessAbsent) { t.Fatalf("unexpected reaper observation: %+v", proof) }
+	firstProof, ok := proof["termination_proof"].(map[string]any)
+	if !ok || firstProof["observation"] != string(ProcessAbsent) { t.Fatalf("unexpected reaper observation: %+v", proof) }
 	var state string
 	if err := adapter.db.QueryRowContext(ctx, "SELECT state FROM "+adapter.table("e002_jobs")+" WHERE tenant_id=$1 AND job_id=$2::uuid", "tenant-a", jobID).Scan(&state); err != nil { t.Fatal(err) }
 	if state != "expired" { t.Fatalf("reaper did not settle terminal state: %s", state) }
@@ -55,7 +56,7 @@ func TestReaperAtomicallySettlesOnlyAbsentProcessAndReplaysProof(t *testing.T) {
 	if proofs != 1 || terminals != 1 || audits != 1 { t.Fatalf("expected exactly one proof/terminal/ack: %d/%d/%d",proofs,terminals,audits) }
 	replayed, err := adapter.ReapStopCommand(ctx, command, "worker-reaper", now+1)
 	if err != nil { t.Fatalf("replay existing reaper proof: %v", err) }
-	if replayed["proof_id"] != proof["proof_id"] { t.Fatalf("replay returned different proof: first=%v second=%v",proof["proof_id"],replayed["proof_id"]) }
+	if replayed["proof_id"] != firstProof["proof_id"] { t.Fatalf("replay returned different proof: first=%v second=%v",firstProof["proof_id"],replayed["proof_id"]) }
 	if identity.HostID == "" { t.Fatal(fmt.Errorf("fixture identity unexpectedly empty")) }
 	var stillOpen int64
 	if err := adapter.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+adapter.table("e002_v01_stop_outbox")+" WHERE event_id=$1::uuid AND delivered_at IS NULL", command.EventID).Scan(&stillOpen); err != nil { t.Fatal(err) }
