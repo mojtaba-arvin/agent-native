@@ -24,8 +24,9 @@ capability boundaries remain documented in
 
 - `GET /healthz`: readiness only after the migration has been applied and the
   database is reachable.
-- `POST /v1/items`: create a tenant-scoped item with a required non-empty title
-  and an idempotency key.
+- `POST /v1/items`: create a tenant-scoped item with a required non-empty title,
+  an optional description, and an idempotency key. Omitted or whitespace-only
+  descriptions normalize to `null`; existing title-only clients remain valid.
 - `GET /v1/items/{id}`: read only within the authenticated tenant.
 - `POST /v1/items/{id}/rebuild`: admit one durable job and one outbox event in
   the same PostgreSQL transaction; return `202` and the stable job ID.
@@ -36,11 +37,13 @@ capability boundaries remain documented in
 - Cross-tenant reads return `404`; a read-only principal cannot enqueue work.
 - Job admission is tested; no worker execution or production queue claim is made.
 
-The schema in `schema/001_reference_contract.sql` is the single migration
-source for all arms. Each arm must run it through a migration step using the
-migration credential; the running application receives only the least-privileged
-application DSN. No DSN, token, or private evaluator data may be written to
-artifacts or logs.
+The ordered migrations `schema/001_reference_contract.sql` and
+`schema/002_optional_description.sql` are the shared schema source for all
+arms. Migration 002 adds the nullable description column without changing the
+existing title-only request contract. The Compose migration service applies
+both migrations using the dedicated migration credential; running application
+containers receive only the least-privileged application DSN. No DSN, token,
+or private evaluator data may be written to artifacts or logs.
 
 ## Staged candidates
 
@@ -48,8 +51,8 @@ Source adapters are now present for Django, FastAPI, Ruby on Rails, and
 NestJS, covering three distinct language/framework ecosystems. They are marked
 `source_ready`, not executable or conformant: dependency lock files, immutable
 OCI digests, clean-room builds, and retained conformance traces are still
-required. ASP.NET Core remains planned in the E-012 first-tranche matrix. This staging meets the issue's minimum of three
-ecosystems without silently dropping the two remaining planned candidates.
+required. ASP.NET Core is the one remaining planned candidate in the E-012
+first-tranche matrix.
 
 Runtime and framework versions are pinned in `versions.json`. Dependency lock
 files and immutable OCI image digests must be committed before a conformance
