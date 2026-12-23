@@ -58,6 +58,7 @@ func (adapter *PostgresAdapter) ensureJobExecutionSchema(ctx context.Context) er
 	// can distinguish an exited process from a live process after restart.
 	for _, column := range []string{
 		"execution_host_id TEXT",
+		"execution_worker_id TEXT",
 		"execution_pid_namespace TEXT",
 		"execution_boot_id TEXT",
 		"execution_pid BIGINT",
@@ -75,6 +76,7 @@ func (adapter *PostgresAdapter) ensureJobExecutionSchema(ctx context.Context) er
 		cancellation_generation BIGINT NOT NULL CHECK(cancellation_generation > 0),
 		stop_event_id UUID NOT NULL,
 		worker_id TEXT NOT NULL,
+		reaper_worker_id TEXT NOT NULL,
 		host_id TEXT NOT NULL,
 		pid_namespace_id TEXT NOT NULL,
 		boot_id TEXT NOT NULL,
