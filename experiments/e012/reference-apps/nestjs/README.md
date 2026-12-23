@@ -5,3 +5,6 @@ lifecycle, routing, DTO validation, and HTTP exception handling. The PostgreSQL
 schema, tenant identity mapping, idempotency, and transactional job/outbox
 admission are held constant with the other candidate arms. This clean-room
 contract smoke does not rank ORMs or production queue products.
+
+
+The E-012 lock-generation workflow uses the pinned Node toolchain to canonicalize `package-lock.json`. If npm removes stale `extraneous` nested entries, the generated lock artifact is the source of truth; an owner-approved same-repository PR may materialize the generated lock set before clean-room smoke.
