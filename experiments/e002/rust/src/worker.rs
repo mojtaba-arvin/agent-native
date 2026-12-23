@@ -280,7 +280,21 @@ impl AuthenticatedWorkerAdapter {
             return Err(WorkerError::InvalidCommand);
         }
         let Some(handle) = self.registry.resolve(&principal.tenant_id, job_id, execution_generation) else {
-            return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::LeaseLost));
+            // A replacement worker has no in-memory execution handle after a
+            // process crash. Reap only when the persisted process incarnation
+            // is independently proven absent by same-host procfs inspection.
+            return match self.store.reap_stop_command(
+                &event.event_id,
+                &principal.tenant_id,
+                job_id,
+                generation,
+                &principal.principal_id,
+                event.lease_token,
+                now_millis()?,
+            ).await {
+                Ok(_) => Ok(CancellationOutcome::Confirmed),
+                Err(_) => Ok(CancellationOutcome::Deferred(DeferredCancellationReason::LeaseLost)),
+            };
         };
         let renew_interval =
             (Duration::from_millis(self.lease_millis as u64) / 3).max(MIN_RENEW_INTERVAL);
