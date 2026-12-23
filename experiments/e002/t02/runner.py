@@ -391,7 +391,7 @@ def main() -> int:
     )
     failure_registry, failure_registry_sha256 = load_registry(Path(__file__).with_name("failure-assertions.json"))
     failure_assertion_summary = summarize_results(failure_registry, failure_registry_sha256, failure_assertion_results)
-    if failure_assertion_summary.get("status") != "pass":
+    if failure_assertion_summary.get("failure_assertion_status") != "pass":
         raise RuntimeError("d0015_failure_assertion_suite_failed")
     failure_assertion_suite_sha256 = sha256_file(output / "failure_assertion_suite.json")
     started = datetime.now(timezone.utc).isoformat()
