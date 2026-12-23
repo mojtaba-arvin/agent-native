@@ -4,33 +4,73 @@
   "database": {
     "engine": "PostgreSQL",
     "version": "16.4",
-    "source": "https://www.postgresql.org/docs/16/release-16-4.html"
+    "source": "https://www.postgresql.org/docs/release/16.4/"
   },
   "candidates": {
     "django": {
       "status": "planned",
-      "runtime": {"name": "Python", "version": "3.14.11", "source": "https://www.python.org/downloads/release/python-31411/"},
-      "framework": {"name": "Django", "version": "6.0.11", "source": "https://docs.djangoproject.com/en/6.0/releases/6.0.11/"}
+      "runtime": {
+        "name": "Python",
+        "version": "3.14.11",
+        "source": "https://www.python.org/downloads/release/python-31411/"
+      },
+      "framework": {
+        "name": "Django",
+        "version": "6.0.11",
+        "source": "https://docs.djangoproject.com/en/6.0/releases/6.0.11/"
+      }
     },
     "rails": {
       "status": "planned",
-      "runtime": {"name": "Ruby", "version": "4.0.10", "source": "https://www.ruby-lang.org/en/news/2026/11/18/ruby-4-0-10-released/"},
-      "framework": {"name": "Ruby on Rails", "version": "8.1.4.1", "source": "https://rubyonrails.org/2026/11/4/Rails-8.0.5.2-and-8.1.4.1-have-been-released"}
+      "runtime": {
+        "name": "Ruby",
+        "version": "4.0.10",
+        "source": "https://www.ruby-lang.org/en/news/2026/11/18/ruby-4-0-10-released/"
+      },
+      "framework": {
+        "name": "Ruby on Rails",
+        "version": "8.1.4.1",
+        "source": "https://rubyonrails.org/2026/11/4/Rails-8.0.5.2-and-8.1.4.1-have-been-released"
+      }
     },
     "nestjs": {
       "status": "planned",
-      "runtime": {"name": "Node.js", "version": "26.13.0", "source": "https://nodejs.org/en/blog/release/v26.13.0"},
-      "framework": {"name": "NestJS", "version": "12.7.6", "source": "https://github.com/nestjs/nest/releases/tag/v12.7.6"}
+      "runtime": {
+        "name": "Node.js",
+        "version": "26.13.0",
+        "source": "https://nodejs.org/en/blog/release/v26.13.0"
+      },
+      "framework": {
+        "name": "NestJS",
+        "version": "12.7.6",
+        "source": "https://github.com/nestjs/nest/releases/tag/v12.7.6"
+      }
     },
     "fastapi": {
       "status": "planned",
-      "runtime": {"name": "Python", "version": "3.14.11", "source": "https://www.python.org/downloads/release/python-31411/"},
-      "framework": {"name": "FastAPI", "version": "0.168.4", "source": "https://fastapi.tiangolo.com/release-notes/"}
+      "runtime": {
+        "name": "Python",
+        "version": "3.14.11",
+        "source": "https://www.python.org/downloads/release/python-31411/"
+      },
+      "framework": {
+        "name": "FastAPI",
+        "version": "0.168.4",
+        "source": "https://fastapi.tiangolo.com/release-notes/"
+      }
     },
     "aspnet-core": {
       "status": "planned",
-      "runtime": {"name": ".NET", "version": "10.0.16", "source": "https://learn.microsoft.com/en-us/dotnet/articles/core/versions/lts-current"},
-      "framework": {"name": "ASP.NET Core", "version": "10.0.16", "source": "https://learn.microsoft.com/en-us/dotnet/articles/core/versions/lts-current"}
+      "runtime": {
+        "name": ".NET",
+        "version": "10.0.16",
+        "source": "https://learn.microsoft.com/en-us/dotnet/articles/core/versions/lts-current"
+      },
+      "framework": {
+        "name": "ASP.NET Core",
+        "version": "10.0.16",
+        "source": "https://learn.microsoft.com/en-us/dotnet/articles/core/versions/lts-current"
+      }
     }
   },
   "pinning_policy": {
