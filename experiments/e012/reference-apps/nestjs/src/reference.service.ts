@@ -17,7 +17,7 @@ type Principal = {
   canRebuild: boolean;
 };
 
-type Item = { id: string; title: string };
+type Item = { id: string; title: string; description: string | null };
 
 @Injectable()
 export class ReferenceService implements OnModuleDestroy {
@@ -53,23 +53,33 @@ export class ReferenceService implements OnModuleDestroy {
   async health(): Promise<{ status: string }> {
     try {
       const result = await this.pool.query(
-        "SELECT version FROM e012_schema_migrations WHERE version = $1",
-        ["001_reference_contract"],
+        "SELECT COUNT(*)::int AS count FROM e012_schema_migrations WHERE version = ANY($1::text[])",
+        [["001_reference_contract", "002_optional_description"]],
       );
-      if (result.rowCount !== 1) throw new Error("migration_missing");
+      if (result.rows[0]?.count !== 2) throw new Error("migration_missing");
       return { status: "ok" };
     } catch {
       throw new ServiceUnavailableException({ error: "unavailable" });
     }
   }
 
-  async createItem(principal: Principal, key: string | undefined, rawTitle: string): Promise<Item> {
+  async createItem(
+    principal: Principal,
+    key: string | undefined,
+    rawTitle: string,
+    rawDescription: string | null,
+  ): Promise<Item> {
     if (!principal.canCreate) throw new ForbiddenException({ error: "forbidden" });
     const idempotencyKey = this.validateKey(key);
     const title = rawTitle.trim();
     if (!title || title.length > 256) throw new BadRequestException({ error: "invalid_request" });
+    const trimmedDescription = rawDescription === null ? null : rawDescription.trim();
+    const description = trimmedDescription ? trimmedDescription : null;
+    if (description !== null && description.length > 2000) {
+      throw new BadRequestException({ error: "invalid_request" });
+    }
     const scope = "item.create";
-    const digest = this.digest({ title });
+    const digest = this.digest({ description, title });
     const candidateId = randomUUID();
 
     return this.withTransaction(async (client) => {
@@ -83,10 +93,10 @@ export class ReferenceService implements OnModuleDestroy {
       );
       if (inserted.rowCount === 1) {
         await client.query(
-          "INSERT INTO e012_items (id, tenant_id, title) VALUES ($1, $2, $3)",
-          [candidateId, principal.tenantId, title],
+          "INSERT INTO e012_items (id, tenant_id, title, description) VALUES ($1, $2, $3, $4)",
+          [candidateId, principal.tenantId, title, description],
         );
-        return { id: candidateId, title };
+        return { id: candidateId, title, description };
       }
 
       const existing = await client.query(
@@ -100,11 +110,11 @@ export class ReferenceService implements OnModuleDestroy {
         throw new ConflictException({ error: "idempotency_conflict" });
       }
       const item = await client.query(
-        "SELECT id, title FROM e012_items WHERE tenant_id = $1 AND id = $2",
+        "SELECT id, title, description FROM e012_items WHERE tenant_id = $1 AND id = $2",
         [principal.tenantId, record.response_id],
       );
       if (!item.rows[0]) throw new InternalServerErrorException("idempotent_item_missing");
-      return { id: item.rows[0].id, title: item.rows[0].title };
+      return { id: item.rows[0].id, title: item.rows[0].title, description: item.rows[0].description };
     });
   }
 
