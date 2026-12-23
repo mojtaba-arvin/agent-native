@@ -9,9 +9,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import psycopg
-from psycopg.rows import dict_row
-from psycopg.types.json import Jsonb
 
 
 @dataclass(frozen=True)
@@ -67,7 +64,10 @@ def _payload_hash(payload: dict[str, Any]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _connect(*, migrator: bool = False) -> psycopg.Connection:
+def _connect(*, migrator: bool = False):
+    import psycopg
+    from psycopg.rows import dict_row
+
     variable = "E012_MIGRATOR_DSN" if migrator else "E012_DATABASE_DSN"
     dsn = os.environ.get(variable)
     if not dsn:
@@ -157,6 +157,8 @@ def get_item(principal: Principal, item_id: str) -> dict[str, str] | None:
 
 
 def enqueue_rebuild(principal: Principal, item_id: str, idempotency_key: str) -> str | None:
+    from psycopg.types.json import Jsonb
+
     if not principal.can_rebuild:
         raise Forbidden("rebuild_forbidden")
     if not isinstance(idempotency_key, str) or not idempotency_key or len(idempotency_key) > 200:
