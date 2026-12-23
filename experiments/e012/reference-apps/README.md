@@ -79,3 +79,8 @@ A failed candidate remains a failed/ineligible outcome; it is not retried
 selectively to manufacture a green matrix. The experiment is not a real-agent
 cohort and does not change model/runtime selection. E-007 evaluator custody
 and authorization in Issue #15 remain separate gates.
+
+
+## CI lock-generation lifecycle
+
+The `E-012 reference app matrix` workflow first generates five dependency lockfiles plus `images.lock.json` and uploads them as an artifact. This generation step does not modify the PR branch and does not publish an image. Commit the six generated lock artifacts to this branch and rerun the workflow; only a reproducible committed lock state enables the five-candidate clean-room smoke matrix. A lock-generation success alone is not application or conformance evidence.
