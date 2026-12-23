@@ -78,7 +78,7 @@ def _connect(*, migrator: bool = False) -> psycopg.Connection:
 def apply_migration() -> None:
     migration = Path(__file__).resolve().parents[1] / "schema" / "001_reference_contract.sql"
     with _connect(migrator=True) as connection:
-        connection.execute(migration.read_text(encoding="utf-8"))
+        connection.execute(migration.read_text(encoding="utf-8"), prepare=False)
 
 
 def database_ready() -> bool:
