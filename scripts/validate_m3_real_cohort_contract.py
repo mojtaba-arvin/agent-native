@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -25,7 +26,7 @@ def fetch_workflow_run(run_id: int) -> dict[str, Any]:
         "User-Agent": "agent-native-m3-cohort-sequence-guard",
         "X-GitHub-Api-Version": "2022-11-28",
     }
-    token = __import__("os").environ.get("GITHUB_TOKEN")
+    token = os.environ.get("GITHUB_TOKEN")
     if token:
         headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(url, headers=headers)
