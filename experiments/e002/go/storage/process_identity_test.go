@@ -31,7 +31,7 @@ func TestCurrentProcessIdentityIsComplete(t *testing.T) {
 
 func TestInspectProcessIncarnationFailsClosedAndRecognizesExitReuseAndReboot(t *testing.T) {
 	root := t.TempDir()
-	expected := ProcessIdentity{HostID:"host-a",PIDNamespaceID:"pid:[100]",BootID:"boot-a",PID:42,StartToken:"123456"}
+	expected := ProcessIdentity{HostID:"operator:host-a",PIDNamespaceID:"pid:[100]",BootID:"boot-a",PID:42,StartToken:"123456"}
 	observer := ProcessIdentity{HostID:"host-a",PIDNamespaceID:"pid:[100]",BootID:"boot-a",PID:99,StartToken:"999"}
 	if got, err := InspectProcessIncarnation(root, expected, observer); err != nil || got != ProcessAbsent {
 		t.Fatalf("missing proc entry should prove absence: got=%q err=%v", got, err)
@@ -58,7 +58,14 @@ func TestInspectProcessIncarnationFailsClosedAndRecognizesExitReuseAndReboot(t *
 	rebooted.BootID = "boot-b"
 	rebooted.PIDNamespaceID = "pid:[200]"
 	if got, err := InspectProcessIncarnation(root, expected, rebooted); err != nil || got != ProcessHostRebooted {
-		t.Fatalf("same-host boot change should prove reboot: got=%q err=%v", got, err)
+		t.Fatalf("operator-pinned same-host boot change should prove reboot: got=%q err=%v", got, err)
+	}
+	runtimeIdentity := expected
+	runtimeIdentity.HostID = "runtime:host-a"
+	runtimeObserver := rebooted
+	runtimeObserver.HostID = "runtime:host-a"
+	if _, err := InspectProcessIncarnation(root, runtimeIdentity, runtimeObserver); err == nil {
+		t.Fatal("runtime-derived host identity must not prove reboot")
 	}
 	foreign := observer
 	foreign.HostID = "host-b"
