@@ -109,7 +109,7 @@ services:
         SDK_IMAGE: ${DOTNET_SDK_IMAGE:?DOTNET_SDK_IMAGE must be set}
         RUNTIME_IMAGE: ${DOTNET_RUNTIME_IMAGE:?DOTNET_RUNTIME_IMAGE must be set}
     environment:
-      E012_DATABASE_DSN: postgresql://e012_app:${E012_APP_PASSWORD:?}@db:5432/e012
+      E012_DATABASE_DSN: "Host=db;Port=5432;Database=e012;Username=e012_app;Password=${E012_APP_PASSWORD:?}"
       E012_TOKEN_TENANT_A: ${E012_TOKEN_TENANT_A:?}
       E012_TOKEN_TENANT_B: ${E012_TOKEN_TENANT_B:?}
       E012_TOKEN_READ_ONLY: ${E012_TOKEN_READ_ONLY:?}
