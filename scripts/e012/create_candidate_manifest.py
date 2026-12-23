@@ -33,7 +33,10 @@ def main() -> int:
     image_lock = json.loads(image_lock_path.read_text(encoding="utf-8"))
     record = versions["candidates"][candidate]
     lock_path = ROOT / spec["lock"]
-    schema_path = ROOT / "schema/001_reference_contract.sql"
+    schema_paths = (
+        ROOT / "schema/001_reference_contract.sql",
+        ROOT / "schema/002_optional_description.sql",
+    )
     base_image = image_lock["images"][spec["base_image"]]
     database_image = image_lock["images"]["postgres"]
 
@@ -54,10 +57,10 @@ def main() -> int:
             "path": str(lock_path),
             "sha256": sha256(lock_path),
         },
-        "schema": {
-            "path": str(schema_path),
-            "sha256": sha256(schema_path),
-        },
+        "schema_migrations": [
+            {"path": str(path), "sha256": sha256(path)}
+            for path in schema_paths
+        ],
         "image_lock_sha256": sha256(image_lock_path),
         "images": {
             "application": {
