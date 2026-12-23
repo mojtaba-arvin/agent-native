@@ -97,7 +97,7 @@ Each run reconstructs current state rather than applying event deltas. Collectio
 
 ## 6. Concurrency and least privilege
 
-The refresh job uses a repository-scoped concurrency group with `queue: single` and `cancel-in-progress: false`, so only one refresh writer can publish at a time; retries then read and repair the same reserved Issue rather than creating a parallel state record. Independent agent starts use the deterministic Issue ref and GitHub's atomic create-ref operation as their claim boundary. Because each refresh rebuilds current state, an older pending run may be replaced by the newest pending run while the active run is allowed to finish. This setting applies only to this job.
+The refresh job uses a repository-scoped **job-level** concurrency group with `queue: single` and `cancel-in-progress: false`, so only one refresh writer can publish at a time; retries then read and repair the same reserved Issue rather than creating a parallel state record. Do not add a workflow-level concurrency group with `cancel-in-progress: true`: the event and manual workflows share this job queue, and workflow-level cancellation would terminate an active writer before the serialized job queue can protect it. Independent agent starts use the deterministic Issue ref and GitHub's atomic create-ref operation as their claim boundary. Because each refresh rebuilds current state, an older pending run may be replaced by the newest pending run while the active run is allowed to finish. This setting applies only to this job.
 
 The workflow requires only:
 - `contents: read` to check out trusted default-branch source;
