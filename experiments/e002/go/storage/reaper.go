@@ -122,7 +122,7 @@ func (adapter *PostgresAdapter) ReapStopCommand(
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf(
 		"INSERT INTO %s (ack_id,event_id,tenant_id,job_id,cancellation_generation,worker_id,outcome_json,acknowledged_at) VALUES ($1::uuid,$2::uuid,$3,$4::uuid,$5,$6,$7,$8)",
 		adapter.table("e002_v01_stop_acks"),
-	), ackID,command.EventID,command.TenantID,command.JobID,command.CancellationGeneration,workerID,outcomeJSON,now); err != nil { return nil, err }
+	), ackID,command.EventID,command.TenantID,command.JobID,command.CancellationGeneration,workerID,outcomeJSON,dbNow); err != nil { return nil, err }
 
 	updated, err := tx.ExecContext(ctx, fmt.Sprintf(
 		"UPDATE %s SET state=$1 WHERE tenant_id=$2 AND job_id=$3::uuid AND state='cancellation_requested' AND cancellation_generation=$4 AND execution_generation=$5",
