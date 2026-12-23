@@ -1,0 +1,101 @@
+services:
+  db:
+    image: ${POSTGRES_IMAGE:?POSTGRES_IMAGE must be set}
+    platform: linux/amd64
+    environment:
+      POSTGRES_DB: e012
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${E012_POSTGRES_PASSWORD:?E012_POSTGRES_PASSWORD must be set}
+      E012_MIGRATOR_PASSWORD: ${E012_MIGRATOR_PASSWORD:?E012_MIGRATOR_PASSWORD must be set}
+      E012_APP_PASSWORD: ${E012_APP_PASSWORD:?E012_APP_PASSWORD must be set}
+    volumes:
+      - ./postgres/init-db.sql:/docker-entrypoint-initdb.d/10-e012-roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d e012"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    image: ${POSTGRES_IMAGE:?POSTGRES_IMAGE must be set}
+    platform: linux/amd64
+    entrypoint: ["/bin/sh", "-ec"]
+    command: 'psql "$$E012_MIGRATOR_DSN" -v ON_ERROR_STOP=1 -f /schema/001_reference_contract.sql'
+    environment:
+      E012_MIGRATOR_DSN: postgresql://e012_migrator:${E012_MIGRATOR_PASSWORD:?}@db:5432/e012
+    volumes:
+      - ./schema:/schema:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+  django:
+    build:
+      context: .
+      dockerfile: django/Dockerfile
+      args:
+        BASE_IMAGE: ${PYTHON_BASE_IMAGE:?PYTHON_BASE_IMAGE must be set}
+    environment:
+      E012_DATABASE_DSN: postgresql://e012_app:${E012_APP_PASSWORD:?}@db:5432/e012
+      E012_TOKEN_TENANT_A: ${E012_TOKEN_TENANT_A:?}
+      E012_TOKEN_TENANT_B: ${E012_TOKEN_TENANT_B:?}
+      E012_TOKEN_READ_ONLY: ${E012_TOKEN_READ_ONLY:?}
+      DJANGO_SECRET_KEY: ${E012_DJANGO_SECRET_KEY:?}
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  fastapi:
+    build:
+      context: .
+      dockerfile: fastapi/Dockerfile
+      args:
+        BASE_IMAGE: ${PYTHON_BASE_IMAGE:?PYTHON_BASE_IMAGE must be set}
+    environment:
+      E012_DATABASE_DSN: postgresql://e012_app:${E012_APP_PASSWORD:?}@db:5432/e012
+      E012_TOKEN_TENANT_A: ${E012_TOKEN_TENANT_A:?}
+      E012_TOKEN_TENANT_B: ${E012_TOKEN_TENANT_B:?}
+      E012_TOKEN_READ_ONLY: ${E012_TOKEN_READ_ONLY:?}
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  rails:
+    build:
+      context: .
+      dockerfile: rails/Dockerfile
+      args:
+        BASE_IMAGE: ${RUBY_BASE_IMAGE:?RUBY_BASE_IMAGE must be set}
+    environment:
+      E012_DATABASE_DSN: postgresql://e012_app:${E012_APP_PASSWORD:?}@db:5432/e012
+      E012_TOKEN_TENANT_A: ${E012_TOKEN_TENANT_A:?}
+      E012_TOKEN_TENANT_B: ${E012_TOKEN_TENANT_B:?}
+      E012_TOKEN_READ_ONLY: ${E012_TOKEN_READ_ONLY:?}
+      SECRET_KEY_BASE: ${E012_SECRET_KEY_BASE:?}
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  nestjs:
+    build:
+      context: .
+      dockerfile: nestjs/Dockerfile
+      args:
+        BASE_IMAGE: ${NODE_BASE_IMAGE:?NODE_BASE_IMAGE must be set}
+    environment:
+      E012_DATABASE_DSN: postgresql://e012_app:${E012_APP_PASSWORD:?}@db:5432/e012
+      E012_TOKEN_TENANT_A: ${E012_TOKEN_TENANT_A:?}
+      E012_TOKEN_TENANT_B: ${E012_TOKEN_TENANT_B:?}
+      E012_TOKEN_READ_ONLY: ${E012_TOKEN_READ_ONLY:?}
+      PORT: "8000"
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
