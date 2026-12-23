@@ -189,8 +189,8 @@ app.MapPost("/v1/items", async (
     }
 });
 
-app.MapGet("/v1/items/{id:guid}", async (
-    Guid id,
+app.MapGet("/v1/items/{id}", async (
+    string id,
     HttpContext context,
     NpgsqlDataSource database) =>
 {
@@ -198,6 +198,10 @@ app.MapGet("/v1/items/{id:guid}", async (
     if (principal is null)
     {
         return Results.Json(new { error = "unauthorized" }, statusCode: StatusCodes.Status401Unauthorized);
+    }
+    if (!Guid.TryParse(id, out var itemId))
+    {
+        return Results.Json(new { error = "not_found" }, statusCode: StatusCodes.Status404NotFound);
     }
 
     await using var connection = await database.OpenConnectionAsync();
@@ -209,7 +213,7 @@ app.MapGet("/v1/items/{id:guid}", async (
         """,
         connection);
     command.Parameters.AddWithValue("tenantId", principal.TenantId);
-    command.Parameters.AddWithValue("id", id);
+    command.Parameters.AddWithValue("id", itemId);
     await using var reader = await command.ExecuteReaderAsync();
     if (!await reader.ReadAsync())
     {
@@ -224,8 +228,8 @@ app.MapGet("/v1/items/{id:guid}", async (
     });
 });
 
-app.MapPost("/v1/items/{id:guid}/rebuild", async (
-    Guid id,
+app.MapPost("/v1/items/{id}/rebuild", async (
+    string id,
     HttpContext context,
     RebuildRequest? payload,
     NpgsqlDataSource database) =>
@@ -239,6 +243,10 @@ app.MapPost("/v1/items/{id:guid}/rebuild", async (
     {
         return Results.Json(new { error = "forbidden" }, statusCode: StatusCodes.Status403Forbidden);
     }
+    if (!Guid.TryParse(id, out var itemId))
+    {
+        return Results.Json(new { error = "not_found" }, statusCode: StatusCodes.Status404NotFound);
+    }
 
     var key = IdempotencyKey(context);
     if (key is null || payload is null)
@@ -246,7 +254,7 @@ app.MapPost("/v1/items/{id:guid}/rebuild", async (
         return Results.Json(new { error = "invalid_request" }, statusCode: StatusCodes.Status400BadRequest);
     }
 
-    var scope = $"item.rebuild:{id}";
+    var scope = $"item.rebuild:{itemId}";
     var digest = Sha256("{}");
     var candidateJobId = Guid.NewGuid();
     await using var connection = await database.OpenConnectionAsync();
@@ -260,7 +268,7 @@ app.MapPost("/v1/items/{id:guid}/rebuild", async (
             transaction))
         {
             checkItem.Parameters.AddWithValue("tenantId", principal.TenantId);
-            checkItem.Parameters.AddWithValue("id", id);
+            checkItem.Parameters.AddWithValue("id", itemId);
             if (await checkItem.ExecuteScalarAsync() is null)
             {
                 await transaction.RollbackAsync();
@@ -296,13 +304,13 @@ app.MapPost("/v1/items/{id:guid}/rebuild", async (
                 transaction);
             insertJob.Parameters.AddWithValue("id", candidateJobId);
             insertJob.Parameters.AddWithValue("tenantId", principal.TenantId);
-            insertJob.Parameters.AddWithValue("itemId", id);
+            insertJob.Parameters.AddWithValue("itemId", itemId);
             insertJob.Parameters.AddWithValue("scope", scope);
             insertJob.Parameters.AddWithValue("key", key);
             await insertJob.ExecuteNonQueryAsync();
 
             var outboxPayload = JsonSerializer.Serialize(
-                new { job_id = candidateJobId.ToString(), item_id = id.ToString() },
+                new { job_id = candidateJobId.ToString(), item_id = itemId.ToString() },
                 JsonOptions());
             await using var insertOutbox = new NpgsqlCommand(
                 """
