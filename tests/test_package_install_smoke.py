@@ -12,6 +12,10 @@ class PackageInstallSmokeDiscoveryTests(unittest.TestCase):
         self.assertIn('"-s", str(ROOT / "tests"), "-t", str(ROOT)', source)
         self.assertIn('"-p", "test_*.py"', source)
 
+    def test_script_and_test_roots_are_packages_for_collision_free_discovery(self):
+        self.assertTrue((ROOT / "scripts" / "__init__.py").is_file())
+        self.assertTrue((ROOT / "tests" / "__init__.py").is_file())
+
     def test_research_runner_uses_repository_root_as_unittest_top_level(self):
         source = (ROOT / "scripts" / "run_research_test_suites.py").read_text(encoding="utf-8")
         self.assertIn('top_level_dir = repository_root if (start_dir / "__init__.py").is_file() else start_dir', source)
