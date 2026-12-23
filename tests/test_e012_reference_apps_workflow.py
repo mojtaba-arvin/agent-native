@@ -30,6 +30,13 @@ class E012ReferenceAppsWorkflowTests(unittest.TestCase):
         self.assertIn('psql "postgresql://e012_migrator:$$E012_MIGRATOR_PASSWORD@db:5432/e012"', compose)
         self.assertNotIn('psql "$E012_MIGRATOR_DSN"', compose)
 
+    def test_nestjs_typescript_config_uses_supported_node_resolution(self):
+        config = json.loads((ROOT / "experiments" / "e012" / "reference-apps" / "nestjs" / "tsconfig.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["compilerOptions"]["module"], "Node16")
+        self.assertEqual(config["compilerOptions"]["moduleResolution"], "Node16")
+        self.assertEqual(config["compilerOptions"]["rootDir"], "./src")
+        self.assertNotIn("baseUrl", config["compilerOptions"])
+
     def test_fastapi_image_does_not_shadow_installed_framework_package(self):
         dockerfile = (ROOT / "experiments" / "e012" / "reference-apps" / "fastapi" / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("COPY fastapi/ /app/reference_app/", dockerfile)
