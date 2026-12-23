@@ -1527,7 +1527,7 @@ impl PostgresAdapter {
             self.table("e002_outbox")
         );
         let start = format!(
-            "UPDATE {} SET state='running',execution_generation=execution_generation+1,attempt_count=attempt_count+1,execution_host_id=$3,execution_pid_namespace=$4,execution_boot_id=$5,execution_pid=$6,execution_start_token=$7 WHERE job_id=(SELECT job_id FROM {} WHERE event_id=$1::text::uuid AND tenant_id=$2) AND tenant_id=$2 AND state IN ('queued','running') RETURNING execution_generation",
+            "UPDATE {} SET state='running',execution_generation=execution_generation+1,attempt_count=attempt_count+1,execution_host_id=$3,execution_pid_namespace=$4,execution_boot_id=$5,execution_pid=$6,execution_start_token=$7,execution_worker_id=$8 WHERE job_id=(SELECT job_id FROM {} WHERE event_id=$1::text::uuid AND tenant_id=$2) AND tenant_id=$2 AND state IN ('queued','running') RETURNING execution_generation",
             self.table("e002_jobs"), self.table("e002_outbox")
         );
         let read = format!(
@@ -1540,7 +1540,7 @@ impl PostgresAdapter {
                 .await?;
             let execution_generation: i64 = tx.query_one(&start, &[
                 &id, &tenant_id, &process_identity.host_id, &process_identity.pid_namespace_id,
-                &process_identity.boot_id, &(process_identity.pid as i64), &process_identity.start_token,
+                &process_identity.boot_id, &(process_identity.pid as i64), &process_identity.start_token, &worker_id,
             ]).await?.get(0);
             let event = Self::outbox_from_row(&tx.query_one(&read, &[&id, &tenant_id]).await?)?;
             claimed.push(ClaimedJobEvent {
@@ -6219,6 +6219,7 @@ impl PostgresAdapter {
         }
         for column in [
             "execution_host_id TEXT",
+            "execution_worker_id TEXT",
             "execution_pid_namespace TEXT",
             "execution_boot_id TEXT",
             "execution_pid BIGINT",
@@ -6234,7 +6235,7 @@ impl PostgresAdapter {
                 proof_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, job_id UUID NOT NULL REFERENCES {}(job_id),
                 execution_generation BIGINT NOT NULL CHECK(execution_generation > 0),
                 cancellation_generation BIGINT NOT NULL CHECK(cancellation_generation > 0),
-                stop_event_id UUID NOT NULL, worker_id TEXT NOT NULL,
+                stop_event_id UUID NOT NULL, worker_id TEXT NOT NULL, reaper_worker_id TEXT NOT NULL,
                 host_id TEXT NOT NULL, pid_namespace_id TEXT NOT NULL, boot_id TEXT NOT NULL,
                 pid BIGINT NOT NULL CHECK(pid > 0), start_token TEXT NOT NULL,
                 observation TEXT NOT NULL CHECK(observation IN ('process_absent','pid_reused','host_rebooted')),
