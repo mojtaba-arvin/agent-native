@@ -30,6 +30,12 @@ class E012ReferenceAppsWorkflowTests(unittest.TestCase):
         self.assertIn('psql "postgresql://e012_migrator:$$E012_MIGRATOR_PASSWORD@db:5432/e012"', compose)
         self.assertNotIn('psql "$E012_MIGRATOR_DSN"', compose)
 
+    def test_fastapi_image_does_not_shadow_installed_framework_package(self):
+        dockerfile = (ROOT / "experiments" / "e012" / "reference-apps" / "fastapi" / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("COPY fastapi/ /app/reference_app/", dockerfile)
+        self.assertIn("uvicorn reference_app.main:app", dockerfile)
+        self.assertNotIn("COPY fastapi/ /app/fastapi/", dockerfile)
+
     def test_rails_image_builds_native_gems_and_keeps_runtime_slim(self):
         dockerfile = (ROOT / "experiments" / "e012" / "reference-apps" / "rails" / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("AS build", dockerfile)
