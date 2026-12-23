@@ -60,7 +60,7 @@
       }
     },
     "aspnet-core": {
-      "status": "planned",
+      "status": "source_ready",
       "runtime": {
         "name": ".NET",
         "version": "10.0.16",
