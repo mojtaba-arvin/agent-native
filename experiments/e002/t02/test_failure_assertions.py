@@ -5,7 +5,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from failure_assertions import load_registry, summarize_results, unmeasured_results
+from failure_assertions import SUITE_EXECUTOR_READY, load_registry, summarize_results, unmeasured_results
 from failure_assertion_executor import normalize_marker_permissions
 
 
@@ -15,6 +15,9 @@ HERE = Path(__file__).resolve().parent
 class FailureAssertionContractTests(unittest.TestCase):
     def setUp(self):
         self.registry, self.digest = load_registry(HERE / "failure-assertions.json")
+
+    def test_executor_readiness_is_enabled_only_after_exact_source_candidate_evidence_is_merged(self):
+        self.assertIs(SUITE_EXECUTOR_READY, True)
 
     def test_registry_is_exactly_the_nine_registered_d0015_assertions(self):
         self.assertEqual(len(self.registry["assertions"]), 9)
