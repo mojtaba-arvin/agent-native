@@ -69,8 +69,18 @@ class E012ReferenceAppsWorkflowTests(unittest.TestCase):
     def test_aspnet_core_uses_npgsql_connection_string_format(self):
         compose = (ROOT / "experiments" / "e012" / "reference-apps" / "compose.yml").read_text(encoding="utf-8")
         aspnet = compose.split("  aspnet-core:", 1)[1]
-        self.assertIn('E012_DATABASE_DSN: "Host=db;Port=5432;Database=e012;Username=e012_app;Password=${E012_APP_PASSWORD:?}"', aspnet)
+        self.assertIn('E012_DATABASE_DSN: "Host=db;Port=5432;Database=e012;Username=e012_app;Password=${E012_APP_PASSWORD:?};GSS Encryption Mode=Disable"', aspnet)
         self.assertNotIn("postgresql://", aspnet)
+
+    def test_aspnet_authenticates_before_resource_id_parsing(self):
+        program = (ROOT / "experiments" / "e012" / "reference-apps" / "aspnet-core" / "Program.cs").read_text(encoding="utf-8")
+        self.assertIn('app.MapGet("/v1/items/{id}"', program)
+        self.assertIn('app.MapPost("/v1/items/{id}/rebuild"', program)
+        self.assertNotIn('{id:guid}', program)
+        read_route = program.split('app.MapGet("/v1/items/{id}"', 1)[1]
+        self.assertLess(read_route.index("PrincipalFrom(context.Request)"), read_route.index("Guid.TryParse(id, out var itemId)"))
+        rebuild_route = program.split('app.MapPost("/v1/items/{id}/rebuild"', 1)[1]
+        self.assertLess(rebuild_route.index("PrincipalFrom(context.Request)"), rebuild_route.index("Guid.TryParse(id, out var itemId)"))
 
     def test_clean_room_smoke_waits_for_committed_locks_and_checks_out_updated_head(self):
         self.assertIn("needs: [lock-generation, commit-locks]", self.smoke_job)
