@@ -47,7 +47,7 @@
       }
     },
     "fastapi": {
-      "status": "planned",
+      "status": "source_ready",
       "runtime": {
         "name": "Python",
         "version": "3.14.11",
