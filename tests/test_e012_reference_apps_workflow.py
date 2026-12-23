@@ -37,6 +37,14 @@ class E012ReferenceAppsWorkflowTests(unittest.TestCase):
         self.assertEqual(config["compilerOptions"]["moduleResolution"], "Node16")
         package = json.loads((ROOT / "experiments" / "e012" / "reference-apps" / "nestjs" / "package.json").read_text(encoding="utf-8"))
         self.assertEqual(package["type"], "module")
+        source = ROOT / "experiments" / "e012" / "reference-apps" / "nestjs" / "src"
+        self.assertIn('from "./reference.controller.js"', (source / "app.module.ts").read_text(encoding="utf-8"))
+        self.assertIn('from "./reference.service.js"', (source / "app.module.ts").read_text(encoding="utf-8"))
+        self.assertIn('from "./app.module.js"', (source / "main.ts").read_text(encoding="utf-8"))
+        controller = (source / "reference.controller.ts").read_text(encoding="utf-8")
+        self.assertIn('from "./dto/create-item.dto.js"', controller)
+        self.assertIn('from "./dto/rebuild.dto.js"', controller)
+        self.assertIn('from "./reference.service.js"', controller)
         self.assertEqual(config["compilerOptions"]["rootDir"], "./src")
         self.assertNotIn("baseUrl", config["compilerOptions"])
 
