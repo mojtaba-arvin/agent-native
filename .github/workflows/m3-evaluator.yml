@@ -329,7 +329,6 @@ jobs:
     permissions:
       contents: read
       actions: read
-      issues: read
     outputs:
       authorized: ${{ steps.authorize.outputs.authorized }}
     steps:
