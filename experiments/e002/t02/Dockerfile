@@ -9,6 +9,7 @@ WORKDIR /src
 COPY experiments/e002/go ./experiments/e002/go
 COPY experiments/e002/t02/openloop ./experiments/e002/t02/openloop
 RUN cd experiments/e002/go && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o /out/agent-native-e002-go .
+RUN cd experiments/e002/go && CGO_ENABLED=0 go build -tags e002test -trimpath -buildvcs=false -o /out/agent-native-e002-go-test .
 RUN cd experiments/e002/t02/openloop && GO111MODULE=off CGO_ENABLED=0 go build -trimpath -buildvcs=false -o /out/t02-openloop .
 
 FROM ${RUST_BUILDER_IMAGE} AS rust-build
@@ -16,6 +17,8 @@ WORKDIR /src
 COPY experiments/e002/rust ./experiments/e002/rust
 RUN cargo build --release --locked --manifest-path experiments/e002/rust/Cargo.toml
 RUN install -D experiments/e002/rust/target/release/agent-native-e002-rust /out/agent-native-e002-rust
+RUN cargo build --release --locked --features e002test --manifest-path experiments/e002/rust/Cargo.toml --target-dir /src/experiments/e002/rust/target-e002test
+RUN install -D experiments/e002/rust/target-e002test/release/agent-native-e002-rust /out/agent-native-e002-rust-test
 
 FROM ${POSTGRES_RUNTIME_IMAGE} AS runtime
 USER root
@@ -47,17 +50,20 @@ COPY experiments/e002/t02/host-probe.py /opt/t02/experiments/e002/t02/host-probe
 COPY experiments/e002/t02/prepare-preregistration.py /opt/t02/experiments/e002/t02/prepare-preregistration.py
 COPY experiments/e002/t02/preregistration.py /opt/t02/experiments/e002/t02/preregistration.py
 COPY experiments/e002/t02/failure_assertions.py /opt/t02/experiments/e002/t02/failure_assertions.py
+COPY experiments/e002/t02/failure_assertion_executor.py /opt/t02/experiments/e002/t02/failure_assertion_executor.py
 COPY experiments/e002/t02/failure-assertions.json /opt/t02/experiments/e002/t02/failure-assertions.json
 COPY experiments/e002/t16/tokens.py /opt/t02/experiments/e002/t16/tokens.py
 COPY experiments/e002/v01_conformance.py /opt/t02/experiments/e002/v01_conformance.py
 COPY experiments/e002/v01_workload.py /opt/t02/experiments/e002/v01_workload.py
 COPY experiments/e002/v01-rust-go-control-plane.json /opt/t02/experiments/e002/v01-rust-go-control-plane.json
 COPY --from=go-build /out/agent-native-e002-go /opt/t02/bin/agent-native-e002-go
+COPY --from=go-build /out/agent-native-e002-go-test /opt/t02/bin/agent-native-e002-go-test
 COPY --from=go-build /out/t02-openloop /opt/t02/bin/t02-openloop
 COPY --from=rust-build /out/agent-native-e002-rust /opt/t02/bin/agent-native-e002-rust
+COPY --from=rust-build /out/agent-native-e002-rust-test /opt/t02/bin/agent-native-e002-rust-test
 COPY experiments/e002/t02/t02-entrypoint.sh /opt/t02/bin/t02-entrypoint
-RUN chmod 0555 /opt/t02/bin/agent-native-e002-go /opt/t02/bin/t02-openloop \
-    /opt/t02/bin/agent-native-e002-rust /opt/t02/bin/t02-entrypoint \
+RUN chmod 0555 /opt/t02/bin/agent-native-e002-go /opt/t02/bin/agent-native-e002-go-test /opt/t02/bin/t02-openloop \
+    /opt/t02/bin/agent-native-e002-rust /opt/t02/bin/agent-native-e002-rust-test /opt/t02/bin/t02-entrypoint \
  && printf '{"schema_version":1,"source_sha":"%s","accepted_integration_sha":"%s","accepted_rust_sha":"%s","accepted_go_sha":"%s","platform":"linux/amd64","base_images":{"go":"%s","rust":"%s","postgres":"%s"}}\n' \
     "${SOURCE_SHA}" "${ACCEPTED_INTEGRATION_SHA}" "${ACCEPTED_RUST_SHA}" "${ACCEPTED_GO_SHA}" "${GO_BUILDER_IMAGE}" "${RUST_BUILDER_IMAGE}" "${POSTGRES_RUNTIME_IMAGE}" > /opt/t02/source.json \
  && chmod 0444 /opt/t02/source.json
