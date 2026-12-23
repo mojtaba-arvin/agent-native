@@ -1,0 +1,67 @@
+package storage
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+)
+
+// ProcessIdentity binds a claimed execution to one OS process incarnation.
+// It is evidence input for the trusted reaper, not by itself proof of exit.
+type ProcessIdentity struct {
+	HostID          string
+	PIDNamespaceID  string
+	BootID          string
+	PID             int
+	StartToken      string
+}
+
+func CurrentProcessIdentity() (ProcessIdentity, error) {
+	host, err := os.ReadFile("/etc/machine-id")
+	if err != nil {
+		return ProcessIdentity{}, fmt.Errorf("process_identity_host_unavailable")
+	}
+	hostID := strings.TrimSpace(string(host))
+	if len(hostID) < 16 {
+		return ProcessIdentity{}, fmt.Errorf("process_identity_host_invalid")
+	}
+	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		return ProcessIdentity{}, fmt.Errorf("process_identity_boot_unavailable")
+	}
+	bootID := strings.TrimSpace(string(boot))
+	if bootID == "" {
+		return ProcessIdentity{}, fmt.Errorf("process_identity_boot_invalid")
+	}
+	namespace, err := os.Readlink("/proc/self/ns/pid")
+	if err != nil || !strings.HasPrefix(namespace, "pid:[") || !strings.HasSuffix(namespace, "]") {
+		return ProcessIdentity{}, fmt.Errorf("process_identity_namespace_unavailable")
+	}
+	stat, err := os.ReadFile("/proc/self/stat")
+	if err != nil {
+		return ProcessIdentity{}, fmt.Errorf("process_identity_stat_unavailable")
+	}
+	startToken, _, err := parseProcStat(string(stat))
+	if err != nil {
+		return ProcessIdentity{}, err
+	}
+	return ProcessIdentity{HostID: hostID, PIDNamespaceID: namespace, BootID: bootID, PID: os.Getpid(), StartToken: startToken}, nil
+}
+
+// parseProcStat handles a comm field containing spaces or closing parentheses.
+// Linux field 22 (starttime) is field 20 after the final ')' delimiter.
+func parseProcStat(stat string) (string, byte, error) {
+	end := strings.LastIndexByte(stat, ')')
+	if end < 0 || end+2 >= len(stat) {
+		return "", 0, fmt.Errorf("process_identity_stat_invalid")
+	}
+	fields := strings.Fields(stat[end+1:])
+	if len(fields) <= 19 || len(fields[0]) != 1 {
+		return "", 0, fmt.Errorf("process_identity_stat_invalid")
+	}
+	if _, err := strconv.ParseUint(fields[19], 10, 64); err != nil {
+		return "", 0, fmt.Errorf("process_identity_start_token_invalid")
+	}
+	return fields[19], fields[0][0], nil
+}
