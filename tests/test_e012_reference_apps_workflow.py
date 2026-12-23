@@ -43,7 +43,7 @@ class E012ReferenceAppsWorkflowTests(unittest.TestCase):
     def test_fastapi_image_does_not_shadow_installed_framework_package(self):
         dockerfile = (ROOT / "experiments" / "e012" / "reference-apps" / "fastapi" / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("COPY fastapi/ /app/reference_app/", dockerfile)
-        self.assertIn("uvicorn reference_app.main:app", dockerfile)
+        self.assertIn('"uvicorn", "reference_app.main:app"', dockerfile)
         self.assertIn("-r /app/reference_app/requirements.lock", dockerfile)
         self.assertNotIn("-r /app/fastapi/requirements.lock", dockerfile)
         self.assertNotIn("COPY fastapi/ /app/fastapi/", dockerfile)
