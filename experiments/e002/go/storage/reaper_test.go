@@ -38,7 +38,7 @@ func TestReaperAtomicallySettlesOnlyAbsentProcessAndReplaysProof(t *testing.T) {
 	defer adapter.Close()
 	ctx := context.Background()
 	command, jobID, identity := createReaperFixture(t, adapter, "absent")
-	const impossiblePID = 2147483647
+	const impossiblePID = 4194303
 	if _, err := adapter.db.ExecContext(ctx, "UPDATE "+adapter.table("e002_jobs")+" SET execution_pid=$1 WHERE tenant_id=$2 AND job_id=$3::uuid", impossiblePID, "tenant-a", jobID); err != nil { t.Fatal(err) }
 
 	now := time.Now().UnixMilli()
