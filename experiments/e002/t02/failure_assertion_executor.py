@@ -312,7 +312,24 @@ def seed_items(dsn: str, schema: str, count: int = 250) -> None:
     api.seed_items(dsn, schema, count=count)
 
 
-def expire_job_leases(dsn: str, schema: str, job_id: str) -> None:
+def storage_contract(candidate: str) -> dict[str, str]:
+    """Map equivalent durable semantics across candidate-specific PostgreSQL layouts."""
+    if candidate == "go":
+        return {
+            "stop_outbox_table": "e002_v01_stop_outbox",
+            "stop_outbox_job_predicate": "job_id=%s::uuid",
+            "stop_ack_table": "e002_v01_stop_acks",
+        }
+    if candidate == "rust":
+        return {
+            "stop_outbox_table": "e002_outbox",
+            "stop_outbox_job_predicate": "operation_id='jobs.stop' AND payload_json::jsonb->'payload'->>'job_id'=%s",
+            "stop_ack_table": "e002_worker_stop_acks",
+        }
+    raise ValueError("failure_suite_candidate_invalid")
+
+
+def expire_job_leases(dsn: str, schema: str, job_id: str, candidate: str) -> None:
     execute_sql(
         dsn,
         schema,
@@ -320,22 +337,35 @@ def expire_job_leases(dsn: str, schema: str, job_id: str) -> None:
         "WHERE job_id=%s::uuid AND delivered_at IS NULL",
         (job_id,),
     )
+    contract = storage_contract(candidate)
     execute_sql(
         dsn,
         schema,
-        "UPDATE {}.e002_v01_stop_outbox SET lease_owner=NULL,lease_until=0 "
-        "WHERE job_id=%s::uuid AND delivered_at IS NULL",
+        f"UPDATE {{}}.{contract['stop_outbox_table']} SET lease_owner=NULL,lease_until=0 "
+        f"WHERE {contract['stop_outbox_job_predicate']} AND delivered_at IS NULL",
         (job_id,),
     )
 
 
-def stop_outbox_row(dsn: str, schema: str, job_id: str) -> dict[str, Any] | None:
+def stop_outbox_row(dsn: str, schema: str, job_id: str, candidate: str) -> dict[str, Any] | None:
+    contract = storage_contract(candidate)
     return query_one(
         dsn,
         schema,
-        "SELECT event_id::text,delivered_at,lease_owner,lease_token,lease_until "
-        "FROM {}.e002_v01_stop_outbox WHERE job_id=%s::uuid ORDER BY created_at DESC LIMIT 1",
+        f"SELECT event_id::text,delivered_at,lease_owner,lease_token,lease_until "
+        f"FROM {{}}.{contract['stop_outbox_table']} WHERE {contract['stop_outbox_job_predicate']} ORDER BY created_at DESC LIMIT 1",
         (job_id,),
+    )
+
+
+def reset_stop_outbox_delivery(dsn: str, schema: str, event_id: str, candidate: str) -> None:
+    contract = storage_contract(candidate)
+    execute_sql(
+        dsn,
+        schema,
+        f"UPDATE {{}}.{contract['stop_outbox_table']} SET delivered_at=NULL,lease_owner=NULL,lease_until=0 "
+        "WHERE event_id=%s::uuid",
+        (event_id,),
     )
 
 
@@ -359,11 +389,12 @@ def terminal_rows(dsn: str, schema: str, job_id: str) -> list[dict[str, Any]]:
     )
 
 
-def stop_ack_count(dsn: str, schema: str, job_id: str) -> int:
+def stop_ack_count(dsn: str, schema: str, job_id: str, candidate: str) -> int:
+    contract = storage_contract(candidate)
     row = query_one(
         dsn,
         schema,
-        "SELECT COUNT(*) AS count FROM {}.e002_v01_stop_acks WHERE job_id=%s::uuid",
+        f"SELECT COUNT(*) AS count FROM {{}}.{contract['stop_ack_table']} WHERE job_id=%s::uuid",
         (job_id,),
     )
     return int(row["count"] if row else 0)
@@ -471,7 +502,7 @@ def run_deadline(
             (db_now_ms(dsn) - 1000, job_id),
         )
         server.stop(force=True)
-        expire_job_leases(dsn, schema, job_id)
+        expire_job_leases(dsn, schema, job_id, candidate)
         server.start(worker=True, marker=marker, pause_limit=1)
         row = wait_job(dsn, schema, job_id, {"expired"})
         terminals = terminal_rows(dsn, schema, job_id)
@@ -501,14 +532,14 @@ def run_cancellation_and_inbox(
         if status not in {200, 202}:
             raise AssertionError(f"cancel_request_rejected:{status}:{api.error_code(response)}")
         wait_job(dsn, schema, job_id, {"cancellation_requested"})
-        before_ack = stop_ack_count(dsn, schema, job_id)
+        before_ack = stop_ack_count(dsn, schema, job_id, candidate)
         if before_ack != 0:
             raise AssertionError(f"cancel_acknowledged_while_worker_live:{before_ack}")
         server.stop(force=True)
         expire_job_leases(dsn, schema, job_id)
         server.start(worker=True, marker=marker, pause_limit=1)
         row = wait_job(dsn, schema, job_id, {"cancelled"})
-        event = stop_outbox_row(dsn, schema, job_id)
+        event = stop_outbox_row(dsn, schema, job_id, candidate)
         if event is None:
             raise AssertionError("cancel_stop_outbox_missing")
         first_ack = stop_ack_count(dsn, schema, job_id)
@@ -519,13 +550,7 @@ def run_cancellation_and_inbox(
                 f"cancel_terminal_evidence_mismatch:acks={first_ack}:terminals={first_terminals}:proofs={first_proofs}"
             )
 
-        execute_sql(
-            dsn,
-            schema,
-            "UPDATE {}.e002_v01_stop_outbox SET delivered_at=NULL,lease_owner=NULL,lease_until=0 "
-            "WHERE event_id=%s::uuid",
-            (event["event_id"],),
-        )
+        reset_stop_outbox_delivery(dsn, schema, event["event_id"], candidate)
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             replayed = stop_outbox_row(dsn, schema, job_id)
@@ -704,7 +729,7 @@ def run_idempotent_replay(
         idem_count = query_one(
             dsn,
             schema,
-            "SELECT COUNT(*) AS count FROM {}.e002_v01_item_idempotency WHERE tenant_id='tenant-a' AND idempotency_key=%s",
+            "SELECT COUNT(*) AS count FROM {}.e002_v01_idempotency_results WHERE tenant_id='tenant-a' AND operation_id='items.create' AND idempotency_key=%s",
             (key,),
         )["count"]
         if replay_status not in {200, 201} or str(replay_id or item_id) != item_id:

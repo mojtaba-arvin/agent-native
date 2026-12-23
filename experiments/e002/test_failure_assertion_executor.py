@@ -13,11 +13,31 @@ sys.path.insert(0, str(Path(__file__).parent / "t02"))
 from unittest.mock import patch
 
 from failure_assertions import EXPECTED_ASSERTION_IDS
-from failure_assertion_executor import CandidateServer, DEFAULT_PORT, api, execute_suite, make_schema, marker_count, response_ids, submit_job_checked
+from failure_assertion_executor import CandidateServer, DEFAULT_PORT, api, execute_suite, make_schema, marker_count, response_ids, storage_contract, submit_job_checked
 from validate_candidate_test_hooks import validate as validate_candidate_test_hooks
 
 
 class FailureAssertionExecutorTests(unittest.TestCase):
+    def test_storage_contract_maps_candidate_specific_stop_records(self):
+        self.assertEqual(
+            storage_contract("go"),
+            {
+                "stop_outbox_table": "e002_v01_stop_outbox",
+                "stop_outbox_job_predicate": "job_id=%s::uuid",
+                "stop_ack_table": "e002_v01_stop_acks",
+            },
+        )
+        self.assertEqual(
+            storage_contract("rust"),
+            {
+                "stop_outbox_table": "e002_outbox",
+                "stop_outbox_job_predicate": "operation_id='jobs.stop' AND payload_json::jsonb->'payload'->>'job_id'=%s",
+                "stop_ack_table": "e002_worker_stop_acks",
+            },
+        )
+        with self.assertRaises(ValueError):
+            storage_contract("unknown")
+
     def test_response_ids_unwraps_standard_data_envelopes(self):
         self.assertEqual(response_ids("/items", {"data": {"id": "item-1"}}), (None, "item-1"))
         self.assertEqual(response_ids("/items/rebuild", {"data": {"job_id": "job-1"}}), ("job-1", None))
