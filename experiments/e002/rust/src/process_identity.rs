@@ -48,6 +48,53 @@ pub fn parse_proc_stat(stat: &str) -> io::Result<(String, char)> {
     Ok((fields[19].to_owned(), fields[0].chars().next().unwrap()))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TerminationObservation {
+    ProcessLive,
+    ProcessAbsent,
+    PidReused,
+    HostRebooted,
+}
+
+// A changed boot ID on the same machine proves that the old process
+// incarnation cannot survive a reboot. Otherwise require the exact PID
+// namespace and compare Linux's per-process starttime token.
+pub fn inspect_process_incarnation(
+    proc_root: &str,
+    expected: &ProcessIdentity,
+    observer: &ProcessIdentity,
+) -> io::Result<TerminationObservation> {
+    if expected.host_id.is_empty() || expected.pid_namespace_id.is_empty()
+        || expected.boot_id.is_empty() || expected.pid < 1 || expected.start_token.is_empty()
+        || observer.host_id.is_empty() || observer.pid_namespace_id.is_empty() || observer.boot_id.is_empty()
+    {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "process_identity_invalid"));
+    }
+    if expected.host_id != observer.host_id {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "process_identity_host_mismatch"));
+    }
+    if expected.boot_id != observer.boot_id {
+        return Ok(TerminationObservation::HostRebooted);
+    }
+    if expected.pid_namespace_id != observer.pid_namespace_id {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "process_identity_namespace_mismatch"));
+    }
+    let path = format!("{}/{}/stat", proc_root.trim_end_matches('/'), expected.pid);
+    let stat = match fs::read_to_string(path) {
+        Ok(value) => value,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(TerminationObservation::ProcessAbsent),
+        Err(_) => return Err(io::Error::new(io::ErrorKind::PermissionDenied, "process_identity_probe_unavailable")),
+    };
+    let (start_token, state) = parse_proc_stat(&stat)?;
+    if start_token != expected.start_token {
+        return Ok(TerminationObservation::PidReused);
+    }
+    if state == 'Z' || state == 'X' {
+        return Ok(TerminationObservation::ProcessAbsent);
+    }
+    Ok(TerminationObservation::ProcessLive)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,6 +112,43 @@ mod tests {
         for value in ["broken", "42 (worker) S 1", "42 (worker) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 nope"] {
             assert!(parse_proc_stat(value).is_err(), "accepted invalid stat: {value}");
         }
+    }
+
+    #[test]
+    fn observes_absence_reuse_live_process_and_reboot_fail_closed() {
+        use std::{fs, time::{SystemTime, UNIX_EPOCH}};
+        let root = std::env::temp_dir().join(format!(
+            "agent-native-process-identity-{}-{}",
+            process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        fs::create_dir_all(root.join("42")).unwrap();
+        let expected = ProcessIdentity {
+            host_id: "host-a".into(), pid_namespace_id: "pid:[100]".into(),
+            boot_id: "boot-a".into(), pid: 42, start_token: "123456".into(),
+        };
+        let observer = ProcessIdentity {
+            host_id: "host-a".into(), pid_namespace_id: "pid:[100]".into(),
+            boot_id: "boot-a".into(), pid: 99, start_token: "999".into(),
+        };
+        assert_eq!(inspect_process_incarnation(root.to_str().unwrap(), &expected, &observer).unwrap(), TerminationObservation::ProcessAbsent);
+        let write_stat = |state: &str, token: &str| {
+            let fields = format!("{state} 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 {token} 20");
+            fs::write(root.join("42/stat"), format!("42 (worker process) {fields}")).unwrap();
+        };
+        write_stat("S", "123456");
+        assert_eq!(inspect_process_incarnation(root.to_str().unwrap(), &expected, &observer).unwrap(), TerminationObservation::ProcessLive);
+        write_stat("S", "654321");
+        assert_eq!(inspect_process_incarnation(root.to_str().unwrap(), &expected, &observer).unwrap(), TerminationObservation::PidReused);
+        write_stat("Z", "123456");
+        assert_eq!(inspect_process_incarnation(root.to_str().unwrap(), &expected, &observer).unwrap(), TerminationObservation::ProcessAbsent);
+        let rebooted = ProcessIdentity { boot_id:"boot-b".into(), pid_namespace_id:"pid:[200]".into(), ..observer.clone() };
+        assert_eq!(inspect_process_incarnation(root.to_str().unwrap(), &expected, &rebooted).unwrap(), TerminationObservation::HostRebooted);
+        let foreign = ProcessIdentity { host_id:"host-b".into(), ..observer.clone() };
+        assert!(inspect_process_incarnation(root.to_str().unwrap(), &expected, &foreign).is_err());
+        let foreign = ProcessIdentity { pid_namespace_id:"pid:[200]".into(), ..observer.clone() };
+        assert!(inspect_process_incarnation(root.to_str().unwrap(), &expected, &foreign).is_err());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
