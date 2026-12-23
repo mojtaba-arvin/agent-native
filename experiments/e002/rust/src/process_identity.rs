@@ -65,7 +65,7 @@ pub fn inspect_process_incarnation(
     observer: &ProcessIdentity,
 ) -> io::Result<TerminationObservation> {
     if expected.host_id.is_empty() || expected.pid_namespace_id.is_empty()
-        || expected.boot_id.is_empty() || expected.pid < 1 || expected.start_token.is_empty()
+        || expected.boot_id.is_empty() || expected.pid < 1 || expected.pid > 4_194_304 || expected.start_token.is_empty()
         || observer.host_id.is_empty() || observer.pid_namespace_id.is_empty() || observer.boot_id.is_empty()
     {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "process_identity_invalid"));
