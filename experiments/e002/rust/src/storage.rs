@@ -2197,11 +2197,15 @@ impl PostgresAdapter {
         if state != "cancellation_requested" || current_cancel != cancellation_generation || current_execution != execution_generation {
             return Err(invalid("worker_reaper_job_generation_stale"));
         }
+        let stored_pid = pid.ok_or_else(|| invalid("worker_reaper_process_identity_missing"))?;
+        if !(1..=4_194_304).contains(&stored_pid) {
+            return Err(invalid("worker_reaper_process_identity_pid_invalid"));
+        }
         let expected = crate::process_identity::ProcessIdentity {
             host_id: host_id.ok_or_else(|| invalid("worker_reaper_process_identity_missing"))?,
             pid_namespace_id: namespace_id.ok_or_else(|| invalid("worker_reaper_process_identity_missing"))?,
             boot_id: boot_id.ok_or_else(|| invalid("worker_reaper_process_identity_missing"))?,
-            pid: pid.ok_or_else(|| invalid("worker_reaper_process_identity_missing"))? as i32,
+            pid: stored_pid as i32,
             start_token: start_token.ok_or_else(|| invalid("worker_reaper_process_identity_missing"))?,
         };
         let observer = crate::process_identity::current_process_identity()
