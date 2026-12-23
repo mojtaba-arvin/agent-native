@@ -18,24 +18,26 @@ type ProcessIdentity struct {
 }
 
 func CurrentProcessIdentity() (ProcessIdentity, error) {
-	host, err := os.ReadFile("/etc/machine-id")
-	if err != nil {
-		return ProcessIdentity{}, fmt.Errorf("process_identity_host_unavailable")
-	}
-	machineID := strings.TrimSpace(string(host))
-	hostName, err := os.Hostname()
-	if err != nil || strings.TrimSpace(hostName) == "" || len(machineID) < 16 {
-		return ProcessIdentity{}, fmt.Errorf("process_identity_host_invalid")
-	}
 	// An operator-provided host ID is required to prove a reboot. The
 	// runtime-derived fallback is useful for same-boot namespace checks but
 	// is not trusted across boot changes because container images can clone IDs.
-	hostID := "runtime:" + machineID + ":" + strings.TrimSpace(hostName)
+	hostID := ""
 	if configured := strings.TrimSpace(os.Getenv("AGENT_NATIVE_REAPER_HOST_ID")); configured != "" {
 		if len(configured) < 16 {
 			return ProcessIdentity{}, fmt.Errorf("process_identity_configured_host_invalid")
 		}
 		hostID = "operator:" + configured
+	} else {
+		host, err := os.ReadFile("/etc/machine-id")
+		if err != nil {
+			return ProcessIdentity{}, fmt.Errorf("process_identity_host_unavailable")
+		}
+		machineID := strings.TrimSpace(string(host))
+		hostName, err := os.Hostname()
+		if err != nil || strings.TrimSpace(hostName) == "" || len(machineID) < 16 {
+			return ProcessIdentity{}, fmt.Errorf("process_identity_host_invalid")
+		}
+		hostID = "runtime:" + machineID + ":" + strings.TrimSpace(hostName)
 	}
 	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	if err != nil {
