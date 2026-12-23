@@ -71,10 +71,10 @@ class ReferenceAppsContractTests(unittest.TestCase):
         self.assertEqual(self.versions["candidates"]["rails"]["status"], "source_ready")
         self.assertEqual(self.versions["candidates"]["nestjs"]["status"], "source_ready")
         self.assertEqual(self.versions["candidates"]["fastapi"]["status"], "source_ready")
-        self.assertEqual(self.versions["candidates"]["aspnet-core"]["status"], "planned")
+        self.assertEqual(self.versions["candidates"]["aspnet-core"]["status"], "source_ready")
         for candidate in self.versions["candidates"].values():
             self.assertNotEqual(candidate["status"], "smoke_passed")
-        self.assertIn("FastAPI and ASP.NET Core remain", self.readme)
+        self.assertIn("All five are", self.readme)
         self.assertIn("not considered complete", self.readme)
 
 
