@@ -1,10 +1,12 @@
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from failure_assertions import load_registry, summarize_results, unmeasured_results
+from failure_assertion_executor import normalize_marker_permissions
 
 
 HERE = Path(__file__).resolve().parent
@@ -65,6 +67,20 @@ class FailureAssertionContractTests(unittest.TestCase):
             summarize_results(self.registry, self.digest, results[:-1])
         with self.assertRaisesRegex(ValueError, "evidence_ref"):
             summarize_results(self.registry, self.digest, [dict(results[0], evidence_ref="")] + results[1:])
+
+    def test_candidate_crash_marker_files_are_readable_by_artifact_uploaders(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            marker = Path(temporary) / "cancel-paused.marker"
+            count = Path(str(marker) + ".count")
+            marker.write_text("page-committed:1", encoding="utf-8")
+            count.write_text("1", encoding="utf-8")
+            marker.chmod(0o600)
+            count.chmod(0o600)
+
+            normalize_marker_permissions(marker)
+
+            self.assertEqual(marker.stat().st_mode & 0o777, 0o644)
+            self.assertEqual(count.stat().st_mode & 0o777, 0o644)
 
     def test_unmeasured_assertions_require_a_reason(self):
         results = unmeasured_results(self.registry, "Not yet executed.")
