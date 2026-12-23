@@ -19,7 +19,7 @@ Missing or mismatched evidence fails closed before candidate generation. The wor
 
 - `real-cohort-authorization`: public metadata only; validates Gateway provenance and frozen manifest/run-locks. No Environment or secrets.
 - `real-cohort-preflight`: runs in the protected `m3-evaluator` Environment and verifies PostgreSQL custody, read-only role, dataset digest, TLS, and the restricted WireGuard route. It must report `execution_allowed: true`.
-- `real-agent`: runs outside the protected Environment, with no evaluator secrets and no network route. It consumes only public task data and the pinned agent image. It emits candidate/trace artifacts.
+- `real-agent`: runs outside the protected Environment, with no evaluator secrets. Its host-side orchestration uses a read-only GitHub token only to verify prior run IDs; the token is not passed into Docker. The agent container has no network route and consumes only public task data and the pinned, anonymously pullable agent image. It emits candidate/trace artifacts.
 - `real-evaluator`: runs in the protected Environment on a separate runner. It consumes the candidate/trace artifact, uses the pinned evaluator image and private reference store, and publishes only validated public score summaries. Private oracle rows and raw evaluator logs are never uploaded.
 
 The agent and evaluator jobs do not share a runner, filesystem, process namespace, or writable volume. The evaluator's private logs stay in runner-temporary storage and are deleted at job end.
