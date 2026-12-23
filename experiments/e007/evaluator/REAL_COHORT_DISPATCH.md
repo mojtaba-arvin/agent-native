@@ -11,9 +11,9 @@ A real-cohort dispatch must satisfy all of the following:
 3. The Gateway result comment confirms a successful workflow dispatch for that exact request.
 4. The preregistration manifest exists at the canonical path, is frozen and registered in `project-control/PREREGISTRATIONS.json`, has `no_apply: true`, and explicitly has `execution_allowed: true`.
 5. All three tier run locks exist, are immutable, and match the manifest's SHA-256 pins. Model revisions, agent/evaluator image digests, corpus, trace schema, budgets, and PostgreSQL reference-store identity must validate.
-6. The selected `cell_id` must equal `randomized_order[sequence_index]`. Each cell is dispatched separately in the preregistered order; the Gateway request is the explicit owner authorization for that cell.
+6. The selected `cell_id` must equal `randomized_order[sequence_index]`. The registry record's `run_ids` must contain exactly the successful first-attempt target workflow run IDs for all earlier cells, in order. Each prior run is read back from GitHub and verified as a completed successful `m3-evaluator` run with matching preregistration, cell, and sequence in its run title. The owner appends a run ID only after the previous cell completes successfully, then issues the next Gateway request. This prevents out-of-order cells and replay.
 
-Missing or mismatched evidence fails closed before candidate generation.
+Missing or mismatched evidence fails closed before candidate generation. The workflow run title records the preregistration ID, cell ID, and sequence index so the append-only run ledger can be independently reconciled.
 
 ## Job boundary
 
