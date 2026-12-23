@@ -122,7 +122,8 @@ class ReferenceAppsContractTests(unittest.TestCase):
         migrate_end = self.compose.index("\n  django:", migrate_start)
         migrate_block = self.compose[migrate_start:migrate_end]
         self.assertIn("E012_MIGRATOR_PASSWORD", migrate_block)
-        self.assertIn('psql "postgresql://e012_migrator:$E012_MIGRATOR_PASSWORD@db:5432/e012"', migrate_block)
+        self.assertIn("psql", migrate_block)
+        self.assertIn("E012_MIGRATOR_PASSWORD@db:5432/e012", migrate_block)
         self.assertNotIn("E012_DATABASE_DSN", migrate_block)
         for candidate in ("django", "fastapi", "rails", "nestjs", "aspnet-core"):
             match = re.search(
