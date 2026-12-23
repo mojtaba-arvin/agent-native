@@ -31,6 +31,7 @@ class FailureAssertionExecutorTests(unittest.TestCase):
                 submit_job_checked("postgresql://unused", "t02fa_test", "token", "key"),
                 "job-1",
             )
+
     def test_candidate_server_defaults_to_an_available_ephemeral_port(self):
         with tempfile.TemporaryDirectory() as temporary:
             server = CandidateServer(

@@ -297,8 +297,8 @@ def submit_job_checked(
     job_id, status, data = submit_job(token, key)
     if status not in {200, 202}:
         raise RuntimeError(f"failure_suite_job_admission_status:{status}:{api.error_code(data)}")
-    job_id, _ = api.response_ids("/items/rebuild", data)
-    return str(job_id or job_id_for_key(dsn, schema, key, tenant=tenant))
+    response_job_id, _ = response_ids("/items/rebuild", data)
+    return str(job_id or response_job_id or job_id_for_key(dsn, schema, key, tenant=tenant))
 
 
 def cancel_job(token: str, job_id: str) -> tuple[int, dict[str, Any]]:
