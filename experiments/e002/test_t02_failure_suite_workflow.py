@@ -23,10 +23,12 @@ class T02FailureSuiteWorkflowTests(unittest.TestCase):
     def test_image_workflow_uses_exact_event_base_and_preserves_historical_pins(self):
         self.assertIn("VALIDATION_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}", T02_WORKFLOW)
         self.assertIn('git cat-file -e "$VALIDATION_BASE_SHA^{commit}"', T02_WORKFLOW)
-        self.assertIn('git diff --quiet "$RUST_ACCEPTED_SHA" "$SOURCE_SHA" -- \
-            experiments/e002/t02/gate5_rust.py', T02_WORKFLOW)
-        self.assertIn('git diff --quiet "$GO_ACCEPTED_SHA" "$SOURCE_SHA" -- \
-            experiments/e002/t02/gate5_go.py', T02_WORKFLOW)
+        self.assertIn('git diff --quiet "$RUST_ACCEPTED_SHA" "$SOURCE_SHA" --', T02_WORKFLOW)
+        self.assertIn("experiments/e002/t02/gate5_rust.py", T02_WORKFLOW)
+        self.assertNotIn("            experiments/e002/rust \\", T02_WORKFLOW)
+        self.assertIn('git diff --quiet "$GO_ACCEPTED_SHA" "$SOURCE_SHA" --', T02_WORKFLOW)
+        self.assertIn("experiments/e002/t02/gate5_go.py", T02_WORKFLOW)
+        self.assertNotIn("            experiments/e002/go \\", T02_WORKFLOW)
         self.assertIn('if ! git diff --quiet "$VALIDATION_BASE_SHA" "$SOURCE_SHA" -- experiments/e002/rust experiments/e002/go;', T02_WORKFLOW)
         self.assertIn('--base-sha "$VALIDATION_BASE_SHA"', T02_WORKFLOW)
         self.assertIn('--source-sha "$SOURCE_SHA"', T02_WORKFLOW)

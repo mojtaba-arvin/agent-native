@@ -361,6 +361,7 @@ jobs:
           E002_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
+          python -m pip install "psycopg[binary]==3.2.9"
           python -m py_compile experiments/e002/t02/failure_assertion_executor.py experiments/e002/t02/runner.py
           python -m unittest discover -s experiments/e002 -p "test_failure_assertion_executor.py" -v
           (cd experiments/e002/go && go build -tags e002test -trimpath -buildvcs=false -o "$RUNNER_TEMP/e002-go-test" .)
