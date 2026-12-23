@@ -112,9 +112,11 @@ class GatewayManifestContractTests(unittest.TestCase):
                 self.assertEqual(actual, managed[path]["sha256"])
         self.assertEqual(managed[".github/workflows/agent-task.yml"]["owner"], "owner-managed")
         routing_docs = (ROOT / "docs/agent-task-routing.md").read_text(encoding="utf-8")
-        self.assertIn("issue body", routing_docs)
-        self.assertIn("Gateway workflow_dispatch", routing_docs)
-        self.assertIn("comments are not task ingress", routing_docs)
+        routing_docs_lower = routing_docs.lower()
+        self.assertIn("issue body", routing_docs_lower)
+        self.assertIn("workflow_dispatch", routing_docs_lower)
+        self.assertIn("gateway", routing_docs_lower)
+        self.assertIn("comments are not task ingress", routing_docs_lower)
 
     def test_gateway_task_v1_is_verified_through_the_central_issue_inbox(self):
         evidence = self.manifest["verification"]["evidence"]

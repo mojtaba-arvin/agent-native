@@ -2,7 +2,7 @@
 
 The repository-owned `.github/workflows/agent-task.yml` has two supported entry points:
 
-1. A newly opened GitHub Issue whose body contains an `agent-task:v1` request.
+1. A newly opened GitHub issue body containing an `agent-task:v1` request.
 2. A `workflow_dispatch` issued by the pinned central GitHub Agent Gateway.
 
 Comments are not task ingress. GitHub's `issue_comment` event is also emitted for pull-request comments, and the repository observed repeated pre-job `startup_failure` runs on that event with zero jobs and no repository-side diagnostic. The trigger is intentionally scoped out rather than weakening actor checks or adding a direct-dispatch fallback.
