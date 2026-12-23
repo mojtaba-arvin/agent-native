@@ -148,7 +148,7 @@ class GatewayManifestContractTests(unittest.TestCase):
         self.assertEqual(qualification["previous_gateway_ref"], "4e860a14efc0376661e05930d1394481d61162fd")
         self.assertEqual(qualification["previous_gateway_skill_version"], "0.1.0-dev.19")
         self.assertEqual(qualification["permissions"], {"contents": "read", "metadata": "read"})
-        self.assertEqual(child_qualification["permissions"]["contents"], "write")
+        self.assertEqual(child_qualification["permissions"]["contents"], "read")
         self.assertEqual(child_qualification["permissions"]["issues"], "write")
 
     def test_repository_administration_audit_is_recorded_without_mutation(self):
