@@ -3078,10 +3078,17 @@ impl V01PostgresStore {
         lease_token: i64,
         now_millis: i64,
     ) -> StorageResult<Value> {
-        self.next_adapter().reap_worker_stop_command(
-            event_id, tenant_id, target_job_id, cancellation_generation,
-            worker_id, lease_token, now_millis,
-        ).await
+        self.next_adapter()
+            .reap_worker_stop_command(
+                event_id,
+                tenant_id,
+                target_job_id,
+                cancellation_generation,
+                worker_id,
+                lease_token,
+                now_millis,
+            )
+            .await
     }
 
     pub async fn acknowledge_worker_stop(
@@ -6428,25 +6435,31 @@ impl PostgresAdapter {
             "execution_pid BIGINT",
             "execution_start_token TEXT",
         ] {
-            client.batch_execute(&format!(
-                "ALTER TABLE {} ADD COLUMN IF NOT EXISTS {}",
-                self.table("e002_jobs"), column
-            )).await?;
+            client
+                .batch_execute(&format!(
+                    "ALTER TABLE {} ADD COLUMN IF NOT EXISTS {}",
+                    self.table("e002_jobs"),
+                    column
+                ))
+                .await?;
         }
-        client.batch_execute(&format!(
-            "CREATE TABLE IF NOT EXISTS {} (
-                proof_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, job_id UUID NOT NULL REFERENCES {}(job_id),
-                execution_generation BIGINT NOT NULL CHECK(execution_generation > 0),
-                cancellation_generation BIGINT NOT NULL CHECK(cancellation_generation > 0),
-                stop_event_id UUID NOT NULL, worker_id TEXT NOT NULL, reaper_worker_id TEXT NOT NULL,
-                host_id TEXT NOT NULL, pid_namespace_id TEXT NOT NULL, boot_id TEXT NOT NULL,
-                pid BIGINT NOT NULL CHECK(pid > 0), start_token TEXT NOT NULL,
-                observation TEXT NOT NULL CHECK(observation IN ('process_absent','pid_reused','host_rebooted')),
-                observed_at BIGINT NOT NULL, proof_json TEXT NOT NULL,
-                UNIQUE(tenant_id,job_id,execution_generation,cancellation_generation,stop_event_id)
-            )",
-            self.table("e002_v01_reaper_proofs"), self.table("e002_jobs")
-        )).await?;
+        client
+            .batch_execute(&format!(
+                "CREATE TABLE IF NOT EXISTS {} (
+                    proof_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, job_id UUID NOT NULL REFERENCES {}(job_id),
+                    execution_generation BIGINT NOT NULL CHECK(execution_generation > 0),
+                    cancellation_generation BIGINT NOT NULL CHECK(cancellation_generation > 0),
+                    stop_event_id UUID NOT NULL, worker_id TEXT NOT NULL, reaper_worker_id TEXT NOT NULL,
+                    host_id TEXT NOT NULL, pid_namespace_id TEXT NOT NULL, boot_id TEXT NOT NULL,
+                    pid BIGINT NOT NULL CHECK(pid > 0), start_token TEXT NOT NULL,
+                    observation TEXT NOT NULL CHECK(observation IN ('process_absent','pid_reused','host_rebooted')),
+                    observed_at BIGINT NOT NULL, proof_json TEXT NOT NULL,
+                    UNIQUE(tenant_id,job_id,execution_generation,cancellation_generation,stop_event_id)
+                )",
+                self.table("e002_v01_reaper_proofs"),
+                self.table("e002_jobs")
+            ))
+            .await?;
         Ok(())
     }
 
