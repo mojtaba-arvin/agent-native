@@ -238,7 +238,7 @@ class RealCohortWorkflowBoundaryTests(unittest.TestCase):
 
     def _job(self, name: str) -> str:
         import re
-        match = re.search(rf"(?ms)^  {re.escape(name)}:\n(.*?)(?=^  [a-zA-Z0-9_-]+:\n|\\Z)", self.workflow)
+        match = re.search(rf"(?ms)^  {re.escape(name)}:\n(.*?)(?=^  [a-zA-Z0-9_-]+:\n|\Z)", self.workflow)
         self.assertIsNotNone(match, f"missing workflow job {name}")
         return match.group(1)
 
