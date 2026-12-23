@@ -342,7 +342,7 @@ jobs:
           set -euo pipefail
           for path in "$RUNNER_TEMP/t02-rust" "$RUNNER_TEMP/t02-go"; do
             if [[ -d "$path" ]]; then
-              chmod -R a+rX "$path"
+              sudo chmod -R a+rX "$path"
             fi
           done
 
