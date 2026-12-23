@@ -68,7 +68,7 @@ class ReferenceAppsContractTests(unittest.TestCase):
         self.assertEqual(self.versions["candidates"]["django"]["status"], "source_ready")
         self.assertEqual(self.versions["candidates"]["rails"]["status"], "source_ready")
         self.assertEqual(self.versions["candidates"]["nestjs"]["status"], "source_ready")
-        self.assertEqual(self.versions["candidates"]["fastapi"]["status"], "planned")
+        self.assertEqual(self.versions["candidates"]["fastapi"]["status"], "source_ready")
         self.assertEqual(self.versions["candidates"]["aspnet-core"]["status"], "planned")
         for candidate in self.versions["candidates"].values():
             self.assertNotEqual(candidate["status"], "smoke_passed")
