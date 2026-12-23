@@ -230,7 +230,7 @@ class M3WorkflowContractTests(unittest.TestCase):
         guard = self._job_block("guard")
         self.assertIn("workflow_dispatch|push", guard)
         self.assertIn("refs/heads/main", guard)
-        self.assertIn("topology-smoke|postgres-preflight", guard)
+        self.assertIn("topology-smoke|postgres-preflight|real-cohort", guard)
 
     def test_agent_job_has_no_oracle_or_evaluator_environment_access(self):
         agent_job = self._job_block("agent")
@@ -282,7 +282,7 @@ class M3WorkflowContractTests(unittest.TestCase):
             self.assertNotIn(secret_name, evaluator_job)
         self.assertNotIn("environment:", agent_job)
         self.assertNotIn("environment:", evaluator_job)
-        self.assertEqual(self.workflow.count("environment:"), 1)
+        self.assertEqual(self.workflow.count("environment:"), 3)
 
     def test_postgres_custody_preflight_is_manual_protected_and_preflight_only(self):
         job = self._job_block("postgres-custody-preflight")
