@@ -92,6 +92,11 @@ pub trait WorkerStore: Send + Sync {
         cancellation_generation: i64, worker_id: &str, lease_token: i64,
         acknowledgement_id: &str, now_millis: i64,
     ) -> StorageResult<Value>;
+    async fn reap_stop_command(
+        &self, event_id: &str, tenant_id: &str, target_job_id: &str,
+        cancellation_generation: i64, worker_id: &str, lease_token: i64,
+        now_millis: i64,
+    ) -> StorageResult<Value>;
 }
 
 #[async_trait]
@@ -110,6 +115,10 @@ impl WorkerStore for V01PostgresStore {
 
     async fn acknowledge_stop(&self, event_id: &str, tenant_id: &str, target_job_id: &str, cancellation_generation: i64, worker_id: &str, lease_token: i64, acknowledgement_id: &str, now_millis: i64) -> StorageResult<Value> {
         self.acknowledge_worker_stop(event_id, tenant_id, target_job_id, cancellation_generation, worker_id, lease_token, acknowledgement_id, now_millis).await
+    }
+
+    async fn reap_stop_command(&self, event_id: &str, tenant_id: &str, target_job_id: &str, cancellation_generation: i64, worker_id: &str, lease_token: i64, now_millis: i64) -> StorageResult<Value> {
+        self.reap_worker_stop_command(event_id, tenant_id, target_job_id, cancellation_generation, worker_id, lease_token, now_millis).await
     }
 }
 
