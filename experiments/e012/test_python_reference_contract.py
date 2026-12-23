@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import sys
 import unittest
+import uuid
 from pathlib import Path
 from unittest.mock import patch
 
@@ -12,6 +13,7 @@ sys.path.insert(0, str(REFERENCE_ROOT))
 from python_shared.contract import (  # noqa: E402
     Conflict,
     Principal,
+    get_item,
     _payload_hash,
     principal_from_authorization,
     validate_item_payload,
@@ -67,6 +69,33 @@ class PythonReferenceContractTests(unittest.TestCase):
             with self.subTest(payload=payload):
                 with self.assertRaises(ValueError):
                     validate_item_payload(payload)
+
+    def test_get_item_returns_optional_description(self) -> None:
+        item_id = uuid.uuid4()
+
+        class Cursor:
+            def fetchone(self):
+                return {"id": item_id, "title": "item", "description": "details"}
+
+        class Connection:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+            def execute(self, query, params):
+                self.query = query
+                self.params = params
+                return Cursor()
+
+        connection = Connection()
+        with patch("python_shared.contract._connect", return_value=connection):
+            result = get_item(Principal("tenant-a", True, True), str(item_id))
+
+        self.assertIn("SELECT id, title, description", connection.query)
+        self.assertEqual(connection.params, ("tenant-a", item_id))
+        self.assertEqual(result, {"id": str(item_id), "title": "item", "description": "details"})
 
     def test_canonical_payload_hash_is_stable(self) -> None:
         self.assertEqual(

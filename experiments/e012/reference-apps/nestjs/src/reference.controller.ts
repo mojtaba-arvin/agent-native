@@ -36,7 +36,7 @@ export class ReferenceController {
   async show(
     @Headers("authorization") authorization: string | undefined,
     @Param("id") id: string,
-  ): Promise<{ id: string; title: string }> {
+  ): Promise<{ id: string; title: string; description: string | null }> {
     const principal = this.reference.requirePrincipal(authorization);
     const item = await this.reference.getItem(principal, id);
     if (!item) throw new NotFoundException({ error: "not_found" });

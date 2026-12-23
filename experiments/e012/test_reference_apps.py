@@ -124,7 +124,7 @@ class ReferenceAppsContractTests(unittest.TestCase):
         self.assertNotIn("E012_DATABASE_DSN", migrate_block)
         for candidate in ("django", "fastapi", "rails", "nestjs", "aspnet-core"):
             match = re.search(
-                rf"(?ms)^  {re.escape(candidate)}:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\\Z)",
+                rf"(?ms)^  {re.escape(candidate)}:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)",
                 self.compose,
             )
             with self.subTest(candidate=candidate):

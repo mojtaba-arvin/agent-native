@@ -133,10 +133,10 @@ module ReferenceContract
 
     connection = connect
     item = connection.exec_params(
-      "SELECT id, title FROM e012_items WHERE tenant_id = $1 AND id = $2",
+      "SELECT id, title, description FROM e012_items WHERE tenant_id = $1 AND id = $2",
       [principal.tenant_id, item_id]
     ).first
-    item && { id: item["id"], title: item["title"] }
+    item && { id: item["id"], title: item["title"], description: item["description"] }
   ensure
     connection&.close
   end

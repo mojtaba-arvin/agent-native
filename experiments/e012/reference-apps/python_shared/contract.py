@@ -159,12 +159,12 @@ def get_item(principal: Principal, item_id: str) -> dict[str, str | None] | None
         return None
     with _connect() as connection:
         item = connection.execute(
-            "SELECT id, title FROM e012_items WHERE tenant_id = %s AND id = %s",
+            "SELECT id, title, description FROM e012_items WHERE tenant_id = %s AND id = %s",
             (principal.tenant_id, parsed_id),
         ).fetchone()
     if item is None:
         return None
-    return {"id": str(item["id"]), "title": item["title"]}
+    return {"id": str(item["id"]), "title": item["title"], "description": item["description"]}
 
 
 def enqueue_rebuild(principal: Principal, item_id: str, idempotency_key: str) -> str | None:

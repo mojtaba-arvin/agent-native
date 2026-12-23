@@ -20,6 +20,7 @@ from python_shared.contract import (
 class ItemCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str
+    description: str | None = None
 
 
 class RebuildRequest(BaseModel):

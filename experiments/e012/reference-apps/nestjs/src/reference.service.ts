@@ -121,10 +121,10 @@ export class ReferenceService implements OnModuleDestroy {
   async getItem(principal: Principal, id: string): Promise<Item | null> {
     if (!this.isUuid(id)) return null;
     const result = await this.pool.query(
-      "SELECT id, title FROM e012_items WHERE tenant_id = $1 AND id = $2",
+      "SELECT id, title, description FROM e012_items WHERE tenant_id = $1 AND id = $2",
       [principal.tenantId, id],
     );
-    return result.rows[0] ? { id: result.rows[0].id, title: result.rows[0].title } : null;
+    return result.rows[0] ? { id: result.rows[0].id, title: result.rows[0].title, description: result.rows[0].description } : null;
   }
 
   async enqueueRebuild(principal: Principal, itemId: string, key: string | undefined): Promise<string | null> {
