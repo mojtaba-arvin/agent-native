@@ -13,7 +13,7 @@ class RustGate6CrashRecoveryTests(unittest.TestCase):
     def test_pause_hook_is_test_only(self):
         marker = "#[cfg(any(test, feature = \"e002test\"))]\nasync fn pause_after_page_for_process_crash_test"
         self.assertIn(marker, self.source)
-        self.assertIn("[features]\ne002test = []", (SOURCE.parent / "Cargo.toml").read_text(encoding="utf-8"))
+        self.assertIn("[features]\ne002test = []", (SOURCE.parents[1] / "Cargo.toml").read_text(encoding="utf-8"))
         self.assertNotIn("#[cfg(feature = \"e002test\")]\nasync fn pause_after_page_for_process_crash_test", self.source)
         self.assertIn("E002_RUST_CRASH_PAUSE_MARKER", self.source)
 
