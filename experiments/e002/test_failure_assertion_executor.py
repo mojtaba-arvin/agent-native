@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -12,11 +13,43 @@ sys.path.insert(0, str(Path(__file__).parent / "t02"))
 from unittest.mock import patch
 
 from failure_assertions import EXPECTED_ASSERTION_IDS
-from failure_assertion_executor import execute_suite, make_schema, marker_count
+from failure_assertion_executor import CandidateServer, DEFAULT_PORT, api, execute_suite, make_schema, marker_count
 from validate_candidate_test_hooks import validate as validate_candidate_test_hooks
 
 
 class FailureAssertionExecutorTests(unittest.TestCase):
+    def test_candidate_server_defaults_to_an_available_ephemeral_port(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            server = CandidateServer(
+                candidate="rust",
+                binary=Path(__file__),
+                dsn="postgresql://unused",
+                schema="t02fa_port_test",
+                log_path=Path(temporary) / "candidate.log",
+            )
+            self.assertNotEqual(server.port, DEFAULT_PORT)
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+                listener.bind(("127.0.0.1", server.port))
+
+    def test_candidate_server_restores_shared_api_port_after_stop(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            with patch("failure_assertion_executor.api.PORT", DEFAULT_PORT):
+                with patch("failure_assertion_executor.subprocess.Popen") as popen:
+                    server = CandidateServer(
+                        candidate="go",
+                        binary=Path(__file__),
+                        dsn="postgresql://unused",
+                        schema="t02fa_port_test",
+                        log_path=Path(temporary) / "candidate.log",
+                        port=19081,
+                    )
+                    server.wait_ready = lambda: None
+                    popen.return_value.poll.return_value = None
+                    server.start(worker=False)
+                    self.assertEqual(api.PORT, 19081)
+                    server.stop()
+                    self.assertEqual(api.PORT, DEFAULT_PORT)
+
     def test_schema_names_are_candidate_and_scenario_scoped(self):
         schema = make_schema("t02fa", "rust", "pair-01-seed-01", "worker-crash")
         self.assertRegex(schema, r"^[a-z][a-z0-9_]{0,62}$")

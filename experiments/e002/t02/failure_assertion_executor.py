@@ -16,6 +16,7 @@ import json
 import os
 import re
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -34,6 +35,15 @@ import gate5_go as api  # noqa: E402
 from failure_assertions import EXPECTED_ASSERTION_IDS, load_registry  # noqa: E402
 
 DEFAULT_PORT = 8080
+
+
+def allocate_loopback_port() -> int:
+    """Choose an unused loopback port for an isolated failure-suite server."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        return int(listener.getsockname()[1])
+
+
 SCHEMA_RE = re.compile(r"[a-z][a-z0-9_]{0,62}\Z")
 WORKER_TIMEOUT_SECONDS = 75
 
@@ -107,7 +117,7 @@ class CandidateServer:
         dsn: str,
         schema: str,
         log_path: Path,
-        port: int = DEFAULT_PORT,
+        port: int | None = None,
     ) -> None:
         if candidate not in {"go", "rust"}:
             raise ValueError("failure_suite_candidate_invalid")
@@ -120,10 +130,10 @@ class CandidateServer:
         self.dsn = dsn
         self.schema = schema
         self.log_path = log_path
-        self.port = port
+        self.port = port if port is not None else allocate_loopback_port()
+        self.previous_api_port = api.PORT
         self.process: subprocess.Popen | None = None
         self.log_stream = None
-        api.PORT = port
 
     def start(
         self,
@@ -133,6 +143,7 @@ class CandidateServer:
     ) -> None:
         if self.process is not None and self.process.poll() is None:
             raise RuntimeError("failure_suite_candidate_already_running")
+        api.PORT = self.port
         env = os.environ.copy()
         env["AGENT_NATIVE_TOKEN_HMAC_KEY_HEX"] = api.KEY_HEX
         env["AGENT_NATIVE_E002_POSTGRES_DSN"] = self.dsn
@@ -195,6 +206,7 @@ class CandidateServer:
                 process.kill()
                 process.wait(timeout=5)
         self.process = None
+        api.PORT = self.previous_api_port
         if self.log_stream is not None:
             self.log_stream.close()
             self.log_stream = None
