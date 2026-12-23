@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from typing import Any
@@ -110,7 +111,9 @@ def _validate_result_comment(
                 and readback.get("observation") == "found"
             ):
                 target_ids.append(match.group(1))
-        if len(target_ids) == 1 and target_ids[0] == str(workflow_run_id):
+        if len(target_ids) == 1:
+            if target_ids[0] != str(workflow_run_id):
+                raise GatewayAuthorizationError("gateway_target_run_id_mismatch")
             return target_ids[0]
     raise GatewayAuthorizationError("gateway_dispatch_result_not_confirmed")
 
@@ -245,24 +248,39 @@ def main() -> int:
             raise GatewayAuthorizationError("owner_execution_authorization_missing")
         number = _positive_int(source_issue_number)
         base = f"https://api.github.com/repos/{GATEWAY_REPOSITORY}/issues/{number}"
-        issue = _fetch_json(base)
-        comments = _fetch_json(base + "/comments?per_page=100")
-        if not isinstance(comments, list):
-            raise GatewayAuthorizationError("gateway_comments_invalid")
-        result = validate_gateway_dispatch(
-            issue,
-            comments,
-            request_id=request_id,
-            source_issue_number=number,
-            requester_id=requester_id,
-            requester_login=requester_login,
-            preregistration_id=preregistration_id,
-            tier=tier,
-            cell_id=cell_id,
-            sequence_index=sequence_index,
-            workflow_run_id=workflow_run_id,
-            workflow_run_attempt=workflow_run_attempt,
-        )
+        deadline = time.monotonic() + 60
+        last_error: GatewayAuthorizationError | None = None
+        while True:
+            issue = _fetch_json(base)
+            comments = _fetch_json(base + "/comments?per_page=100")
+            if not isinstance(comments, list):
+                raise GatewayAuthorizationError("gateway_comments_invalid")
+            try:
+                result = validate_gateway_dispatch(
+                    issue,
+                    comments,
+                    request_id=request_id,
+                    source_issue_number=number,
+                    requester_id=requester_id,
+                    requester_login=requester_login,
+                    preregistration_id=preregistration_id,
+                    tier=tier,
+                    cell_id=cell_id,
+                    sequence_index=sequence_index,
+                    workflow_run_id=workflow_run_id,
+                    workflow_run_attempt=workflow_run_attempt,
+                )
+                break
+            except GatewayAuthorizationError as error:
+                if str(error) not in {
+                    "gateway_source_issue_state_invalid",
+                    "gateway_dispatch_result_not_confirmed",
+                }:
+                    raise
+                last_error = error
+                if time.monotonic() >= deadline:
+                    raise last_error
+                time.sleep(5)
         print(f"AUTHORIZED: {result['request_id']} target_run={result['target_workflow_run_id']} cell={result['cell_id']} sequence={result['sequence_index']}")
         return 0
     except GatewayAuthorizationError as error:
