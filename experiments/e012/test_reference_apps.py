@@ -15,6 +15,8 @@ class ReferenceAppsContractTests(unittest.TestCase):
         cls.versions = json.loads((REFERENCE_ROOT / "versions.json").read_text())
         cls.schema = (REFERENCE_ROOT / "schema" / "001_reference_contract.sql").read_text()
         cls.readme = (REFERENCE_ROOT / "README.md").read_text()
+        cls.image_tags = json.loads((REFERENCE_ROOT / "image-tags.json").read_text())
+        cls.compose = (REFERENCE_ROOT / "compose.yml").read_text()
 
     def test_candidate_versions_are_explicit_and_source_backed(self) -> None:
         self.assertEqual(self.versions["schema_version"], 1)
@@ -74,6 +76,59 @@ class ReferenceAppsContractTests(unittest.TestCase):
             self.assertNotEqual(candidate["status"], "smoke_passed")
         self.assertIn("FastAPI and ASP.NET Core remain", self.readme)
         self.assertIn("not considered complete", self.readme)
+
+
+    def test_image_tags_are_exact_and_platform_bound(self) -> None:
+        self.assertEqual(self.image_tags["platform"], "linux/amd64")
+        self.assertEqual(
+            self.image_tags["images"],
+            {
+                "postgres": "postgres:16.4-bookworm",
+                "python": "python:3.14.11-slim-bookworm",
+                "ruby": "ruby:4.0.10-slim-bookworm",
+                "node": "node:26.13.0-slim-bookworm",
+            },
+        )
+
+    def test_candidate_dockerfiles_require_digest_resolved_base_images(self) -> None:
+        for candidate in ("django", "fastapi", "rails", "nestjs"):
+            dockerfile = (REFERENCE_ROOT / candidate / "Dockerfile").read_text()
+            with self.subTest(candidate=candidate):
+                self.assertIn("ARG BASE_IMAGE", dockerfile)
+                self.assertIn("FROM --platform=linux/amd64 " + chr(36) + "{BASE_IMAGE}", dockerfile)
+                self.assertNotRegex(dockerfile, r"(?m)^FROM (python|ruby|node):")
+
+    def test_migration_and_application_credentials_are_separated(self) -> None:
+        self.assertIn("E012_MIGRATOR_DSN", self.compose)
+        self.assertIn("E012_DATABASE_DSN", self.compose)
+        migrate_start = self.compose.index("  migrate:")
+        migrate_end = self.compose.index("\n  django:", migrate_start)
+        migrate_block = self.compose[migrate_start:migrate_end]
+        self.assertIn("E012_MIGRATOR_DSN", migrate_block)
+        self.assertNotIn("E012_DATABASE_DSN", migrate_block)
+        for candidate in ("django", "fastapi", "rails", "nestjs"):
+            start = self.compose.index(f"  {candidate}:")
+            next_service = self.compose.find("\n  ", start + 3)
+            block = self.compose[start: next_service if next_service >= 0 else None]
+            with self.subTest(candidate=candidate):
+                self.assertIn("E012_DATABASE_DSN", block)
+                self.assertNotIn("E012_MIGRATOR_DSN", block)
+
+    def test_database_role_bootstrap_reads_ephemeral_passwords(self) -> None:
+        init_sql = (REFERENCE_ROOT / "postgres" / "init-db.sql").read_text()
+        self.assertIn(r"\getenv migrator_password E012_MIGRATOR_PASSWORD", init_sql)
+        self.assertIn(r"\getenv app_password E012_APP_PASSWORD", init_sql)
+        self.assertIn("NOSUPERUSER NOCREATEDB NOCREATEROLE", init_sql)
+        self.assertIn("GRANT SELECT, INSERT ON TABLES TO e012_app", init_sql)
+
+    def test_clean_room_smoke_is_gated_on_committed_locks(self) -> None:
+        repo_root = ROOT.parent.parent
+        workflow = (repo_root / ".github" / "workflows" / "e012-reference-apps.yml").read_text()
+        lock_gate = (repo_root / "scripts" / "e012" / "check_reference_lock_state.py").read_text()
+        self.assertIn("needs.lock-generation.outputs.lock_ready == 'true'", workflow)
+        self.assertIn("actions/upload-artifact@v4", workflow)
+        self.assertIn('["git", "ls-files", "--error-unmatch"', lock_gate)
+        self.assertIn('ready = "false"', lock_gate)
 
 
 if __name__ == "__main__":
