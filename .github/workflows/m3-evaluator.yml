@@ -10,6 +10,13 @@ on:
       - ".github/workflows/m3-evaluator.yml"
       - "experiments/e007/evaluator/**"
       - "tests/test_m3_evaluator_workflow.py"
+      - "tests/test_m3_real_cohort_authorization.py"
+      - "scripts/validate_m3_gateway_dispatch.py"
+      - "scripts/validate_m3_real_cohort_contract.py"
+      - "scripts/run_m3_agent_cell.py"
+      - "scripts/run_m3_evaluator_cell.py"
+      - "experiments/e007/evaluator/AGENT_IMAGE_CONTRACT.md"
+      - "experiments/e007/evaluator/REAL_COHORT_DISPATCH.md"
   workflow_dispatch:
     inputs:
       gateway_request_id:
