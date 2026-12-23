@@ -25,6 +25,7 @@ class E012ReferenceAppsWorkflowTests(unittest.TestCase):
 
     def test_migration_command_uses_container_environment_not_compose_interpolation(self):
         compose = (ROOT / "experiments" / "e012" / "reference-apps" / "compose.yml").read_text(encoding="utf-8")
+        self.assertIn('entrypoint: ["/bin/sh", "-ec"]', compose)
         self.assertIn('psql "$$E012_MIGRATOR_DSN"', compose)
         self.assertNotIn('psql "$E012_MIGRATOR_DSN"', compose)
 
