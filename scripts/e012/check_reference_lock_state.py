@@ -12,6 +12,7 @@ LOCK_PATHS = (
     ROOT / "fastapi/requirements.lock",
     ROOT / "rails/Gemfile.lock",
     ROOT / "nestjs/package-lock.json",
+    ROOT / "aspnet-core/packages.lock.json",
     ROOT / "images.lock.json",
 )
 
@@ -38,7 +39,7 @@ def main() -> int:
         lock = json.loads((ROOT / "images.lock.json").read_text(encoding="utf-8"))
         if lock.get("schema_version") != 1 or lock.get("platform") != "linux/amd64":
             raise SystemExit("unsupported image lock schema/platform")
-        for name in ("postgres", "python", "ruby", "node"):
+        for name in ("postgres", "python", "ruby", "node", "dotnet-sdk", "dotnet-aspnet"):
             image = lock.get("images", {}).get(name, {})
             if "@sha256:" not in image.get("ref", ""):
                 raise SystemExit(f"missing immutable image ref: {name}")
