@@ -73,8 +73,8 @@ def _validate_result_comment(
             or "Status: ok" not in body
             or "Mutation evidence:" not in body
             or expected_path not in body
-            or not re.search(r'"accepted"\\s*:\\s*true', body)
-            or not re.search(r'"http_status"\\s*:\\s*(?:200|204)', body)
+            or not re.search(r'"accepted"\s*:\s*true', body)
+            or not re.search(r'"http_status"\s*:\s*(?:200|204)', body)
         ):
             continue
         return
