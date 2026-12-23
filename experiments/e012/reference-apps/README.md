@@ -84,3 +84,20 @@ and authorization in Issue #15 remain separate gates.
 ## CI lock-generation lifecycle
 
 The `E-012 reference app matrix` workflow first generates five dependency lockfiles plus `images.lock.json` and uploads them as an artifact. This generation step does not modify the PR branch and does not publish an image. Commit the six generated lock artifacts to this branch and rerun the workflow; only a reproducible committed lock state enables the five-candidate clean-room smoke matrix. A lock-generation success alone is not application or conformance evidence.
+
+
+## Runtime image entrypoints
+
+- FastAPI is copied to `/app/reference_app`; its pinned requirements lock is
+  installed from that same directory and Uvicorn imports
+  `reference_app.main:app`, avoiding a collision with the installed
+  `fastapi` framework package.
+- The Rails runtime image copies the build-stage Bundler directory
+  (`/usr/local/bundle`) and serves the Rack application through Puma. The
+  runtime image retains the PostgreSQL client library but not build toolchains.
+- NestJS is an ES module package so the pinned Node16 TypeScript module
+  resolution and ESM dependency declarations agree. Regenerate its lock with
+  the pinned Node/npm toolchain after package metadata changes.
+- ASP.NET Core receives an Npgsql connection string (`Host`, `Port`,
+  `Database`, `Username`, `Password`); the PostgreSQL URI form used by the
+  other adapters is not accepted by Npgsql's connection-string parser.
