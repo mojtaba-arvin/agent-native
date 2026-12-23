@@ -2859,6 +2859,22 @@ impl V01PostgresStore {
             .await
     }
 
+    pub async fn reap_worker_stop_command(
+        &self,
+        event_id: &str,
+        tenant_id: &str,
+        target_job_id: &str,
+        cancellation_generation: i64,
+        worker_id: &str,
+        lease_token: i64,
+        now_millis: i64,
+    ) -> StorageResult<Value> {
+        self.next_adapter().reap_worker_stop_command(
+            event_id, tenant_id, target_job_id, cancellation_generation,
+            worker_id, lease_token, now_millis,
+        ).await
+    }
+
     pub async fn acknowledge_worker_stop(
         &self,
         event_id: &str,
