@@ -46,6 +46,9 @@ func TestReaperAtomicallySettlesOnlyAbsentProcessAndReplaysProof(t *testing.T) {
 	if err != nil { t.Fatalf("reap absent process: %v", err) }
 	firstProof, ok := proof["termination_proof"].(map[string]any)
 	if !ok || firstProof["observation"] != string(ProcessAbsent) { t.Fatalf("unexpected reaper observation: %+v", proof) }
+	if firstProof["original_worker_id"] != "worker-a" || firstProof["reaper_worker_id"] != "worker-reaper" {
+		t.Fatalf("reaper proof lost original/reaper worker identity: %+v", firstProof)
+	}
 	var state string
 	if err := adapter.db.QueryRowContext(ctx, "SELECT state FROM "+adapter.table("e002_jobs")+" WHERE tenant_id=$1 AND job_id=$2::uuid", "tenant-a", jobID).Scan(&state); err != nil { t.Fatal(err) }
 	if state != "expired" { t.Fatalf("reaper did not settle terminal state: %s", state) }
