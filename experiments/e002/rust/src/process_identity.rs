@@ -13,10 +13,14 @@ pub struct ProcessIdentity {
 }
 
 pub fn current_process_identity() -> io::Result<ProcessIdentity> {
-    let host_id = fs::read_to_string("/etc/machine-id")?.trim().to_owned();
-    if host_id.len() < 16 {
+    let machine_id = fs::read_to_string("/etc/machine-id")?.trim().to_owned();
+    let host_name = fs::read_to_string("/proc/sys/kernel/hostname")?.trim().to_owned();
+    if machine_id.len() < 16 || host_name.is_empty() {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "process_identity_host_invalid"));
     }
+    // Include the runtime hostname so cloned container images with the same
+    // machine-id cannot be mistaken for the same host after relocation.
+    let host_id = format!("{machine_id}:{host_name}");
     let boot_id = fs::read_to_string("/proc/sys/kernel/random/boot_id")?.trim().to_owned();
     if boot_id.is_empty() {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "process_identity_boot_invalid"));
