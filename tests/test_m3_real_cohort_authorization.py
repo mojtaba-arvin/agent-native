@@ -15,7 +15,7 @@ sys.path.insert(0, str(EVALUATOR_DIR))
 from postgres_preflight_entrypoint import PreflightError
 from run_m3_agent_cell import AgentTrialError, build_docker_command
 from validate_m3_gateway_dispatch import GatewayAuthorizationError, validate_gateway_dispatch
-from validate_m3_real_cohort_contract import validate_contract
+from validate_m3_real_cohort_contract import validate_completed_cells, validate_contract
 
 
 def gateway_fixture():
@@ -169,6 +169,63 @@ class GatewayDispatchAuthorizationTests(unittest.TestCase):
 
 
 class FrozenCohortContractTests(unittest.TestCase):
+    def test_next_cell_requires_every_prior_run_id_to_be_recorded(self):
+        order = [f"task-{index:02d}:{tier}" for index, tier in enumerate(
+            ["strong", "medium", "weak", "strong", "medium", "weak", "strong", "medium", "weak"]
+        )]
+        with self.assertRaisesRegex(PreflightError, "m3_prior_cell_run_ids_incomplete"):
+            validate_completed_cells(
+                {"run_ids": []},
+                order,
+                "M3-POSTGRES-PREREG-001",
+                1,
+                fetch_run=lambda run_id: {},
+            )
+
+    def test_prior_cell_must_be_a_successful_first_attempt_of_this_workflow(self):
+        preregistration_id = "M3-POSTGRES-PREREG-001"
+        order = ["task-01:strong", "task-02:medium", "task-03:weak"]
+        run = {
+            "id": 987654321,
+            "path": ".github/workflows/m3-evaluator.yml",
+            "head_branch": "main",
+            "event": "workflow_dispatch",
+            "status": "completed",
+            "conclusion": "success",
+            "run_attempt": 1,
+            "display_title": (
+                f"M3 evaluator / real-cohort / prereg={preregistration_id} / "
+                "cell=task-01:strong / seq=0 / request=m3-request-001"
+            ),
+        }
+        validate_completed_cells(
+            {"run_ids": [987654321]},
+            order,
+            preregistration_id,
+            1,
+            fetch_run=lambda run_id: run,
+        )
+        failed = dict(run, conclusion="failure")
+        with self.assertRaisesRegex(PreflightError, "m3_prior_cell_run_not_successful"):
+            validate_completed_cells(
+                {"run_ids": [987654321]},
+                order,
+                preregistration_id,
+                1,
+                fetch_run=lambda run_id: failed,
+            )
+
+    def test_prior_run_ids_must_be_unique(self):
+        order = ["task-01:strong", "task-02:medium"]
+        with self.assertRaisesRegex(PreflightError, "m3_prior_cell_run_ids_invalid"):
+            validate_completed_cells(
+                {"run_ids": [987654321, 987654321]},
+                order,
+                "M3-POSTGRES-PREREG-001",
+                2,
+                fetch_run=lambda run_id: {},
+            )
+
     def test_missing_canonical_preregistration_fails_closed(self):
         with tempfile.TemporaryDirectory() as temporary:
             with self.assertRaisesRegex(PreflightError, "m3_cohort_preregistration_missing"):
