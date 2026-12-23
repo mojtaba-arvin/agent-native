@@ -69,7 +69,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: m3-evaluator-\${{ inputs.mode || 'topology-smoke' }}-\${{ github.ref }}
+  group: m3-evaluator-${{ inputs.mode || 'topology-smoke' }}-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -321,7 +321,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      authorized: \${{ steps.authorize.outputs.authorized }}
+      authorized: ${{ steps.authorize.outputs.authorized }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -334,15 +334,15 @@ jobs:
       - name: Validate owner-authored Gateway dispatch and frozen cell contract
         id: authorize
         env:
-          GATEWAY_REQUEST_ID: \${{ inputs.gateway_request_id }}
-          GATEWAY_SOURCE_ISSUE_NUMBER: \${{ inputs.gateway_source_issue_number }}
-          GATEWAY_REQUESTER_ID: \${{ inputs.gateway_requester_id }}
-          GATEWAY_REQUESTER_LOGIN: \${{ inputs.gateway_requester_login }}
-          PREREGISTRATION_ID: \${{ inputs.preregistration_id }}
-          EXECUTION_AUTHORIZED: \${{ inputs.execution_authorized }}
-          M3_MODEL_TIER: \${{ inputs.tier }}
-          M3_CELL_ID: \${{ inputs.cell_id }}
-          M3_SEQUENCE_INDEX: \${{ inputs.sequence_index }}
+          GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
+          GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
+          GATEWAY_REQUESTER_ID: ${{ inputs.gateway_requester_id }}
+          GATEWAY_REQUESTER_LOGIN: ${{ inputs.gateway_requester_login }}
+          PREREGISTRATION_ID: ${{ inputs.preregistration_id }}
+          EXECUTION_AUTHORIZED: ${{ inputs.execution_authorized }}
+          M3_MODEL_TIER: ${{ inputs.tier }}
+          M3_CELL_ID: ${{ inputs.cell_id }}
+          M3_SEQUENCE_INDEX: ${{ inputs.sequence_index }}
         run: |
           set -euo pipefail
           python scripts/validate_m3_gateway_dispatch.py
@@ -367,13 +367,13 @@ jobs:
     permissions:
       contents: read
     outputs:
-      execution_allowed: \${{ steps.preflight.outputs.execution_allowed }}
+      execution_allowed: ${{ steps.preflight.outputs.execution_allowed }}
     env:
-      M3_POSTGRES_DSN: \${{ secrets.M3_POSTGRES_DSN }}
-      M3_EVALUATOR_WIREGUARD_CONFIG: \${{ secrets.M3_EVALUATOR_WIREGUARD_CONFIG }}
+      M3_POSTGRES_DSN: ${{ secrets.M3_POSTGRES_DSN }}
+      M3_EVALUATOR_WIREGUARD_CONFIG: ${{ secrets.M3_EVALUATOR_WIREGUARD_CONFIG }}
       M3_EVALUATOR_NETWORK_POLICY: m3-evaluator-wireguard-v1
       M3_EVALUATOR_NETWORK_INTERFACE: wg0
-      M3_EVALUATOR_DATABASE_CIDR: \${{ vars.M3_EVALUATOR_DATABASE_CIDR }}
+      M3_EVALUATOR_DATABASE_CIDR: ${{ vars.M3_EVALUATOR_DATABASE_CIDR }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -399,7 +399,7 @@ jobs:
 
       - name: Validate the evaluator-only WireGuard route without exposing secrets
         env:
-          MODEL_TIER: \${{ inputs.tier }}
+          MODEL_TIER: ${{ inputs.tier }}
         run: python experiments/e007/evaluator/validate_wireguard_config.py --tier "$MODEL_TIER"
 
       - name: Establish the evaluator-only private database route
@@ -414,7 +414,7 @@ jobs:
       - name: Require the protected PostgreSQL preflight to authorize execution
         id: preflight
         env:
-          MODEL_TIER: \${{ inputs.tier }}
+          MODEL_TIER: ${{ inputs.tier }}
         run: |
           set -euo pipefail
           python experiments/e007/evaluator/postgres_preflight_entrypoint.py --tier "$MODEL_TIER" > "$RUNNER_TEMP/m3-real-cohort-preflight.json"
@@ -458,10 +458,10 @@ jobs:
 
       - name: Generate the selected cell outside the protected evaluator Environment
         env:
-          PREREGISTRATION_ID: \${{ inputs.preregistration_id }}
-          MODEL_TIER: \${{ inputs.tier }}
-          CELL_ID: \${{ inputs.cell_id }}
-          SEQUENCE_INDEX: \${{ inputs.sequence_index }}
+          PREREGISTRATION_ID: ${{ inputs.preregistration_id }}
+          MODEL_TIER: ${{ inputs.tier }}
+          CELL_ID: ${{ inputs.cell_id }}
+          SEQUENCE_INDEX: ${{ inputs.sequence_index }}
         run: |
           set -euo pipefail
           python scripts/run_m3_agent_cell.py \\
@@ -477,7 +477,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: m3-real-agent-cell
-          path: \${{ runner.temp }}/m3-agent-output/
+          path: ${{ runner.temp }}/m3-agent-output/
           if-no-files-found: warn
           retention-days: 1
 
@@ -491,11 +491,11 @@ jobs:
       contents: read
       actions: read
     env:
-      M3_POSTGRES_DSN: \${{ secrets.M3_POSTGRES_DSN }}
-      M3_EVALUATOR_WIREGUARD_CONFIG: \${{ secrets.M3_EVALUATOR_WIREGUARD_CONFIG }}
+      M3_POSTGRES_DSN: ${{ secrets.M3_POSTGRES_DSN }}
+      M3_EVALUATOR_WIREGUARD_CONFIG: ${{ secrets.M3_EVALUATOR_WIREGUARD_CONFIG }}
       M3_EVALUATOR_NETWORK_POLICY: m3-evaluator-wireguard-v1
       M3_EVALUATOR_NETWORK_INTERFACE: wg0
-      M3_EVALUATOR_DATABASE_CIDR: \${{ vars.M3_EVALUATOR_DATABASE_CIDR }}
+      M3_EVALUATOR_DATABASE_CIDR: ${{ vars.M3_EVALUATOR_DATABASE_CIDR }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -521,7 +521,7 @@ jobs:
 
       - name: Validate the evaluator-only WireGuard route without exposing secrets
         env:
-          MODEL_TIER: \${{ inputs.tier }}
+          MODEL_TIER: ${{ inputs.tier }}
         run: python experiments/e007/evaluator/validate_wireguard_config.py --tier "$MODEL_TIER"
 
       - name: Establish the evaluator-only private database route
@@ -537,14 +537,14 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: m3-real-agent-cell
-          path: \${{ runner.temp }}/m3-agent-artifact
+          path: ${{ runner.temp }}/m3-agent-artifact
 
       - name: Evaluate candidates with the protected adapter; keep raw logs private
         env:
-          PREREGISTRATION_ID: \${{ inputs.preregistration_id }}
-          MODEL_TIER: \${{ inputs.tier }}
-          CELL_ID: \${{ inputs.cell_id }}
-          SEQUENCE_INDEX: \${{ inputs.sequence_index }}
+          PREREGISTRATION_ID: ${{ inputs.preregistration_id }}
+          MODEL_TIER: ${{ inputs.tier }}
+          CELL_ID: ${{ inputs.cell_id }}
+          SEQUENCE_INDEX: ${{ inputs.sequence_index }}
         run: |
           set -euo pipefail
           python scripts/run_m3_evaluator_cell.py \\
@@ -563,9 +563,9 @@ jobs:
         with:
           name: m3-real-public-scores
           path: |
-            \${{ runner.temp }}/m3-public-scores/score-*.json
-            \${{ runner.temp }}/m3-public-scores/evidence.json
-            \${{ runner.temp }}/m3-public-scores/failures.json
+            ${{ runner.temp }}/m3-public-scores/score-*.json
+            ${{ runner.temp }}/m3-public-scores/evidence.json
+            ${{ runner.temp }}/m3-public-scores/failures.json
           if-no-files-found: warn
           retention-days: 1
 
