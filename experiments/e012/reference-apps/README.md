@@ -35,7 +35,7 @@ capability boundaries remain documented in
 - Same idempotency key and same request returns the original resource/job.
   Reusing a key with a different request returns `409`.
 - Cross-tenant reads return `404`; a read-only principal cannot enqueue work.
-- Job admission is tested; no worker execution or production queue claim is made.
+- Job admission is tested; no worker execution occurs and no production queue claim is made.
 
 The ordered migrations `schema/001_reference_contract.sql` and
 `schema/002_optional_description.sql` are the shared schema source for all
