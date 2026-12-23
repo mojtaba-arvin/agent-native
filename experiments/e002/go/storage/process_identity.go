@@ -80,7 +80,7 @@ const (
 // and PID namespace, except that a changed boot ID on the same machine proves
 // the pre-reboot process incarnation cannot still exist.
 func InspectProcessIncarnation(procRoot string, expected, observer ProcessIdentity) (TerminationObservation, error) {
-	if expected.HostID == "" || expected.PIDNamespaceID == "" || expected.BootID == "" || expected.PID < 1 || expected.StartToken == "" {
+	if expected.HostID == "" || expected.PIDNamespaceID == "" || expected.BootID == "" || expected.PID < 1 || expected.PID > 4_194_304 || expected.StartToken == "" {
 		return "", fmt.Errorf("process_identity_expected_invalid")
 	}
 	if observer.HostID == "" || observer.PIDNamespaceID == "" || observer.BootID == "" {
