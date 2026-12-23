@@ -53,8 +53,16 @@ def gateway_fixture():
     }
     evidence = [{
         "accepted": True,
+        "outcome": "accepted",
+        "method": "POST",
         "http_status": 204,
         "path": "/repos/mojtaba-arvin/agent-native/actions/workflows/m3-evaluator.yml/dispatches",
+        "readbacks": [{
+            "method": "GET",
+            "http_status": 200,
+            "observation": "found",
+            "path": "/repos/mojtaba-arvin/agent-native/actions/runs/987654321",
+        }],
     }]
     comments = [{
         "user": {"login": "mojtaba-repository-automation[bot]"},
@@ -75,6 +83,8 @@ def gateway_fixture():
         "tier": "strong",
         "cell_id": cell_id,
         "sequence_index": 0,
+        "workflow_run_id": "987654321",
+        "workflow_run_attempt": 1,
     }
     return issue, comments, expected
 
@@ -87,6 +97,7 @@ class GatewayDispatchAuthorizationTests(unittest.TestCase):
         self.assertEqual(result["source_issue_number"], 123)
         self.assertEqual(result["cell_id"], "task-01:strong")
         self.assertEqual(result["sequence_index"], 0)
+        self.assertEqual(result["target_workflow_run_id"], "987654321")
 
     def test_rejects_non_owner_issue_author(self):
         issue, comments, expected = gateway_fixture()
@@ -119,6 +130,41 @@ class GatewayDispatchAuthorizationTests(unittest.TestCase):
         issue, comments, expected = gateway_fixture()
         expected["sequence_index"] = 1
         with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_execution_scope_mismatch"):
+            validate_gateway_dispatch(issue, comments, **expected)
+
+    def test_rejects_replayed_workflow_attempt(self):
+        issue, comments, expected = gateway_fixture()
+        expected["workflow_run_attempt"] = 2
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_workflow_rerun_rejected"):
+            validate_gateway_dispatch(issue, comments, **expected)
+
+    def test_rejects_gateway_result_bound_to_another_target_run(self):
+        issue, comments, expected = gateway_fixture()
+        expected["workflow_run_id"] = "987654322"
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_target_run_id_mismatch"):
+            validate_gateway_dispatch(issue, comments, **expected)
+
+    def test_rejects_unconfirmed_target_workflow_readback(self):
+        issue, comments, expected = gateway_fixture()
+        evidence = [{
+            "accepted": True,
+            "outcome": "accepted",
+            "method": "POST",
+            "http_status": 204,
+            "path": "/repos/mojtaba-arvin/agent-native/actions/workflows/m3-evaluator.yml/dispatches",
+            "readbacks": [{
+                "method": "GET",
+                "http_status": 404,
+                "observation": "not_found",
+                "path": "/repos/mojtaba-arvin/agent-native/actions/runs/987654321",
+            }],
+        }]
+        comments[0]["body"] = (
+            "gateway-result:v1\\nRequest: m3-real-cell-20261223-001\\n"
+            "Target repository: mojtaba-arvin/agent-native\\nStatus: ok\\n"
+            "Mutation evidence: " + json.dumps(evidence)
+        )
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_dispatch_result_not_confirmed"):
             validate_gateway_dispatch(issue, comments, **expected)
 
 
