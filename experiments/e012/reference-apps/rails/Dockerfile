@@ -30,4 +30,4 @@ WORKDIR /app
 COPY --from=build /app /app/
 
 EXPOSE 8000
-CMD ["bundle", "exec", "rails", "server", "-b", "0.0.0.0", "-p", "8000"]
+CMD ["bundle", "exec", "puma", "-b", "tcp://0.0.0.0:8000"]
