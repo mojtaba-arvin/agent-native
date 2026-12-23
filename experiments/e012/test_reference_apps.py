@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 import unittest
 from pathlib import Path
 
@@ -60,7 +59,7 @@ class ReferenceAppsContractTests(unittest.TestCase):
 
     def test_contract_documents_limits_of_job_admission_evidence(self) -> None:
         self.assertIn("same PostgreSQL schema", self.readme)
-        self.assertIn("same transaction", self.readme)
+        self.assertIn("same PostgreSQL transaction", self.readme)
         self.assertIn("no worker execution", self.readme.lower())
         self.assertIn("no production queue claim", self.readme.lower())
         self.assertIn("Issue #15", self.readme)
