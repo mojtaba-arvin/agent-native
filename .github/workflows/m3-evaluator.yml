@@ -355,12 +355,12 @@ jobs:
         run: |
           set -euo pipefail
           python scripts/validate_m3_gateway_dispatch.py
-          python scripts/validate_m3_real_cohort_contract.py \\
-            --root . \\
-            --preregistration-id "$PREREGISTRATION_ID" \\
-            --tier "$M3_MODEL_TIER" \\
-            --cell-id "$M3_CELL_ID" \\
-            --sequence-index "$M3_SEQUENCE_INDEX" \\
+          python scripts/validate_m3_real_cohort_contract.py \
+            --root . \
+            --preregistration-id "$PREREGISTRATION_ID" \
+            --tier "$M3_MODEL_TIER" \
+            --cell-id "$M3_CELL_ID" \
+            --sequence-index "$M3_SEQUENCE_INDEX" \
             > "$RUNNER_TEMP/m3-real-cohort-contract.json"
           echo "authorized=true" >> "$GITHUB_OUTPUT"
 
@@ -436,7 +436,7 @@ jobs:
           if result.get("execution_allowed") is not True:
               raise SystemExit("real_cohort_execution_not_authorized")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("execution_allowed=true\\n")
+              output.write("execution_allowed=true\n")
           PY
 
       - name: Tear down evaluator-only private database route
@@ -475,12 +475,12 @@ jobs:
           SEQUENCE_INDEX: ${{ inputs.sequence_index }}
         run: |
           set -euo pipefail
-          python scripts/run_m3_agent_cell.py \\
-            --root . \\
-            --preregistration-id "$PREREGISTRATION_ID" \\
-            --tier "$MODEL_TIER" \\
-            --cell-id "$CELL_ID" \\
-            --sequence-index "$SEQUENCE_INDEX" \\
+          python scripts/run_m3_agent_cell.py \
+            --root . \
+            --preregistration-id "$PREREGISTRATION_ID" \
+            --tier "$MODEL_TIER" \
+            --cell-id "$CELL_ID" \
+            --sequence-index "$SEQUENCE_INDEX" \
             --output-dir "$RUNNER_TEMP/m3-agent-output"
 
       - name: Upload only candidate and trace artifacts (including sanitized failure evidence)
@@ -559,14 +559,14 @@ jobs:
           SEQUENCE_INDEX: ${{ inputs.sequence_index }}
         run: |
           set -euo pipefail
-          python scripts/run_m3_evaluator_cell.py \\
-            --root . \\
-            --preregistration-id "$PREREGISTRATION_ID" \\
-            --tier "$MODEL_TIER" \\
-            --cell-id "$CELL_ID" \\
-            --sequence-index "$SEQUENCE_INDEX" \\
-            --agent-artifact-dir "$RUNNER_TEMP/m3-agent-artifact" \\
-            --output-dir "$RUNNER_TEMP/m3-public-scores" \\
+          python scripts/run_m3_evaluator_cell.py \
+            --root . \
+            --preregistration-id "$PREREGISTRATION_ID" \
+            --tier "$MODEL_TIER" \
+            --cell-id "$CELL_ID" \
+            --sequence-index "$SEQUENCE_INDEX" \
+            --agent-artifact-dir "$RUNNER_TEMP/m3-agent-artifact" \
+            --output-dir "$RUNNER_TEMP/m3-public-scores" \
             --private-log-dir "$RUNNER_TEMP/m3-private-evaluator-logs"
 
       - name: Upload only validated public score summaries
