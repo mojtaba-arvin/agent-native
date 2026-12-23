@@ -27,6 +27,13 @@ class FailureAssertionContractTests(unittest.TestCase):
     def test_executor_readiness_is_enabled_only_after_exact_source_candidate_evidence_is_merged(self):
         self.assertIs(SUITE_EXECUTOR_READY, True)
 
+    def test_readme_distinguishes_source_executor_readiness_from_published_image(self):
+        readme = (HERE / "README.md").read_text(encoding="utf-8")
+        self.assertIn("source-level executor readiness gate is now **true on `main`**", readme)
+        self.assertIn("currently published immutable image and the host launcher remain pinned", readme)
+        self.assertIn("separate explicit authorization", readme)
+        self.assertNotIn("The current executor readiness flag remains false", readme)
+
     def test_measured_evidence_publisher_fails_closed_when_executor_is_not_ready(self):
         with patch.object(publish_measured_evidence, "SUITE_EXECUTOR_READY", False):
             with self.assertRaisesRegex(ValueError, "suite_executor_not_ready"):
