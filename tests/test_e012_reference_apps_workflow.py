@@ -1,0 +1,30 @@
+from pathlib import Path
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / ".github/workflows/e012-reference-apps.yml"
+
+
+class E012ReferenceAppsWorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.source = WORKFLOW.read_text(encoding="utf-8")
+        self.commit_job = self.source.split("  commit-locks:", 1)[1].split("  smoke:", 1)[0]
+        self.smoke_job = self.source.split("  smoke:", 1)[1]
+
+    def test_lock_commit_is_scoped_to_owner_approved_same_repository_prs(self):
+        self.assertIn("github.event_name == 'pull_request'", self.commit_job)
+        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", self.commit_job)
+        self.assertIn("allow-automation-commits", self.commit_job)
+        self.assertIn("contents: write", self.commit_job)
+        self.assertIn('git config user.name "github-actions[bot]"', self.commit_job)
+        self.assertIn('41898282+github-actions[bot]@users.noreply.github.com', self.commit_job)
+
+    def test_clean_room_smoke_waits_for_committed_locks_and_checks_out_updated_head(self):
+        self.assertIn("needs: [lock-generation, commit-locks]", self.smoke_job)
+        self.assertIn("needs.commit-locks.outputs.lock_ready", self.smoke_job)
+        self.assertIn("github.event.pull_request.head.ref || github.ref", self.smoke_job)
+
+
+if __name__ == "__main__":
+    unittest.main()
