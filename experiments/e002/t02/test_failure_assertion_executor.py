@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from failure_assertions import EXPECTED_ASSERTION_IDS
+from failure_assertion_executor import execute_suite, make_schema, marker_count
+
+
+class FailureAssertionExecutorTests(unittest.TestCase):
+    def test_schema_names_are_candidate_and_scenario_scoped(self):
+        schema = make_schema("t02fa", "rust", "pair-01-seed-01", "worker-crash")
+        self.assertRegex(schema, r"^[a-z][a-z0-9_]{0,62}$")
+        self.assertIn("rust", schema)
+        self.assertIn("worker_crash", schema)
+
+    def test_marker_count_is_fail_closed_for_missing_or_malformed_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            marker = Path(temporary) / "crash.marker"
+            self.assertEqual(marker_count(marker), 0)
+            Path(str(marker) + ".count").write_text("3", encoding="utf-8")
+            self.assertEqual(marker_count(marker), 3)
+            Path(str(marker) + ".count").write_text("not-a-count", encoding="utf-8")
+            self.assertEqual(marker_count(marker), 0)
+
+    def test_executor_writes_one_evidence_record_for_each_registered_assertion(self):
+        def success(*_args, **_kwargs):
+            return {"fixture": "candidate-neutral"}
+
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            with (
+                patch("failure_assertion_executor.run_overload", success),
+                patch("failure_assertion_executor.run_deadline", success),
+                patch("failure_assertion_executor.run_cancellation_and_inbox", success),
+                patch("failure_assertion_executor.run_crash_and_outbox", success),
+                patch("failure_assertion_executor.run_retry_exhaustion", success),
+                patch("failure_assertion_executor.run_idempotent_replay", success),
+                patch("failure_assertion_executor.run_tenant_integrity", success),
+            ):
+                results = execute_suite(
+                    candidate="go",
+                    binary=Path(__file__),
+                    dsn="postgresql://unused",
+                    schema_prefix="t02fa",
+                    output_dir=output,
+                    source_sha="a" * 40,
+                    run_id="unit-test-run",
+                )
+
+            self.assertEqual([item["id"] for item in results], EXPECTED_ASSERTION_IDS)
+            self.assertTrue(all(item["status"] == "pass" for item in results))
+            suite = json.loads((output / "failure_assertion_suite.json").read_text(encoding="utf-8"))
+            self.assertEqual(suite["candidate"], "go")
+            self.assertEqual(suite["source_sha"], "a" * 40)
+            self.assertEqual(len(suite["results"]), len(EXPECTED_ASSERTION_IDS))
+            for result in results:
+                evidence_path = output / result["evidence_ref"]
+                self.assertTrue(evidence_path.is_file())
+                evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
+                self.assertEqual(evidence["status"], "pass")
+                self.assertEqual(evidence["assertion_id"], result["id"])
+
+    def test_failed_shared_scenario_fails_both_mapped_assertions(self):
+        def success(*_args, **_kwargs):
+            return {"fixture": "candidate-neutral"}
+
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            with (
+                patch("failure_assertion_executor.run_overload", success),
+                patch("failure_assertion_executor.run_deadline", success),
+                patch(
+                    "failure_assertion_executor.run_cancellation_and_inbox",
+                    side_effect=RuntimeError("injected cancellation consumer failure"),
+                ),
+                patch("failure_assertion_executor.run_crash_and_outbox", success),
+                patch("failure_assertion_executor.run_retry_exhaustion", success),
+                patch("failure_assertion_executor.run_idempotent_replay", success),
+                patch("failure_assertion_executor.run_tenant_integrity", success),
+            ):
+                results = execute_suite(
+                    candidate="rust",
+                    binary=Path(__file__),
+                    dsn="postgresql://unused",
+                    schema_prefix="t02fa",
+                    output_dir=output,
+                    source_sha="b" * 40,
+                    run_id="unit-test-failure",
+                )
+
+            by_id = {item["id"]: item for item in results}
+            self.assertEqual(by_id["cancellation_acknowledgement"]["status"], "fail")
+            self.assertEqual(by_id["inbox_deduplication"]["status"], "fail")
+            self.assertEqual(by_id["deadline_expiry"]["status"], "pass")
+
+
+if __name__ == "__main__":
+    unittest.main()
