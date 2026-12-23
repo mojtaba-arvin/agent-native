@@ -335,17 +335,6 @@ jobs:
           path: ${{ runner.temp }}/agent-native-t02-tested.tar
           retention-days: 7
 
-      - name: Normalize exact-image evidence permissions for artifact upload
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          for path in "$RUNNER_TEMP/t02-rust" "$RUNNER_TEMP/t02-go"; do
-            if [[ -d "$path" ]]; then
-              chmod -R a+rX "$path"
-            fi
-          done
-
       - name: Upload exact-image execution evidence
         if: always()
         uses: actions/upload-artifact@v4
