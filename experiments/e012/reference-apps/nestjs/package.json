@@ -2,6 +2,7 @@
   "name": "e012-nestjs-reference",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "engines": {
     "node": "26.13.0"
   },
