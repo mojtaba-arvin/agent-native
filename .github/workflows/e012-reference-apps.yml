@@ -110,6 +110,11 @@ jobs:
       - name: Export immutable image references
         run: python scripts/e012/export_image_lock_env.py
 
+      - name: Create immutable candidate build manifest
+        env:
+          CANDIDATE: ${{ matrix.candidate }}
+        run: python scripts/e012/create_candidate_manifest.py --candidate "$CANDIDATE" --output "$RUNNER_TEMP/e012-$CANDIDATE-manifest.json"
+
       - name: Generate isolated test-only credentials
         shell: bash
         run: |
@@ -204,6 +209,7 @@ jobs:
         with:
           name: e012-${{ matrix.candidate }}-clean-room-evidence
           path: |
+            ${{ runner.temp }}/e012-${{ matrix.candidate }}-manifest.json
             ${{ runner.temp }}/e012-${{ matrix.candidate }}-trace.json
             ${{ runner.temp }}/e012-${{ matrix.candidate }}-summary.json
             ${{ runner.temp }}/e012-${{ matrix.candidate }}-compose-up.log
