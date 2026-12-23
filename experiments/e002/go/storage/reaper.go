@@ -62,7 +62,7 @@ func (adapter *PostgresAdapter) ReapStopCommand(
 		var prior map[string]any
 		if err := json.Unmarshal([]byte(priorJSON), &prior); err != nil { return nil, err }
 		if err := tx.Commit(); err != nil { return nil, err }
-		return prior, nil
+		return map[string]any{"result":"replayed","replayed":true,"termination_proof":prior}, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) { return nil, err }
 	if !leaseOwner.Valid || leaseOwner.String != workerID || leaseToken != command.LeaseToken || !leaseUntil.Valid || leaseUntil.Int64 <= dbNow || delivered.Valid {
