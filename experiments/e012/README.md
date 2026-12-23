@@ -59,3 +59,8 @@ Do not mark Issue #3 complete until the missing experimental tiers are filled wi
 5. Preserve every failed, timed-out, incomplete, and infrastructure-invalid trial.
 6. Do not report a winner from a single run, CI smoke test, or feature count.
 7. Do not add any candidate framework to Agent Native runtime or product dependencies.
+
+
+## Lock materialization and clean-room smoke
+
+The E-012 workflow generates dependency and immutable OCI image locks first. On an owner-approved same-repository PR carrying the `allow-automation-commits` label and the maintainer-directed AI marker, a narrowly scoped `github-actions[bot]` job may commit only those six generated lock files to the PR branch. The workflow then checks out that updated head and runs the five-framework clean-room smoke matrix. Without the per-PR label, it leaves generated locks as workflow artifacts and makes no conformance claim.

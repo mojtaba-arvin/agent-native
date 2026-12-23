@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "evidence_date": "2026-12-23",
+  "database": {
+    "engine": "PostgreSQL",
+    "version": "16.4",
+    "source": "https://www.postgresql.org/docs/release/16.4/"
+  },
+  "candidates": {
+    "django": {
+      "status": "source_ready",
+      "runtime": {
+        "name": "Python",
+        "version": "3.14.11",
+        "source": "https://www.python.org/downloads/release/python-31411/"
+      },
+      "framework": {
+        "name": "Django",
+        "version": "6.0.11",
+        "source": "https://docs.djangoproject.com/en/6.0/releases/6.0.11/"
+      }
+    },
+    "rails": {
+      "status": "source_ready",
+      "runtime": {
+        "name": "Ruby",
+        "version": "4.0.10",
+        "source": "https://www.ruby-lang.org/en/news/2026/11/18/ruby-4-0-10-released/"
+      },
+      "framework": {
+        "name": "Ruby on Rails",
+        "version": "8.1.4.1",
+        "source": "https://rubyonrails.org/2026/11/4/Rails-8.0.5.2-and-8.1.4.1-have-been-released"
+      }
+    },
+    "nestjs": {
+      "status": "source_ready",
+      "runtime": {
+        "name": "Node.js",
+        "version": "26.13.0",
+        "source": "https://nodejs.org/en/blog/release/v26.13.0"
+      },
+      "framework": {
+        "name": "NestJS",
+        "version": "12.7.6",
+        "source": "https://github.com/nestjs/nest/releases/tag/v12.7.6"
+      }
+    },
+    "fastapi": {
+      "status": "source_ready",
+      "runtime": {
+        "name": "Python",
+        "version": "3.14.11",
+        "source": "https://www.python.org/downloads/release/python-31411/"
+      },
+      "framework": {
+        "name": "FastAPI",
+        "version": "0.168.4",
+        "source": "https://fastapi.tiangolo.com/release-notes/"
+      }
+    },
+    "aspnet-core": {
+      "status": "source_ready",
+      "runtime": {
+        "name": ".NET",
+        "version": "10.0.16",
+        "source": "https://learn.microsoft.com/en-us/dotnet/articles/core/versions/lts-current"
+      },
+      "framework": {
+        "name": "ASP.NET Core",
+        "version": "10.0.16",
+        "source": "https://learn.microsoft.com/en-us/dotnet/articles/core/versions/lts-current"
+      },
+      "sdk": {
+        "name": ".NET SDK",
+        "version": "10.0.405",
+        "source": "https://github.com/dotnet/sdk/releases/tag/v10.0.405"
+      }
+    }
+  },
+  "pinning_policy": {
+    "dependency_locks_required": true,
+    "oci_base_image_digests_required": true,
+    "tag_only_images_are_accepted_evidence": false,
+    "real_agent_cohort_authorized": false
+  }
+}
