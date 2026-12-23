@@ -1376,6 +1376,8 @@ impl PostgresAdapter {
         if !(1..=64).contains(&limit) || lease_millis < 300 {
             return Err(invalid("invalid_job_claim"));
         }
+        let process_identity = crate::process_identity::current_process_identity()
+            .map_err(|_| invalid("execution_process_identity_unavailable"))?;
         let mut client = self.client.lock().await;
         let tx = client.transaction().await?;
         tx.batch_execute("SET LOCAL synchronous_commit = on")
@@ -1525,7 +1527,7 @@ impl PostgresAdapter {
             self.table("e002_outbox")
         );
         let start = format!(
-            "UPDATE {} SET state='running',execution_generation=execution_generation+1,attempt_count=attempt_count+1 WHERE job_id=(SELECT job_id FROM {} WHERE event_id=$1::text::uuid AND tenant_id=$2) AND tenant_id=$2 AND state IN ('queued','running') RETURNING execution_generation",
+            "UPDATE {} SET state='running',execution_generation=execution_generation+1,attempt_count=attempt_count+1,execution_host_id=$3,execution_pid_namespace=$4,execution_boot_id=$5,execution_pid=$6,execution_start_token=$7 WHERE job_id=(SELECT job_id FROM {} WHERE event_id=$1::text::uuid AND tenant_id=$2) AND tenant_id=$2 AND state IN ('queued','running') RETURNING execution_generation",
             self.table("e002_jobs"), self.table("e002_outbox")
         );
         let read = format!(
@@ -1536,7 +1538,10 @@ impl PostgresAdapter {
         for id in ids {
             tx.execute(&lease, &[&worker_id, &lease_until, &id, &tenant_id])
                 .await?;
-            let execution_generation: i64 = tx.query_one(&start, &[&id, &tenant_id]).await?.get(0);
+            let execution_generation: i64 = tx.query_one(&start, &[
+                &id, &tenant_id, &process_identity.host_id, &process_identity.pid_namespace_id,
+                &process_identity.boot_id, &(process_identity.pid as i64), &process_identity.start_token,
+            ]).await?.get(0);
             let event = Self::outbox_from_row(&tx.query_one(&read, &[&id, &tenant_id]).await?)?;
             claimed.push(ClaimedJobEvent {
                 event,
@@ -6017,6 +6022,18 @@ impl PostgresAdapter {
         let client = self.client.lock().await;
         for statement in statements {
             client.batch_execute(&statement).await?;
+        }
+        for column in [
+            "execution_host_id TEXT",
+            "execution_pid_namespace TEXT",
+            "execution_boot_id TEXT",
+            "execution_pid BIGINT",
+            "execution_start_token TEXT",
+        ] {
+            client.batch_execute(&format!(
+                "ALTER TABLE {} ADD COLUMN IF NOT EXISTS {}",
+                self.table("e002_jobs"), column
+            )).await?;
         }
         Ok(())
     }
