@@ -536,13 +536,13 @@ def run_cancellation_and_inbox(
         if before_ack != 0:
             raise AssertionError(f"cancel_acknowledged_while_worker_live:{before_ack}")
         server.stop(force=True)
-        expire_job_leases(dsn, schema, job_id)
+        expire_job_leases(dsn, schema, job_id, candidate)
         server.start(worker=True, marker=marker, pause_limit=1)
         row = wait_job(dsn, schema, job_id, {"cancelled"})
         event = stop_outbox_row(dsn, schema, job_id, candidate)
         if event is None:
             raise AssertionError("cancel_stop_outbox_missing")
-        first_ack = stop_ack_count(dsn, schema, job_id)
+        first_ack = stop_ack_count(dsn, schema, job_id, candidate)
         first_terminals = terminal_rows(dsn, schema, job_id)
         first_proofs = reaper_proof_count(dsn, schema, job_id)
         if first_ack != 1 or len(first_terminals) != 1 or first_proofs < 1:
@@ -553,11 +553,11 @@ def run_cancellation_and_inbox(
         reset_stop_outbox_delivery(dsn, schema, event["event_id"], candidate)
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
-            replayed = stop_outbox_row(dsn, schema, job_id)
+            replayed = stop_outbox_row(dsn, schema, job_id, candidate)
             if replayed and replayed["delivered_at"] is not None:
                 break
             time.sleep(0.1)
-        final_ack = stop_ack_count(dsn, schema, job_id)
+        final_ack = stop_ack_count(dsn, schema, job_id, candidate)
         final_terminals = terminal_rows(dsn, schema, job_id)
         final_proofs = reaper_proof_count(dsn, schema, job_id)
         if final_ack != 1 or len(final_terminals) != 1 or final_proofs != first_proofs:
@@ -599,7 +599,7 @@ def run_crash_and_outbox(
         if before is None or before["delivered_at"] is not None:
             raise AssertionError(f"outbox_was_acked_before_worker_crash:{before}")
         server.stop(force=True)
-        expire_job_leases(dsn, schema, job_id)
+        expire_job_leases(dsn, schema, job_id, candidate)
         server.start(worker=True, marker=marker, pause_limit=1)
         row = wait_job(dsn, schema, job_id, {"completed"})
         after = outbox_row(dsn, schema, job_id)
@@ -643,7 +643,7 @@ def run_retry_exhaustion(
         for attempt in range(1, 4):
             wait_marker(marker, attempt)
             server.stop(force=True)
-            expire_job_leases(dsn, schema, job_id)
+            expire_job_leases(dsn, schema, job_id, candidate)
             server.start(worker=True, marker=marker, pause_limit=3)
         row = wait_job(dsn, schema, job_id, {"failed"})
         terminals = terminal_rows(dsn, schema, job_id)
