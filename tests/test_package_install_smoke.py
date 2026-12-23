@@ -14,7 +14,8 @@ class PackageInstallSmokeDiscoveryTests(unittest.TestCase):
 
     def test_research_runner_uses_repository_root_as_unittest_top_level(self):
         source = (ROOT / "scripts" / "run_research_test_suites.py").read_text(encoding="utf-8")
-        self.assertIn('top_level_dir=str(repository_root)', source)
+        self.assertIn('top_level_dir = repository_root if (start_dir / "__init__.py").is_file() else start_dir', source)
+        self.assertIn('top_level_dir=str(top_level_dir)', source)
 
 
 if __name__ == "__main__":
