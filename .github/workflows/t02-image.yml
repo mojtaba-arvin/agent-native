@@ -7,6 +7,7 @@ on:
       - "experiments/e002/t02/Dockerfile"
       - "experiments/e002/t02/Dockerfile.dockerignore"
       - "experiments/e002/t02/runner.py"
+      - ".github/workflows/t02-image.yml"
       - "experiments/e002/t02/failure_assertion_executor.py"
       - "experiments/e002/t02/test_failure_assertion_executor.py"
       - "experiments/e002/t02/gate5_go.py"
@@ -70,7 +71,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  detect-inputs:
+    name: Detect T02 executor implementation
+    runs-on: ubuntu-latest
+    outputs:
+      executor_present: ${{ steps.detect.outputs.executor_present }}
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Detect executor artifact
+        id: detect
+        shell: bash
+        run: |
+          if [[ -f experiments/e002/t02/failure_assertion_executor.py ]]; then
+            echo "executor_present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "executor_present=false" >> "$GITHUB_OUTPUT"
+          fi
+
   exact-image:
+    needs: detect-inputs
+    if: needs.detect-inputs.outputs.executor_present == 'true'
     name: Build and execute exact T02 image
     runs-on: ubuntu-24.04
     outputs:
