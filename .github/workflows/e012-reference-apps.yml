@@ -1,4 +1,5 @@
 name: E-012 reference app matrix
+run-name: E-012 reference app matrix / ${{ inputs.gateway_request_id || github.event.pull_request.number || github.run_id }}
 
 on:
   pull_request:
@@ -13,6 +14,23 @@ on:
       - "scripts/e012/**"
       - ".github/workflows/e012-reference-apps.yml"
   workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Correlation identifier injected by the central Gateway.
+        required: false
+        type: string
+      source_issue_number:
+        description: Source issue number injected by the central Gateway.
+        required: false
+        type: string
+      actor_id:
+        description: Trusted actor ID injected by the central Gateway.
+        required: false
+        type: string
+      actor_login:
+        description: Trusted actor login injected by the central Gateway.
+        required: false
+        type: string
 
 permissions:
   contents: read
