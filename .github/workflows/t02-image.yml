@@ -9,7 +9,6 @@ on:
       - "experiments/e002/t02/runner.py"
       - "experiments/e002/t02/failure_assertion_executor.py"
       - "experiments/e002/t02/test_failure_assertion_executor.py"
-      - "experiments/e002/t02/validate_candidate_test_hooks.py"
       - "experiments/e002/t02/gate5_go.py"
       - "experiments/e002/t02/calibrate-loadgen.py"
       - "experiments/e002/t02/host-probe.py"
@@ -28,7 +27,6 @@ on:
       - "experiments/e002/v01_conformance.py"
       - "experiments/e002/v01_workload.py"
       - "experiments/e002/v01-rust-go-control-plane.json"
-      - ".github/workflows/t02-image.yml"
   push:
     branches: [main]
     paths:
@@ -73,7 +71,6 @@ concurrency:
 
 jobs:
   exact-image:
-    if: hashFiles('experiments/e002/t02/failure_assertion_executor.py') != ''
     name: Build and execute exact T02 image
     runs-on: ubuntu-24.04
     outputs:
