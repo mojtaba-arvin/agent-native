@@ -54,6 +54,19 @@ func (adapter *PostgresAdapter) ensureJobExecutionSchema(ctx context.Context) er
 			return fmt.Errorf("initialize_job_execution_schema: %w", err)
 		}
 	}
+	// Process identity is persisted at claim time so a replacement supervisor
+	// can distinguish an exited process from a live process after restart.
+	for _, column := range []string{
+		"execution_host_id TEXT",
+		"execution_pid_namespace TEXT",
+		"execution_boot_id TEXT",
+		"execution_pid BIGINT",
+		"execution_start_token TEXT",
+	} {
+		if _, err := adapter.db.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN IF NOT EXISTS %s", adapter.table("e002_jobs"), column)); err != nil {
+			return fmt.Errorf("migrate_execution_process_identity: %w", err)
+		}
+	}
 	return nil
 }
 
