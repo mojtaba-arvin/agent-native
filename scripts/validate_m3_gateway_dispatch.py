@@ -53,10 +53,13 @@ def _parse_request(body: Any) -> dict[str, Any]:
 
 
 def _validate_result_comment(
-    comments: list[dict[str, Any]], request_id: str
-) -> None:
+    comments: list[dict[str, Any]], request_id: str, workflow_run_id: str
+) -> str:
     expected_path = (
         f"/repos/{TARGET_REPOSITORY}/actions/workflows/m3-evaluator.yml/dispatches"
+    )
+    expected_readback = re.compile(
+        rf"/repos/{re.escape(TARGET_REPOSITORY)}/actions/runs/([0-9]+)"
     )
     for comment in comments:
         if not isinstance(comment, dict):
@@ -72,14 +75,44 @@ def _validate_result_comment(
             or f"Target repository: {TARGET_REPOSITORY}" not in body
             or "Status: ok" not in body
             or "Mutation evidence:" not in body
-            or expected_path not in body
-            or not re.search(r'"accepted"\s*:\s*true', body)
-            or not re.search(r'"http_status"\s*:\s*(?:200|204)', body)
         ):
             continue
-        return
+        try:
+            evidence_text = body.split("Mutation evidence:", 1)[1].splitlines()[0].strip()
+            evidence = json.loads(evidence_text)
+        except (IndexError, json.JSONDecodeError):
+            continue
+        if not isinstance(evidence, list):
+            continue
+        dispatches = [
+            item for item in evidence
+            if isinstance(item, dict)
+            and item.get("method") == "POST"
+            and item.get("path") == expected_path
+            and item.get("accepted") is True
+            and item.get("outcome") == "accepted"
+            and item.get("http_status") in {200, 204}
+        ]
+        if len(dispatches) != 1:
+            continue
+        readbacks = dispatches[0].get("readbacks")
+        if not isinstance(readbacks, list):
+            continue
+        target_ids = []
+        for readback in readbacks:
+            if not isinstance(readback, dict):
+                continue
+            match = expected_readback.fullmatch(str(readback.get("path", "")))
+            if (
+                match
+                and readback.get("method") == "GET"
+                and readback.get("http_status") == 200
+                and readback.get("observation") == "found"
+            ):
+                target_ids.append(match.group(1))
+        if len(target_ids) == 1 and target_ids[0] == str(workflow_run_id):
+            return target_ids[0]
     raise GatewayAuthorizationError("gateway_dispatch_result_not_confirmed")
-
 
 def validate_gateway_dispatch(
     issue: dict[str, Any],
@@ -93,6 +126,8 @@ def validate_gateway_dispatch(
     tier: str,
     cell_id: str,
     sequence_index: Any,
+    workflow_run_id: Any,
+    workflow_run_attempt: Any,
 ) -> dict[str, Any]:
     """Validate the exact owner-authored, successfully applied Gateway request."""
     number = _positive_int(source_issue_number)
@@ -156,7 +191,16 @@ def validate_gateway_dispatch(
     if index < 0 or index > 8:
         raise GatewayAuthorizationError("gateway_sequence_index_invalid")
 
-    _validate_result_comment(comments, request_id)
+    try:
+        run_attempt = int(workflow_run_attempt)
+        run_id = str(_positive_int(workflow_run_id))
+    except GatewayAuthorizationError:
+        raise GatewayAuthorizationError("gateway_workflow_run_identity_invalid")
+    except (TypeError, ValueError):
+        raise GatewayAuthorizationError("gateway_workflow_run_identity_invalid")
+    if run_attempt != 1:
+        raise GatewayAuthorizationError("gateway_workflow_rerun_rejected")
+    target_run_id = _validate_result_comment(comments, request_id, run_id)
     return {
         "authorized": True,
         "request_id": request_id,
@@ -165,6 +209,7 @@ def validate_gateway_dispatch(
         "tier": tier,
         "cell_id": cell_id,
         "sequence_index": index,
+        "target_workflow_run_id": target_run_id,
     }
 
 
@@ -194,6 +239,8 @@ def main() -> int:
         tier = os.environ.get("M3_MODEL_TIER", "")
         cell_id = os.environ.get("M3_CELL_ID", "")
         sequence_index = os.environ.get("M3_SEQUENCE_INDEX", "")
+        workflow_run_id = os.environ.get("GITHUB_RUN_ID", "")
+        workflow_run_attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")
         if not _is_true(os.environ.get("EXECUTION_AUTHORIZED", "")):
             raise GatewayAuthorizationError("owner_execution_authorization_missing")
         number = _positive_int(source_issue_number)
@@ -213,8 +260,10 @@ def main() -> int:
             tier=tier,
             cell_id=cell_id,
             sequence_index=sequence_index,
+            workflow_run_id=workflow_run_id,
+            workflow_run_attempt=workflow_run_attempt,
         )
-        print(f"AUTHORIZED: {result['request_id']} cell={result['cell_id']} sequence={result['sequence_index']}")
+        print(f"AUTHORIZED: {result['request_id']} target_run={result['target_workflow_run_id']} cell={result['cell_id']} sequence={result['sequence_index']}")
         return 0
     except GatewayAuthorizationError as error:
         print(f"DENIED: {error}", file=sys.stderr)
