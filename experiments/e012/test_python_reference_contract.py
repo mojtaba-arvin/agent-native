@@ -43,7 +43,18 @@ class PythonReferenceContractTests(unittest.TestCase):
             self.assertIsNone(principal_from_authorization("Basic tenant-a-test-secret"))
 
     def test_item_payload_is_strict_and_normalized(self) -> None:
-        self.assertEqual(validate_item_payload({"title": "  valid title  "}), "valid title")
+        self.assertEqual(
+            validate_item_payload({"title": "  valid title  "}),
+            {"title": "valid title", "description": None},
+        )
+        self.assertEqual(
+            validate_item_payload({"title": "  valid title  ", "description": "  details  "}),
+            {"title": "valid title", "description": "details"},
+        )
+        self.assertEqual(
+            validate_item_payload({"title": "valid title", "description": "   "}),
+            {"title": "valid title", "description": None},
+        )
         for payload in (
             {},
             {"title": ""},

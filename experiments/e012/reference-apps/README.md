@@ -14,8 +14,8 @@ The database contract is intentionally held constant so that differences in
 framework behavior are not confused with differences in data shape or queue
 semantics.
 
-The reference adapters use the same SQL migration and PostgreSQL transaction
-boundaries. They do not claim that a framework supplies an ORM, migration system,
+The reference adapters use the same SQL migration, the same PostgreSQL schema,
+and the same PostgreSQL transaction boundaries. They do not claim that a framework supplies an ORM, migration system,
 or production worker when that capability is an external integration. Those
 capability boundaries remain documented in
 `../feature-matrix.md` and `../../research/framework-baseline-evidence.md`.
@@ -51,7 +51,9 @@ Source adapters are now present for Django, FastAPI, Ruby on Rails, NestJS,
 and ASP.NET Core, covering four distinct language ecosystems. All five are
 marked `source_ready`, not `smoke_passed`: dependency lock files, immutable
 OCI digests, clean-room builds, and retained conformance traces are still
-required.
+required. These adapters are not considered complete until the dependency locks,
+immutable image digests, clean-room builds, and retained conformance traces are
+verified.
 
 ASP.NET Core uses the .NET SDK 10.0.405 for builds and the .NET/ASP.NET Core runtime 10.0.16 for execution. These are distinct SDK/runtime version schemes; both build and runtime images use their supported Ubuntu 24.04 Noble variants. Exact pins and source references are in `versions.json` and `image-tags.json`.
 

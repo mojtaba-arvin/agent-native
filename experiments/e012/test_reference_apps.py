@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -60,11 +61,12 @@ class ReferenceAppsContractTests(unittest.TestCase):
         self.assertTrue(self.schema.rstrip().endswith("COMMIT;"))
 
     def test_contract_documents_limits_of_job_admission_evidence(self) -> None:
-        self.assertIn("same PostgreSQL schema", self.readme)
-        self.assertIn("same PostgreSQL transaction", self.readme)
-        self.assertIn("no worker execution", self.readme.lower())
-        self.assertIn("no production queue claim", self.readme.lower())
-        self.assertIn("Issue #15", self.readme)
+        normalized_readme = " ".join(self.readme.split())
+        self.assertIn("same PostgreSQL schema", normalized_readme)
+        self.assertIn("same PostgreSQL transaction", normalized_readme)
+        self.assertIn("no worker execution", normalized_readme.lower())
+        self.assertIn("no production queue claim", normalized_readme.lower())
+        self.assertIn("Issue #15", normalized_readme)
 
     def test_staged_candidates_are_not_claimed_as_executed(self) -> None:
         self.assertEqual(self.versions["candidates"]["django"]["status"], "source_ready")
@@ -121,10 +123,13 @@ class ReferenceAppsContractTests(unittest.TestCase):
         self.assertIn("E012_MIGRATOR_DSN", migrate_block)
         self.assertNotIn("E012_DATABASE_DSN", migrate_block)
         for candidate in ("django", "fastapi", "rails", "nestjs", "aspnet-core"):
-            start = self.compose.index(f"  {candidate}:")
-            next_service = self.compose.find("\n  ", start + 3)
-            block = self.compose[start: next_service if next_service >= 0 else None]
+            match = re.search(
+                rf"(?ms)^  {re.escape(candidate)}:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\\Z)",
+                self.compose,
+            )
             with self.subTest(candidate=candidate):
+                self.assertIsNotNone(match, f"missing Compose service {candidate}")
+                block = match.group(1)
                 self.assertIn("E012_DATABASE_DSN", block)
                 self.assertNotIn("E012_MIGRATOR_DSN", block)
 

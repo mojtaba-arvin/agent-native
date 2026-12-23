@@ -46,7 +46,7 @@ jobs:
           dotnet-version: "10.0.405"
 
       - name: Install pinned Python lock generator
-        run: python -m pip install --disable-pip-version-check "pip-tools==7.5.2"
+        run: python -m pip install --disable-pip-version-check "pip==25.3" "pip-tools==7.5.2"
 
       - name: Generate Python dependency locks
         shell: bash
