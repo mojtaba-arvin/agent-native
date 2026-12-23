@@ -88,7 +88,7 @@ class ReferenceAppsContractTests(unittest.TestCase):
                 "postgres": "postgres:16.4-bookworm",
                 "python": "python:3.14.11-slim-bookworm",
                 "ruby": "ruby:4.0.10-slim-bookworm",
-                "node": "node:26.13.0-slim-bookworm",
+                "node": "node:26.13.0-bookworm-slim",
                 "dotnet-sdk": "mcr.microsoft.com/dotnet/sdk:10.0.405-noble",
                 "dotnet-aspnet": "mcr.microsoft.com/dotnet/aspnet:10.0.16-noble",
             },
