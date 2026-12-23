@@ -40,6 +40,7 @@ if package_root.is_dir():
             + str(package_file)
         )
 
+sys.path.insert(0, str(start_dir))
 top_level_dir = repository_root if (start_dir / "__init__.py").is_file() else start_dir
 suite = unittest.defaultTestLoader.discover(
     start_dir=str(start_dir),

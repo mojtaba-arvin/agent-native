@@ -87,36 +87,46 @@ class Probe:
         self.request("unauthenticated_read", "GET", "/v1/items/e012-missing", 401)
 
         create_key = f"e012-{self.run_id}-create"
-        create_body = {"title": "E-012 conformance item"}
+        legacy_body = {"title": "E-012 conformance item"}
         created = self.request(
-            "create_item", "POST", "/v1/items", 201,
-            token=self.tokens["tenant_a"], body=create_body, idempotency_key=create_key,
+            "create_item_legacy_payload", "POST", "/v1/items", 201,
+            token=self.tokens["tenant_a"], body=legacy_body, idempotency_key=create_key,
         )
         item_id = created.get("id") if created else None
         if not isinstance(item_id, str) or not item_id:
-            self.checks.append(Check("create_duplicate", 201, None, False, "blocked: create did not return a string id"))
-            self.checks.append(Check("create_conflicting_payload", 409, None, False, "blocked: create did not return a string id"))
-            self.checks.append(Check("read_own_tenant", 200, None, False, "blocked: create did not return a string id"))
-            self.checks.append(Check("read_other_tenant", 404, None, False, "blocked: create did not return a string id"))
-            self.checks.append(Check("rebuild_forbidden", 403, None, False, "blocked: create did not return a string id"))
-            self.checks.append(Check("rebuild_authorized", 202, None, False, "blocked: create did not return a string id"))
-            self.checks.append(Check("rebuild_duplicate", 202, None, False, "blocked: create did not return a string id"))
+            dependent = (
+                ("create_duplicate", 201),
+                ("create_conflicting_payload", 409),
+                ("read_own_tenant", 200),
+                ("read_other_tenant", 404),
+                ("rebuild_forbidden", 403),
+                ("rebuild_authorized", 202),
+                ("rebuild_duplicate", 202),
+                ("create_described_item", 201),
+                ("read_described_item", 200),
+                ("create_blank_description", 201),
+            )
+            for name, status in dependent:
+                self.checks.append(Check(name, status, None, False, "blocked: legacy create did not return a string id"))
         else:
             duplicate = self.request(
                 "create_duplicate", "POST", "/v1/items", 201,
-                token=self.tokens["tenant_a"], body=create_body, idempotency_key=create_key,
+                token=self.tokens["tenant_a"], body=legacy_body, idempotency_key=create_key,
             )
             if duplicate and duplicate.get("id") != item_id:
                 self.checks.append(Check("create_duplicate_identity", 201, 201, False, "duplicate returned a different id"))
-            conflicting = self.request(
+            if duplicate and ("description" not in duplicate or duplicate.get("description") is not None):
+                self.checks.append(Check("create_duplicate_legacy_description", 201, 201, False, "omitted description was not normalized to null"))
+
+            self.request(
                 "create_conflicting_payload", "POST", "/v1/items", 409,
                 token=self.tokens["tenant_a"],
-                body={"title": "conflicting payload"},
+                body={"title": legacy_body["title"], "description": "changed payload"},
                 idempotency_key=create_key,
             )
             own = self.request("read_own_tenant", "GET", f"/v1/items/{item_id}", 200, token=self.tokens["tenant_a"])
-            if own and own.get("title") != create_body["title"]:
-                self.checks.append(Check("read_own_tenant_content", 200, 200, False, "stored title mismatch"))
+            if own and (own.get("title") != legacy_body["title"] or "description" not in own or own.get("description") is not None):
+                self.checks.append(Check("read_own_tenant_content", 200, 200, False, "legacy title/description mismatch"))
             self.request("read_other_tenant", "GET", f"/v1/items/{item_id}", 404, token=self.tokens["tenant_b"])
             self.request(
                 "rebuild_forbidden", "POST", f"/v1/items/{item_id}/rebuild", 403,
@@ -138,11 +148,51 @@ class Probe:
             if rebuild and duplicate_job and duplicate_job.get("job_id") != job_id:
                 self.checks.append(Check("rebuild_duplicate_identity", 202, 202, False, "duplicate returned a different job_id"))
 
+            described_body = {
+                "title": "E-012 described item",
+                "description": "Optional description added by migration 002",
+            }
+            described = self.request(
+                "create_described_item", "POST", "/v1/items", 201,
+                token=self.tokens["tenant_a"], body=described_body,
+                idempotency_key=f"e012-{self.run_id}-described",
+            )
+            described_id = described.get("id") if described else None
+            if not isinstance(described_id, str) or not described_id:
+                self.checks.append(Check("read_described_item", 200, None, False, "blocked: described create did not return a string id"))
+            else:
+                if described.get("description") != described_body["description"]:
+                    self.checks.append(Check("create_described_item_content", 201, 201, False, "description was not persisted in create response"))
+                described_read = self.request(
+                    "read_described_item", "GET", f"/v1/items/{described_id}", 200,
+                    token=self.tokens["tenant_a"],
+                )
+                if described_read and (
+                    described_read.get("title") != described_body["title"]
+                    or described_read.get("description") != described_body["description"]
+                ):
+                    self.checks.append(Check("read_described_item_content", 200, 200, False, "description was not persisted in read response"))
+
+            blank_description = self.request(
+                "create_blank_description", "POST", "/v1/items", 201,
+                token=self.tokens["tenant_a"],
+                body={"title": "E-012 blank description", "description": "   "},
+                idempotency_key=f"e012-{self.run_id}-blank-description",
+            )
+            if blank_description and blank_description.get("description") is not None:
+                self.checks.append(Check("blank_description_normalization", 201, 201, False, "blank description was not normalized to null"))
+
         self.request("missing_title", "POST", "/v1/items", 400, token=self.tokens["tenant_a"], body={},
                      idempotency_key=f"e012-{self.run_id}-missing")
         self.request("unknown_field", "POST", "/v1/items", 400, token=self.tokens["tenant_a"],
                      body={"title": "bad", "unexpected": True},
                      idempotency_key=f"e012-{self.run_id}-unknown")
+        self.request("invalid_description_type", "POST", "/v1/items", 400, token=self.tokens["tenant_a"],
+                     body={"title": "bad", "description": 123},
+                     idempotency_key=f"e012-{self.run_id}-description-type")
+        self.request("description_too_long", "POST", "/v1/items", 400, token=self.tokens["tenant_a"],
+                     body={"title": "bad", "description": "x" * 2001},
+                     idempotency_key=f"e012-{self.run_id}-description-length")
 
         return {
             "schema_version": 1,
