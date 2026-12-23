@@ -331,7 +331,8 @@ impl PostgresAdapter {
                 ))
                 .await?;
         }
-        self.initialize().await
+        self.initialize().await?;
+        self.ensure_job_execution_schema().await
     }
     async fn insert_audit_tx(
         &self,
@@ -2270,7 +2271,7 @@ impl PostgresAdapter {
         ).await?;
         if submit_acked != 1 { return Err(invalid("worker_reaper_submit_outbox_not_acknowledged")); }
         let audit = V01AuditEvent {
-            request_id: format!("reaper-{acknowledgement_id}"),
+            request_id: acknowledgement_id.clone(),
             principal_id: Some(format!("worker:{worker_id}")),
             tenant_id: Some(tenant_id.to_owned()), route: None, method: None,
             authz_decision: "allow".to_owned(),
