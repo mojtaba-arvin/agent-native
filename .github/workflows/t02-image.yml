@@ -7,6 +7,9 @@ on:
       - "experiments/e002/t02/Dockerfile"
       - "experiments/e002/t02/Dockerfile.dockerignore"
       - "experiments/e002/t02/runner.py"
+      - "experiments/e002/t02/failure_assertion_executor.py"
+      - "experiments/e002/test_failure_assertion_executor.py"
+      - "experiments/e002/t02/validate_candidate_test_hooks.py"
       - "experiments/e002/t02/gate5_go.py"
       - "experiments/e002/t02/calibrate-loadgen.py"
       - "experiments/e002/t02/host-probe.py"
@@ -32,6 +35,9 @@ on:
       - "experiments/e002/t02/Dockerfile"
       - "experiments/e002/t02/Dockerfile.dockerignore"
       - "experiments/e002/t02/runner.py"
+      - "experiments/e002/t02/failure_assertion_executor.py"
+      - "experiments/e002/test_failure_assertion_executor.py"
+      - "experiments/e002/t02/validate_candidate_test_hooks.py"
       - "experiments/e002/t02/gate5_go.py"
       - "experiments/e002/t02/calibrate-loadgen.py"
       - "experiments/e002/t02/host-probe.py"
@@ -76,6 +82,7 @@ jobs:
     timeout-minutes: 35
     env:
       SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      VALIDATION_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
       RUST_ACCEPTED_SHA: d84302138b1ac4fce2d971d2ea8a673d2432605e
       GO_ACCEPTED_SHA: 1a9a41af5e55ba960329ed9cd5635024bf1f23b7
       ACCEPTED_INTEGRATION_SHA: 1c6d3734eebed800ce95b023a512923ba6281e2e
@@ -97,17 +104,23 @@ jobs:
           git cat-file -e "$RUST_ACCEPTED_SHA^{commit}"
           git cat-file -e "$GO_ACCEPTED_SHA^{commit}"
           git cat-file -e "$ACCEPTED_INTEGRATION_SHA^{commit}"
+          git cat-file -e "$VALIDATION_BASE_SHA^{commit}"
           git diff --quiet "$RUST_ACCEPTED_SHA" "$SOURCE_SHA" -- \
-            experiments/e002/rust \
             experiments/e002/t02/gate5_rust.py \
             experiments/e002/v01_workload.py \
             experiments/e002/v01-rust-go-control-plane.json
           git diff --quiet "$GO_ACCEPTED_SHA" "$SOURCE_SHA" -- \
-            experiments/e002/go \
             experiments/e002/t02/gate5_go.py \
             experiments/e002/v01_workload.py \
             experiments/e002/v01-rust-go-control-plane.json
-          echo "Accepted candidate source pins unchanged."
+          if ! git diff --quiet "$VALIDATION_BASE_SHA" "$SOURCE_SHA" -- experiments/e002/rust experiments/e002/go; then
+            python experiments/e002/t02/validate_candidate_test_hooks.py \
+              --base-sha "$VALIDATION_BASE_SHA" \
+              --source-sha "$SOURCE_SHA"
+            echo "Accepted production candidate pins unchanged; isolated test hooks validated."
+          else
+            echo "No candidate-source changes in this workflow-only PR; hook validation is not applicable."
+          fi
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -220,6 +233,9 @@ jobs:
             /opt/t02/experiments/e002/t02/calibrate-loadgen.py \
             /opt/t02/experiments/e002/t02/host-probe.py \
             /opt/t02/experiments/e002/t02/prepare-preregistration.py
+          if [[ -f experiments/e002/t02/failure_assertion_executor.py ]]; then
+            docker run --rm --entrypoint python3 agent-native-t02:ci -m py_compile /opt/t02/experiments/e002/t02/failure_assertion_executor.py
+          fi
           docker run --rm --entrypoint bash agent-native-t02:ci -n /opt/t02/bin/t02-entrypoint
           docker run --rm agent-native-t02:ci prepare-preregistration --help
           docker run --rm --entrypoint python3 agent-native-t02:ci -c 'from pathlib import Path; import runpy; script=Path("/opt/t02/experiments/e002/t02/prepare-preregistration.py"); module=runpy.run_path(str(script)); root=module["ROOT"]; assert root == Path("/opt/t02"), root; assert (root / "source.json").is_file()'
