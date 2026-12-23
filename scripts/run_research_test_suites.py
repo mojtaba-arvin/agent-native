@@ -40,10 +40,11 @@ if package_root.is_dir():
             + str(package_file)
         )
 
+top_level_dir = repository_root if (start_dir / "__init__.py").is_file() else start_dir
 suite = unittest.defaultTestLoader.discover(
     start_dir=str(start_dir),
     pattern="test*.py",
-    top_level_dir=str(repository_root),
+    top_level_dir=str(top_level_dir),
 )
 result = unittest.TextTestRunner(verbosity=2).run(suite)
 raise SystemExit(0 if result.wasSuccessful() else 1)
