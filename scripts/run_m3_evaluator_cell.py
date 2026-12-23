@@ -69,13 +69,28 @@ def run_cell(
 
     if output_dir.exists() and any(output_dir.iterdir()):
         raise EvaluatorTrialError("public_score_output_not_empty")
+    root = root.resolve(strict=True)
+    if output_dir.is_symlink() or (output_dir.exists() and any(output_dir.iterdir())):
+        raise EvaluatorTrialError("public_score_output_not_empty_or_invalid")
+    if private_log_dir.is_symlink():
+        raise EvaluatorTrialError("private_log_dir_invalid")
     output_dir.mkdir(parents=True, exist_ok=True)
     private_log_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    output_resolved = output_dir.resolve(strict=True)
+    private_resolved = private_log_dir.resolve(strict=True)
+    if (
+        output_resolved == root or root in output_resolved.parents
+        or private_resolved == root or root in private_resolved.parents
+        or output_resolved in private_resolved.parents
+        or private_resolved in output_resolved.parents
+    ):
+        raise EvaluatorTrialError("evaluator_output_and_private_logs_must_be_external")
+    if agent_artifact_dir.is_symlink() or not agent_artifact_dir.is_dir():
+        raise EvaluatorTrialError("agent_artifact_directory_invalid")
+
     workspace_artifact_dir = root / ".m3-agent-output"
-    if workspace_artifact_dir.exists():
-        if workspace_artifact_dir.is_symlink():
-            raise EvaluatorTrialError("agent_workspace_artifact_path_invalid")
-        shutil.rmtree(workspace_artifact_dir)
+    if workspace_artifact_dir.exists() or workspace_artifact_dir.is_symlink():
+        raise EvaluatorTrialError("agent_workspace_artifact_path_already_exists")
     workspace_artifact_dir.mkdir(mode=0o700)
 
     evidence: list[dict[str, Any]] = []
@@ -84,16 +99,22 @@ def run_cell(
     for repetition in range(1, repetitions + 1):
         stem = f"{task_id}-{tier}-{repetition:02d}"
         source_trial = agent_artifact_dir / f"trial-{stem}"
-        candidate_raw = _regular_file(source_trial / "candidate.json", max_bytes=64 * 1024)
-        trace_raw = _regular_file(source_trial / "trace.jsonl", max_bytes=10 * 1024 * 1024)
-        trial_workspace = workspace_artifact_dir / f"trial-{stem}"
-        trial_workspace.mkdir(mode=0o700)
-        candidate_path = trial_workspace / "candidate.json"
-        trace_path = trial_workspace / "trace.jsonl"
-        candidate_path.write_bytes(candidate_raw)
-        trace_path.write_bytes(trace_raw)
-
         try:
+            if source_trial.is_symlink() or not source_trial.is_dir():
+                raise EvaluatorTrialError("agent_trial_directory_invalid")
+            candidate_raw = _regular_file(source_trial / "candidate.json", max_bytes=64 * 1024)
+            trace_raw = _regular_file(source_trial / "trace.jsonl", max_bytes=10 * 1024 * 1024)
+            trace_lines = [line for line in trace_raw.decode("utf-8").splitlines() if line.strip()]
+            if not trace_lines or any(not isinstance(json.loads(line), dict) for line in trace_lines):
+                raise EvaluatorTrialError("agent_trace_contract_invalid")
+
+            trial_workspace = workspace_artifact_dir / f"trial-{stem}"
+            trial_workspace.mkdir(mode=0o700)
+            candidate_path = trial_workspace / "candidate.json"
+            trace_path = trial_workspace / "trace.jsonl"
+            candidate_path.write_bytes(candidate_raw)
+            trace_path.write_bytes(trace_raw)
+
             candidate_path_resolved, candidate_digest, candidate_document = adapter._candidate_evidence(
                 root, candidate_path
             )
@@ -117,7 +138,7 @@ def run_cell(
                 check=False,
                 capture_output=True,
                 text=True,
-                timeout=lock["limits"]["wall_seconds"],
+                timeout=lock["limits"]["wall_seconds"] + 30,
                 env=os.environ.copy(),
             )
             if result.returncode != 0:
@@ -144,6 +165,7 @@ def run_cell(
             score_raw = (trial_output / "score.json").read_bytes()
             destination = output_dir / f"score-{stem}.json"
             destination.write_bytes(score_raw)
+            shutil.rmtree(trial_output)
             evidence.append({
                 "task_id": task_id,
                 "tier": tier,
@@ -153,19 +175,23 @@ def run_cell(
                 "status": public_score["status"],
                 "accepted": public_score["accepted"],
             })
-        except (adapter.AdapterError, EvaluatorTrialError, OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
-            failure_class = "evaluator_timeout" if isinstance(error, subprocess.TimeoutExpired) else "evaluator_failure"
+        except subprocess.TimeoutExpired:
             failures.append({
                 "task_id": task_id,
                 "tier": tier,
                 "repetition": repetition,
                 "status": "failed",
-                "failure_class": failure_class,
+                "failure_class": "evaluator_timeout",
+            })
+        except (adapter.AdapterError, EvaluatorTrialError, OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError, KeyError) as error:
+            failures.append({
+                "task_id": task_id,
+                "tier": tier,
+                "repetition": repetition,
+                "status": "failed",
+                "failure_class": "evaluator_failure",
                 "error_code": str(error) if isinstance(error, (adapter.AdapterError, EvaluatorTrialError)) else "evaluator_trial_invalid",
             })
-        finally:
-            # Raw evaluator logs are private runner-temporary material, never public artifacts.
-            pass
 
     if failures:
         (output_dir / "failures.json").write_text(
