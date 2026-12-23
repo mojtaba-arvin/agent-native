@@ -8,7 +8,7 @@
   },
   "candidates": {
     "django": {
-      "status": "planned",
+      "status": "source_ready",
       "runtime": {
         "name": "Python",
         "version": "3.14.11",
@@ -21,7 +21,7 @@
       }
     },
     "rails": {
-      "status": "planned",
+      "status": "source_ready",
       "runtime": {
         "name": "Ruby",
         "version": "4.0.10",
@@ -34,7 +34,7 @@
       }
     },
     "nestjs": {
-      "status": "planned",
+      "status": "source_ready",
       "runtime": {
         "name": "Node.js",
         "version": "26.13.0",
