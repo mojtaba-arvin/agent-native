@@ -142,7 +142,7 @@ mod tests {
             boot_id: "boot-a".into(), pid: 42, start_token: "123456".into(),
         };
         let observer = ProcessIdentity {
-            host_id: "host-a".into(), pid_namespace_id: "pid:[100]".into(),
+            host_id: "operator:host-a".into(), pid_namespace_id: "pid:[100]".into(),
             boot_id: "boot-a".into(), pid: 99, start_token: "999".into(),
         };
         assert_eq!(inspect_process_incarnation(root.to_str().unwrap(), &expected, &observer).unwrap(), TerminationObservation::ProcessAbsent);
