@@ -326,7 +326,10 @@ func (adapter *PostgresAdapter) resetForTesting(ctx context.Context) error {
 	if _, err := adapter.db.ExecContext(ctx, "DROP SCHEMA IF EXISTS "+quoteIdentifier(adapter.schema)+" CASCADE"); err != nil {
 		return err
 	}
-	return adapter.initialize(ctx)
+	if err := adapter.initialize(ctx); err != nil {
+		return err
+	}
+	return adapter.ensureJobExecutionSchema(ctx)
 }
 
 func (adapter *PostgresAdapter) fault(stage string) error {
