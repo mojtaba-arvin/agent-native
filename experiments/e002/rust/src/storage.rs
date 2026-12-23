@@ -2183,20 +2183,24 @@ impl PostgresAdapter {
         }
 
         let job = tx.query_opt(
-            &format!("SELECT state,cancellation_generation,execution_generation,execution_host_id,execution_pid_namespace,execution_boot_id,execution_pid,execution_start_token FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid FOR UPDATE", self.table("e002_jobs")),
+            &format!("SELECT state,cancellation_generation,execution_generation,execution_worker_id,execution_host_id,execution_pid_namespace,execution_boot_id,execution_pid,execution_start_token FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid FOR UPDATE", self.table("e002_jobs")),
             &[&tenant_id,&target_job_id],
         ).await?.ok_or_else(|| invalid("worker_reaper_job_not_found"))?;
         let state: String = job.get(0);
         let current_cancel: i64 = job.get(1);
         let current_execution: i64 = job.get(2);
-        let host_id: Option<String> = job.get(3);
-        let namespace_id: Option<String> = job.get(4);
-        let boot_id: Option<String> = job.get(5);
-        let pid: Option<i64> = job.get(6);
-        let start_token: Option<String> = job.get(7);
+        let original_worker_id: Option<String> = job.get(3);
+        let host_id: Option<String> = job.get(4);
+        let namespace_id: Option<String> = job.get(5);
+        let boot_id: Option<String> = job.get(6);
+        let pid: Option<i64> = job.get(7);
+        let start_token: Option<String> = job.get(8);
         if state != "cancellation_requested" || current_cancel != cancellation_generation || current_execution != execution_generation {
             return Err(invalid("worker_reaper_job_generation_stale"));
         }
+        let original_worker_id = original_worker_id
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| invalid("worker_reaper_original_worker_identity_missing"))?;
         let stored_pid = pid.ok_or_else(|| invalid("worker_reaper_process_identity_missing"))?;
         if !(1..=4_194_304).contains(&stored_pid) {
             return Err(invalid("worker_reaper_process_identity_pid_invalid"));
@@ -2224,15 +2228,16 @@ impl PostgresAdapter {
             "proof_id":proof_id,"proof_type":"linux_procfs_process_incarnation",
             "tenant_id":tenant_id,"job_id":target_job_id,
             "execution_generation":execution_generation,"cancellation_generation":cancellation_generation,
-            "stop_event_id":event_id,"worker_id":worker_id,
+            "stop_event_id":event_id,"worker_id":original_worker_id,
+            "original_worker_id":original_worker_id,"reaper_worker_id":worker_id,
             "host_id":expected.host_id,"pid_namespace_id":expected.pid_namespace_id,"boot_id":expected.boot_id,
             "pid":expected.pid,"start_token":expected.start_token,
             "observer_host_id":observer.host_id,"observer_pid_namespace_id":observer.pid_namespace_id,"observer_boot_id":observer.boot_id,
             "observation":observation_name,"observed_at":now_millis
         });
         tx.execute(
-            &format!("INSERT INTO {} (proof_id,tenant_id,job_id,execution_generation,cancellation_generation,stop_event_id,worker_id,host_id,pid_namespace_id,boot_id,pid,start_token,observation,observed_at,proof_json) VALUES ($1::text::uuid,$2,$3::text::uuid,$4,$5,$6::text::uuid,$7,$8,$9,$10,$11,$12,$13,$14,$15)", self.table("e002_v01_reaper_proofs")),
-            &[&proof_id,&tenant_id,&target_job_id,&execution_generation,&cancellation_generation,&event_id,&worker_id,&expected.host_id,&expected.pid_namespace_id,&expected.boot_id,&(expected.pid as i64),&expected.start_token,&observation_name,&now_millis,&encode_json(&proof)?],
+            &format!("INSERT INTO {} (proof_id,tenant_id,job_id,execution_generation,cancellation_generation,stop_event_id,worker_id,reaper_worker_id,host_id,pid_namespace_id,boot_id,pid,start_token,observation,observed_at,proof_json) VALUES ($1::text::uuid,$2,$3::text::uuid,$4,$5,$6::text::uuid,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)", self.table("e002_v01_reaper_proofs")),
+            &[&proof_id,&tenant_id,&target_job_id,&execution_generation,&cancellation_generation,&event_id,&original_worker_id,&worker_id,&expected.host_id,&expected.pid_namespace_id,&expected.boot_id,&(expected.pid as i64),&expected.start_token,&observation_name,&now_millis,&encode_json(&proof)?],
         ).await?;
 
         let acknowledgement_id = Uuid::new_v4().to_string();
