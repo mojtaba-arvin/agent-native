@@ -236,7 +236,7 @@ jobs:
       cancel-in-progress: false
     name: Layer 1 · native, container, and database validation
     needs: changes
-    if: always() && hashFiles('experiments/e002/t02/failure_assertion_executor.py') != '' && (github.event_name == 'merge_group' || github.event_name == 'schedule' || needs.changes.result != 'success' || needs.changes.outputs.extended == 'true')
+    if: always() && (github.event_name == 'merge_group' || github.event_name == 'schedule' || needs.changes.result != 'success' || needs.changes.outputs.extended == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
@@ -356,6 +356,7 @@ jobs:
           python experiments/e002/test_supervisor_lifecycle_parity.py --directory "$RUNNER_TEMP/e002-lifecycle-evidence" --source-sha "$E002_SOURCE_SHA"
           PYTHONPATH="src:experiments/e002${PYTHONPATH:+:$PYTHONPATH}" python -m unittest tests.test_production_core_postgres -v
       - name: T02 candidate-neutral failure assertion executor
+        if: hashFiles('experiments/e002/t02/failure_assertion_executor.py') != ''
         env:
           E002_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
