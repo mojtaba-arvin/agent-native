@@ -48,6 +48,9 @@ jobs:
       lock_ready: ${{ steps.state.outputs.lock_ready }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14.11"
@@ -114,13 +117,78 @@ jobs:
             echo "## E-012 lock generation"
             echo
             echo "Dependency lockfiles and immutable image digests were generated as an artifact."
-            echo "No application build or conformance claim was made. Commit the generated lock artifacts and rerun CI."
+            echo "An owner-approved PR can commit the artifact and continue to clean-room smoke in this run."
+            echo "Without the per-PR automation approval label, no lock commit or conformance claim is made."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  commit-locks:
+    name: Commit generated locks for an owner-approved PR
+    needs: lock-generation
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'allow-automation-commits') &&
+      needs.lock-generation.outputs.lock_ready != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      lock_ready: ${{ steps.verify.outputs.lock_ready }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          ref: ${{ github.event.pull_request.head.ref }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: e012-reference-lock-generation
+          path: ${{ runner.temp }}/e012-reference-lock-generation
+
+      - name: Commit generated dependency and image locks
+        shell: bash
+        env:
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          artifact="$RUNNER_TEMP/e012-reference-lock-generation"
+          install -D "$artifact/django/requirements.lock" experiments/e012/reference-apps/django/requirements.lock
+          install -D "$artifact/fastapi/requirements.lock" experiments/e012/reference-apps/fastapi/requirements.lock
+          install -D "$artifact/rails/Gemfile.lock" experiments/e012/reference-apps/rails/Gemfile.lock
+          install -D "$artifact/nestjs/package-lock.json" experiments/e012/reference-apps/nestjs/package-lock.json
+          install -D "$artifact/aspnet-core/packages.lock.json" experiments/e012/reference-apps/aspnet-core/packages.lock.json
+          install -D "$artifact/images.lock.json" experiments/e012/reference-apps/images.lock.json
+          git diff --check
+          git add experiments/e012/reference-apps/django/requirements.lock \
+            experiments/e012/reference-apps/fastapi/requirements.lock \
+            experiments/e012/reference-apps/rails/Gemfile.lock \
+            experiments/e012/reference-apps/nestjs/package-lock.json \
+            experiments/e012/reference-apps/aspnet-core/packages.lock.json \
+            experiments/e012/reference-apps/images.lock.json
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "chore(e012): update dependency and image locks"
+            git push origin "HEAD:$BRANCH"
+          fi
+
+      - name: Verify committed locks
+        id: verify
+        run: python scripts/e012/check_reference_lock_state.py
 
   smoke:
     name: Clean-room smoke / ${{ matrix.candidate }}
-    needs: lock-generation
-    if: needs.lock-generation.outputs.lock_ready == 'true'
+    needs: [lock-generation, commit-locks]
+    if: >-
+      always() &&
+      needs.lock-generation.result == 'success' &&
+      (
+        needs.lock-generation.outputs.lock_ready == 'true' ||
+        needs.commit-locks.outputs.lock_ready == 'true'
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
