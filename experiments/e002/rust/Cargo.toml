@@ -3,6 +3,9 @@ name = "agent-native-e002-rust"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+e002test = []
+
 [dependencies]
 async-trait = "=0.1.92"
 bytes = "=1.12.1"
