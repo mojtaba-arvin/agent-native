@@ -20,12 +20,23 @@ pub fn current_process_identity() -> io::Result<ProcessIdentity> {
         Ok(configured) if configured.trim().len() >= 16 => format!("operator:{}", configured.trim()),
         Ok(_) => return Err(io::Error::new(io::ErrorKind::InvalidData, "process_identity_configured_host_invalid")),
         Err(_) => {
-            let machine_id = fs::read_to_string("/etc/machine-id")?.trim().to_owned();
-            let host_name = fs::read_to_string("/proc/sys/kernel/hostname")?.trim().to_owned();
-            if machine_id.len() < 16 || host_name.is_empty() {
+            let host_name = fs::read_to_string("/proc/sys/kernel/hostname")?
+                .trim()
+                .to_owned();
+            if host_name.is_empty() {
                 return Err(io::Error::new(io::ErrorKind::InvalidData, "process_identity_host_invalid"));
             }
-            format!("runtime:{machine_id}:{host_name}")
+            let machine_id = fs::read_to_string("/etc/machine-id")
+                .unwrap_or_default()
+                .trim()
+                .to_owned();
+            if machine_id.len() >= 16 {
+                format!("runtime:{machine_id}:{host_name}")
+            } else {
+                // Minimal containers may not ship machine-id. Hostname,
+                // boot ID, and PID namespace still bind same-boot checks.
+                format!("runtime-hostname:{host_name}")
+            }
         }
     };
     let boot_id = fs::read_to_string("/proc/sys/kernel/random/boot_id")?.trim().to_owned();
