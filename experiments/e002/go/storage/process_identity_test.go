@@ -32,7 +32,7 @@ func TestCurrentProcessIdentityIsComplete(t *testing.T) {
 func TestInspectProcessIncarnationFailsClosedAndRecognizesExitReuseAndReboot(t *testing.T) {
 	root := t.TempDir()
 	expected := ProcessIdentity{HostID:"operator:host-a",PIDNamespaceID:"pid:[100]",BootID:"boot-a",PID:42,StartToken:"123456"}
-	observer := ProcessIdentity{HostID:"host-a",PIDNamespaceID:"pid:[100]",BootID:"boot-a",PID:99,StartToken:"999"}
+	observer := ProcessIdentity{HostID:"operator:host-a",PIDNamespaceID:"pid:[100]",BootID:"boot-a",PID:99,StartToken:"999"}
 	if got, err := InspectProcessIncarnation(root, expected, observer); err != nil || got != ProcessAbsent {
 		t.Fatalf("missing proc entry should prove absence: got=%q err=%v", got, err)
 	}
