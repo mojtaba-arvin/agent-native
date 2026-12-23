@@ -63,6 +63,9 @@ class E012ReferenceAppsWorkflowTests(unittest.TestCase):
         self.assertIn("libpq5", dockerfile)
         runtime = dockerfile.split("AS runtime", 1)[1]
         self.assertIn("BUNDLE_PATH=/usr/local/bundle", runtime)
+        application = (ROOT / "experiments" / "e012" / "reference-apps" / "rails" / "config" / "application.rb").read_text(encoding="utf-8")
+        self.assertIn('config.autoload_paths << Rails.root.join("lib")', application)
+        self.assertIn('config.eager_load_paths << Rails.root.join("lib")', application)
         self.assertIn("COPY --from=build /usr/local/bundle /usr/local/bundle", dockerfile)
         self.assertIn("COPY --from=build /app /app/", dockerfile)
         self.assertIn('CMD ["bundle", "exec", "puma", "-b", "tcp://0.0.0.0:8000"]', dockerfile)
