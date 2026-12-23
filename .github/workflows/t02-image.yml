@@ -7,6 +7,7 @@ on:
       - "experiments/e002/t02/Dockerfile"
       - "experiments/e002/t02/Dockerfile.dockerignore"
       - "experiments/e002/t02/runner.py"
+      - "experiments/e002/t02/validate_candidate_test_hooks.py"
       - "experiments/e002/t02/gate5_go.py"
       - "experiments/e002/t02/calibrate-loadgen.py"
       - "experiments/e002/t02/host-probe.py"
@@ -32,6 +33,7 @@ on:
       - "experiments/e002/t02/Dockerfile"
       - "experiments/e002/t02/Dockerfile.dockerignore"
       - "experiments/e002/t02/runner.py"
+      - "experiments/e002/t02/validate_candidate_test_hooks.py"
       - "experiments/e002/t02/gate5_go.py"
       - "experiments/e002/t02/calibrate-loadgen.py"
       - "experiments/e002/t02/host-probe.py"
@@ -99,15 +101,22 @@ jobs:
           git cat-file -e "$ACCEPTED_INTEGRATION_SHA^{commit}"
           git diff --quiet "$RUST_ACCEPTED_SHA" "$SOURCE_SHA" -- \
             experiments/e002/rust \
+            ':(exclude)experiments/e002/rust/Cargo.toml' \
+            ':(exclude)experiments/e002/rust/src/job_execution.rs' \
             experiments/e002/t02/gate5_rust.py \
             experiments/e002/v01_workload.py \
             experiments/e002/v01-rust-go-control-plane.json
           git diff --quiet "$GO_ACCEPTED_SHA" "$SOURCE_SHA" -- \
             experiments/e002/go \
+            ':(exclude)experiments/e002/go/job_execution_crash_testhooks.go' \
             experiments/e002/t02/gate5_go.py \
             experiments/e002/v01_workload.py \
             experiments/e002/v01-rust-go-control-plane.json
-          echo "Accepted candidate source pins unchanged."
+          python experiments/e002/t02/validate_candidate_test_hooks.py \
+            --rust-sha "$RUST_ACCEPTED_SHA" \
+            --go-sha "$GO_ACCEPTED_SHA" \
+            --source-sha "$SOURCE_SHA"
+          echo "Accepted production candidate pins unchanged; isolated test hooks validated."
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
