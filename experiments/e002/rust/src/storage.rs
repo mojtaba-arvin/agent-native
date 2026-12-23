@@ -5920,18 +5920,21 @@ mod tests {
         assert_eq!(claimed.len(), 1);
         let event = &claimed[0];
         assert_eq!(event.event_id, stop_event_id);
-        assert!(store
-            .reap_worker_stop_command(
-                &event.event_id,
-                "tenant-a",
-                &target_id,
-                1,
-                "worker-reaper",
-                event.lease_token,
-                now + 1,
-            )
-            .await
-            .is_err(), "a live matching process must retain the job and capacity");
+        assert!(
+            store
+                .reap_worker_stop_command(
+                    &event.event_id,
+                    "tenant-a",
+                    &target_id,
+                    1,
+                    "worker-reaper",
+                    event.lease_token,
+                    now + 1,
+                )
+                .await
+                .is_err(),
+            "a live matching process must retain the job and capacity"
+        );
 
         let absent_pid = (4_194_000_i32..=4_194_304)
             .find(|pid| !std::path::Path::new(&format!("/proc/{pid}")).exists())
