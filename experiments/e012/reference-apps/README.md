@@ -44,10 +44,12 @@ artifacts or logs.
 
 ## Staged candidates
 
-The first executable subset uses three distinct language/framework ecosystems:
-Django, Ruby on Rails, and NestJS. FastAPI and ASP.NET Core remain in the
-E-012 first-tranche matrix and are not considered complete until their adapters
-and clean-room traces are added. This staging meets the issue's minimum of three
+Source adapters are now present for three distinct language/framework
+ecosystems: Django, Ruby on Rails, and NestJS. They are marked
+`source_ready`, not executable or conformant: dependency lock files, immutable
+OCI digests, clean-room builds, and retained conformance traces are still
+required. FastAPI and ASP.NET Core remain planned candidates in the E-012
+first-tranche matrix. This staging meets the issue's minimum of three
 ecosystems without silently dropping the two remaining planned candidates.
 
 Runtime and framework versions are pinned in `versions.json`. Dependency lock
