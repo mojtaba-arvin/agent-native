@@ -23,7 +23,8 @@ sys.path.insert(0, str(E002 / "t16"))
 sys.path.insert(0, str(E002 / "t02"))
 
 import gate5_go  # noqa: E402
-from failure_assertions import SUITE_EXECUTOR_READY, load_registry, summarize_results, unmeasured_results  # noqa: E402
+from failure_assertions import SUITE_EXECUTOR_READY, load_registry, summarize_results  # noqa: E402
+from failure_assertion_executor import execute_suite  # noqa: E402
 from v01_conformance import black_box_violations  # noqa: E402
 from v01_workload import generate_schedule, load_spec  # noqa: E402
 from preregistration import validate_bootstrap_seed  # noqa: E402
@@ -355,14 +356,6 @@ def main() -> int:
             raise RuntimeError("d0015_failure_assertion_executor_not_ready; measured cohort dispatch is prohibited")
         if preregistration.get("failure_assertion_set_sha256") != failure_registry_sha256:
             raise RuntimeError("preregistered_failure_assertion_set_sha256_mismatch")
-        failure_assertion_summary = summarize_results(
-            failure_registry,
-            failure_registry_sha256,
-            unmeasured_results(
-                failure_registry,
-                "The complete comparable D-0015 failure suite is not executed by this runner build.",
-            ),
-        )
         for field, actual in (("source_sha", args.source_sha), ("accepted_integration_sha", args.accepted_integration_sha), ("image_ref", args.image_ref)):
             if preregistration.get(field) != actual:
                 raise RuntimeError(f"preregistration_{field}_mismatch")
@@ -386,6 +379,21 @@ def main() -> int:
     dsn = os.environ["AGENT_NATIVE_E002_POSTGRES_DSN"]
     output = args.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=False)
+    failure_binary = Path("/opt/t02/bin/agent-native-e002-go-test" if args.candidate == "go" else "/opt/t02/bin/agent-native-e002-rust-test")
+    failure_assertion_results = execute_suite(
+        candidate=args.candidate,
+        binary=failure_binary,
+        dsn=dsn,
+        schema_prefix="t02fa",
+        output_dir=output,
+        source_sha=args.source_sha,
+        run_id=str(args.pair_id or f"ci-smoke-{args.candidate}"),
+    )
+    failure_registry, failure_registry_sha256 = load_registry(Path(__file__).with_name("failure-assertions.json"))
+    failure_assertion_summary = summarize_results(failure_registry, failure_registry_sha256, failure_assertion_results)
+    if failure_assertion_summary.get("failure_assertion_status") != "pass":
+        raise RuntimeError("d0015_failure_assertion_suite_failed")
+    failure_assertion_suite_sha256 = sha256_file(output / "failure_assertion_suite.json")
     started = datetime.now(timezone.utc).isoformat()
     database = pg_fingerprint(dsn)
     if database["settings"]["fsync"] != "on" or database["settings"]["synchronous_commit"] != "on":
@@ -487,17 +495,6 @@ def main() -> int:
     latency_ms = latency_summary(trace_path)
     if latency_ms["p99"] > 100:
         failures.append(f"p99_latency_exceeded:{latency_ms['p99']}:100")
-    failure_registry, failure_registry_sha256 = load_registry(
-        Path(__file__).with_name("failure-assertions.json")
-    )
-    failure_assertion_summary = summarize_results(
-        failure_registry,
-        failure_registry_sha256,
-        unmeasured_results(
-            failure_registry,
-            "The registered D-0015 failure suite is not executed inside this measured candidate run; no per-run assertion evidence was collected.",
-        ),
-    )
     manifest = {
         "schema_version": 1, "suite": "T02", "candidate": args.candidate, "pair_id": args.pair_id,
         "measurement_class": "ci-functional-smoke" if args.ci_smoke else "t02_authenticated_open_loop_candidate_run",
@@ -520,6 +517,8 @@ def main() -> int:
         "workload_mix": mix, "warmup_summary": warm_summary,
         "measured_summary": measured_summary, "latency_ms": latency_ms, "raw_trace": str(trace_path.relative_to(output)),
         "raw_trace_sha256": sha256_file(trace_path), "failures": failures[:100],
+        "failure_assertion_suite_sha256": failure_assertion_suite_sha256,
+        "failure_assertion_results": failure_assertion_results,
         **(failure_assertion_summary or {}),
         "status": "pass" if not failures else "fail",
     }
