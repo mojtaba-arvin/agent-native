@@ -46,7 +46,7 @@ class ReferenceAppsContractTests(unittest.TestCase):
             "e012_outbox_events",
         ):
             with self.subTest(table=table):
-                self.assertRegex(self.schema, rf"CREATE TABLE IF NOT EXISTS {table}\\b")
+                self.assertIn(f"CREATE TABLE IF NOT EXISTS {table} (", self.schema)
         self.assertIn("PRIMARY KEY (tenant_id, scope, idempotency_key)", self.schema)
         self.assertIn("UNIQUE (tenant_id, scope, idempotency_key)", self.schema)
         self.assertIn("REFERENCES e012_items (tenant_id, id)", self.schema)
