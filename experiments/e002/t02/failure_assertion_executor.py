@@ -262,11 +262,19 @@ def job_row(dsn: str, schema: str, job_id: str) -> dict[str, Any]:
     return row
 
 
+def response_ids(path: str, body: dict[str, Any]) -> tuple[str | None, str | None]:
+    """Read resource identifiers from direct and standard API data envelopes."""
+    payload = body.get("data")
+    if isinstance(payload, dict):
+        return api.response_ids(path, payload)
+    return api.response_ids(path, body)
+
+
 def submit_job(token: str, key: str, trace: str | None = None) -> tuple[str, int, dict[str, Any]]:
     status, _, _, data, _ = api.http_call(
         "POST", "/items/rebuild", token, trace or str(uuid.uuid4()), {}, key
     )
-    job_id, _ = api.response_ids("/items/rebuild", data)
+    job_id, _ = response_ids("/items/rebuild", data)
     return str(job_id or ""), status, data
 
 
@@ -286,7 +294,7 @@ def job_id_for_key(dsn: str, schema: str, key: str, tenant: str = "tenant-a") ->
 def submit_job_checked(
     dsn: str, schema: str, token: str, key: str, tenant: str = "tenant-a"
 ) -> str:
-    status, _, data = submit_job(token, key)
+    job_id, status, data = submit_job(token, key)
     if status not in {200, 202}:
         raise RuntimeError(f"failure_suite_job_admission_status:{status}:{api.error_code(data)}")
     job_id, _ = api.response_ids("/items/rebuild", data)
@@ -633,8 +641,8 @@ def run_retry_exhaustion(
 
 
 def send_and_disconnect_item(
-    token: str, key: str, name: str, trace_id: str
-) -> None:
+    dsn: str, schema: str, token: str, key: str, name: str, trace_id: str
+) -> str:
     body = api.canonical_json({"name": name})
     connection = http.client.HTTPConnection("127.0.0.1", api.PORT, timeout=5)
     headers = {
@@ -646,7 +654,26 @@ def send_and_disconnect_item(
         "Connection": "close",
     }
     connection.request("POST", "/items", body=body, headers=headers)
-    connection.close()
+    # Keep the response unread until the durable commit is visible, then close.
+    deadline = time.monotonic() + 20
+    item_id = None
+    try:
+        while time.monotonic() < deadline:
+            row = query_one(
+                dsn,
+                schema,
+                "SELECT item_id::text FROM {}.e002_v01_items WHERE tenant_id='tenant-a' AND name=%s",
+                (name,),
+            )
+            if row:
+                item_id = str(row["item_id"])
+                break
+            time.sleep(0.05)
+        if item_id is None:
+            raise TimeoutError("ambiguous_commit_did_not_persist_item")
+    finally:
+        connection.close()
+    return item_id
 
 
 def run_idempotent_replay(
@@ -660,26 +687,11 @@ def run_idempotent_replay(
         user = api.tokens()["user"][0]
         key = f"t02-ambiguous-commit-{candidate}-{run_id}"
         name = f"ambiguous-commit-{candidate}-{run_id}"
-        send_and_disconnect_item(user, key, name, str(uuid.uuid4()))
-        deadline = time.monotonic() + 20
-        item_id = None
-        while time.monotonic() < deadline:
-            row = query_one(
-                dsn,
-                schema,
-                "SELECT item_id::text FROM {}.e002_v01_items WHERE tenant_id='tenant-a' AND name=%s",
-                (name,),
-            )
-            if row:
-                item_id = str(row["item_id"])
-                break
-            time.sleep(0.1)
-        if not item_id:
-            raise TimeoutError("ambiguous_commit_did_not_persist_item")
+        item_id = send_and_disconnect_item(dsn, schema, user, key, name, str(uuid.uuid4()))
         replay_status, _, _, replay, _ = api.http_call(
             "POST", "/items", user, str(uuid.uuid4()), {"name": name}, key
         )
-        replay_id, _ = api.response_ids("/items", replay)
+        replay_id, _ = response_ids("/items", replay)
         conflict_status, _, _, conflict, _ = api.http_call(
             "POST", "/items", user, str(uuid.uuid4()), {"name": name + "-different"}, key
         )
@@ -741,7 +753,7 @@ def run_tenant_integrity(
         create_status, _, _, item_response, _ = api.http_call(
             "POST", "/items", tenant_b, str(uuid.uuid4()), {"name": item_name}, f"tenant-b-item-{run_id}"
         )
-        item_id, _ = api.response_ids("/items", item_response)
+        item_id, _ = response_ids("/items", item_response)
         if create_status not in {200, 201} or not item_id:
             raise AssertionError(f"tenant_b_item_create_failed:{create_status}:{item_response}")
         item_read_status, _, _, item_read, _ = api.http_call(

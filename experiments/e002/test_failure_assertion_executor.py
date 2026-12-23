@@ -13,11 +13,24 @@ sys.path.insert(0, str(Path(__file__).parent / "t02"))
 from unittest.mock import patch
 
 from failure_assertions import EXPECTED_ASSERTION_IDS
-from failure_assertion_executor import CandidateServer, DEFAULT_PORT, api, execute_suite, make_schema, marker_count
+from failure_assertion_executor import CandidateServer, DEFAULT_PORT, api, execute_suite, make_schema, marker_count, response_ids, submit_job_checked
 from validate_candidate_test_hooks import validate as validate_candidate_test_hooks
 
 
 class FailureAssertionExecutorTests(unittest.TestCase):
+    def test_response_ids_unwraps_standard_data_envelopes(self):
+        self.assertEqual(response_ids("/items", {"data": {"id": "item-1"}}), ("item-1", None))
+        self.assertEqual(response_ids("/items/rebuild", {"data": {"job_id": "job-1"}}), ("job-1", None))
+
+    def test_submit_job_checked_uses_returned_http_status_and_job_id(self):
+        with patch(
+            "failure_assertion_executor.submit_job",
+            return_value=("job-1", 202, {"data": {"job_id": "job-1"}}),
+        ):
+            self.assertEqual(
+                submit_job_checked("postgresql://unused", "t02fa_test", "token", "key"),
+                "job-1",
+            )
     def test_candidate_server_defaults_to_an_available_ephemeral_port(self):
         with tempfile.TemporaryDirectory() as temporary:
             server = CandidateServer(
