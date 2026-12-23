@@ -13,6 +13,11 @@ CANDIDATES = {
     "fastapi": {"lock": "fastapi/requirements.lock", "base_image": "python"},
     "rails": {"lock": "rails/Gemfile.lock", "base_image": "ruby"},
     "nestjs": {"lock": "nestjs/package-lock.json", "base_image": "node"},
+    "aspnet-core": {
+        "lock": "aspnet-core/packages.lock.json",
+        "base_image": "dotnet-aspnet",
+        "build_image": "dotnet-sdk",
+    },
 }
 
 
@@ -68,6 +73,14 @@ def main() -> int:
                 "digest": base_image["digest"],
                 "ref": base_image["ref"],
             },
+            "build": (
+                {
+                    "tag": image_lock["images"][spec["build_image"]]["tag"],
+                    "digest": image_lock["images"][spec["build_image"]]["digest"],
+                    "ref": image_lock["images"][spec["build_image"]]["ref"],
+                }
+                if "build_image" in spec else None
+            ),
             "database": {
                 "tag": database_image["tag"],
                 "digest": database_image["digest"],
