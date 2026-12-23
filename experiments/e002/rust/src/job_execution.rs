@@ -1126,7 +1126,7 @@ mod postgres_supervisor_tests {
         assert_eq!(reaper_claims[0].event.job_id, reaper_job_id);
         let reaper_generation = reaper_claims[0].execution_generation;
         client.execute(
-            &format!("UPDATE \"{schema}\".e002_jobs SET state='cancellation_requested',cancellation_generation=1,execution_pid=2147483647 WHERE tenant_id='tenant-a' AND job_id=$1::text::uuid AND execution_generation=$2"),
+            &format!("UPDATE \"{schema}\".e002_jobs SET state='cancellation_requested',cancellation_generation=1,execution_pid=4194303 WHERE tenant_id='tenant-a' AND job_id=$1::text::uuid AND execution_generation=$2"),
             &[&reaper_job_id,&reaper_generation],
         ).await.expect("mark exact reaper generation cancellation requested");
         let reaper_event_id = Uuid::new_v4().to_string();
