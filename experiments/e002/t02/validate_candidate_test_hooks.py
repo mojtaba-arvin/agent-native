@@ -62,7 +62,12 @@ def normalize_rust(source: str) -> str:
         '#[cfg(any(test, feature = "e002test"))]',
         "#[cfg(test)]",
     )
-    return remove_rust_crash_hook(source)
+    source = remove_rust_crash_hook(source)
+    test_module = "\\n#[cfg(test)]\\nmod postgres_supervisor_tests {"
+    start = source.find(test_module)
+    if start < 0:
+        raise ValueError("rust_postgres_test_module_missing")
+    return source[:start]
 
 
 def validate_go_hook(source: str) -> None:
