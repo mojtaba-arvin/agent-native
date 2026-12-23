@@ -51,7 +51,7 @@ class FailureAssertionExecutorTests(unittest.TestCase):
                     run_id="unit-test-run",
                 )
 
-            self.assertEqual([item["id"] for item in results], EXPECTED_ASSERTION_IDS)
+            self.assertEqual([item["id"] for item in results], list(EXPECTED_ASSERTION_IDS))
             self.assertTrue(all(item["status"] == "pass" for item in results))
             suite = json.loads((output / "failure_assertion_suite.json").read_text(encoding="utf-8"))
             self.assertEqual(suite["candidate"], "go")
