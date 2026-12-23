@@ -1157,7 +1157,7 @@ mod postgres_supervisor_tests {
         ).await.expect("insert reaper stop outbox event");
         let reaper_adapter = AuthenticatedWorkerAdapter::new(
             Arc::clone(&store) as Arc<dyn WorkerStore>,
-            Arc::new(WorkerResolver { worker_id:"worker-a".to_owned() }),
+            Arc::new(WorkerResolver { worker_id:"worker-reaper".to_owned() }),
             Arc::new(V01CapabilityAuthorizer),
             Arc::new(InMemoryExecutionRegistry::default()),
         );
@@ -1179,6 +1179,13 @@ mod postgres_supervisor_tests {
         ).await.expect("read reaper terminal outbox").get(0);
         assert_eq!(proof_count,1);
         assert_eq!(terminal_count,1);
+        let proof_json: String = client.query_one(
+            &format!("SELECT proof_json FROM \"{schema}\".e002_v01_reaper_proofs WHERE tenant_id='tenant-a' AND job_id=$1::text::uuid AND execution_generation=$2 AND cancellation_generation=1"),
+            &[&reaper_job_id,&reaper_generation],
+        ).await.expect("read original worker-bound reaper proof").get(0);
+        let proof: serde_json::Value = serde_json::from_str(&proof_json).expect("decode reaper proof");
+        assert_eq!(proof["original_worker_id"],"worker-a");
+        assert_eq!(proof["reaper_worker_id"],"worker-reaper");
         evidence.record("trusted_process_reaper_settled",json!({
             "job_id":reaper_job_id,"execution_generation":reaper_generation,
             "cancellation_generation":1,"proof_count":proof_count,
