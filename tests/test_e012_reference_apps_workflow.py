@@ -61,6 +61,8 @@ class E012ReferenceAppsWorkflowTests(unittest.TestCase):
         self.assertIn("AS build", dockerfile)
         self.assertIn("build-essential libpq-dev", dockerfile)
         self.assertIn("libpq5", dockerfile)
+        runtime = dockerfile.split("AS runtime", 1)[1]
+        self.assertIn("BUNDLE_PATH=/usr/local/bundle", runtime)
         self.assertIn("COPY --from=build /usr/local/bundle /usr/local/bundle", dockerfile)
         self.assertIn("COPY --from=build /app /app/", dockerfile)
         self.assertIn('CMD ["bundle", "exec", "puma", "-b", "tcp://0.0.0.0:8000"]', dockerfile)
