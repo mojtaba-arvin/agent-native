@@ -27,7 +27,8 @@ func (adapter *PostgresAdapter) ReapStopCommand(
 	var dbNow int64
 	if err := tx.QueryRowContext(ctx, "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint").Scan(&dbNow); err != nil { return nil, err }
 
-	var payloadJSON, leaseOwner string
+	var payloadJSON string
+	var leaseOwner sql.NullString
 	var eventJob string
 	var eventGeneration, leaseToken int64
 	var leaseUntil, delivered sql.NullInt64
@@ -64,7 +65,7 @@ func (adapter *PostgresAdapter) ReapStopCommand(
 		return prior, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) { return nil, err }
-	if leaseOwner != workerID || leaseToken != command.LeaseToken || !leaseUntil.Valid || leaseUntil.Int64 <= dbNow || delivered.Valid {
+	if !leaseOwner.Valid || leaseOwner.String != workerID || leaseToken != command.LeaseToken || !leaseUntil.Valid || leaseUntil.Int64 <= dbNow || delivered.Valid {
 		return nil, fmt.Errorf("%w: reaper_stop_lease_lost", ErrInvalid)
 	}
 
