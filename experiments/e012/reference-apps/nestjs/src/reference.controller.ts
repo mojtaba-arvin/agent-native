@@ -8,9 +8,9 @@ import {
   Param,
   Post,
 } from "@nestjs/common";
-import { CreateItemDto } from "./dto/create-item.dto";
-import { RebuildDto } from "./dto/rebuild.dto";
-import { ReferenceService } from "./reference.service";
+import { CreateItemDto } from "./dto/create-item.dto.js";
+import { RebuildDto } from "./dto/rebuild.dto.js";
+import { ReferenceService } from "./reference.service.js";
 
 @Controller()
 export class ReferenceController {
