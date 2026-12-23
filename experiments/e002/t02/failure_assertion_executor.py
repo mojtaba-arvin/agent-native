@@ -32,7 +32,7 @@ import gate5_go as api  # noqa: E402
 from failure_assertions import EXPECTED_ASSERTION_IDS, load_registry  # noqa: E402
 
 DEFAULT_PORT = 8080
-SCHEMA_RE = re.compile(r"[a-z][a-z0-9_]{0,62}\\Z")
+SCHEMA_RE = re.compile(r"[a-z][a-z0-9_]{0,62}\Z")
 WORKER_TIMEOUT_SECONDS = 75
 
 
