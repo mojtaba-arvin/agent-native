@@ -604,15 +604,22 @@ def run_crash_and_outbox(
         row = wait_job(dsn, schema, job_id, {"completed"})
         after = outbox_row(dsn, schema, job_id)
         terminals = terminal_rows(dsn, schema, job_id)
+        worker_result = query_one(
+            dsn,
+            schema,
+            "SELECT COUNT(*) AS count FROM {}.e002_worker_job_results WHERE tenant_id='tenant-a' AND job_id=%s::uuid",
+            (job_id,),
+        )
+        worker_result_count = int(worker_result["count"] if worker_result else 0)
         if (
             row["execution_generation"] < 2
             or row["attempt_count"] < 2
             or after is None
             or after["delivered_at"] is None
-            or len(terminals) != 1
+            or worker_result_count != 1
         ):
             raise AssertionError(
-                f"crash_reclaim_or_outbox_ack_mismatch:{row}:{after}:{terminals}"
+                f"crash_reclaim_or_outbox_ack_mismatch:{row}:{after}:worker_results={worker_result_count}"
             )
         return {
             "schema": schema,
@@ -620,8 +627,9 @@ def run_crash_and_outbox(
             "job": row,
             "outbox_before_crash": before,
             "outbox_after_reclaim": after,
+            "worker_result_count": worker_result_count,
             "terminal_events": terminals,
-            "exactly_once_terminal_effect": len(terminals) == 1,
+            "exactly_once_worker_result": worker_result_count == 1,
         }
     finally:
         server.close()
