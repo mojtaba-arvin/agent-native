@@ -155,12 +155,12 @@ jobs:
         run: |
           set -euo pipefail
           artifact="$RUNNER_TEMP/e012-reference-lock-generation"
-          install -D "$artifact/django/requirements.lock" experiments/e012/reference-apps/django/requirements.lock
-          install -D "$artifact/fastapi/requirements.lock" experiments/e012/reference-apps/fastapi/requirements.lock
-          install -D "$artifact/rails/Gemfile.lock" experiments/e012/reference-apps/rails/Gemfile.lock
-          install -D "$artifact/nestjs/package-lock.json" experiments/e012/reference-apps/nestjs/package-lock.json
-          install -D "$artifact/aspnet-core/packages.lock.json" experiments/e012/reference-apps/aspnet-core/packages.lock.json
-          install -D "$artifact/images.lock.json" experiments/e012/reference-apps/images.lock.json
+          install -m 0644 -D "$artifact/django/requirements.lock" experiments/e012/reference-apps/django/requirements.lock
+          install -m 0644 -D "$artifact/fastapi/requirements.lock" experiments/e012/reference-apps/fastapi/requirements.lock
+          install -m 0644 -D "$artifact/rails/Gemfile.lock" experiments/e012/reference-apps/rails/Gemfile.lock
+          install -m 0644 -D "$artifact/nestjs/package-lock.json" experiments/e012/reference-apps/nestjs/package-lock.json
+          install -m 0644 -D "$artifact/aspnet-core/packages.lock.json" experiments/e012/reference-apps/aspnet-core/packages.lock.json
+          install -m 0644 -D "$artifact/images.lock.json" experiments/e012/reference-apps/images.lock.json
           git diff --check
           git add experiments/e012/reference-apps/django/requirements.lock \
             experiments/e012/reference-apps/fastapi/requirements.lock \

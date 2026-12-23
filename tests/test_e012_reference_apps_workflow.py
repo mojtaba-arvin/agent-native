@@ -17,6 +17,7 @@ class E012ReferenceAppsWorkflowTests(unittest.TestCase):
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", self.commit_job)
         self.assertIn("allow-automation-commits", self.commit_job)
         self.assertIn("contents: write", self.commit_job)
+        self.assertEqual(self.commit_job.count("install -m 0644 -D"), 6)
         self.assertIn('git config user.name "github-actions[bot]"', self.commit_job)
         self.assertIn('41898282+github-actions[bot]@users.noreply.github.com', self.commit_job)
 
