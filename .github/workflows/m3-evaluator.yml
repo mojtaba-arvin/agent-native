@@ -1,5 +1,5 @@
 name: M3 evaluator topology and PostgreSQL custody preflight
-run-name: M3 evaluator / ${{ inputs.mode || 'topology-smoke' }} / prereg=${{ inputs.preregistration_id || 'none' }} / cell=${{ inputs.cell_id || 'none' }} / seq=${{ inputs.sequence_index || 'none' }} / request=${{ (github.event_name == 'workflow_dispatch' && inputs.gateway_request_id) || github.run_id }}
+run-name: M3 evaluator / ${{ inputs.mode || 'topology-smoke' }} / prereg=${{ inputs.preregistration_id || 'none' }} / cell=${{ inputs.cell_id || 'none' }} / seq=${{ inputs.sequence_index }} / request=${{ (github.event_name == 'workflow_dispatch' && inputs.gateway_request_id) || github.run_id }}
 
 
 on:
