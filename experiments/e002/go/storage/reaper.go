@@ -66,19 +66,19 @@ func (adapter *PostgresAdapter) ReapStopCommand(
 		return nil, fmt.Errorf("%w: reaper_stop_lease_lost", ErrInvalid)
 	}
 
-	var state, hostID, namespaceID, bootID, startToken string
+	var state, originalWorkerID, hostID, namespaceID, bootID, startToken string
 	var currentCancellation, currentExecution int64
 	var pid sql.NullInt64
 	err = tx.QueryRowContext(ctx, fmt.Sprintf(
-		"SELECT state,cancellation_generation,execution_generation,execution_host_id,execution_pid_namespace,execution_boot_id,execution_pid,execution_start_token FROM %s WHERE tenant_id=$1 AND job_id=$2::uuid FOR UPDATE",
+		"SELECT state,cancellation_generation,execution_generation,execution_worker_id,execution_host_id,execution_pid_namespace,execution_boot_id,execution_pid,execution_start_token FROM %s WHERE tenant_id=$1 AND job_id=$2::uuid FOR UPDATE",
 		adapter.table("e002_jobs"),
-	), command.TenantID, command.JobID).Scan(&state,&currentCancellation,&currentExecution,&hostID,&namespaceID,&bootID,&pid,&startToken)
+	), command.TenantID, command.JobID).Scan(&state,&currentCancellation,&currentExecution,&originalWorkerID,&hostID,&namespaceID,&bootID,&pid,&startToken)
 	if errors.Is(err, sql.ErrNoRows) { return nil, fmt.Errorf("%w: reaper_job_not_found", ErrInvalid) }
 	if err != nil { return nil, err }
 	if state != "cancellation_requested" || currentCancellation != command.CancellationGeneration || currentExecution != executionGeneration {
 		return nil, fmt.Errorf("%w: reaper_job_generation_stale", ErrInvalid)
 	}
-	if !pid.Valid || hostID == "" || namespaceID == "" || bootID == "" || startToken == "" {
+	if originalWorkerID == "" || !pid.Valid || hostID == "" || namespaceID == "" || bootID == "" || startToken == "" {
 		return nil, fmt.Errorf("%w: reaper_process_identity_missing", ErrInvalid)
 	}
 	expected := ProcessIdentity{HostID:hostID,PIDNamespaceID:namespaceID,BootID:bootID,PID:int(pid.Int64),StartToken:startToken}
@@ -94,7 +94,7 @@ func (adapter *PostgresAdapter) ReapStopCommand(
 		"proof_id":proofID,"proof_type":"linux_procfs_process_incarnation",
 		"tenant_id":command.TenantID,"job_id":command.JobID,
 		"execution_generation":executionGeneration,"cancellation_generation":command.CancellationGeneration,
-		"stop_event_id":command.EventID,"worker_id":workerID,
+		"stop_event_id":command.EventID,"worker_id":originalWorkerID,"original_worker_id":originalWorkerID,"reaper_worker_id":workerID,
 		"host_id":expected.HostID,"pid_namespace_id":expected.PIDNamespaceID,"boot_id":expected.BootID,
 		"pid":expected.PID,"start_token":expected.StartToken,
 		"observer_host_id":observer.HostID,"observer_pid_namespace_id":observer.PIDNamespaceID,"observer_boot_id":observer.BootID,
@@ -103,9 +103,9 @@ func (adapter *PostgresAdapter) ReapStopCommand(
 	proofJSON, err := encodeObject(proof, "reaper_proof")
 	if err != nil { return nil, err }
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf(
-		"INSERT INTO %s (proof_id,tenant_id,job_id,execution_generation,cancellation_generation,stop_event_id,worker_id,host_id,pid_namespace_id,boot_id,pid,start_token,observation,observed_at,proof_json) VALUES ($1::uuid,$2,$3::uuid,$4,$5,$6::uuid,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
+		"INSERT INTO %s (proof_id,tenant_id,job_id,execution_generation,cancellation_generation,stop_event_id,worker_id,reaper_worker_id,host_id,pid_namespace_id,boot_id,pid,start_token,observation,observed_at,proof_json) VALUES ($1::uuid,$2,$3::uuid,$4,$5,$6::uuid,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
 		adapter.table("e002_v01_reaper_proofs"),
-	), proofID,command.TenantID,command.JobID,executionGeneration,command.CancellationGeneration,command.EventID,workerID,expected.HostID,expected.PIDNamespaceID,expected.BootID,expected.PID,expected.StartToken,string(observation),now,proofJSON); err != nil { return nil, err }
+	), proofID,command.TenantID,command.JobID,executionGeneration,command.CancellationGeneration,command.EventID,originalWorkerID,workerID,expected.HostID,expected.PIDNamespaceID,expected.BootID,expected.PID,expected.StartToken,string(observation),now,proofJSON); err != nil { return nil, err }
 
 	ackID, err := newID()
 	if err != nil { return nil, err }
@@ -146,7 +146,7 @@ func (adapter *PostgresAdapter) ReapStopCommand(
 	if terminalReason == "retry_exhausted" { auditReason = "JOB_FAILED_RETRY_EXHAUSTED" }
 	if _, err := adapter.insertAuditTx(ctx,tx,AuditEvent{
 		RequestID:"reaper-"+ackID,TenantID:command.TenantID,OperationID:"jobs.stop",Decision:"allow",ReasonCode:auditReason,
-		Outcome:map[string]any{"job_id":command.JobID,"execution_generation":executionGeneration,"cancellation_generation":command.CancellationGeneration,"terminal_state":terminalState,"terminal_reason":terminalReason,"proof_id":proofID},
+		Outcome:map[string]any{"job_id":command.JobID,"execution_generation":executionGeneration,"cancellation_generation":command.CancellationGeneration,"original_worker_id":originalWorkerID,"reaper_worker_id":workerID,"terminal_state":terminalState,"terminal_reason":terminalReason,"proof_id":proofID},
 		CreatedAt:now,
 	}); err != nil { return nil, err }
 	acked, err := tx.ExecContext(ctx, fmt.Sprintf(
