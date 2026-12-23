@@ -12,6 +12,8 @@ ENV_NAMES = {
     "python": "PYTHON_BASE_IMAGE",
     "ruby": "RUBY_BASE_IMAGE",
     "node": "NODE_BASE_IMAGE",
+    "dotnet-sdk": "DOTNET_SDK_IMAGE",
+    "dotnet-aspnet": "DOTNET_RUNTIME_IMAGE",
 }
 
 
