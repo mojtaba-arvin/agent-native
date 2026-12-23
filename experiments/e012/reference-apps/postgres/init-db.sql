@@ -1,5 +1,5 @@
-\\getenv migrator_password E012_MIGRATOR_PASSWORD
-\\getenv app_password E012_APP_PASSWORD
+\getenv migrator_password E012_MIGRATOR_PASSWORD
+\getenv app_password E012_APP_PASSWORD
 
 CREATE ROLE e012_migrator
     LOGIN PASSWORD :'migrator_password'
