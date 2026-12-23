@@ -1,0 +1,36 @@
+{
+  "images": {
+    "dotnet-aspnet": {
+      "digest": "sha256:48d998547a4ababd526e52f9d11420393ca8671648025978813ec7f46feae8b4",
+      "ref": "mcr.microsoft.com/dotnet/aspnet:10.0.16-noble@sha256:48d998547a4ababd526e52f9d11420393ca8671648025978813ec7f46feae8b4",
+      "tag": "mcr.microsoft.com/dotnet/aspnet:10.0.16-noble"
+    },
+    "dotnet-sdk": {
+      "digest": "sha256:75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e",
+      "ref": "mcr.microsoft.com/dotnet/sdk:10.0.405-noble@sha256:75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e",
+      "tag": "mcr.microsoft.com/dotnet/sdk:10.0.405-noble"
+    },
+    "node": {
+      "digest": "sha256:add5c17c14752c54d2f3d519ec46a3815684d41c33f198bcb09fb998f7dcbf68",
+      "ref": "node:26.13.0-bookworm-slim@sha256:add5c17c14752c54d2f3d519ec46a3815684d41c33f198bcb09fb998f7dcbf68",
+      "tag": "node:26.13.0-bookworm-slim"
+    },
+    "postgres": {
+      "digest": "sha256:e62fbf9d3e2b49816a32c400ed2dba83e3b361e6833e624024309c35d334b412",
+      "ref": "postgres:16.4-bookworm@sha256:e62fbf9d3e2b49816a32c400ed2dba83e3b361e6833e624024309c35d334b412",
+      "tag": "postgres:16.4-bookworm"
+    },
+    "python": {
+      "digest": "sha256:4d84f2ac464feeb211ba2fdc3e8766446938404b01ab71b16171404119d20b85",
+      "ref": "python:3.14.11-slim-bookworm@sha256:4d84f2ac464feeb211ba2fdc3e8766446938404b01ab71b16171404119d20b85",
+      "tag": "python:3.14.11-slim-bookworm"
+    },
+    "ruby": {
+      "digest": "sha256:dc55d62d20a2260a19b16a2a74d12ee2adff854401b132ed3e4d44b15f0d1662",
+      "ref": "ruby:4.0.10-slim-bookworm@sha256:dc55d62d20a2260a19b16a2a74d12ee2adff854401b132ed3e4d44b15f0d1662",
+      "tag": "ruby:4.0.10-slim-bookworm"
+    }
+  },
+  "platform": "linux/amd64",
+  "schema_version": 1
+}
