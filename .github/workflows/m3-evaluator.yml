@@ -329,6 +329,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      issues: read
     outputs:
       authorized: ${{ steps.authorize.outputs.authorized }}
     steps:
@@ -343,6 +344,7 @@ jobs:
       - name: Validate owner-authored Gateway dispatch and frozen cell contract
         id: authorize
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
           GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
           GATEWAY_REQUESTER_ID: ${{ inputs.gateway_requester_id }}
