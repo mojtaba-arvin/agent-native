@@ -817,7 +817,7 @@ def execute_suite(
                 "traceback": "".join(traceback.format_exception(error)),
             }
         path = evidence_dir / f"{assertion_id}.json"
-        path.write_text(json.dumps(payload, sort_keys=True, indent=2) + "\\n", encoding="utf-8")
+        path.write_text(json.dumps(payload, sort_keys=True, indent=2) + "\n", encoding="utf-8")
         collected[assertion_id] = {
             "id": assertion_id,
             "status": status,
@@ -865,7 +865,7 @@ def execute_suite(
         "results": results,
     }
     (output_dir / "failure_assertion_suite.json").write_text(
-        json.dumps(suite, sort_keys=True, indent=2) + "\\n", encoding="utf-8"
+        json.dumps(suite, sort_keys=True, indent=2) + "\n", encoding="utf-8"
     )
     return results
 
