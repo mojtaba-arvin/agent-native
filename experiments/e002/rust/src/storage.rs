@@ -2115,6 +2115,178 @@ impl PostgresAdapter {
         Ok(updated == 1)
     }
 
+    async fn reap_worker_stop_command(
+        &self,
+        event_id: &str,
+        tenant_id: &str,
+        target_job_id: &str,
+        cancellation_generation: i64,
+        worker_id: &str,
+        lease_token: i64,
+        now_millis: i64,
+    ) -> StorageResult<Value> {
+        validate_text(event_id, "worker_stop_event_id")?;
+        validate_text(tenant_id, "tenant_id")?;
+        validate_text(worker_id, "worker_id")?;
+        Uuid::parse_str(event_id).map_err(|_| invalid("worker_stop_event_id_invalid"))?;
+        Uuid::parse_str(target_job_id).map_err(|_| invalid("worker_stop_target_job_id_invalid"))?;
+        if cancellation_generation < 1 || lease_token < 1 || now_millis < 0 {
+            return Err(invalid("worker_reaper_fields_invalid"));
+        }
+
+        let mut client = self.client.lock().await;
+        let tx = client.transaction().await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
+        let event = tx.query_opt(
+            &format!("SELECT tenant_id,operation_id,job_id::text,payload_json,lease_owner,lease_token,lease_until,delivered_at FROM {} WHERE event_id=$1::text::uuid FOR UPDATE", self.table("e002_outbox")),
+            &[&event_id],
+        ).await?.ok_or_else(|| invalid("worker_reaper_event_not_found"))?;
+        let event_tenant: String = event.get(0);
+        let operation_id: String = event.get(1);
+        let command_job_id: String = event.get(2);
+        let payload_json: String = event.get(3);
+        let lease_owner: Option<String> = event.get(4);
+        let current_lease_token: i64 = event.get(5);
+        let lease_until: Option<i64> = event.get(6);
+        let delivered_at: Option<i64> = event.get(7);
+        if operation_id != "jobs.stop" || event_tenant != tenant_id
+            || lease_owner.as_deref() != Some(worker_id) || current_lease_token != lease_token
+            || lease_until.is_none_or(|until| until <= now_millis) || delivered_at.is_some()
+        {
+            return Err(invalid("worker_reaper_stop_lease_lost"));
+        }
+
+        let payload: Value = serde_json::from_str(&payload_json)?;
+        let payload_root = payload.get("payload").ok_or_else(|| invalid("worker_reaper_payload_missing"))?;
+        let payload_job = payload_root.get("job_id").and_then(Value::as_str).ok_or_else(|| invalid("worker_reaper_payload_job_missing"))?;
+        let payload_cancel = payload_root.get("cancellation_generation").and_then(Value::as_i64).ok_or_else(|| invalid("worker_reaper_payload_generation_missing"))?;
+        let execution_generation = payload_root.get("execution_generation").and_then(Value::as_i64).filter(|v| *v > 0).ok_or_else(|| invalid("worker_reaper_execution_generation_missing"))?;
+        let terminal_state = payload_root.get("terminal_state").and_then(Value::as_str).ok_or_else(|| invalid("worker_reaper_terminal_state_missing"))?;
+        let terminal_reason = payload_root.get("terminal_reason").and_then(Value::as_str).ok_or_else(|| invalid("worker_reaper_terminal_reason_missing"))?;
+        if payload_job != target_job_id || payload_cancel != cancellation_generation
+            || !matches!((terminal_state, terminal_reason),
+                ("cancelled","manual_cancellation") | ("expired","deadline_expired") | ("failed","retry_exhausted"))
+        {
+            return Err(invalid("worker_reaper_payload_invalid"));
+        }
+
+        if let Some(prior) = tx.query_opt(
+            &format!("SELECT proof_json FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid AND execution_generation=$3 AND cancellation_generation=$4 AND stop_event_id=$5::text::uuid", self.table("e002_v01_reaper_proofs")),
+            &[&tenant_id,&target_job_id,&execution_generation,&cancellation_generation,&event_id],
+        ).await? {
+            let encoded: String = prior.get(0);
+            let proof: Value = serde_json::from_str(&encoded)?;
+            tx.commit().await?;
+            return Ok(json!({"result":"replayed","replayed":true,"termination_proof":proof}));
+        }
+
+        let job = tx.query_opt(
+            &format!("SELECT state,cancellation_generation,execution_generation,execution_host_id,execution_pid_namespace,execution_boot_id,execution_pid,execution_start_token FROM {} WHERE tenant_id=$1 AND job_id=$2::text::uuid FOR UPDATE", self.table("e002_jobs")),
+            &[&tenant_id,&target_job_id],
+        ).await?.ok_or_else(|| invalid("worker_reaper_job_not_found"))?;
+        let state: String = job.get(0);
+        let current_cancel: i64 = job.get(1);
+        let current_execution: i64 = job.get(2);
+        let host_id: Option<String> = job.get(3);
+        let namespace_id: Option<String> = job.get(4);
+        let boot_id: Option<String> = job.get(5);
+        let pid: Option<i64> = job.get(6);
+        let start_token: Option<String> = job.get(7);
+        if state != "cancellation_requested" || current_cancel != cancellation_generation || current_execution != execution_generation {
+            return Err(invalid("worker_reaper_job_generation_stale"));
+        }
+        let expected = crate::process_identity::ProcessIdentity {
+            host_id: host_id.ok_or_else(|| invalid("worker_reaper_process_identity_missing"))?,
+            pid_namespace_id: namespace_id.ok_or_else(|| invalid("worker_reaper_process_identity_missing"))?,
+            boot_id: boot_id.ok_or_else(|| invalid("worker_reaper_process_identity_missing"))?,
+            pid: pid.ok_or_else(|| invalid("worker_reaper_process_identity_missing"))? as i32,
+            start_token: start_token.ok_or_else(|| invalid("worker_reaper_process_identity_missing"))?,
+        };
+        let observer = crate::process_identity::current_process_identity()
+            .map_err(|_| invalid("worker_reaper_observer_identity_unavailable"))?;
+        let observation = crate::process_identity::inspect_process_incarnation("/proc",&expected,&observer)
+            .map_err(|_| invalid("worker_reaper_process_probe_failed"))?;
+        let observation_name = match observation {
+            crate::process_identity::TerminationObservation::ProcessLive => return Err(invalid("worker_reaper_process_still_live")),
+            crate::process_identity::TerminationObservation::ProcessAbsent => "process_absent",
+            crate::process_identity::TerminationObservation::PidReused => "pid_reused",
+            crate::process_identity::TerminationObservation::HostRebooted => "host_rebooted",
+        };
+
+        let proof_id = Uuid::new_v4().to_string();
+        let proof = json!({
+            "proof_id":proof_id,"proof_type":"linux_procfs_process_incarnation",
+            "tenant_id":tenant_id,"job_id":target_job_id,
+            "execution_generation":execution_generation,"cancellation_generation":cancellation_generation,
+            "stop_event_id":event_id,"worker_id":worker_id,
+            "host_id":expected.host_id,"pid_namespace_id":expected.pid_namespace_id,"boot_id":expected.boot_id,
+            "pid":expected.pid,"start_token":expected.start_token,
+            "observer_host_id":observer.host_id,"observer_pid_namespace_id":observer.pid_namespace_id,"observer_boot_id":observer.boot_id,
+            "observation":observation_name,"observed_at":now_millis
+        });
+        tx.execute(
+            &format!("INSERT INTO {} (proof_id,tenant_id,job_id,execution_generation,cancellation_generation,stop_event_id,worker_id,host_id,pid_namespace_id,boot_id,pid,start_token,observation,observed_at,proof_json) VALUES ($1::text::uuid,$2,$3::text::uuid,$4,$5,$6::text::uuid,$7,$8,$9,$10,$11,$12,$13,$14,$15)", self.table("e002_v01_reaper_proofs")),
+            &[&proof_id,&tenant_id,&target_job_id,&execution_generation,&cancellation_generation,&event_id,&worker_id,&expected.host_id,&expected.pid_namespace_id,&expected.boot_id,&(expected.pid as i64),&expected.start_token,&observation_name,&now_millis,&encode_json(&proof)?],
+        ).await?;
+
+        let acknowledgement_id = Uuid::new_v4().to_string();
+        let outcome = json!({
+            "event_id":event_id,"acknowledgement_id":acknowledgement_id,
+            "tenant_id":tenant_id,"job_id":target_job_id,"execution_generation":execution_generation,
+            "cancellation_generation":cancellation_generation,"worker_id":worker_id,
+            "terminal_state":terminal_state,"terminal_reason":terminal_reason,
+            "termination_confirmed":true,"termination_proof":proof,"replayed":false
+        });
+        tx.execute(
+            &format!("INSERT INTO {} (ack_id,event_id,tenant_id,job_id,cancellation_generation,worker_id,outcome_json,acknowledged_at) VALUES ($1::text::uuid,$2::text::uuid,$3,$4::text::uuid,$5,$6,$7,$8)", self.table("e002_worker_stop_acks")),
+            &[&acknowledgement_id,&event_id,&tenant_id,&target_job_id,&cancellation_generation,&worker_id,&encode_json(&outcome)?,&now_millis],
+        ).await?;
+        let updated = tx.execute(
+            &format!("UPDATE {} SET state=$1 WHERE tenant_id=$2 AND job_id=$3::text::uuid AND state='cancellation_requested' AND cancellation_generation=$4 AND execution_generation=$5", self.table("e002_jobs")),
+            &[&terminal_state,&tenant_id,&target_job_id,&cancellation_generation,&execution_generation],
+        ).await?;
+        if updated != 1 { return Err(invalid("worker_reaper_job_transition_race")); }
+        let terminal_event_id = Uuid::new_v4().to_string();
+        let terminal_payload = json!({"job_id":target_job_id,"execution_generation":execution_generation,"cancellation_generation":cancellation_generation,"terminal_state":terminal_state,"terminal_reason":terminal_reason,"source_event_id":event_id,"reaper_proof_id":proof_id});
+        tx.execute(
+            &format!("INSERT INTO {} (event_id,tenant_id,job_id,execution_generation,cancellation_generation,terminal_state,terminal_reason,source_event_id,payload_json,created_at) VALUES ($1::text::uuid,$2,$3::text::uuid,$4,$5,$6,$7,$8::text::uuid,$9,$10)", self.table("e002_v01_terminal_outbox")),
+            &[&terminal_event_id,&tenant_id,&target_job_id,&execution_generation,&cancellation_generation,&terminal_state,&terminal_reason,&event_id,&encode_json(&terminal_payload)?,&now_millis],
+        ).await?;
+        let submit_acked = tx.execute(
+            &format!("UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE tenant_id=$2 AND job_id=$3::text::uuid AND operation_id='jobs.submit' AND delivered_at IS NULL", self.table("e002_outbox")),
+            &[&now_millis,&tenant_id,&target_job_id],
+        ).await?;
+        if submit_acked != 1 { return Err(invalid("worker_reaper_submit_outbox_not_acknowledged")); }
+        let audit = V01AuditEvent {
+            request_id: format!("reaper-{acknowledgement_id}"),
+            principal_id: Some(format!("worker:{worker_id}")),
+            tenant_id: Some(tenant_id.to_owned()), route: None, method: None,
+            authz_decision: "allow".to_owned(),
+            authz_reason_code: Some(match terminal_reason {
+                "deadline_expired" => "JOB_EXPIRED",
+                "retry_exhausted" => "JOB_FAILED_RETRY_EXHAUSTED",
+                _ => "WORKER_TERMINATED",
+            }.to_owned()),
+            validation_result: "pass".to_owned(), validation_error_code: None,
+            admission_outcome: "admitted".to_owned(),
+            execution_outcome: if terminal_state == "cancelled" { "completed" } else { "failed" }.to_owned(),
+            execution_error_code: None, http_status: 200,
+        };
+        self.insert_v01_audit_tx(&tx,&audit).await?;
+        let command_completed = tx.execute(
+            &format!("UPDATE {} SET state='completed' WHERE tenant_id=$1 AND job_id=$2::text::uuid AND operation_id='jobs.stop' AND state='queued'", self.table("e002_jobs")),
+            &[&tenant_id,&command_job_id],
+        ).await?;
+        if command_completed != 1 { return Err(invalid("worker_reaper_command_state_changed")); }
+        let acked = tx.execute(
+            &format!("UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE event_id=$2::text::uuid AND tenant_id=$3 AND lease_owner=$4 AND lease_token=$5 AND lease_until>$1 AND delivered_at IS NULL", self.table("e002_outbox")),
+            &[&now_millis,&event_id,&tenant_id,&worker_id,&lease_token],
+        ).await?;
+        if acked != 1 { return Err(invalid("worker_reaper_outbox_lease_lost")); }
+        tx.commit().await?;
+        Ok(outcome)
+    }
+
     async fn acknowledge_worker_stop(
         &self,
         event_id: &str,
