@@ -46,6 +46,7 @@ def build_docker_command(
         docker, "run", "--rm",
         "--network", "none",
         "--read-only",
+        "--user=65532:65532",
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
         f"--cpus={limits['cpus']}",
@@ -109,6 +110,8 @@ def run_cell(
     if not task_path.is_file() or task_path.is_symlink():
         raise AgentTrialError("agent_public_task_missing")
 
+    if output_dir.is_symlink() or (output_dir.exists() and any(output_dir.iterdir())):
+        raise AgentTrialError("agent_output_dir_not_empty_or_invalid")
     output_dir.mkdir(parents=True, exist_ok=True)
     evidence: list[dict[str, Any]] = []
     failures: list[dict[str, Any]] = []
@@ -116,6 +119,9 @@ def run_cell(
         with tempfile.TemporaryDirectory(prefix="m3-agent-cell-") as temporary:
             trial_output = Path(temporary) / "output"
             trial_output.mkdir()
+            trial_output.chmod(0o777)
+            docker_home = Path(temporary) / "docker-home"
+            docker_home.mkdir(mode=0o700)
             command = build_docker_command(
                 image=contract["agent_image"],
                 cohort_path=cohort_path.resolve(strict=True),
@@ -137,7 +143,7 @@ def run_cell(
                     capture_output=True,
                     text=True,
                     timeout=contract["limits"]["wall_seconds"],
-                    env={"PATH": os.environ.get("PATH", "")},
+                    env={"PATH": os.environ.get("PATH", ""), "HOME": str(docker_home), "DOCKER_CONFIG": str(docker_home)},
                 )
             except subprocess.TimeoutExpired:
                 failures.append({
@@ -168,37 +174,41 @@ def run_cell(
                 })
                 continue
 
-            candidate_raw = _regular_file(trial_output / "candidate.json", max_bytes=5 * 1024 * 1024)
-            trace_raw = _regular_file(trial_output / "trace.jsonl", max_bytes=10 * 1024 * 1024)
             try:
+                candidate_raw = _regular_file(trial_output / "candidate.json", max_bytes=64 * 1024)
+                trace_raw = _regular_file(trial_output / "trace.jsonl", max_bytes=10 * 1024 * 1024)
                 candidate = json.loads(candidate_raw)
-            except (UnicodeDecodeError, json.JSONDecodeError) as error:
-                raise AgentTrialError("agent_candidate_json_invalid") from error
-            if (
-                not isinstance(candidate, dict)
-                or candidate.get("schema_version") != "m3-candidate-v1"
-                or candidate.get("task_id") != contract["task_id"]
-            ):
-                raise AgentTrialError("agent_candidate_contract_invalid")
-            try:
+                if (
+                    not isinstance(candidate, dict)
+                    or candidate.get("schema_version") != "m3-candidate-v1"
+                    or candidate.get("task_id") != contract["task_id"]
+                ):
+                    raise AgentTrialError("agent_candidate_contract_invalid")
                 trace_lines = [line for line in trace_raw.decode("utf-8").splitlines() if line.strip()]
                 if not trace_lines or any(not isinstance(json.loads(line), dict) for line in trace_lines):
-                    raise ValueError("trace rows invalid")
-            except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
-                raise AgentTrialError("agent_trace_contract_invalid") from error
+                    raise AgentTrialError("agent_trace_contract_invalid")
 
-            stem = f"{contract['task_id']}-{tier}-{repetition:02d}"
-            candidate_path = output_dir / f"candidate-{stem}.json"
-            trace_path = output_dir / f"trace-{stem}.jsonl"
-            candidate_path.write_bytes(candidate_raw)
-            trace_path.write_bytes(trace_raw)
-            evidence.append({
-                "task_id": contract["task_id"],
-                "tier": tier,
-                "repetition": repetition,
-                "candidate_sha256": _sha256(candidate_raw),
-                "trace_sha256": _sha256(trace_raw),
-            })
+                stem = f"{contract['task_id']}-{tier}-{repetition:02d}"
+                trial_dir = output_dir / f"trial-{stem}"
+                trial_dir.mkdir(mode=0o700)
+                (trial_dir / "candidate.json").write_bytes(candidate_raw)
+                (trial_dir / "trace.jsonl").write_bytes(trace_raw)
+                evidence.append({
+                    "task_id": contract["task_id"],
+                    "tier": tier,
+                    "repetition": repetition,
+                    "candidate_sha256": _sha256(candidate_raw),
+                    "trace_sha256": _sha256(trace_raw),
+                })
+            except (AgentTrialError, OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
+                failures.append({
+                    "task_id": contract["task_id"],
+                    "tier": tier,
+                    "repetition": repetition,
+                    "status": "failed",
+                    "failure_class": "agent_failure",
+                    "error_code": str(error) if isinstance(error, AgentTrialError) else "agent_output_invalid",
+                })
 
     if failures:
         failure_path = output_dir / "failures.json"
