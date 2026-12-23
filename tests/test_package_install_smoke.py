@@ -14,6 +14,8 @@ class PackageInstallSmokeDiscoveryTests(unittest.TestCase):
 
     def test_script_and_test_roots_are_packages_for_collision_free_discovery(self):
         self.assertTrue((ROOT / "scripts" / "__init__.py").is_file())
+        self.assertTrue((ROOT / "scripts" / "test_t02_preregistration_template_script.py").is_file())
+        self.assertFalse((ROOT / "scripts" / "test_t02_preregistration_template.py").exists())
         self.assertTrue((ROOT / "tests" / "__init__.py").is_file())
 
     def test_research_runner_uses_repository_root_as_unittest_top_level(self):
