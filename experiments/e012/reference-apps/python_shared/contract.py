@@ -47,8 +47,8 @@ def principal_from_authorization(header: str | None) -> Principal | None:
     return None
 
 
-def validate_item_payload(payload: Any) -> str:
-    if not isinstance(payload, dict) or set(payload) != {"title"}:
+def validate_item_payload(payload: Any) -> dict[str, str | None]:
+    if not isinstance(payload, dict) or "title" not in payload or set(payload) - {"title", "description"}:
         raise ValueError("invalid_payload")
     title = payload.get("title")
     if not isinstance(title, str):
@@ -56,7 +56,16 @@ def validate_item_payload(payload: Any) -> str:
     title = title.strip()
     if not title or len(title) > 256:
         raise ValueError("invalid_title")
-    return title
+    description = payload.get("description")
+    if description is not None:
+        if not isinstance(description, str):
+            raise ValueError("invalid_description")
+        description = description.strip()
+        if len(description) > 2000:
+            raise ValueError("invalid_description")
+        if not description:
+            description = None
+    return {"title": title, "description": description}
 
 
 def _payload_hash(payload: dict[str, Any]) -> str:
@@ -76,28 +85,30 @@ def _connect(*, migrator: bool = False):
 
 
 def apply_migration() -> None:
-    migration = Path(__file__).resolve().parents[1] / "schema" / "001_reference_contract.sql"
+    schema_dir = Path(__file__).resolve().parents[1] / "schema"
     with _connect(migrator=True) as connection:
-        connection.execute(migration.read_text(encoding="utf-8"), prepare=False)
+        for name in ("001_reference_contract.sql", "002_optional_description.sql"):
+            migration = schema_dir / name
+            connection.execute(migration.read_text(encoding="utf-8"), prepare=False)
 
 
 def database_ready() -> bool:
     with _connect() as connection:
         row = connection.execute(
-            "SELECT version FROM e012_schema_migrations WHERE version = %s",
-            ("001_reference_contract",),
+            "SELECT COUNT(*) AS count FROM e012_schema_migrations WHERE version IN (%s, %s)",
+            ("001_reference_contract", "002_optional_description"),
         ).fetchone()
-        return row is not None
+        return row is not None and row["count"] == 2
 
 
-def create_item(principal: Principal, idempotency_key: str, title: str) -> dict[str, str]:
+def create_item(principal: Principal, idempotency_key: str, title: str, description: str | None = None) -> dict[str, str | None]:
     if not principal.can_create:
         raise Forbidden("write_forbidden")
     if not isinstance(idempotency_key, str) or not idempotency_key or len(idempotency_key) > 200:
         raise ValueError("invalid_idempotency_key")
 
     scope = "item.create"
-    digest = _payload_hash({"title": title})
+    digest = _payload_hash({"description": description, "title": title})
     candidate_id = uuid.uuid4()
 
     with _connect() as connection:
@@ -115,10 +126,10 @@ def create_item(principal: Principal, idempotency_key: str, title: str) -> dict[
 
             if inserted is not None:
                 connection.execute(
-                    "INSERT INTO e012_items (id, tenant_id, title) VALUES (%s, %s, %s)",
-                    (candidate_id, principal.tenant_id, title),
+                    "INSERT INTO e012_items (id, tenant_id, title, description) VALUES (%s, %s, %s, %s)",
+                    (candidate_id, principal.tenant_id, title, description),
                 )
-                return {"id": str(candidate_id), "title": title}
+                return {"id": str(candidate_id), "title": title, "description": description}
 
             existing = connection.execute(
                 """
@@ -133,15 +144,15 @@ def create_item(principal: Principal, idempotency_key: str, title: str) -> dict[
             if existing["request_sha256"] != digest or existing["response_kind"] != "item":
                 raise Conflict("idempotency_key_reused")
             item = connection.execute(
-                "SELECT id, title FROM e012_items WHERE tenant_id = %s AND id = %s",
+                "SELECT id, title, description FROM e012_items WHERE tenant_id = %s AND id = %s",
                 (principal.tenant_id, existing["response_id"]),
             ).fetchone()
             if item is None:
                 raise RuntimeError("idempotent_item_missing")
-            return {"id": str(item["id"]), "title": item["title"]}
+            return {"id": str(item["id"]), "title": item["title"], "description": item["description"]}
 
 
-def get_item(principal: Principal, item_id: str) -> dict[str, str] | None:
+def get_item(principal: Principal, item_id: str) -> dict[str, str | None] | None:
     try:
         parsed_id = uuid.UUID(item_id)
     except (ValueError, TypeError, AttributeError):
