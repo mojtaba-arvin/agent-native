@@ -22,10 +22,14 @@ func CurrentProcessIdentity() (ProcessIdentity, error) {
 	if err != nil {
 		return ProcessIdentity{}, fmt.Errorf("process_identity_host_unavailable")
 	}
-	hostID := strings.TrimSpace(string(host))
-	if len(hostID) < 16 {
+	machineID := strings.TrimSpace(string(host))
+	hostName, err := os.Hostname()
+	if err != nil || strings.TrimSpace(hostName) == "" || len(machineID) < 16 {
 		return ProcessIdentity{}, fmt.Errorf("process_identity_host_invalid")
 	}
+	// Include the runtime hostname so cloned container images with the same
+	// machine-id cannot be mistaken for the same host after relocation.
+	hostID := machineID + ":" + strings.TrimSpace(hostName)
 	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	if err != nil {
 		return ProcessIdentity{}, fmt.Errorf("process_identity_boot_unavailable")
