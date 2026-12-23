@@ -3,6 +3,7 @@ FROM --platform=linux/amd64 ${BASE_IMAGE} AS build
 
 ENV RAILS_ENV=production \
     BUNDLE_DEPLOYMENT=1 \
+    BUNDLE_PATH=/usr/local/bundle \
     BUNDLE_WITHOUT=development:test
 
 RUN apt-get update \
@@ -27,6 +28,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+COPY --from=build /usr/local/bundle /usr/local/bundle
 COPY --from=build /app /app/
 
 EXPOSE 8000
