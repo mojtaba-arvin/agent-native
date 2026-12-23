@@ -59,7 +59,10 @@ func TestReaperAtomicallySettlesOnlyAbsentProcessAndReplaysProof(t *testing.T) {
 	if proofs != 1 || terminals != 1 || audits != 1 { t.Fatalf("expected exactly one proof/terminal/ack: %d/%d/%d",proofs,terminals,audits) }
 	replayed, err := adapter.ReapStopCommand(ctx, command, "worker-reaper", now+1)
 	if err != nil { t.Fatalf("replay existing reaper proof: %v", err) }
-	if replayed["proof_id"] != firstProof["proof_id"] { t.Fatalf("replay returned different proof: first=%v second=%v",firstProof["proof_id"],replayed["proof_id"]) }
+	replayedProof, ok := replayed["termination_proof"].(map[string]any)
+	if !ok || replayedProof["proof_id"] != firstProof["proof_id"] {
+		t.Fatalf("replay returned different proof: first=%v second=%v", firstProof["proof_id"], replayed)
+	}
 	if identity.HostID == "" { t.Fatal(fmt.Errorf("fixture identity unexpectedly empty")) }
 	var stillOpen int64
 	if err := adapter.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+adapter.table("e002_v01_stop_outbox")+" WHERE event_id=$1::uuid AND delivered_at IS NULL", command.EventID).Scan(&stillOpen); err != nil { t.Fatal(err) }
