@@ -691,7 +691,7 @@ def run_idempotent_replay(
         replay_status, _, _, replay, _ = api.http_call(
             "POST", "/items", user, str(uuid.uuid4()), {"name": name}, key
         )
-        replay_id, _ = response_ids("/items", replay)
+        _, replay_id = response_ids("/items", replay)
         conflict_status, _, _, conflict, _ = api.http_call(
             "POST", "/items", user, str(uuid.uuid4()), {"name": name + "-different"}, key
         )
@@ -753,7 +753,7 @@ def run_tenant_integrity(
         create_status, _, _, item_response, _ = api.http_call(
             "POST", "/items", tenant_b, str(uuid.uuid4()), {"name": item_name}, f"tenant-b-item-{run_id}"
         )
-        item_id, _ = response_ids("/items", item_response)
+        _, item_id = response_ids("/items", item_response)
         if create_status not in {200, 201} or not item_id:
             raise AssertionError(f"tenant_b_item_create_failed:{create_status}:{item_response}")
         item_read_status, _, _, item_read, _ = api.http_call(

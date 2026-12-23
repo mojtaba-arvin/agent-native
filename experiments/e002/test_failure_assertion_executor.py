@@ -19,7 +19,7 @@ from validate_candidate_test_hooks import validate as validate_candidate_test_ho
 
 class FailureAssertionExecutorTests(unittest.TestCase):
     def test_response_ids_unwraps_standard_data_envelopes(self):
-        self.assertEqual(response_ids("/items", {"data": {"id": "item-1"}}), ("item-1", None))
+        self.assertEqual(response_ids("/items", {"data": {"id": "item-1"}}), (None, "item-1"))
         self.assertEqual(response_ids("/items/rebuild", {"data": {"job_id": "job-1"}}), ("job-1", None))
 
     def test_submit_job_checked_uses_returned_http_status_and_job_id(self):
