@@ -133,13 +133,15 @@ def run_cell(
                 "--private-log-dir", str(trial_private_logs),
                 "--execute",
             ]
+            adapter_env = os.environ.copy()
+            adapter_env.pop("GITHUB_TOKEN", None)
             result = runner(
                 command,
                 check=False,
                 capture_output=True,
                 text=True,
                 timeout=lock["limits"]["wall_seconds"] + 30,
-                env=os.environ.copy(),
+                env=adapter_env,
             )
             if result.returncode != 0:
                 failures.append({
