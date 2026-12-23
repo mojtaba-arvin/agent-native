@@ -2149,11 +2149,8 @@ impl PostgresAdapter {
         let current_lease_token: i64 = event.get(5);
         let lease_until: Option<i64> = event.get(6);
         let delivered_at: Option<i64> = event.get(7);
-        if operation_id != "jobs.stop" || event_tenant != tenant_id
-            || lease_owner.as_deref() != Some(worker_id) || current_lease_token != lease_token
-            || lease_until.is_none_or(|until| until <= now_millis) || delivered_at.is_some()
-        {
-            return Err(invalid("worker_reaper_stop_lease_lost"));
+        if operation_id != "jobs.stop" || event_tenant != tenant_id {
+            return Err(invalid("worker_reaper_stop_target_mismatch"));
         }
 
         let payload: Value = serde_json::from_str(&payload_json)?;
@@ -2178,6 +2175,11 @@ impl PostgresAdapter {
             let proof: Value = serde_json::from_str(&encoded)?;
             tx.commit().await?;
             return Ok(json!({"result":"replayed","replayed":true,"termination_proof":proof}));
+        }
+        if lease_owner.as_deref() != Some(worker_id) || current_lease_token != lease_token
+            || lease_until.is_none_or(|until| until <= now_millis) || delivered_at.is_some()
+        {
+            return Err(invalid("worker_reaper_stop_lease_lost"));
         }
 
         let job = tx.query_opt(
