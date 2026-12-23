@@ -16,7 +16,7 @@ m3-agent \
   --output-dir /out
 ```
 
-The workflow mounts only the public cohort manifest, the selected tier run lock, the selected public task, and a writable output directory. It starts the container with `--network none`, a read-only root filesystem, no Linux capabilities, no-new-privileges, and the CPU, memory, PID, and wall-time limits pinned by the run lock.
+The workflow mounts only the public cohort manifest, the selected tier run lock, the selected public task, and a writable output directory. The image must be anonymously pullable by digest; the agent job has no registry credentials. The host-side orchestration may use a read-only GitHub token to reconcile prior workflow-run IDs, but that token is not passed into the container. It starts the container with `--network none`, a read-only root filesystem, no Linux capabilities, no-new-privileges, and the CPU, memory, PID, and wall-time limits pinned by the run lock.
 
 ## Required outputs
 
