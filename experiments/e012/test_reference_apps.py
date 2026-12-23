@@ -27,7 +27,7 @@ class ReferenceAppsContractTests(unittest.TestCase):
         self.assertEqual(self.versions["database"]["version"], "16.4")
         for candidate, record in self.versions["candidates"].items():
             with self.subTest(candidate=candidate):
-                self.assertIn(record["status"], {"planned", "implemented"})
+                self.assertIn(record["status"], {"planned", "source_ready", "smoke_passed"})
                 for component in ("runtime", "framework"):
                     pin = record[component]
                     self.assertTrue(pin["name"].strip())
@@ -65,8 +65,13 @@ class ReferenceAppsContractTests(unittest.TestCase):
         self.assertIn("Issue #15", self.readme)
 
     def test_staged_candidates_are_not_claimed_as_executed(self) -> None:
+        self.assertEqual(self.versions["candidates"]["django"]["status"], "source_ready")
+        self.assertEqual(self.versions["candidates"]["rails"]["status"], "source_ready")
+        self.assertEqual(self.versions["candidates"]["nestjs"]["status"], "source_ready")
+        self.assertEqual(self.versions["candidates"]["fastapi"]["status"], "planned")
+        self.assertEqual(self.versions["candidates"]["aspnet-core"]["status"], "planned")
         for candidate in self.versions["candidates"].values():
-            self.assertEqual(candidate["status"], "planned")
+            self.assertNotEqual(candidate["status"], "smoke_passed")
         self.assertIn("FastAPI and ASP.NET Core remain", self.readme)
         self.assertIn("not considered complete", self.readme)
 
