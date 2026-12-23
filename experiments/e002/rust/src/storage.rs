@@ -5838,6 +5838,197 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn v01_reaper_defers_live_process_then_atomically_settles_and_replays_absent_proof(
+    ) -> StorageResult<()> {
+        let _guard = TEST_LOCK.lock().await;
+        let dsn = postgres_dsn()?;
+        let schema = "e002_v01_reaper_proof";
+        let store = V01PostgresStore::connect_with_schema(&dsn, schema, 1).await?;
+        store.reset_for_testing().await?;
+
+        let adapter = store.adapters[0].as_ref();
+        let target_id = Uuid::new_v4().to_string();
+        let command_id = Uuid::new_v4().to_string();
+        let submit_event_id = Uuid::new_v4().to_string();
+        let stop_event_id = Uuid::new_v4().to_string();
+        let process = crate::process_identity::current_process_identity()
+            .map_err(|_| invalid("reaper_test_process_identity_unavailable"))?;
+        let mut client = adapter.client.lock().await;
+        let now: i64 = client
+            .query_one(
+                "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint",
+                &[],
+            )
+            .await?
+            .get(0);
+        let tx = client.transaction().await?;
+        tx.execute(
+            &format!(
+                "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,cancellation_generation,execution_generation,execution_worker_id,execution_host_id,execution_pid_namespace,execution_boot_id,execution_pid,execution_start_token,created_at) VALUES ($1::text::uuid,'tenant-a','jobs.submit','{{}}','cancellation_requested',1,1,'worker-a',$2,$3,$4,$5,$6,$7)",
+                adapter.table("e002_jobs")
+            ),
+            &[
+                &target_id,
+                &process.host_id,
+                &process.pid_namespace_id,
+                &process.boot_id,
+                &(process.pid as i64),
+                &process.start_token,
+                &now,
+            ],
+        )
+        .await?;
+        tx.execute(
+            &format!(
+                "INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,'tenant-a','jobs.submit',$2::text::uuid,'{{}}',$3)",
+                adapter.table("e002_outbox")
+            ),
+            &[&submit_event_id, &target_id, &now],
+        )
+        .await?;
+        tx.execute(
+            &format!(
+                "INSERT INTO {} (job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES ($1::text::uuid,'tenant-a','jobs.stop','{{}}','queued',$2)",
+                adapter.table("e002_jobs")
+            ),
+            &[&command_id, &now],
+        )
+        .await?;
+        let stop_payload = encode_json(&json!({
+            "payload": {
+                "job_id": target_id,
+                "cancellation_generation": 1,
+                "execution_generation": 1,
+                "terminal_state": "cancelled",
+                "terminal_reason": "manual_cancellation"
+            }
+        }))?;
+        tx.execute(
+            &format!(
+                "INSERT INTO {} (event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES ($1::text::uuid,'tenant-a','jobs.stop',$2::text::uuid,$3,$4)",
+                adapter.table("e002_outbox")
+            ),
+            &[&stop_event_id, &command_id, &stop_payload, &now],
+        )
+        .await?;
+        tx.commit().await?;
+        drop(client);
+
+        let claimed = store
+            .claim_worker_stop_commands("tenant-a", "worker-reaper", 1, 60_000, now)
+            .await?;
+        assert_eq!(claimed.len(), 1);
+        let event = &claimed[0];
+        assert_eq!(event.event_id, stop_event_id);
+        assert!(store
+            .reap_worker_stop_command(
+                &event.event_id,
+                "tenant-a",
+                &target_id,
+                1,
+                "worker-reaper",
+                event.lease_token,
+                now + 1,
+            )
+            .await
+            .is_err(), "a live matching process must retain the job and capacity");
+
+        let absent_pid = (4_194_000_i32..=4_194_304)
+            .find(|pid| !std::path::Path::new(&format!("/proc/{pid}")).exists())
+            .ok_or_else(|| invalid("reaper_test_no_absent_pid_available"))?;
+        let client = adapter.client.lock().await;
+        client
+            .execute(
+                &format!(
+                    "UPDATE {} SET execution_pid=$1 WHERE tenant_id='tenant-a' AND job_id=$2::text::uuid",
+                    adapter.table("e002_jobs")
+                ),
+                &[&(absent_pid as i64), &target_id],
+            )
+            .await?;
+        drop(client);
+
+        let settled = store
+            .reap_worker_stop_command(
+                &event.event_id,
+                "tenant-a",
+                &target_id,
+                1,
+                "worker-reaper",
+                event.lease_token,
+                now + 2,
+            )
+            .await?;
+        assert_eq!(settled["terminal_state"], "cancelled");
+        assert_eq!(
+            settled["termination_proof"]["observation"],
+            "process_absent"
+        );
+        assert_eq!(
+            settled["termination_proof"]["original_worker_id"],
+            "worker-a"
+        );
+        assert_eq!(
+            settled["termination_proof"]["reaper_worker_id"],
+            "worker-reaper"
+        );
+
+        let replayed = store
+            .reap_worker_stop_command(
+                &event.event_id,
+                "tenant-a",
+                &target_id,
+                1,
+                "worker-reaper",
+                event.lease_token,
+                now + 3,
+            )
+            .await?;
+        assert_eq!(replayed["result"], "replayed");
+        assert_eq!(
+            replayed["termination_proof"]["proof_id"],
+            settled["termination_proof"]["proof_id"]
+        );
+        assert_eq!(
+            store.job_state_for_testing("tenant-a", &target_id).await?,
+            Some("cancelled".to_owned())
+        );
+        let client = adapter.client.lock().await;
+        let proof_count: i64 = client
+            .query_one(
+                &format!(
+                    "SELECT COUNT(*) FROM {} WHERE tenant_id='tenant-a' AND job_id=$1::text::uuid",
+                    adapter.table("e002_v01_reaper_proofs")
+                ),
+                &[&target_id],
+            )
+            .await?
+            .get(0);
+        let terminal_count: i64 = client
+            .query_one(
+                &format!(
+                    "SELECT COUNT(*) FROM {} WHERE tenant_id='tenant-a' AND job_id=$1::text::uuid",
+                    adapter.table("e002_v01_terminal_outbox")
+                ),
+                &[&target_id],
+            )
+            .await?
+            .get(0);
+        let audit_count: i64 = client
+            .query_one(
+                &format!(
+                    "SELECT COUNT(*) FROM {} WHERE request_id=$1::text::uuid",
+                    adapter.table("e002_v01_audit")
+                ),
+                &[&settled["acknowledgement_id"].as_str().unwrap()],
+            )
+            .await?
+            .get(0);
+        assert_eq!((proof_count, terminal_count, audit_count), (1, 1, 1));
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn v01_postgres_audit_ddl_matches_registered_schema_field_by_field() -> StorageResult<()>
     {
         let _guard = TEST_LOCK.lock().await;
