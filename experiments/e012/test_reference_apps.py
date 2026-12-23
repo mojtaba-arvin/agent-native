@@ -180,6 +180,13 @@ class ReferenceAppsContractTests(unittest.TestCase):
         self.assertIn("dotnet restore --use-lock-file", workflow)
         self.assertIn("aspnet-core", workflow)
 
+    def test_workflow_dispatch_supports_gateway_correlation(self) -> None:
+        workflow = (ROOT.parents[1] / ".github" / "workflows" / "e012-reference-apps.yml").read_text()
+        self.assertIn("run-name: E-012 reference app matrix / ${{ inputs.gateway_request_id", workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+        for input_name in ("gateway_request_id", "source_issue_number", "actor_id", "actor_login"):
+            self.assertRegex(workflow, rf"(?m)^\s+{input_name}:$")
+
 
 if __name__ == "__main__":
     unittest.main()
