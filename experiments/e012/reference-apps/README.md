@@ -47,12 +47,11 @@ or private evaluator data may be written to artifacts or logs.
 
 ## Staged candidates
 
-Source adapters are now present for Django, FastAPI, Ruby on Rails, and
-NestJS, covering three distinct language/framework ecosystems. They are marked
-`source_ready`, not executable or conformant: dependency lock files, immutable
+Source adapters are now present for Django, FastAPI, Ruby on Rails, NestJS,
+and ASP.NET Core, covering four distinct language ecosystems. All five are
+marked `source_ready`, not `smoke_passed`: dependency lock files, immutable
 OCI digests, clean-room builds, and retained conformance traces are still
-required. ASP.NET Core is the one remaining planned candidate in the E-012
-first-tranche matrix.
+required.
 
 Runtime and framework versions are pinned in `versions.json`. Dependency lock
 files and immutable OCI image digests must be committed before a conformance
