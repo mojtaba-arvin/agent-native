@@ -12,6 +12,10 @@ class PackageInstallSmokeDiscoveryTests(unittest.TestCase):
         self.assertIn('"-s", str(ROOT / "tests"), "-t", str(ROOT)', source)
         self.assertIn('"-p", "test_*.py"', source)
 
+    def test_research_runner_uses_repository_root_as_unittest_top_level(self):
+        source = (ROOT / "scripts" / "run_research_test_suites.py").read_text(encoding="utf-8")
+        self.assertIn('top_level_dir=str(repository_root)', source)
+
 
 if __name__ == "__main__":
     unittest.main()
