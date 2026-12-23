@@ -8,7 +8,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 COPY python_shared/ /app/python_shared/
 COPY schema/ /app/schema/
-COPY fastapi/ /app/fastapi/
+COPY fastapi/ /app/reference_app/
 
 RUN python -m pip install --no-cache-dir --require-hashes -r /app/fastapi/requirements.lock
 
