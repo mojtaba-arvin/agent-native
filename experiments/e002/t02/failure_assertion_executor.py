@@ -269,12 +269,14 @@ def job_id_for_key(dsn: str, schema: str, key: str, tenant: str = "tenant-a") ->
     return str(row["job_id"])
 
 
-def submit_job_checked(dsn: str, schema: str, token: str, key: str) -> str:
+def submit_job_checked(
+    dsn: str, schema: str, token: str, key: str, tenant: str = "tenant-a"
+) -> str:
     status, _, data = submit_job(token, key)
     if status not in {200, 202}:
         raise RuntimeError(f"failure_suite_job_admission_status:{status}:{api.error_code(data)}")
     job_id, _ = api.response_ids("/items/rebuild", data)
-    return str(job_id or job_id_for_key(dsn, schema, key))
+    return str(job_id or job_id_for_key(dsn, schema, key, tenant=tenant))
 
 
 def cancel_job(token: str, job_id: str) -> tuple[int, dict[str, Any]]:
@@ -731,7 +733,7 @@ def run_tenant_integrity(
         item_read_status, _, _, item_read, _ = api.http_call(
             "GET", f"/items/{item_id}", tenant_a, str(uuid.uuid4())
         )
-        job_id = submit_job_checked(dsn, schema, tenant_b, f"tenant-b-job-{run_id}")
+        job_id = submit_job_checked(dsn, schema, tenant_b, f"tenant-b-job-{run_id}", tenant="tenant-b")
         job_read_status, _, _, job_read, _ = api.http_call(
             "GET", f"/jobs/{job_id}", tenant_a, str(uuid.uuid4())
         )
@@ -853,6 +855,9 @@ def execute_suite(
         "run_id": run_id,
         "assertion_set_sha256": registry_sha,
         "executor_sha256": executor_sha,
+        "candidate_binary_sha256": sha256_file(binary),
+        "candidate_binary_path": str(binary),
+        "candidate_build_mode": "test-hooks-only; no benchmark or release artifact",
         "started_at": started_at,
         "finished_at": utc_now(),
         "results": results,
