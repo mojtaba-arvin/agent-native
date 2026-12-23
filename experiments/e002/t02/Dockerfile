@@ -51,7 +51,6 @@ COPY experiments/e002/t02/prepare-preregistration.py /opt/t02/experiments/e002/t
 COPY experiments/e002/t02/preregistration.py /opt/t02/experiments/e002/t02/preregistration.py
 COPY experiments/e002/t02/failure_assertions.py /opt/t02/experiments/e002/t02/failure_assertions.py
 COPY experiments/e002/t02/failure_assertion_executor.py /opt/t02/experiments/e002/t02/failure_assertion_executor.py
-COPY experiments/e002/t02/test_failure_assertion_executor.py /opt/t02/experiments/e002/t02/test_failure_assertion_executor.py
 COPY experiments/e002/t02/failure-assertions.json /opt/t02/experiments/e002/t02/failure-assertions.json
 COPY experiments/e002/t16/tokens.py /opt/t02/experiments/e002/t16/tokens.py
 COPY experiments/e002/v01_conformance.py /opt/t02/experiments/e002/v01_conformance.py

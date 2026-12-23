@@ -1,13 +1,19 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent / "t02"))
 from unittest.mock import patch
 
 from failure_assertions import EXPECTED_ASSERTION_IDS
 from failure_assertion_executor import execute_suite, make_schema, marker_count
+from validate_candidate_test_hooks import validate as validate_candidate_test_hooks
 
 
 class FailureAssertionExecutorTests(unittest.TestCase):
@@ -96,6 +102,21 @@ class FailureAssertionExecutorTests(unittest.TestCase):
             self.assertEqual(by_id["cancellation_acknowledgement"]["status"], "fail")
             self.assertEqual(by_id["inbox_deduplication"]["status"], "fail")
             self.assertEqual(by_id["deadline_expiry"]["status"], "pass")
+
+
+class CandidateTestHookPolicyTests(unittest.TestCase):
+    def test_pr_changes_only_test_gated_candidate_hooks(self):
+        if os.environ.get("GITHUB_EVENT_NAME") not in {"pull_request", "pull_request_review"}:
+            self.skipTest("candidate hook diff validation is PR-only")
+        base_ref = os.environ.get("GITHUB_BASE_REF", "main")
+        base = subprocess.run(
+            ["git", "merge-base", "HEAD", f"origin/{base_ref}"],
+            check=True, text=True, capture_output=True,
+        ).stdout.strip()
+        head = subprocess.run(
+            ["git", "rev-parse", "HEAD"], check=True, text=True, capture_output=True,
+        ).stdout.strip()
+        validate_candidate_test_hooks(base, head)
 
 
 if __name__ == "__main__":

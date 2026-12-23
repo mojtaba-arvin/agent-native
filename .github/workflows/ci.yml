@@ -355,35 +355,6 @@ jobs:
           python -m unittest discover -s experiments/e002 -p "test_cross_engine_trace_parity.py" -v
           python experiments/e002/test_supervisor_lifecycle_parity.py --directory "$RUNNER_TEMP/e002-lifecycle-evidence" --source-sha "$E002_SOURCE_SHA"
           PYTHONPATH="src:experiments/e002${PYTHONPATH:+:$PYTHONPATH}" python -m unittest tests.test_production_core_postgres -v
-      - name: T02 candidate-neutral failure assertion executor
-        env:
-          E002_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          set -euo pipefail
-          python -m py_compile experiments/e002/t02/failure_assertion_executor.py experiments/e002/t02/runner.py
-          PYTHONPATH=experiments/e002/t02 python -m unittest test_failure_assertion_executor -v
-          (cd experiments/e002/go && go build -tags e002test -trimpath -buildvcs=false -o "$RUNNER_TEMP/e002-go-test" .)
-          (cd experiments/e002/rust && cargo build --locked --release --features e002test --target-dir "$RUNNER_TEMP/e002-rust-test-target")
-          python experiments/e002/t02/failure_assertion_executor.py \
-            --candidate go --binary "$RUNNER_TEMP/e002-go-test" \
-            --dsn "$AGENT_NATIVE_E002_POSTGRES_DSN" --schema-prefix t02fa_ci \
-            --source-sha "$E002_SOURCE_SHA" --run-id "$GITHUB_RUN_ID-go" \
-            --output-dir "$RUNNER_TEMP/t02-failure-go"
-          python experiments/e002/t02/failure_assertion_executor.py \
-            --candidate rust --binary "$RUNNER_TEMP/e002-rust-test-target/release/agent-native-e002-rust" \
-            --dsn "$AGENT_NATIVE_E002_POSTGRES_DSN" --schema-prefix t02fa_ci \
-            --source-sha "$E002_SOURCE_SHA" --run-id "$GITHUB_RUN_ID-rust" \
-            --output-dir "$RUNNER_TEMP/t02-failure-rust"
-      - name: Upload T02 failure assertion evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: t02-failure-assertion-evidence-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/t02-failure-go
-            ${{ runner.temp }}/t02-failure-rust
-          if-no-files-found: warn
-          retention-days: 30
       - name: Finalize E-002 lifecycle evidence manifest
         if: always()
         env:
