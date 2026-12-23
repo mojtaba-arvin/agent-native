@@ -34,9 +34,94 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 	if err := setDurableCommit(ctx, tx); err != nil {
 		return nil, err
 	}
+	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", "e002-global-job-capacity-v1"); err != nil {
+		return nil, err
+	}
 	var now int64
 	if err := tx.QueryRowContext(ctx, "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint").Scan(&now); err != nil {
 		return nil, err
+	}
+
+	// Expire queued jobs in the same transaction that acknowledges their
+	// submit event. Queued work has no live execution to stop, so this is a
+	// safe terminal transition; running work requires the stop protocol.
+	expiredRows, err := tx.QueryContext(ctx, fmt.Sprintf(`SELECT j.job_id::text,j.tenant_id,o.event_id::text,j.deadline_at
+		FROM %s j JOIN %s o ON o.job_id=j.job_id AND o.tenant_id=j.tenant_id
+		WHERE j.operation_id='jobs.submit' AND j.state='queued' AND j.deadline_at>0 AND j.deadline_at<=$1
+		  AND o.operation_id='jobs.submit' AND o.delivered_at IS NULL
+		ORDER BY j.deadline_at,j.job_id FOR UPDATE OF j,o SKIP LOCKED`, adapter.table("e002_jobs"), adapter.table("e002_outbox")), now)
+	if err != nil { return nil, err }
+	type expiredJob struct { jobID, tenantID, eventID string; deadlineAt int64 }
+	var expiredJobs []expiredJob
+	for expiredRows.Next() {
+		var job expiredJob
+		if err := expiredRows.Scan(&job.jobID,&job.tenantID,&job.eventID,&job.deadlineAt); err != nil { _ = expiredRows.Close(); return nil, err }
+		expiredJobs = append(expiredJobs,job)
+	}
+	if err := expiredRows.Err(); err != nil { _ = expiredRows.Close(); return nil, err }
+	_ = expiredRows.Close()
+	for _, job := range expiredJobs {
+		updated, err := tx.ExecContext(ctx, fmt.Sprintf("UPDATE %s SET state='expired' WHERE tenant_id=$1 AND job_id=$2::uuid AND state='queued' AND deadline_at<=$3", adapter.table("e002_jobs")), job.tenantID,job.jobID,now)
+		if err != nil { return nil, err }
+		if affected, err := updated.RowsAffected(); err != nil || affected != 1 { if err != nil { return nil, err }; return nil, invalid("queued_job_expiry_race") }
+		acked, err := tx.ExecContext(ctx, fmt.Sprintf("UPDATE %s SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE event_id=$2::uuid AND tenant_id=$3 AND delivered_at IS NULL", adapter.table("e002_outbox")), now,job.eventID,job.tenantID)
+		if err != nil { return nil, err }
+		if affected, err := acked.RowsAffected(); err != nil || affected != 1 { if err != nil { return nil, err }; return nil, invalid("queued_job_expiry_outbox_race") }
+		if _, err := adapter.insertAuditTx(ctx,tx,AuditEvent{RequestID:"deadline-expired-"+job.eventID,TenantID:job.tenantID,OperationID:"jobs.submit",Decision:"allow",ReasonCode:"JOB_EXPIRED",Outcome:map[string]any{"job_id":job.jobID,"event_id":job.eventID,"outcome":"expired","deadline_at":job.deadlineAt},CreatedAt:now}); err != nil { return nil, err }
+		if err := adapter.insertTerminalOutcomeTx(ctx, tx, job.tenantID, job.jobID, 0, 0, "expired", "deadline_expired", job.eventID, now); err != nil { return nil, err }
+	}
+	// Running deadlines and exhausted attempts require an exact-generation
+	// stop command. A lease timeout alone never terminalizes a running job.
+	stopRows, err := tx.QueryContext(ctx, fmt.Sprintf(`SELECT j.job_id::text,j.tenant_id,j.cancellation_generation,j.execution_generation,j.attempt_count,j.deadline_at
+		FROM %s j JOIN %s o ON o.job_id=j.job_id AND o.tenant_id=j.tenant_id
+		WHERE j.operation_id='jobs.submit' AND j.state='running' AND o.operation_id='jobs.submit' AND o.delivered_at IS NULL
+		  AND ((j.deadline_at>0 AND j.deadline_at<=$1) OR (j.attempt_count>=3 AND (o.lease_until IS NULL OR o.lease_until<=$1)))
+		ORDER BY CASE WHEN j.deadline_at>0 AND j.deadline_at<=$1 THEN 0 ELSE 1 END,j.deadline_at,j.job_id
+		LIMIT 64 FOR UPDATE OF j,o SKIP LOCKED`, adapter.table("e002_jobs"), adapter.table("e002_outbox")), now)
+	if err != nil { return nil, err }
+	type terminalCandidate struct { jobID, tenantID string; cancellationGeneration, executionGeneration, attemptCount, deadlineAt int64 }
+	var terminalCandidates []terminalCandidate
+	for stopRows.Next() {
+		var candidate terminalCandidate
+		if err := stopRows.Scan(&candidate.jobID,&candidate.tenantID,&candidate.cancellationGeneration,&candidate.executionGeneration,&candidate.attemptCount,&candidate.deadlineAt); err != nil { _ = stopRows.Close(); return nil, err }
+		terminalCandidates = append(terminalCandidates,candidate)
+	}
+	if err := stopRows.Err(); err != nil { _ = stopRows.Close(); return nil, err }
+	_ = stopRows.Close()
+	for _, candidate := range terminalCandidates {
+		if candidate.cancellationGeneration >= 1<<63-1 { return nil, invalid("cancellation_generation_overflow") }
+		terminalState, terminalReason, auditReason := "failed", "retry_exhausted", "JOB_RETRY_EXHAUSTED_STOP_REQUESTED"
+		if candidate.deadlineAt > 0 && candidate.deadlineAt <= now {
+			terminalState, terminalReason, auditReason = "expired", "deadline_expired", "JOB_DEADLINE_STOP_REQUESTED"
+		}
+		nextGeneration := candidate.cancellationGeneration + 1
+		updated, err := tx.ExecContext(ctx, fmt.Sprintf("UPDATE %s SET state='cancellation_requested',cancellation_generation=$1 WHERE tenant_id=$2 AND job_id=$3::uuid AND state='running' AND cancellation_generation=$4 AND execution_generation=$5", adapter.table("e002_jobs")), nextGeneration, candidate.tenantID, candidate.jobID, candidate.cancellationGeneration, candidate.executionGeneration)
+		if err != nil { return nil, err }
+		if affected, err := updated.RowsAffected(); err != nil || affected != 1 { if err != nil { return nil, err }; return nil, invalid("running_job_terminal_request_race") }
+		eventID, err := adapter.enqueueStopCommandTx(ctx, tx, candidate.tenantID, candidate.jobID, nextGeneration, candidate.executionGeneration, terminalState, terminalReason, now)
+		if err != nil { return nil, err }
+		if _, err := adapter.insertAuditTx(ctx, tx, AuditEvent{
+			RequestID: "termination-request-"+eventID, TenantID: candidate.tenantID, OperationID: "jobs.submit", Decision: "allow", ReasonCode: auditReason,
+			Outcome: map[string]any{"job_id":candidate.jobID,"event_id":eventID,"execution_generation":candidate.executionGeneration,"cancellation_generation":nextGeneration,"attempt_count":candidate.attemptCount,"terminal_state":terminalState,"terminal_reason":terminalReason},
+			CreatedAt: now,
+		}); err != nil { return nil, err }
+	}
+
+	var running, expiredRunning int64
+	if err := tx.QueryRowContext(ctx, fmt.Sprintf(`SELECT
+		COUNT(DISTINCT j.job_id) FILTER (WHERE j.state IN ('running','cancellation_requested')),
+		COUNT(DISTINCT j.job_id) FILTER (WHERE j.state='running' AND o.event_id IS NOT NULL AND o.delivered_at IS NULL AND (o.lease_until IS NULL OR o.lease_until <= $1))
+		FROM %s j LEFT JOIN %s o ON o.job_id=j.job_id AND o.tenant_id=j.tenant_id AND o.operation_id='jobs.submit'
+		WHERE j.operation_id='jobs.submit'`, adapter.table("e002_jobs"), adapter.table("e002_outbox")), now).Scan(&running, &expiredRunning); err != nil {
+		return nil, err
+	}
+	freeSlots := int64(16) - running
+	if freeSlots < 0 { freeSlots = 0 }
+	claimLimit := int64(limit)
+	if eligible := freeSlots + expiredRunning; claimLimit > eligible { claimLimit = eligible }
+	if claimLimit == 0 {
+		if err := tx.Commit(); err != nil { return nil, err }
+		return []OutboxEvent{}, nil
 	}
 
 	rows, err := tx.QueryContext(ctx, fmt.Sprintf(`SELECT o.event_id::text
@@ -47,11 +132,13 @@ func (adapter *PostgresAdapter) ClaimJobEvents(
 		  AND o.delivered_at IS NULL
 		  AND (o.lease_until IS NULL OR o.lease_until <= $2)
 		  AND j.state IN ('queued','running')
-		ORDER BY o.created_at,o.event_id
-		LIMIT $3
+		  AND (j.state='queued' OR (j.state='running' AND j.attempt_count < 3))
+		  AND (j.state='running' OR $4::bigint < 16)
+		ORDER BY CASE WHEN j.state='running' THEN 0 ELSE 1 END,o.created_at,o.event_id
+		LIMIT $3::bigint
 		FOR UPDATE OF j,o SKIP LOCKED`,
 		adapter.table("e002_outbox"), adapter.table("e002_jobs")),
-		tenantID, now, limit,
+		tenantID, now, claimLimit, running,
 	)
 	if err != nil {
 		return nil, err
@@ -247,6 +334,11 @@ func (adapter *PostgresAdapter) FinishJob(
 		},
 		CreatedAt: now,
 	}); err != nil {
+		return false, err
+	}
+	terminalReason := "execution_failed"
+	if outcome == "completed" { terminalReason = "completed" }
+	if err := adapter.insertTerminalOutcomeTx(ctx, tx, tenantID, jobID, executionGeneration, 0, outcome, terminalReason, eventID, now); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {
