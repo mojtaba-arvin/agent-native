@@ -1539,10 +1539,22 @@ impl PostgresAdapter {
         for id in ids {
             tx.execute(&lease, &[&worker_id, &lease_until, &id, &tenant_id])
                 .await?;
-            let execution_generation: i64 = tx.query_one(&start, &[
-                &id, &tenant_id, &process_identity.host_id, &process_identity.pid_namespace_id,
-                &process_identity.boot_id, &(process_identity.pid as i64), &process_identity.start_token, &worker_id,
-            ]).await?.get(0);
+            let execution_generation: i64 = tx
+                .query_one(
+                    &start,
+                    &[
+                        &id,
+                        &tenant_id,
+                        &process_identity.host_id,
+                        &process_identity.pid_namespace_id,
+                        &process_identity.boot_id,
+                        &(process_identity.pid as i64),
+                        &process_identity.start_token,
+                        &worker_id,
+                    ],
+                )
+                .await?
+                .get(0);
             let event = Self::outbox_from_row(&tx.query_one(&read, &[&id, &tenant_id]).await?)?;
             claimed.push(ClaimedJobEvent {
                 event,
@@ -2130,15 +2142,15 @@ impl PostgresAdapter {
         validate_text(tenant_id, "tenant_id")?;
         validate_text(worker_id, "worker_id")?;
         Uuid::parse_str(event_id).map_err(|_| invalid("worker_stop_event_id_invalid"))?;
-        Uuid::parse_str(target_job_id)
-            .map_err(|_| invalid("worker_stop_target_job_id_invalid"))?;
+        Uuid::parse_str(target_job_id).map_err(|_| invalid("worker_stop_target_job_id_invalid"))?;
         if cancellation_generation < 1 || lease_token < 1 || now_millis < 0 {
             return Err(invalid("worker_reaper_fields_invalid"));
         }
 
         let mut client = self.client.lock().await;
         let tx = client.transaction().await?;
-        tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
+        tx.batch_execute("SET LOCAL synchronous_commit = on")
+            .await?;
         let db_now: i64 = tx
             .query_one(
                 "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint",
@@ -2266,18 +2278,15 @@ impl PostgresAdapter {
         let original_worker_id = original_worker_id
             .filter(|value| !value.trim().is_empty())
             .ok_or_else(|| invalid("worker_reaper_original_worker_identity_missing"))?;
-        let stored_pid =
-            pid.ok_or_else(|| invalid("worker_reaper_process_identity_missing"))?;
+        let stored_pid = pid.ok_or_else(|| invalid("worker_reaper_process_identity_missing"))?;
         if !(1..=4_194_304).contains(&stored_pid) {
             return Err(invalid("worker_reaper_process_identity_pid_invalid"));
         }
         let expected = crate::process_identity::ProcessIdentity {
-            host_id: host_id
-                .ok_or_else(|| invalid("worker_reaper_process_identity_missing"))?,
+            host_id: host_id.ok_or_else(|| invalid("worker_reaper_process_identity_missing"))?,
             pid_namespace_id: namespace_id
                 .ok_or_else(|| invalid("worker_reaper_process_identity_missing"))?,
-            boot_id: boot_id
-                .ok_or_else(|| invalid("worker_reaper_process_identity_missing"))?,
+            boot_id: boot_id.ok_or_else(|| invalid("worker_reaper_process_identity_missing"))?,
             pid: stored_pid as i32,
             start_token: start_token
                 .ok_or_else(|| invalid("worker_reaper_process_identity_missing"))?,
