@@ -6,6 +6,8 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +16,71 @@ EVALUATOR_DIR = ROOT / "experiments" / "e007" / "evaluator"
 sys.path.insert(0, str(EVALUATOR_DIR))
 
 import postgres_preflight_entrypoint as preflight  # noqa: E402
+
+
+def fetch_workflow_run(run_id: int) -> dict[str, Any]:
+    url = f"https://api.github.com/repos/mojtaba-arvin/agent-native/actions/runs/{run_id}"
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "agent-native-m3-cohort-sequence-guard",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise preflight.PreflightError("m3_prior_cell_run_unavailable") from error
+    if not isinstance(result, dict):
+        raise preflight.PreflightError("m3_prior_cell_run_unavailable")
+    return result
+
+
+def validate_completed_cells(
+    record: dict[str, Any],
+    randomized_order: list[str],
+    preregistration_id: str,
+    sequence_index: int,
+    *,
+    fetch_run=fetch_workflow_run,
+) -> None:
+    run_ids = record.get("run_ids")
+    if not isinstance(run_ids, list) or len(run_ids) != sequence_index:
+        raise preflight.PreflightError("m3_prior_cell_run_ids_incomplete")
+    normalized: list[int] = []
+    for value in run_ids:
+        if isinstance(value, bool):
+            raise preflight.PreflightError("m3_prior_cell_run_ids_invalid")
+        try:
+            run_id = int(value)
+        except (TypeError, ValueError) as error:
+            raise preflight.PreflightError("m3_prior_cell_run_ids_invalid") from error
+        if run_id < 1 or run_id in normalized:
+            raise preflight.PreflightError("m3_prior_cell_run_ids_invalid")
+        normalized.append(run_id)
+
+    for index, run_id in enumerate(normalized):
+        run = fetch_run(run_id)
+        display_title = run.get("display_title")
+        expected_title_parts = (
+            f"prereg={preregistration_id}",
+            f"cell={randomized_order[index]}",
+            f"seq={index}",
+        )
+        if (
+            run.get("id") != run_id
+            or run.get("path") != ".github/workflows/m3-evaluator.yml"
+            or run.get("head_branch") != "main"
+            or run.get("event") != "workflow_dispatch"
+            or run.get("status") != "completed"
+            or run.get("conclusion") != "success"
+            or run.get("run_attempt") != 1
+            or not isinstance(display_title, str)
+            or any(part not in display_title for part in expected_title_parts)
+        ):
+            raise preflight.PreflightError("m3_prior_cell_run_not_successful")
 
 
 def validate_contract(
@@ -70,6 +137,7 @@ def validate_contract(
         raise preflight.PreflightError("m3_randomized_order_invalid")
     if order[sequence_index] != cell_id:
         raise preflight.PreflightError("m3_cell_order_mismatch")
+    validate_completed_cells(record, order, preregistration_id, sequence_index)
     if not isinstance(cell_id, str) or ":" not in cell_id:
         raise preflight.PreflightError("m3_cell_id_invalid")
     task_id, cell_tier = cell_id.rsplit(":", 1)
