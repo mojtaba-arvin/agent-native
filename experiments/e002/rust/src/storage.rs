@@ -2137,6 +2137,7 @@ impl PostgresAdapter {
         let mut client = self.client.lock().await;
         let tx = client.transaction().await?;
         tx.batch_execute("SET LOCAL synchronous_commit = on").await?;
+        let db_now: i64 = tx.query_one("SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint", &[]).await?.get(0);
         let event = tx.query_opt(
             &format!("SELECT tenant_id,operation_id,job_id::text,payload_json,lease_owner,lease_token,lease_until,delivered_at FROM {} WHERE event_id=$1::text::uuid FOR UPDATE", self.table("e002_outbox")),
             &[&event_id],
@@ -2177,7 +2178,7 @@ impl PostgresAdapter {
             return Ok(json!({"result":"replayed","replayed":true,"termination_proof":proof}));
         }
         if lease_owner.as_deref() != Some(worker_id) || current_lease_token != lease_token
-            || lease_until.is_none_or(|until| until <= now_millis) || delivered_at.is_some()
+            || lease_until.is_none_or(|until| until <= db_now) || delivered_at.is_some()
         {
             return Err(invalid("worker_reaper_stop_lease_lost"));
         }
@@ -2233,11 +2234,11 @@ impl PostgresAdapter {
             "host_id":expected.host_id,"pid_namespace_id":expected.pid_namespace_id,"boot_id":expected.boot_id,
             "pid":expected.pid,"start_token":expected.start_token,
             "observer_host_id":observer.host_id,"observer_pid_namespace_id":observer.pid_namespace_id,"observer_boot_id":observer.boot_id,
-            "observation":observation_name,"observed_at":now_millis
+            "observation":observation_name,"observed_at":db_now
         });
         tx.execute(
             &format!("INSERT INTO {} (proof_id,tenant_id,job_id,execution_generation,cancellation_generation,stop_event_id,worker_id,reaper_worker_id,host_id,pid_namespace_id,boot_id,pid,start_token,observation,observed_at,proof_json) VALUES ($1::text::uuid,$2,$3::text::uuid,$4,$5,$6::text::uuid,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)", self.table("e002_v01_reaper_proofs")),
-            &[&proof_id,&tenant_id,&target_job_id,&execution_generation,&cancellation_generation,&event_id,&original_worker_id,&worker_id,&expected.host_id,&expected.pid_namespace_id,&expected.boot_id,&(expected.pid as i64),&expected.start_token,&observation_name,&now_millis,&encode_json(&proof)?],
+            &[&proof_id,&tenant_id,&target_job_id,&execution_generation,&cancellation_generation,&event_id,&original_worker_id,&worker_id,&expected.host_id,&expected.pid_namespace_id,&expected.boot_id,&(expected.pid as i64),&expected.start_token,&observation_name,&db_now,&encode_json(&proof)?],
         ).await?;
 
         let acknowledgement_id = Uuid::new_v4().to_string();
@@ -2250,7 +2251,7 @@ impl PostgresAdapter {
         });
         tx.execute(
             &format!("INSERT INTO {} (ack_id,event_id,tenant_id,job_id,cancellation_generation,worker_id,outcome_json,acknowledged_at) VALUES ($1::text::uuid,$2::text::uuid,$3,$4::text::uuid,$5,$6,$7,$8)", self.table("e002_worker_stop_acks")),
-            &[&acknowledgement_id,&event_id,&tenant_id,&target_job_id,&cancellation_generation,&worker_id,&encode_json(&outcome)?,&now_millis],
+            &[&acknowledgement_id,&event_id,&tenant_id,&target_job_id,&cancellation_generation,&worker_id,&encode_json(&outcome)?,&db_now],
         ).await?;
         let updated = tx.execute(
             &format!("UPDATE {} SET state=$1 WHERE tenant_id=$2 AND job_id=$3::text::uuid AND state='cancellation_requested' AND cancellation_generation=$4 AND execution_generation=$5", self.table("e002_jobs")),
@@ -2261,11 +2262,11 @@ impl PostgresAdapter {
         let terminal_payload = json!({"job_id":target_job_id,"execution_generation":execution_generation,"cancellation_generation":cancellation_generation,"terminal_state":terminal_state,"terminal_reason":terminal_reason,"source_event_id":event_id,"reaper_proof_id":proof_id});
         tx.execute(
             &format!("INSERT INTO {} (event_id,tenant_id,job_id,execution_generation,cancellation_generation,terminal_state,terminal_reason,source_event_id,payload_json,created_at) VALUES ($1::text::uuid,$2,$3::text::uuid,$4,$5,$6,$7,$8::text::uuid,$9,$10)", self.table("e002_v01_terminal_outbox")),
-            &[&terminal_event_id,&tenant_id,&target_job_id,&execution_generation,&cancellation_generation,&terminal_state,&terminal_reason,&event_id,&encode_json(&terminal_payload)?,&now_millis],
+            &[&terminal_event_id,&tenant_id,&target_job_id,&execution_generation,&cancellation_generation,&terminal_state,&terminal_reason,&event_id,&encode_json(&terminal_payload)?,&db_now],
         ).await?;
         let submit_acked = tx.execute(
             &format!("UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE tenant_id=$2 AND job_id=$3::text::uuid AND operation_id='jobs.submit' AND delivered_at IS NULL", self.table("e002_outbox")),
-            &[&now_millis,&tenant_id,&target_job_id],
+            &[&db_now,&tenant_id,&target_job_id],
         ).await?;
         if submit_acked != 1 { return Err(invalid("worker_reaper_submit_outbox_not_acknowledged")); }
         let audit = V01AuditEvent {
@@ -2291,7 +2292,7 @@ impl PostgresAdapter {
         if command_completed != 1 { return Err(invalid("worker_reaper_command_state_changed")); }
         let acked = tx.execute(
             &format!("UPDATE {} SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE event_id=$2::text::uuid AND tenant_id=$3 AND lease_owner=$4 AND lease_token=$5 AND lease_until>$1 AND delivered_at IS NULL", self.table("e002_outbox")),
-            &[&now_millis,&event_id,&tenant_id,&worker_id,&lease_token],
+            &[&db_now,&event_id,&tenant_id,&worker_id,&lease_token],
         ).await?;
         if acked != 1 { return Err(invalid("worker_reaper_outbox_lease_lost")); }
         tx.commit().await?;
