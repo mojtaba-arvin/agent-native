@@ -13,18 +13,20 @@ pub struct ProcessIdentity {
 }
 
 pub fn current_process_identity() -> io::Result<ProcessIdentity> {
-    let machine_id = fs::read_to_string("/etc/machine-id")?.trim().to_owned();
-    let host_name = fs::read_to_string("/proc/sys/kernel/hostname")?.trim().to_owned();
-    if machine_id.len() < 16 || host_name.is_empty() {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "process_identity_host_invalid"));
-    }
     // Only an operator-provided stable host ID can authorize a reboot
     // proof. Runtime-derived identity is sufficient for same-boot checks,
     // but container images can clone machine IDs.
     let host_id = match std::env::var("AGENT_NATIVE_REAPER_HOST_ID") {
         Ok(configured) if configured.trim().len() >= 16 => format!("operator:{}", configured.trim()),
         Ok(_) => return Err(io::Error::new(io::ErrorKind::InvalidData, "process_identity_configured_host_invalid")),
-        Err(_) => format!("runtime:{machine_id}:{host_name}"),
+        Err(_) => {
+            let machine_id = fs::read_to_string("/etc/machine-id")?.trim().to_owned();
+            let host_name = fs::read_to_string("/proc/sys/kernel/hostname")?.trim().to_owned();
+            if machine_id.len() < 16 || host_name.is_empty() {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "process_identity_host_invalid"));
+            }
+            format!("runtime:{machine_id}:{host_name}")
+        }
     };
     let boot_id = fs::read_to_string("/proc/sys/kernel/random/boot_id")?.trim().to_owned();
     if boot_id.is_empty() {
