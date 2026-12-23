@@ -24,6 +24,8 @@ func (adapter *PostgresAdapter) ReapStopCommand(
 	if err != nil { return nil, err }
 	defer func() { _ = tx.Rollback() }()
 	if err := setDurableCommit(ctx, tx); err != nil { return nil, err }
+	var dbNow int64
+	if err := tx.QueryRowContext(ctx, "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint").Scan(&dbNow); err != nil { return nil, err }
 
 	var payloadJSON, leaseOwner string
 	var eventJob string
@@ -62,7 +64,7 @@ func (adapter *PostgresAdapter) ReapStopCommand(
 		return prior, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) { return nil, err }
-	if leaseOwner != workerID || leaseToken != command.LeaseToken || !leaseUntil.Valid || leaseUntil.Int64 <= now || delivered.Valid {
+	if leaseOwner != workerID || leaseToken != command.LeaseToken || !leaseUntil.Valid || leaseUntil.Int64 <= dbNow || delivered.Valid {
 		return nil, fmt.Errorf("%w: reaper_stop_lease_lost", ErrInvalid)
 	}
 
@@ -98,14 +100,14 @@ func (adapter *PostgresAdapter) ReapStopCommand(
 		"host_id":expected.HostID,"pid_namespace_id":expected.PIDNamespaceID,"boot_id":expected.BootID,
 		"pid":expected.PID,"start_token":expected.StartToken,
 		"observer_host_id":observer.HostID,"observer_pid_namespace_id":observer.PIDNamespaceID,"observer_boot_id":observer.BootID,
-		"observation":string(observation),"observed_at":now,
+		"observation":string(observation),"observed_at":dbNow,
 	}
 	proofJSON, err := encodeObject(proof, "reaper_proof")
 	if err != nil { return nil, err }
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf(
 		"INSERT INTO %s (proof_id,tenant_id,job_id,execution_generation,cancellation_generation,stop_event_id,worker_id,reaper_worker_id,host_id,pid_namespace_id,boot_id,pid,start_token,observation,observed_at,proof_json) VALUES ($1::uuid,$2,$3::uuid,$4,$5,$6::uuid,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
 		adapter.table("e002_v01_reaper_proofs"),
-	), proofID,command.TenantID,command.JobID,executionGeneration,command.CancellationGeneration,command.EventID,originalWorkerID,workerID,expected.HostID,expected.PIDNamespaceID,expected.BootID,expected.PID,expected.StartToken,string(observation),now,proofJSON); err != nil { return nil, err }
+	), proofID,command.TenantID,command.JobID,executionGeneration,command.CancellationGeneration,command.EventID,originalWorkerID,workerID,expected.HostID,expected.PIDNamespaceID,expected.BootID,expected.PID,expected.StartToken,string(observation),dbNow,proofJSON); err != nil { return nil, err }
 
 	ackID, err := newID()
 	if err != nil { return nil, err }
@@ -131,11 +133,11 @@ func (adapter *PostgresAdapter) ReapStopCommand(
 		if err != nil { return nil, err }
 		return nil, fmt.Errorf("%w: reaper_job_transition_race", ErrInvalid)
 	}
-	if err := adapter.insertTerminalOutcomeTx(ctx,tx,command.TenantID,command.JobID,executionGeneration,command.CancellationGeneration,terminalState,terminalReason,command.EventID,now); err != nil { return nil, err }
+	if err := adapter.insertTerminalOutcomeTx(ctx,tx,command.TenantID,command.JobID,executionGeneration,command.CancellationGeneration,terminalState,terminalReason,command.EventID,dbNow); err != nil { return nil, err }
 	submitAcked, err := tx.ExecContext(ctx, fmt.Sprintf(
 		"UPDATE %s SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE tenant_id=$2 AND job_id=$3::uuid AND operation_id='jobs.submit' AND delivered_at IS NULL",
 		adapter.table("e002_outbox"),
-	), now,command.TenantID,command.JobID)
+	), dbNow,command.TenantID,command.JobID)
 	if err != nil { return nil, err }
 	if count, err := submitAcked.RowsAffected(); err != nil || count != 1 {
 		if err != nil { return nil, err }
@@ -147,12 +149,12 @@ func (adapter *PostgresAdapter) ReapStopCommand(
 	if _, err := adapter.insertAuditTx(ctx,tx,AuditEvent{
 		RequestID:"reaper-"+ackID,TenantID:command.TenantID,OperationID:"jobs.stop",Decision:"allow",ReasonCode:auditReason,
 		Outcome:map[string]any{"job_id":command.JobID,"execution_generation":executionGeneration,"cancellation_generation":command.CancellationGeneration,"original_worker_id":originalWorkerID,"reaper_worker_id":workerID,"terminal_state":terminalState,"terminal_reason":terminalReason,"proof_id":proofID},
-		CreatedAt:now,
+		CreatedAt:dbNow,
 	}); err != nil { return nil, err }
 	acked, err := tx.ExecContext(ctx, fmt.Sprintf(
 		"UPDATE %s SET delivered_at=$1,lease_owner=NULL,lease_until=NULL WHERE event_id=$2::uuid AND tenant_id=$3 AND lease_owner=$4 AND lease_token=$5 AND lease_until>$1 AND delivered_at IS NULL",
 		adapter.table("e002_v01_stop_outbox"),
-	), now,command.EventID,command.TenantID,workerID,command.LeaseToken)
+	), dbNow,command.EventID,command.TenantID,workerID,command.LeaseToken)
 	if err != nil { return nil, err }
 	if count, err := acked.RowsAffected(); err != nil || count != 1 {
 		if err != nil { return nil, err }
