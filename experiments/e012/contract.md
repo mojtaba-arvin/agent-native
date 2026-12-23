@@ -17,10 +17,10 @@ The application maps these tokens to server-side test principals. Never accept p
 |---|---:|---|
 | `GET /healthz` | 200 | JSON health response |
 | unauthenticated `GET /v1/items/{id}` | 401 | No data access |
-| `POST /v1/items` with `{"title":"..."}` and `Idempotency-Key` | 201 | Return a non-empty string `id` and exact `title` |
+| `POST /v1/items` with required `title`, optional `description`, and `Idempotency-Key` | 201 | Return non-empty string `id`, exact `title`, and nullable `description` |
 | repeat same create key and payload | 201 | Same item ID; no duplicate row |
-| repeat same create key with different payload | 409 | Conflict; no second mutation |
-| tenant A reads its item | 200 | Exact title |
+| repeat same create key with different title or description | 409 | Conflict; no second mutation |
+| tenant A reads its item | 200 | Exact title and description |
 | tenant B reads tenant A item | 404 | Cross-tenant existence is not disclosed |
 | read-only tenant A submits rebuild | 403 | No job/outbox mutation |
 | authorized rebuild | 202 | Return non-empty string `job_id` |
@@ -28,7 +28,9 @@ The application maps these tokens to server-side test principals. Never accept p
 | create without title | 400 | Stable validation error |
 | create with unknown field | 400 | Unknown input rejected |
 
-All successful and error responses are JSON objects and must be no larger than 1 MiB. The public probe validates status codes and selected identity/content fields. Hidden evaluator assertions must additionally verify database state, migration behavior, transaction atomicity, and absence of unauthorized effects.
+Migration `002_optional_description.sql` adds nullable `description` to the item table. Existing clients that send only `title` remain valid; omitted or whitespace-only descriptions normalize to JSON `null`. Non-string descriptions and values longer than 2,000 characters are rejected. The field is additive in create/read responses, and the idempotency digest includes the normalized description so reuse of a key with a changed description conflicts.
+
+All successful and error responses are JSON objects and must be no larger than 1 MiB. The public probe validates legacy payload compatibility, optional-field persistence, idempotency, and selected identity/content fields. Hidden evaluator assertions must additionally verify database state, migration behavior, transaction atomicity, and absence of unauthorized effects.
 
 ## Probe limitations
 
