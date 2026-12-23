@@ -305,10 +305,21 @@ func (supervisor *goJobExecutionSupervisor) processStopCommands(ctx context.Cont
 			continue
 		}
 		execution := supervisor.resolve(command.TenantID, command.JobID, executionGeneration)
-		if execution == nil || !execution.requestStop(ctx, command.CancellationGeneration) {
+		if execution == nil {
+			// A replacement supervisor may not have an in-memory handle after
+			// worker-process death. The storage reaper independently checks the
+			// persisted Linux process incarnation and atomically settles only
+			// when procfs proves absence, PID reuse, or same-host reboot.
+			if _, reapErr := supervisor.store.ReapStopCommand(ctx, command, workerID, time.Now().UnixMilli()); reapErr != nil {
+				supervisor.observability.deferCancellation("lease_lost")
+				logWorkerFailure("process_reaper")
+			} else {
+				supervisor.observability.cancellationConfirmed.Add(1)
+			}
+			continue
+		}
+		if !execution.requestStop(ctx, command.CancellationGeneration) {
 			supervisor.observability.deferCancellation("lease_lost")
-			// An absent or stale handle is not proof of termination. Leave the
-			// command leased only until expiry so another worker can retry.
 			continue
 		}
 		renewTicker := time.NewTicker(time.Duration(goWorkerLease/3) * time.Millisecond)
