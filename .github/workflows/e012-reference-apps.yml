@@ -125,6 +125,7 @@ jobs:
     name: Commit generated locks for an owner-approved PR
     needs: lock-generation
     if: >-
+      always() &&
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       contains(github.event.pull_request.labels.*.name, 'allow-automation-commits') &&
@@ -184,9 +185,11 @@ jobs:
     needs: [lock-generation, commit-locks]
     if: >-
       always() &&
-      needs.lock-generation.result == 'success' &&
       (
-        needs.lock-generation.outputs.lock_ready == 'true' ||
+        (
+          needs.lock-generation.result == 'success' &&
+          needs.lock-generation.outputs.lock_ready == 'true'
+        ) ||
         needs.commit-locks.outputs.lock_ready == 'true'
       )
     runs-on: ubuntu-latest
