@@ -13,19 +13,20 @@ on:
   workflow_dispatch:
     inputs:
       gateway_request_id:
-        description: "Reserved Gateway correlation identifier; not an authorization signal"
+        description: "Gateway request ID; required with a verified owner-authored Gateway result for real-cohort mode"
         required: false
         type: string
       mode:
-        description: "Only topology smoke and protected PostgreSQL custody preflight are enabled; no model cohort is dispatched"
+        description: "Topology smoke, protected PostgreSQL preflight, or owner-authorized single-cell real-cohort execution"
         required: true
         type: choice
         options:
           - topology-smoke
           - postgres-preflight
+          - real-cohort
         default: topology-smoke
       tier:
-        description: "Model tier whose frozen run lock is checked; this never dispatches a model trial"
+        description: "Tier for the selected real-cohort cell or PostgreSQL preflight"
         required: true
         type: choice
         options:
@@ -33,13 +34,42 @@ on:
           - medium
           - weak
         default: strong
+      cell_id:
+        description: "Exact task_id:tier cell from the frozen randomized order; real-cohort mode only"
+        required: false
+        type: string
+      sequence_index:
+        description: "Zero-based index of cell_id in the frozen randomized order"
+        required: false
+        type: number
+      preregistration_id:
+        description: "Exact frozen cohort-manifest registry record ID"
+        required: false
+        type: string
+      execution_authorized:
+        description: "Explicit owner authorization carried by the Gateway request; defaults closed"
+        required: false
+        type: boolean
+        default: false
+      gateway_source_issue_number:
+        description: "Gateway request Issue number injected by Gateway"
+        required: false
+        type: string
+      gateway_requester_id:
+        description: "Gateway requester actor ID injected by Gateway"
+        required: false
+        type: string
+      gateway_requester_login:
+        description: "Gateway requester login injected by Gateway"
+        required: false
+        type: string
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: m3-evaluator-topology-${{ github.ref }}
+  group: m3-evaluator-\${{ inputs.mode || 'topology-smoke' }}-\${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -50,11 +80,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Enforce main-only topology smoke or protected PostgreSQL preflight
+      - name: Enforce main-only smoke, preflight, or owner-gated real-cohort mode
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF_NAME: ${{ github.ref }}
           MODE: ${{ inputs.mode || 'topology-smoke' }}
+          EXECUTION_AUTHORIZED: ${{ inputs.execution_authorized }}
+          PREREGISTRATION_ID: ${{ inputs.preregistration_id }}
+          GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
+          GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
+          GATEWAY_REQUESTER_ID: ${{ inputs.gateway_requester_id }}
+          GATEWAY_REQUESTER_LOGIN: ${{ inputs.gateway_requester_login }}
+          MODEL_TIER: ${{ inputs.tier }}
+          CELL_ID: ${{ inputs.cell_id }}
+          SEQUENCE_INDEX: ${{ inputs.sequence_index }}
         run: |
           set -euo pipefail
           case "$EVENT_NAME" in
@@ -63,14 +102,25 @@ jobs:
           esac
           test "$REF_NAME" = "refs/heads/main"
           case "$MODE" in
-            topology-smoke|postgres-preflight) ;;
+            topology-smoke|postgres-preflight|real-cohort) ;;
             *) echo "Unsupported mode: $MODE" >&2; exit 1 ;;
           esac
-          if [[ "$MODE" == "postgres-preflight" ]]; then
-            case "${{ inputs.tier }}" in
+          if [[ "$MODE" == "postgres-preflight" || "$MODE" == "real-cohort" ]]; then
+            case "$MODEL_TIER" in
               strong|medium|weak) ;;
               *) echo "Unsupported model tier" >&2; exit 1 ;;
             esac
+          fi
+          if [[ "$MODE" == "real-cohort" ]]; then
+            test "$EVENT_NAME" = "workflow_dispatch"
+            test "$EXECUTION_AUTHORIZED" = "true"
+            test "$GATEWAY_REQUESTER_ID" = "6056661"
+            test "$GATEWAY_REQUESTER_LOGIN" = "mojtaba-arvin"
+            test -n "$GATEWAY_REQUEST_ID"
+            test -n "$GATEWAY_SOURCE_ISSUE_NUMBER"
+            test -n "$PREREGISTRATION_ID"
+            test -n "$CELL_ID"
+            [[ "$SEQUENCE_INDEX" =~ ^[0-8]$ ]]
           fi
 
   agent:
@@ -218,7 +268,7 @@ jobs:
           python-version: "3.11.18"
 
       - name: Install the pinned PostgreSQL driver
-        run: python -m pip install "psycopg[binary]==3.2.9"
+        run: python -m pip install "psycopg[binary]==3.2.13"
 
       - name: Validate the append-only preregistration registry
         run: python scripts/check_preregistrations.py
@@ -262,3 +312,267 @@ jobs:
           set +e
           sudo wg-quick down wg0 >/dev/null 2>&1
           sudo rm -f /etc/wireguard/wg0.conf
+
+  real-cohort-authorization:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'real-cohort'
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      authorized: \${{ steps.authorize.outputs.authorized }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+
+      - name: Validate owner-authored Gateway dispatch and frozen cell contract
+        id: authorize
+        env:
+          GATEWAY_REQUEST_ID: \${{ inputs.gateway_request_id }}
+          GATEWAY_SOURCE_ISSUE_NUMBER: \${{ inputs.gateway_source_issue_number }}
+          GATEWAY_REQUESTER_ID: \${{ inputs.gateway_requester_id }}
+          GATEWAY_REQUESTER_LOGIN: \${{ inputs.gateway_requester_login }}
+          PREREGISTRATION_ID: \${{ inputs.preregistration_id }}
+          EXECUTION_AUTHORIZED: \${{ inputs.execution_authorized }}
+          M3_MODEL_TIER: \${{ inputs.tier }}
+          M3_CELL_ID: \${{ inputs.cell_id }}
+          M3_SEQUENCE_INDEX: \${{ inputs.sequence_index }}
+        run: |
+          set -euo pipefail
+          python scripts/validate_m3_gateway_dispatch.py
+          python scripts/validate_m3_real_cohort_contract.py \\
+            --root . \\
+            --preregistration-id "$PREREGISTRATION_ID" \\
+            --tier "$M3_MODEL_TIER" \\
+            --cell-id "$M3_CELL_ID" \\
+            --sequence-index "$M3_SEQUENCE_INDEX" \\
+            > "$RUNNER_TEMP/m3-real-cohort-contract.json"
+          echo "authorized=true" >> "$GITHUB_OUTPUT"
+
+  real-cohort-preflight:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'real-cohort'
+    needs: [guard, real-cohort-authorization]
+    concurrency:
+      group: m3-evaluator-wireguard
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    environment: m3-evaluator
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      execution_allowed: \${{ steps.preflight.outputs.execution_allowed }}
+    env:
+      M3_POSTGRES_DSN: \${{ secrets.M3_POSTGRES_DSN }}
+      M3_EVALUATOR_WIREGUARD_CONFIG: \${{ secrets.M3_EVALUATOR_WIREGUARD_CONFIG }}
+      M3_EVALUATOR_NETWORK_POLICY: m3-evaluator-wireguard-v1
+      M3_EVALUATOR_NETWORK_INTERFACE: wg0
+      M3_EVALUATOR_DATABASE_CIDR: \${{ vars.M3_EVALUATOR_DATABASE_CIDR }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+
+      - name: Install the pinned PostgreSQL driver
+        run: python -m pip install "psycopg[binary]==3.2.13"
+
+      - name: Validate the append-only preregistration registry
+        run: python scripts/check_preregistrations.py
+
+      - name: Install WireGuard tools when absent
+        run: |
+          set -euo pipefail
+          if ! command -v wg-quick >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y wireguard-tools
+          fi
+
+      - name: Validate the evaluator-only WireGuard route without exposing secrets
+        env:
+          MODEL_TIER: \${{ inputs.tier }}
+        run: python experiments/e007/evaluator/validate_wireguard_config.py --tier "$MODEL_TIER"
+
+      - name: Establish the evaluator-only private database route
+        run: |
+          set -euo pipefail
+          set +x
+          printf '%s' "$M3_EVALUATOR_WIREGUARD_CONFIG" | sudo tee /etc/wireguard/wg0.conf >/dev/null
+          sudo chmod 600 /etc/wireguard/wg0.conf
+          sudo wg-quick up wg0
+          test -d /sys/class/net/wg0
+
+      - name: Require the protected PostgreSQL preflight to authorize execution
+        id: preflight
+        env:
+          MODEL_TIER: \${{ inputs.tier }}
+        run: |
+          set -euo pipefail
+          python experiments/e007/evaluator/postgres_preflight_entrypoint.py --tier "$MODEL_TIER" > "$RUNNER_TEMP/m3-real-cohort-preflight.json"
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          result = json.loads(Path(os.environ["RUNNER_TEMP"] + "/m3-real-cohort-preflight.json").read_text())
+          if result.get("execution_allowed") is not True:
+              raise SystemExit("real_cohort_execution_not_authorized")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("execution_allowed=true\\n")
+          PY
+
+      - name: Tear down evaluator-only private database route
+        if: always()
+        run: |
+          set +e
+          sudo wg-quick down wg0 >/dev/null 2>&1
+          sudo rm -f /etc/wireguard/wg0.conf
+
+  real-agent:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'real-cohort' && needs.real-cohort-authorization.outputs.authorized == 'true' && needs.real-cohort-preflight.outputs.execution_allowed == 'true'
+    needs: [guard, real-cohort-authorization, real-cohort-preflight]
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+
+      - name: Prepare isolated agent output directory
+        run: install -d -m 0700 "$RUNNER_TEMP/m3-agent-output"
+
+      - name: Generate the selected cell outside the protected evaluator Environment
+        env:
+          PREREGISTRATION_ID: \${{ inputs.preregistration_id }}
+          MODEL_TIER: \${{ inputs.tier }}
+          CELL_ID: \${{ inputs.cell_id }}
+          SEQUENCE_INDEX: \${{ inputs.sequence_index }}
+        run: |
+          set -euo pipefail
+          python scripts/run_m3_agent_cell.py \\
+            --root . \\
+            --preregistration-id "$PREREGISTRATION_ID" \\
+            --tier "$MODEL_TIER" \\
+            --cell-id "$CELL_ID" \\
+            --sequence-index "$SEQUENCE_INDEX" \\
+            --output-dir "$RUNNER_TEMP/m3-agent-output"
+
+      - name: Upload only candidate and trace artifacts (including sanitized failure evidence)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3-real-agent-cell
+          path: \${{ runner.temp }}/m3-agent-output/
+          if-no-files-found: warn
+          retention-days: 1
+
+  real-evaluator:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'real-cohort' && needs.real-agent.result == 'success' && needs.real-cohort-preflight.outputs.execution_allowed == 'true'
+    needs: [guard, real-cohort-authorization, real-cohort-preflight, real-agent]
+    runs-on: ubuntu-latest
+    environment: m3-evaluator
+    timeout-minutes: 360
+    permissions:
+      contents: read
+      actions: read
+    env:
+      M3_POSTGRES_DSN: \${{ secrets.M3_POSTGRES_DSN }}
+      M3_EVALUATOR_WIREGUARD_CONFIG: \${{ secrets.M3_EVALUATOR_WIREGUARD_CONFIG }}
+      M3_EVALUATOR_NETWORK_POLICY: m3-evaluator-wireguard-v1
+      M3_EVALUATOR_NETWORK_INTERFACE: wg0
+      M3_EVALUATOR_DATABASE_CIDR: \${{ vars.M3_EVALUATOR_DATABASE_CIDR }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+
+      - name: Install the pinned PostgreSQL driver
+        run: python -m pip install "psycopg[binary]==3.2.13"
+
+      - name: Validate the append-only preregistration registry
+        run: python scripts/check_preregistrations.py
+
+      - name: Install WireGuard tools when absent
+        run: |
+          set -euo pipefail
+          if ! command -v wg-quick >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y wireguard-tools
+          fi
+
+      - name: Validate the evaluator-only WireGuard route without exposing secrets
+        env:
+          MODEL_TIER: \${{ inputs.tier }}
+        run: python experiments/e007/evaluator/validate_wireguard_config.py --tier "$MODEL_TIER"
+
+      - name: Establish the evaluator-only private database route
+        run: |
+          set -euo pipefail
+          set +x
+          printf '%s' "$M3_EVALUATOR_WIREGUARD_CONFIG" | sudo tee /etc/wireguard/wg0.conf >/dev/null
+          sudo chmod 600 /etc/wireguard/wg0.conf
+          sudo wg-quick up wg0
+          test -d /sys/class/net/wg0
+
+      - name: Download only the isolated agent cell artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: m3-real-agent-cell
+          path: \${{ runner.temp }}/m3-agent-artifact
+
+      - name: Evaluate candidates with the protected adapter; keep raw logs private
+        env:
+          PREREGISTRATION_ID: \${{ inputs.preregistration_id }}
+          MODEL_TIER: \${{ inputs.tier }}
+          CELL_ID: \${{ inputs.cell_id }}
+          SEQUENCE_INDEX: \${{ inputs.sequence_index }}
+        run: |
+          set -euo pipefail
+          python scripts/run_m3_evaluator_cell.py \\
+            --root . \\
+            --preregistration-id "$PREREGISTRATION_ID" \\
+            --tier "$MODEL_TIER" \\
+            --cell-id "$CELL_ID" \\
+            --sequence-index "$SEQUENCE_INDEX" \\
+            --agent-artifact-dir "$RUNNER_TEMP/m3-agent-artifact" \\
+            --output-dir "$RUNNER_TEMP/m3-public-scores" \\
+            --private-log-dir "$RUNNER_TEMP/m3-private-evaluator-logs"
+
+      - name: Upload only validated public score summaries
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3-real-public-scores
+          path: |
+            \${{ runner.temp }}/m3-public-scores/score-*.json
+            \${{ runner.temp }}/m3-public-scores/evidence.json
+            \${{ runner.temp }}/m3-public-scores/failures.json
+          if-no-files-found: warn
+          retention-days: 1
+
+      - name: Tear down evaluator-only private database route
+        if: always()
+        run: |
+          set +e
+          sudo wg-quick down wg0 >/dev/null 2>&1
+          sudo rm -f /etc/wireguard/wg0.conf
+
