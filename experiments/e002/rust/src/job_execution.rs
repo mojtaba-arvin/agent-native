@@ -297,7 +297,7 @@ async fn run_claimed_job(
                 if !lease_renewed {
                     break;
                 }
-                #[cfg(test)]
+                #[cfg(any(test, feature = "e002test"))]
                 pause_after_page_for_process_crash_test().await;
             }
             Err(_error) => {
@@ -323,14 +323,39 @@ async fn run_claimed_job(
 }
 
 
-#[cfg(test)]
+#[cfg(any(test, feature = "e002test"))]
 async fn pause_after_page_for_process_crash_test() {
-    if let Ok(marker) = std::env::var("E002_RUST_CRASH_PAUSE_MARKER") {
-        std::fs::write(marker, b"page-committed")
-            .expect("write process-crash test marker after durable page commit");
-        loop {
-            sleep(Duration::from_secs(60)).await;
+    let Ok(marker) = std::env::var("E002_RUST_CRASH_PAUSE_MARKER") else {
+        return;
+    };
+    let lock = format!("{marker}.lock");
+    loop {
+        match std::fs::create_dir(&lock) {
+            Ok(()) => break,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                sleep(Duration::from_millis(5)).await;
+            }
+            Err(_) => panic!("create Rust process-crash marker lock"),
         }
+    }
+    let count_path = format!("{marker}.count");
+    let previous = std::fs::read_to_string(&count_path).unwrap_or_default();
+    let count = previous.trim().parse::<u64>().unwrap_or(0) + 1;
+    std::fs::write(&count_path, count.to_string())
+        .expect("write Rust process-crash marker count");
+    std::fs::write(&marker, format!("page-committed:{count}"))
+        .expect("write Rust process-crash marker after durable page commit");
+    std::fs::remove_dir(&lock).expect("remove Rust process-crash marker lock");
+
+    let limit = std::env::var("E002_CRASH_PAUSE_LIMIT")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(0);
+    if limit > 0 && count > limit {
+        return;
+    }
+    loop {
+        sleep(Duration::from_secs(60)).await;
     }
 }
 
