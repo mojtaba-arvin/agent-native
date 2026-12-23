@@ -27,9 +27,16 @@ func CurrentProcessIdentity() (ProcessIdentity, error) {
 	if err != nil || strings.TrimSpace(hostName) == "" || len(machineID) < 16 {
 		return ProcessIdentity{}, fmt.Errorf("process_identity_host_invalid")
 	}
-	// Include the runtime hostname so cloned container images with the same
-	// machine-id cannot be mistaken for the same host after relocation.
-	hostID := machineID + ":" + strings.TrimSpace(hostName)
+	// An operator-provided host ID is required to prove a reboot. The
+	// runtime-derived fallback is useful for same-boot namespace checks but
+	// is not trusted across boot changes because container images can clone IDs.
+	hostID := "runtime:" + machineID + ":" + strings.TrimSpace(hostName)
+	if configured := strings.TrimSpace(os.Getenv("AGENT_NATIVE_REAPER_HOST_ID")); configured != "" {
+		if len(configured) < 16 {
+			return ProcessIdentity{}, fmt.Errorf("process_identity_configured_host_invalid")
+		}
+		hostID = "operator:" + configured
+	}
 	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	if err != nil {
 		return ProcessIdentity{}, fmt.Errorf("process_identity_boot_unavailable")
@@ -94,6 +101,9 @@ func InspectProcessIncarnation(procRoot string, expected, observer ProcessIdenti
 		return "", fmt.Errorf("process_identity_host_mismatch")
 	}
 	if expected.BootID != observer.BootID {
+		if !strings.HasPrefix(expected.HostID, "operator:") {
+			return "", fmt.Errorf("process_identity_reboot_requires_operator_host_id")
+		}
 		return ProcessHostRebooted, nil
 	}
 	if expected.PIDNamespaceID != observer.PIDNamespaceID {
