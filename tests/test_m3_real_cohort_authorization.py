@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,7 +16,7 @@ sys.path.insert(0, str(EVALUATOR_DIR))
 
 from postgres_preflight_entrypoint import PreflightError
 from run_m3_agent_cell import AgentTrialError, build_docker_command
-from validate_m3_gateway_dispatch import GatewayAuthorizationError, validate_gateway_dispatch
+from validate_m3_gateway_dispatch import GatewayAuthorizationError, _github_api_headers, validate_gateway_dispatch
 from validate_m3_real_cohort_contract import validate_completed_cells, validate_contract
 
 
@@ -90,6 +92,12 @@ def gateway_fixture():
 
 
 class GatewayDispatchAuthorizationTests(unittest.TestCase):
+    def test_gateway_metadata_reads_use_the_scoped_actions_token(self):
+        with patch.dict(os.environ, {"GITHUB_TOKEN": "read-only-token"}, clear=False):
+            headers = _github_api_headers()
+        self.assertEqual(headers["Authorization"], "Bearer read-only-token")
+        self.assertEqual(headers["Accept"], "application/vnd.github+json")
+
     def test_owner_successfully_applied_exact_gateway_request_authorizes_cell(self):
         issue, comments, expected = gateway_fixture()
         result = validate_gateway_dispatch(issue, comments, **expected)
