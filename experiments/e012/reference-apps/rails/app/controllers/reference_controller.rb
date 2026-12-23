@@ -14,8 +14,13 @@ class ReferenceController < ActionController::API
   end
 
   def create
-    title = ReferenceContract.validate_item_payload(JSON.parse(request.raw_post))
-    item = ReferenceContract.create_item(@principal, request.headers["Idempotency-Key"], title)
+    item_payload = ReferenceContract.validate_item_payload(JSON.parse(request.raw_post))
+    item = ReferenceContract.create_item(
+      @principal,
+      request.headers["Idempotency-Key"],
+      item_payload["title"],
+      item_payload["description"]
+    )
     render json: item, status: :created
   rescue JSON::ParserError, ArgumentError
     render json: { error: "invalid_request" }, status: :bad_request
