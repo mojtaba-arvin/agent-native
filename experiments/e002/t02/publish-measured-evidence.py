@@ -21,6 +21,8 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
+from failure_assertions import SUITE_EXECUTOR_READY
+
 API = "https://api.github.com"
 REPO = "mojtaba-arvin/agent-native"
 CANDIDATES = ("rust", "go")
@@ -100,8 +102,14 @@ def expected_paths(evidence: Path, pairs: list[dict]) -> set[str]:
     return expected
 
 
+def require_suite_executor_ready() -> None:
+    if SUITE_EXECUTOR_READY is not True:
+        raise ValueError("suite_executor_not_ready")
+
+
 def build_bundle(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
                  status: str, diagnostic_code: str, run_id: str, archive: Path) -> dict:
+    require_suite_executor_ready()
     if status not in {"completed", "failed", "interrupted"}:
         raise ValueError("invalid attempt status")
     if not SOURCE_RE.fullmatch(source_sha) or not IMAGE_RE.fullmatch(image_ref):

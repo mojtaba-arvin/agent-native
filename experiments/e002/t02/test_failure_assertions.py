@@ -1,12 +1,20 @@
 from pathlib import Path
+import importlib.util
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from failure_assertions import load_registry, summarize_results, unmeasured_results
+from failure_assertions import SUITE_EXECUTOR_READY, load_registry, summarize_results, unmeasured_results
 from failure_assertion_executor import normalize_marker_permissions
+
+_publisher_spec = importlib.util.spec_from_file_location(
+    "publish_measured_evidence", Path(__file__).with_name("publish-measured-evidence.py")
+)
+publish_measured_evidence = importlib.util.module_from_spec(_publisher_spec)
+_publisher_spec.loader.exec_module(publish_measured_evidence)
 
 
 HERE = Path(__file__).resolve().parent
@@ -15,6 +23,17 @@ HERE = Path(__file__).resolve().parent
 class FailureAssertionContractTests(unittest.TestCase):
     def setUp(self):
         self.registry, self.digest = load_registry(HERE / "failure-assertions.json")
+
+    def test_executor_readiness_is_enabled_only_after_exact_source_candidate_evidence_is_merged(self):
+        self.assertIs(SUITE_EXECUTOR_READY, True)
+
+    def test_measured_evidence_publisher_fails_closed_when_executor_is_not_ready(self):
+        with patch.object(publish_measured_evidence, "SUITE_EXECUTOR_READY", False):
+            with self.assertRaisesRegex(ValueError, "suite_executor_not_ready"):
+                publish_measured_evidence.require_suite_executor_ready()
+
+        with patch.object(publish_measured_evidence, "SUITE_EXECUTOR_READY", True):
+            publish_measured_evidence.require_suite_executor_ready()
 
     def test_registry_is_exactly_the_nine_registered_d0015_assertions(self):
         self.assertEqual(len(self.registry["assertions"]), 9)

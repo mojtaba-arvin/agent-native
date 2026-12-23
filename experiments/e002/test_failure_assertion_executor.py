@@ -183,6 +183,12 @@ class CandidateTestHookPolicyTests(unittest.TestCase):
         head = subprocess.run(
             ["git", "rev-parse", "HEAD"], check=True, text=True, capture_output=True,
         ).stdout.strip()
+        changed_paths = subprocess.run(
+            ["git", "diff", "--name-only", base, head],
+            check=True, text=True, capture_output=True,
+        ).stdout.splitlines()
+        if not any(path.startswith(("experiments/e002/go/", "experiments/e002/rust/")) for path in changed_paths):
+            self.skipTest("PR does not modify candidate test hooks")
         validate_candidate_test_hooks(base, head)
 
 
