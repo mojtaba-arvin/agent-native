@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import unittest
 
@@ -34,6 +35,8 @@ class E012ReferenceAppsWorkflowTests(unittest.TestCase):
         config = json.loads((ROOT / "experiments" / "e012" / "reference-apps" / "nestjs" / "tsconfig.json").read_text(encoding="utf-8"))
         self.assertEqual(config["compilerOptions"]["module"], "Node16")
         self.assertEqual(config["compilerOptions"]["moduleResolution"], "Node16")
+        package = json.loads((ROOT / "experiments" / "e012" / "reference-apps" / "nestjs" / "package.json").read_text(encoding="utf-8"))
+        self.assertEqual(package["type"], "module")
         self.assertEqual(config["compilerOptions"]["rootDir"], "./src")
         self.assertNotIn("baseUrl", config["compilerOptions"])
 
@@ -41,6 +44,8 @@ class E012ReferenceAppsWorkflowTests(unittest.TestCase):
         dockerfile = (ROOT / "experiments" / "e012" / "reference-apps" / "fastapi" / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("COPY fastapi/ /app/reference_app/", dockerfile)
         self.assertIn("uvicorn reference_app.main:app", dockerfile)
+        self.assertIn("-r /app/reference_app/requirements.lock", dockerfile)
+        self.assertNotIn("-r /app/fastapi/requirements.lock", dockerfile)
         self.assertNotIn("COPY fastapi/ /app/fastapi/", dockerfile)
 
     def test_rails_image_builds_native_gems_and_keeps_runtime_slim(self):
@@ -49,6 +54,14 @@ class E012ReferenceAppsWorkflowTests(unittest.TestCase):
         self.assertIn("build-essential libpq-dev", dockerfile)
         self.assertIn("libpq5", dockerfile)
         self.assertIn("COPY --from=build /app /app/", dockerfile)
+        self.assertIn('CMD ["bundle", "exec", "puma", "-b", "tcp://0.0.0.0:8000"]', dockerfile)
+        self.assertNotIn('"rails", "server"', dockerfile)
+
+    def test_aspnet_core_uses_npgsql_connection_string_format(self):
+        compose = (ROOT / "experiments" / "e012" / "reference-apps" / "compose.yml").read_text(encoding="utf-8")
+        aspnet = compose.split("  aspnet-core:", 1)[1]
+        self.assertIn('E012_DATABASE_DSN: "Host=db;Port=5432;Database=e012;Username=e012_app;Password=${E012_APP_PASSWORD:?}"', aspnet)
+        self.assertNotIn("postgresql://", aspnet)
 
     def test_clean_room_smoke_waits_for_committed_locks_and_checks_out_updated_head(self):
         self.assertIn("needs: [lock-generation, commit-locks]", self.smoke_job)
