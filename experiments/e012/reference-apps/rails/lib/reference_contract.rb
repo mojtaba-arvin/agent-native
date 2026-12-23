@@ -30,7 +30,9 @@ module ReferenceContract
   end
 
   def self.validate_item_payload(payload)
-    raise ArgumentError, "invalid_payload" unless payload.is_a?(Hash) && payload.keys == ["title"]
+    unless payload.is_a?(Hash) && payload.key?("title") && (payload.keys - ["title", "description"]).empty?
+      raise ArgumentError, "invalid_payload"
+    end
 
     title = payload["title"]
     raise ArgumentError, "invalid_title" unless title.is_a?(String)
@@ -38,7 +40,15 @@ module ReferenceContract
     title = title.strip
     raise ArgumentError, "invalid_title" if title.empty? || title.length > 256
 
-    title
+    description = payload["description"]
+    unless description.nil?
+      raise ArgumentError, "invalid_description" unless description.is_a?(String)
+      description = description.strip
+      raise ArgumentError, "invalid_description" if description.length > 2000
+      description = nil if description.empty?
+    end
+
+    { "title" => title, "description" => description }
   end
 
   def self.connect
@@ -61,20 +71,20 @@ module ReferenceContract
   def self.database_ready?
     connection = connect
     result = connection.exec_params(
-      "SELECT version FROM e012_schema_migrations WHERE version = $1",
-      ["001_reference_contract"]
+      "SELECT COUNT(*) AS count FROM e012_schema_migrations WHERE version IN ($1, $2)",
+      ["001_reference_contract", "002_optional_description"]
     )
-    result.ntuples == 1
+    result.first["count"].to_i == 2
   ensure
     connection&.close
   end
 
-  def self.create_item(principal, idempotency_key, title)
+  def self.create_item(principal, idempotency_key, title, description)
     raise Forbidden, "write_forbidden" unless principal.can_create
     validate_key!(idempotency_key)
 
     scope = "item.create"
-    digest = Digest::SHA256.hexdigest(JSON.generate({ "title" => title }))
+    digest = Digest::SHA256.hexdigest(JSON.generate({ "description" => description, "title" => title }))
     candidate_id = SecureRandom.uuid
 
     transaction do |connection|
@@ -91,10 +101,10 @@ module ReferenceContract
 
       if inserted.ntuples == 1
         connection.exec_params(
-          "INSERT INTO e012_items (id, tenant_id, title) VALUES ($1, $2, $3)",
-          [candidate_id, principal.tenant_id, title]
+          "INSERT INTO e012_items (id, tenant_id, title, description) VALUES ($1, $2, $3, $4)",
+          [candidate_id, principal.tenant_id, title, description]
         )
-        next({ id: candidate_id, title: title })
+        next({ id: candidate_id, title: title, description: description })
       end
 
       existing = connection.exec_params(
@@ -109,12 +119,12 @@ module ReferenceContract
       raise Conflict, "idempotency_key_reused" unless existing["request_sha256"] == digest && existing["response_kind"] == "item"
 
       item = connection.exec_params(
-        "SELECT id, title FROM e012_items WHERE tenant_id = $1 AND id = $2",
+        "SELECT id, title, description FROM e012_items WHERE tenant_id = $1 AND id = $2",
         [principal.tenant_id, existing["response_id"]]
       ).first
       raise "idempotent_item_missing" unless item
 
-      { id: item["id"], title: item["title"] }
+      { id: item["id"], title: item["title"], description: item["description"] }
     end
   end
 
