@@ -21,6 +21,7 @@ FROM --platform=linux/amd64 ${BASE_IMAGE} AS runtime
 
 ENV RAILS_ENV=production \
     BUNDLE_DEPLOYMENT=1 \
+    BUNDLE_PATH=/usr/local/bundle \
     BUNDLE_WITHOUT=development:test
 
 RUN apt-get update \
