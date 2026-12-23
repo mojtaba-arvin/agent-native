@@ -28,16 +28,21 @@ func CurrentProcessIdentity() (ProcessIdentity, error) {
 		}
 		hostID = "operator:" + configured
 	} else {
-		host, err := os.ReadFile("/etc/machine-id")
-		if err != nil {
-			return ProcessIdentity{}, fmt.Errorf("process_identity_host_unavailable")
-		}
-		machineID := strings.TrimSpace(string(host))
 		hostName, err := os.Hostname()
-		if err != nil || strings.TrimSpace(hostName) == "" || len(machineID) < 16 {
+		if err != nil || strings.TrimSpace(hostName) == "" {
 			return ProcessIdentity{}, fmt.Errorf("process_identity_host_invalid")
 		}
-		hostID = "runtime:" + machineID + ":" + strings.TrimSpace(hostName)
+		machineID := ""
+		if host, readErr := os.ReadFile("/etc/machine-id"); readErr == nil {
+			machineID = strings.TrimSpace(string(host))
+		}
+		if len(machineID) >= 16 {
+			hostID = "runtime:" + machineID + ":" + strings.TrimSpace(hostName)
+		} else {
+			// Minimal containers may not ship machine-id. Hostname, boot ID,
+			// and PID namespace still bind same-boot process checks.
+			hostID = "runtime-hostname:" + strings.TrimSpace(hostName)
+		}
 	}
 	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	if err != nil {
