@@ -65,3 +65,52 @@ func parseProcStat(stat string) (string, byte, error) {
 	}
 	return fields[19], fields[0][0], nil
 }
+
+
+type TerminationObservation string
+
+const (
+	ProcessStillLive TerminationObservation = "process_live"
+	ProcessAbsent TerminationObservation = "process_absent"
+	ProcessPIDReused TerminationObservation = "pid_reused"
+	ProcessHostRebooted TerminationObservation = "host_rebooted"
+)
+
+// InspectProcessIncarnation is fail-closed. It accepts only the same machine
+// and PID namespace, except that a changed boot ID on the same machine proves
+// the pre-reboot process incarnation cannot still exist.
+func InspectProcessIncarnation(procRoot string, expected, observer ProcessIdentity) (TerminationObservation, error) {
+	if expected.HostID == "" || expected.PIDNamespaceID == "" || expected.BootID == "" || expected.PID < 1 || expected.StartToken == "" {
+		return "", fmt.Errorf("process_identity_expected_invalid")
+	}
+	if observer.HostID == "" || observer.PIDNamespaceID == "" || observer.BootID == "" {
+		return "", fmt.Errorf("process_identity_observer_invalid")
+	}
+	if expected.HostID != observer.HostID {
+		return "", fmt.Errorf("process_identity_host_mismatch")
+	}
+	if expected.BootID != observer.BootID {
+		return ProcessHostRebooted, nil
+	}
+	if expected.PIDNamespaceID != observer.PIDNamespaceID {
+		return "", fmt.Errorf("process_identity_namespace_mismatch")
+	}
+	stat, err := os.ReadFile(fmt.Sprintf("%s/%d/stat", strings.TrimRight(procRoot, "/"), expected.PID))
+	if os.IsNotExist(err) {
+		return ProcessAbsent, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("process_identity_probe_unavailable")
+	}
+	startToken, state, err := parseProcStat(string(stat))
+	if err != nil {
+		return "", err
+	}
+	if startToken != expected.StartToken {
+		return ProcessPIDReused, nil
+	}
+	if state == 'Z' || state == 'X' {
+		return ProcessAbsent, nil
+	}
+	return ProcessStillLive, nil
+}
