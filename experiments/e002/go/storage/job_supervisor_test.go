@@ -390,12 +390,12 @@ func TestClaimPersistsExactLinuxProcessIncarnation(t *testing.T) {
 	jobID, _ := admitted.Outcome["job_id"].(string)
 	claimed, err := adapter.ClaimJobEvents(ctx, "tenant-a", "worker-process-identity", 1, 30_000)
 	if err != nil || len(claimed) != 1 { t.Fatalf("claim job: claimed=%d err=%v", len(claimed), err) }
-	var hostID, namespaceID, bootID, startToken string
+	var workerID, hostID, namespaceID, bootID, startToken string
 	var pid int64
-	if err := adapter.db.QueryRowContext(ctx, "SELECT execution_host_id,execution_pid_namespace,execution_boot_id,execution_pid,execution_start_token FROM "+adapter.table("e002_jobs")+" WHERE tenant_id=$1 AND job_id=$2::uuid", "tenant-a", jobID).Scan(&hostID,&namespaceID,&bootID,&pid,&startToken); err != nil {
+	if err := adapter.db.QueryRowContext(ctx, "SELECT execution_worker_id,execution_host_id,execution_pid_namespace,execution_boot_id,execution_pid,execution_start_token FROM "+adapter.table("e002_jobs")+" WHERE tenant_id=$1 AND job_id=$2::uuid", "tenant-a", jobID).Scan(&workerID,&hostID,&namespaceID,&bootID,&pid,&startToken); err != nil {
 		t.Fatalf("read persisted process identity: %v", err)
 	}
-	if hostID != identity.HostID || namespaceID != identity.PIDNamespaceID || bootID != identity.BootID || pid != int64(identity.PID) || startToken != identity.StartToken {
+	if workerID != "worker-process-identity" || hostID != identity.HostID || namespaceID != identity.PIDNamespaceID || bootID != identity.BootID || pid != int64(identity.PID) || startToken != identity.StartToken {
 		t.Fatalf("claimed process identity mismatch: got=%q/%q/%q/%d/%q want=%+v", hostID,namespaceID,bootID,pid,startToken,identity)
 	}
 }
