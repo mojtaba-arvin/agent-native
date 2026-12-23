@@ -94,6 +94,7 @@ jobs:
           MODE: ${{ inputs.mode || 'topology-smoke' }}
           EXECUTION_AUTHORIZED: ${{ inputs.execution_authorized }}
           PREREGISTRATION_ID: ${{ inputs.preregistration_id }}
+          GITHUB_TOKEN: ${{ github.token }}
           GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
           GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
           GATEWAY_REQUESTER_ID: ${{ inputs.gateway_requester_id }}
@@ -327,6 +328,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read
     outputs:
       authorized: ${{ steps.authorize.outputs.authorized }}
     steps:
@@ -451,6 +453,7 @@ jobs:
     timeout-minutes: 360
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -465,6 +468,7 @@ jobs:
 
       - name: Generate the selected cell outside the protected evaluator Environment
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           PREREGISTRATION_ID: ${{ inputs.preregistration_id }}
           MODEL_TIER: ${{ inputs.tier }}
           CELL_ID: ${{ inputs.cell_id }}
@@ -548,6 +552,7 @@ jobs:
 
       - name: Evaluate candidates with the protected adapter; keep raw logs private
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           PREREGISTRATION_ID: ${{ inputs.preregistration_id }}
           MODEL_TIER: ${{ inputs.tier }}
           CELL_ID: ${{ inputs.cell_id }}
