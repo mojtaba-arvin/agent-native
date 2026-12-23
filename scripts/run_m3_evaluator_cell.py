@@ -87,6 +87,26 @@ def run_cell(
         raise EvaluatorTrialError("evaluator_output_and_private_logs_must_be_external")
     if agent_artifact_dir.is_symlink() or not agent_artifact_dir.is_dir():
         raise EvaluatorTrialError("agent_artifact_directory_invalid")
+    expected_artifact_entries = {"evidence.json"} | {
+        f"trial-{task_id}-{tier}-{repetition:02d}"
+        for repetition in range(1, repetitions + 1)
+    }
+    if {entry.name for entry in agent_artifact_dir.iterdir()} != expected_artifact_entries:
+        raise EvaluatorTrialError("agent_artifact_entries_invalid")
+    evidence_raw = _regular_file(agent_artifact_dir / "evidence.json", max_bytes=1024 * 1024)
+    try:
+        agent_evidence = json.loads(evidence_raw)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise EvaluatorTrialError("agent_evidence_json_invalid") from error
+    if not isinstance(agent_evidence, list) or len(agent_evidence) != repetitions:
+        raise EvaluatorTrialError("agent_evidence_incomplete")
+    evidence_by_repetition = {
+        item.get("repetition"): item
+        for item in agent_evidence
+        if isinstance(item, dict)
+    }
+    if set(evidence_by_repetition) != set(range(1, repetitions + 1)):
+        raise EvaluatorTrialError("agent_evidence_incomplete")
 
     workspace_artifact_dir = root / ".m3-agent-output"
     if workspace_artifact_dir.exists() or workspace_artifact_dir.is_symlink():
@@ -102,8 +122,18 @@ def run_cell(
         try:
             if source_trial.is_symlink() or not source_trial.is_dir():
                 raise EvaluatorTrialError("agent_trial_directory_invalid")
+            if {entry.name for entry in source_trial.iterdir()} != {"candidate.json", "trace.jsonl"}:
+                raise EvaluatorTrialError("agent_trial_entries_invalid")
             candidate_raw = _regular_file(source_trial / "candidate.json", max_bytes=64 * 1024)
             trace_raw = _regular_file(source_trial / "trace.jsonl", max_bytes=10 * 1024 * 1024)
+            agent_record = evidence_by_repetition[repetition]
+            if (
+                agent_record.get("task_id") != task_id
+                or agent_record.get("tier") != tier
+                or agent_record.get("candidate_sha256") != _sha256(candidate_raw)
+                or agent_record.get("trace_sha256") != _sha256(trace_raw)
+            ):
+                raise EvaluatorTrialError("agent_artifact_digest_mismatch")
             trace_lines = [line for line in trace_raw.decode("utf-8").splitlines() if line.strip()]
             if not trace_lines or any(not isinstance(json.loads(line), dict) for line in trace_lines):
                 raise EvaluatorTrialError("agent_trace_contract_invalid")
