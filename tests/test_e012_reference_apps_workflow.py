@@ -15,6 +15,7 @@ class E012ReferenceAppsWorkflowTests(unittest.TestCase):
     def test_lock_commit_is_scoped_to_owner_approved_same_repository_prs(self):
         self.assertIn("github.event_name == 'pull_request'", self.commit_job)
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", self.commit_job)
+        self.assertIn("always()", self.commit_job)
         self.assertIn("allow-automation-commits", self.commit_job)
         self.assertIn("contents: write", self.commit_job)
         self.assertEqual(self.commit_job.count("install -m 0644 -D"), 6)
@@ -36,6 +37,7 @@ class E012ReferenceAppsWorkflowTests(unittest.TestCase):
 
     def test_clean_room_smoke_waits_for_committed_locks_and_checks_out_updated_head(self):
         self.assertIn("needs: [lock-generation, commit-locks]", self.smoke_job)
+        self.assertIn("always()", self.smoke_job)
         self.assertIn("needs.commit-locks.outputs.lock_ready", self.smoke_job)
         self.assertIn("github.event.pull_request.head.ref || github.ref", self.smoke_job)
 
