@@ -342,7 +342,7 @@ mod postgres_supervisor_tests {
         storage::V01PostgresStore,
         v01::{CapabilityGrant, Principal, RawRequest},
         v01_product::{V01CapabilityAuthorizer, V01CommandHandler, V01RequestValidator},
-        worker::ExecutionRegistry,
+        worker::{AuthenticatedWorkerAdapter, ExecutionRegistry, WorkerStore},
     };
     use serde_json::json;
     use std::{
@@ -905,6 +905,25 @@ mod postgres_supervisor_tests {
         let (_, generation, attempts) =
             wait_job_state(&client, &schema, &user_job_id, "completed", Duration::from_secs(30)).await;
         assert_eq!((generation, attempts), (1, 1));
+        let process_identity = crate::process_identity::current_process_identity()
+            .expect("read Rust supervisor process identity");
+        let persisted_identity = client.query_one(
+            &format!("SELECT execution_worker_id,execution_host_id,execution_pid_namespace,execution_boot_id,execution_pid,execution_start_token FROM \"{schema}\".e002_jobs WHERE tenant_id='tenant-a' AND job_id=$1::text::uuid"),
+            &[&user_job_id],
+        ).await.expect("read persisted Rust execution process identity");
+        let worker_id: String = persisted_identity.get(0);
+        let host_id: String = persisted_identity.get(1);
+        let namespace_id: String = persisted_identity.get(2);
+        let boot_id: String = persisted_identity.get(3);
+        let pid: i64 = persisted_identity.get(4);
+        let start_token: String = persisted_identity.get(5);
+        assert_eq!(worker_id, "worker-a");
+        assert_eq!(host_id, process_identity.host_id);
+        assert_eq!(namespace_id, process_identity.pid_namespace_id);
+        assert_eq!(boot_id, process_identity.boot_id);
+        assert_eq!(pid, process_identity.pid as i64);
+        assert_eq!(start_token, process_identity.start_token);
+        evidence.record("execution_process_identity_persisted", json!({"execution_generation":generation,"pid_namespace_id":namespace_id,"pid":pid,"start_token":start_token}));
         let unregister_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         while registry.resolve("tenant-a", &user_job_id, generation).is_some()
             && tokio::time::Instant::now() < unregister_deadline
@@ -950,14 +969,20 @@ mod postgres_supervisor_tests {
         assert_eq!(updated, 1, "cancellation must win the running-state transition");
         let command_payload = json!({
             "job_id": cancel_job_id,
-            "cancellation_generation": 1
+            "cancellation_generation": 1,
+            "execution_generation": 1,
+            "terminal_state": "cancelled",
+            "terminal_reason": "manual_cancellation"
         })
         .to_string();
         let outbox_payload = json!({
             "topic": "jobs.stop",
             "payload": {
                 "job_id": cancel_job_id,
-                "cancellation_generation": 1
+                "cancellation_generation": 1,
+                "execution_generation": 1,
+                "terminal_state": "cancelled",
+                "terminal_reason": "manual_cancellation"
             }
         })
         .to_string();
@@ -1091,6 +1116,81 @@ mod postgres_supervisor_tests {
             .expect("restarted Rust supervisor shutdown must be bounded")
             .expect("restarted Rust supervisor task join")
             .expect("restarted Rust supervisor run");
+
+        // Simulate a replacement worker after the original execution process
+        // has exited: persist a cancellation request, point the exact process
+        // handle at an absent PID, then let an empty registry invoke the
+        // trusted same-host reaper through the authenticated stop adapter.
+        let reaper_job_id = admit_rebuild_job(&store, "reaper").await;
+        let reaper_claims = store.claim_jobs("tenant-a", "worker-a", 1, 30_000)
+            .await.expect("claim reaper proof fixture");
+        assert_eq!(reaper_claims.len(), 1);
+        assert_eq!(reaper_claims[0].event.job_id, reaper_job_id);
+        let reaper_generation = reaper_claims[0].execution_generation;
+        client.execute(
+            &format!("UPDATE \"{schema}\".e002_jobs SET state='cancellation_requested',cancellation_generation=1,execution_pid=4194303 WHERE tenant_id='tenant-a' AND job_id=$1::text::uuid AND execution_generation=$2"),
+            &[&reaper_job_id,&reaper_generation],
+        ).await.expect("mark exact reaper generation cancellation requested");
+        let reaper_event_id = Uuid::new_v4().to_string();
+        let reaper_command_job_id = Uuid::new_v4().to_string();
+        let reaper_now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64;
+        let reaper_payload = json!({
+            "job_id":reaper_job_id,"cancellation_generation":1,
+            "execution_generation":reaper_generation,
+            "terminal_state":"expired","terminal_reason":"deadline_expired"
+        }).to_string();
+        let reaper_outbox_payload = json!({
+            "topic":"jobs.stop",
+            "payload":{
+                "job_id":reaper_job_id,"cancellation_generation":1,
+                "execution_generation":reaper_generation,
+                "terminal_state":"expired","terminal_reason":"deadline_expired"
+            }
+        }).to_string();
+        client.execute(
+            &format!("INSERT INTO \"{schema}\".e002_jobs(job_id,tenant_id,operation_id,payload_json,state,created_at) VALUES($1::text::uuid,'tenant-a','jobs.stop',$2,'queued',$3)"),
+            &[&reaper_command_job_id,&reaper_payload,&reaper_now],
+        ).await.expect("insert reaper stop command job");
+        client.execute(
+            &format!("INSERT INTO \"{schema}\".e002_outbox(event_id,tenant_id,operation_id,job_id,payload_json,created_at) VALUES($1::text::uuid,'tenant-a','jobs.stop',$2::text::uuid,$3,$4)"),
+            &[&reaper_event_id,&reaper_command_job_id,&reaper_outbox_payload,&reaper_now],
+        ).await.expect("insert reaper stop outbox event");
+        let reaper_adapter = AuthenticatedWorkerAdapter::new(
+            Arc::clone(&store) as Arc<dyn WorkerStore>,
+            Arc::new(WorkerResolver { worker_id:"worker-reaper".to_owned() }),
+            Arc::new(V01CapabilityAuthorizer),
+            Arc::new(InMemoryExecutionRegistry::default()),
+        );
+        let reaper_report = reaper_adapter.poll_once("Bearer worker-token").await
+            .expect("authenticated worker reaper poll");
+        assert_eq!(reaper_report.acknowledged, 1, "reaper should settle the absent exact process incarnation");
+        let reaper_state: String = client.query_one(
+            &format!("SELECT state FROM \"{schema}\".e002_jobs WHERE tenant_id='tenant-a' AND job_id=$1::text::uuid"),
+            &[&reaper_job_id],
+        ).await.expect("read reaped job state").get(0);
+        assert_eq!(reaper_state,"expired");
+        let proof_count: i64 = client.query_one(
+            &format!("SELECT COUNT(*) FROM \"{schema}\".e002_v01_reaper_proofs WHERE tenant_id='tenant-a' AND job_id=$1::text::uuid AND execution_generation=$2 AND cancellation_generation=1"),
+            &[&reaper_job_id,&reaper_generation],
+        ).await.expect("read durable reaper proof").get(0);
+        let terminal_count: i64 = client.query_one(
+            &format!("SELECT COUNT(*) FROM \"{schema}\".e002_v01_terminal_outbox WHERE tenant_id='tenant-a' AND job_id=$1::text::uuid AND execution_generation=$2 AND cancellation_generation=1"),
+            &[&reaper_job_id,&reaper_generation],
+        ).await.expect("read reaper terminal outbox").get(0);
+        assert_eq!(proof_count,1);
+        assert_eq!(terminal_count,1);
+        let proof_json: String = client.query_one(
+            &format!("SELECT proof_json FROM \"{schema}\".e002_v01_reaper_proofs WHERE tenant_id='tenant-a' AND job_id=$1::text::uuid AND execution_generation=$2 AND cancellation_generation=1"),
+            &[&reaper_job_id,&reaper_generation],
+        ).await.expect("read original worker-bound reaper proof").get(0);
+        let proof: serde_json::Value = serde_json::from_str(&proof_json).expect("decode reaper proof");
+        assert_eq!(proof["original_worker_id"],"worker-a");
+        assert_eq!(proof["reaper_worker_id"],"worker-reaper");
+        evidence.record("trusted_process_reaper_settled",json!({
+            "job_id":reaper_job_id,"execution_generation":reaper_generation,
+            "cancellation_generation":1,"proof_count":proof_count,
+            "terminal_outbox_count":terminal_count,"terminal_state":reaper_state
+        }));
 
         evidence.flush().expect("flush Rust supervisor lifecycle evidence");
         drop(store);

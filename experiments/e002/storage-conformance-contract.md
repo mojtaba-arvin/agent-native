@@ -97,6 +97,10 @@ Every test runs against each adapter using the same deterministic fixture set.
 
 The suite distinguishes adapter guarantees from the delivery system: the storage contract guarantees atomic durable outbox admission, not exactly-once network delivery or exactly-once external side effects.
 
+### Terminal outcome outbox
+
+Every durable terminal transition MUST append exactly one row to the dedicated e002_v01_terminal_outbox in the same PostgreSQL transaction as the job-state transition and its terminal audit/acknowledgement. This applies to normal completion/failure, queued deadline expiry, and exact-generation cancellation/deadline/retry-exhaustion settlement. The uniqueness key is (tenant_id, job_id, execution_generation, cancellation_generation); queued expiry uses generation 0/0, while an executed generation records its exact positive execution and cancellation generations. Each row binds the source submit/stop event ID and a canonical payload. A stale worker, duplicate acknowledgement, or lease timeout without termination proof MUST NOT create a terminal outcome. Terminal-event persistence and job settlement roll back together.
+
 ## 6. Common result schema
 
 Each test result records:
@@ -146,3 +150,31 @@ These two adapters establish useful single-node reference evidence, not a produc
 ## 9. Explicit non-goals
 
 This contract does not establish multi-region durability, consensus, exactly-once message delivery, global ordering across shards, backup/PITR policy, tenant encryption-at-rest, online schema migration, or production operational readiness. Those require separate experiments and threat/failure models.
+
+## Product-path job lifecycle extension (D-0015)
+
+The v0.1 product path uses an absolute job deadline and exact execution-generation fencing. These are product semantics, not the legacy T07/T08 `GET /work` transport probe.
+
+- Admission resolves same-key/same-payload replay and same-key/different-payload conflict before checking capacity. A new unique admission at global capacity is rejected with HTTP 429, `RateLimited`, and reason `durable_work_queue_at_capacity`; it does not create an accepted job.
+- The absolute deadline is fixed at admission to 3,600 seconds. The worker's process wall clock is not authoritative; admission timestamps are derived from PostgreSQL transaction time.
+- Global limits are 1,000 outstanding jobs and 16 running jobs. A job in `cancellation_requested` still occupies its running slot until the exact execution generation is confirmed stopped.
+- `execution_generation` fences worker claims, page writes, lease renewal, and completion. `cancellation_generation` fences stop commands and acknowledgements. A stale generation must not mutate or terminalize the job.
+- Stop commands persist a closed terminal intent/reason pair: `cancelled/manual_cancellation`, `expired/deadline_expired`, or `failed/retry_exhausted`. The worker acknowledgement must echo the same pair and exact `execution_generation`.
+- A running deadline supervisor requests stop for the current execution generation when the absolute deadline is reached. Retry exhaustion requests stop for the third execution generation only after its lease expires; it must not start a fourth execution.
+- A lease timeout by itself is not proof that the old worker process stopped. The job remains `cancellation_requested` and capacity remains held until an exact-generation termination acknowledgement or a durable host/process reaper proof exists.
+- Terminal settlement is one transaction: transition the job to its requested terminal state, acknowledge the stop command and original submit outbox event, and append one reason-specific audit record. Completion and stop settlement race on the same job row and generation fence; exactly one terminal transition may win.
+
+Implementation status on 2026-12-23: Draft PR #1108 extends the Go/Rust deadline, retry-exhaustion, and exact-generation stop path with process-incarnation capture and a durable trusted reaper. Each claim persists host identity, boot ID, PID namespace, PID, and Linux process-start token in the same transaction as the execution-generation increment. The reaper checks procfs only when it has a matching host identity and, for same-boot checks, the same PID namespace. It accepts process absence, PID reuse, or zombie exit. A boot-ID change is accepted only when `AGENT_NATIVE_REAPER_HOST_ID` is configured with a stable operator-owned host identity; runtime-derived machine-id/hostname is deliberately insufficient to prove reboot. The proof ledger, terminal transition, submit/stop outbox acknowledgements, audit, and unique terminal-outcome event commit atomically. Duplicate proof replay is idempotent. Go PostgreSQL tests and Rust PostgreSQL lifecycle coverage have been added; exact-head CI remains the acceptance source and has not yet been declared green. Keep PR #1108 in Draft and keep `SUITE_EXECUTOR_READY=false` until exact-head conformance and the candidate-neutral suite in Issue #1079 pass. No T02 cohort, image publication, or runtime selection is authorized by this document.
+
+### Implemented reaper-proof contract — acceptance pending
+
+A reaper proof is independent of lease expiry and identifies the exact process incarnation that owned the last execution:
+
+- Exact target: tenant, job, `execution_generation`, `cancellation_generation`, stop-event ID, and original worker identity.
+- Process identity: host identity, boot ID, PID-namespace identity, PID, and OS process-start token. PID alone is insufficient because it can be reused.
+- Evidence: the trusted same-host reaper reads the exact `/proc/<pid>/stat` entry. A missing process, a changed start token (PID reuse), or a zombie/exited process proves that the stored incarnation is no longer executing. A live matching process is deferred.
+- Scope: same-boot proof requires the same host identity and PID namespace. Reboot proof additionally requires the stable operator-owned `AGENT_NATIVE_REAPER_HOST_ID`; runtime-derived IDs cannot authorize reboot settlement. If the process is on another host or OS identity cannot be checked, leave the job in `cancellation_requested` and retain capacity.
+- Durability: persist the proof with a unique proof ID and exact generation binding. Terminal settlement validates the stored process identity and atomically writes terminal state, submit/stop outbox acknowledgements, terminal audit, and exactly one terminal-outcome event. Duplicate proof replay is idempotent.
+- Failure mode: missing/malformed/stale identity, out-of-range PID, cross-host, cross-namespace, mismatched-generation, permission/probe failure, or a live matching process fails closed; none may release capacity or mark a job `expired`/`failed`.
+
+The implementation is present in PR #1108. Its exact-head PostgreSQL conformance, crash-recovery, and duplicate/rollback coverage must pass before this issue can close or the reaper can be treated as accepted.

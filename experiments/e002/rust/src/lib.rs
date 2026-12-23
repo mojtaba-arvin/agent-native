@@ -5,6 +5,7 @@
 
 pub mod job_execution;
 pub mod product;
+pub mod process_identity;
 pub mod storage;
 pub mod t16_auth;
 pub mod v01;

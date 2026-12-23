@@ -54,6 +54,42 @@ func (adapter *PostgresAdapter) ensureJobExecutionSchema(ctx context.Context) er
 			return fmt.Errorf("initialize_job_execution_schema: %w", err)
 		}
 	}
+	// Process identity is persisted at claim time so a replacement supervisor
+	// can distinguish an exited process from a live process after restart.
+	for _, column := range []string{
+		"execution_host_id TEXT",
+		"execution_worker_id TEXT",
+		"execution_pid_namespace TEXT",
+		"execution_boot_id TEXT",
+		"execution_pid BIGINT",
+		"execution_start_token TEXT",
+	} {
+		if _, err := adapter.db.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN IF NOT EXISTS %s", adapter.table("e002_jobs"), column)); err != nil {
+			return fmt.Errorf("migrate_execution_process_identity: %w", err)
+		}
+	}
+	_, err := adapter.db.ExecContext(ctx, fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
+		proof_id UUID PRIMARY KEY,
+		tenant_id TEXT NOT NULL,
+		job_id UUID NOT NULL REFERENCES %s(job_id),
+		execution_generation BIGINT NOT NULL CHECK(execution_generation > 0),
+		cancellation_generation BIGINT NOT NULL CHECK(cancellation_generation > 0),
+		stop_event_id UUID NOT NULL,
+		worker_id TEXT NOT NULL,
+		reaper_worker_id TEXT NOT NULL,
+		host_id TEXT NOT NULL,
+		pid_namespace_id TEXT NOT NULL,
+		boot_id TEXT NOT NULL,
+		pid BIGINT NOT NULL CHECK(pid > 0),
+		start_token TEXT NOT NULL,
+		observation TEXT NOT NULL CHECK(observation IN ('process_absent','pid_reused','host_rebooted')),
+		observed_at BIGINT NOT NULL,
+		proof_json TEXT NOT NULL,
+		UNIQUE(tenant_id,job_id,execution_generation,cancellation_generation,stop_event_id)
+	)`, adapter.table("e002_v01_reaper_proofs"), adapter.table("e002_jobs")))
+	if err != nil {
+		return fmt.Errorf("initialize_reaper_proof_schema: %w", err)
+	}
 	return nil
 }
 

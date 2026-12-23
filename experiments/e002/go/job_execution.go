@@ -279,6 +279,14 @@ func (supervisor *goJobExecutionSupervisor) processStopCommands(ctx context.Cont
 	commands, err := supervisor.store.ClaimStopCommands(ctx, tenantID, workerID, 16, goWorkerLease, now)
 	if err != nil { return err }
 	for _, command := range commands {
+		terminalState, stateOK := command.Payload["terminal_state"].(string)
+		terminalReason, reasonOK := command.Payload["terminal_reason"].(string)
+		validIntent := stateOK && reasonOK && ((terminalState == "cancelled" && terminalReason == "manual_cancellation") || (terminalState == "expired" && terminalReason == "deadline_expired") || (terminalState == "failed" && terminalReason == "retry_exhausted"))
+		if !validIntent {
+			supervisor.observability.deferCancellation("unknown")
+			logWorkerFailure("stop_terminal_intent_invalid")
+			continue
+		}
 		executionGeneration, current, generationErr := supervisor.store.ExecutionGenerationForCancellation(
 			ctx, command.TenantID, command.JobID, command.CancellationGeneration,
 		)
@@ -291,11 +299,27 @@ func (supervisor *goJobExecutionSupervisor) processStopCommands(ctx context.Cont
 			supervisor.observability.deferCancellation("cancelled")
 			continue
 		}
+		commandExecutionGeneration, ok := command.Payload["execution_generation"].(float64)
+		if !ok || commandExecutionGeneration < 1 || int64(commandExecutionGeneration) != executionGeneration {
+			supervisor.observability.deferCancellation("stale_execution_generation")
+			continue
+		}
 		execution := supervisor.resolve(command.TenantID, command.JobID, executionGeneration)
-		if execution == nil || !execution.requestStop(ctx, command.CancellationGeneration) {
+		if execution == nil {
+			// A replacement supervisor may not have an in-memory handle after
+			// worker-process death. The storage reaper independently checks the
+			// persisted Linux process incarnation and atomically settles only
+			// when procfs proves absence, PID reuse, or same-host reboot.
+			if _, reapErr := supervisor.store.ReapStopCommand(ctx, command, workerID, time.Now().UnixMilli()); reapErr != nil {
+				supervisor.observability.deferCancellation("lease_lost")
+				logWorkerFailure("process_reaper")
+			} else {
+				supervisor.observability.cancellationConfirmed.Add(1)
+			}
+			continue
+		}
+		if !execution.requestStop(ctx, command.CancellationGeneration) {
 			supervisor.observability.deferCancellation("lease_lost")
-			// An absent or stale handle is not proof of termination. Leave the
-			// command leased only until expiry so another worker can retry.
 			continue
 		}
 		renewTicker := time.NewTicker(time.Duration(goWorkerLease/3) * time.Millisecond)
@@ -333,7 +357,7 @@ func (supervisor *goJobExecutionSupervisor) processStopCommands(ctx context.Cont
 			AcknowledgementID: ackID, EventID: command.EventID, TenantID: tenantID,
 			JobID: command.JobID, CancellationGeneration: command.CancellationGeneration,
 			WorkerID: workerID, LeaseToken: command.LeaseToken,
-			Outcome: map[string]any{"status":"cancelled","execution_generation":execution.executionGen,"termination_confirmed":true},
+			Outcome: map[string]any{"status":terminalState,"terminal_state":terminalState,"terminal_reason":terminalReason,"execution_generation":execution.executionGen,"termination_confirmed":true},
 			Now: time.Now().UnixMilli(),
 		})
 		if ackErr != nil {

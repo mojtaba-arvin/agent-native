@@ -77,6 +77,97 @@ func TestAppendAuditDurable(t *testing.T) {
 	}
 }
 
+func TestV01JobAdmissionRejectsAtGlobalCapacityAfterIdempotency(t *testing.T) {
+	adapter := openTestAdapter(t, true)
+	defer adapter.Close()
+	ctx := context.Background()
+
+	request := testAdmission("00000000-0000-4000-8000-000000000101", "tenant-a", "jobs.submit", "capacity-key", "rebuild")
+	request.AuditEvent.SchemaVersion = 1
+	request.AuditEvent.Route, request.AuditEvent.Method = "/items/rebuild", "POST"
+	request.AuditEvent.AuthzDecision, request.AuditEvent.ValidationResult = "allow", "pass"
+	created, err := adapter.AdmitJob(ctx, request)
+	if err != nil || created.Status != "created" {
+		t.Fatalf("initial admission failed: result=%+v err=%v", created, err)
+	}
+
+	for i := 0; i < 999; i++ {
+		jobID, idErr := newID()
+		if idErr != nil { t.Fatal(idErr) }
+		_, err = adapter.db.ExecContext(ctx, fmt.Sprintf(`INSERT INTO %s
+			(job_id,tenant_id,operation_id,payload_json,state,created_at,deadline_at)
+			VALUES ($1,'other-tenant','jobs.submit','{}','queued',100,3700100)`, adapter.table("e002_jobs")), jobID)
+		if err != nil { t.Fatalf("seed outstanding job %d: %v", i, err) }
+	}
+
+	replayRequest := request
+	replayRequest.AuditEvent.RequestID = "00000000-0000-4000-8000-000000000103"
+	replay, err := adapter.AdmitJob(ctx, replayRequest)
+	if err != nil || replay.Status != "replayed" || replay.Outcome["job_id"] != created.Outcome["job_id"] {
+		t.Fatalf("idempotent replay must precede capacity rejection: result=%+v err=%v", replay, err)
+	}
+
+	unique := testAdmission("00000000-0000-4000-8000-000000000102", "tenant-b", "jobs.submit", "capacity-key-2", "rebuild")
+	unique.AuditEvent.SchemaVersion = 1
+	unique.AuditEvent.Route, unique.AuditEvent.Method = "/items/rebuild", "POST"
+	unique.AuditEvent.AuthzDecision, unique.AuditEvent.ValidationResult = "allow", "pass"
+	rejected, err := adapter.AdmitJob(ctx, unique)
+	if err != nil || rejected.Status != "rate_limited" {
+		t.Fatalf("new admission at global capacity was not rate limited: result=%+v err=%v", rejected, err)
+	}
+	if rejected.Outcome["code"] != "RateLimited" || rejected.Outcome["reason"] != "durable_work_queue_at_capacity" {
+		t.Fatalf("unexpected capacity response: %+v", rejected.Outcome)
+	}
+	var jobs, outbox, reservations, results int64
+	if err := adapter.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+adapter.table("e002_jobs")).Scan(&jobs); err != nil { t.Fatal(err) }
+	if err := adapter.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+adapter.table("e002_outbox")).Scan(&outbox); err != nil { t.Fatal(err) }
+	if err := adapter.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+adapter.table("e002_idempotency_reservations")+" WHERE idempotency_key='capacity-key-2'").Scan(&reservations); err != nil { t.Fatal(err) }
+	if err := adapter.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+adapter.table("e002_v01_idempotency_results")+" WHERE idempotency_key='capacity-key-2'").Scan(&results); err != nil { t.Fatal(err) }
+	if jobs != 1000 || outbox != 1 || reservations != 0 || results != 0 {
+		t.Fatalf("capacity rejection wrote durable work or stranded reservation: jobs=%d outbox=%d reservations=%d results=%d", jobs, outbox, reservations, results)
+	}
+	var auditOutcome, auditReason string
+	var auditStatus int
+	if err := adapter.db.QueryRowContext(ctx, "SELECT admission_outcome,authz_reason_code,http_status FROM "+adapter.table("e002_v01_audit")+" WHERE request_id='00000000-0000-4000-8000-000000000102'").Scan(&auditOutcome,&auditReason,&auditStatus); err != nil { t.Fatal(err) }
+	if auditOutcome != "rejected_capacity" || auditReason != "durable_work_queue_at_capacity" || auditStatus != 429 {
+		t.Fatalf("capacity audit mismatch: outcome=%s reason=%s status=%d", auditOutcome,auditReason,auditStatus)
+	}
+}
+
+func TestV01JobAdmissionRejectsAtGlobalRunningCapacity(t *testing.T) {
+	adapter := openTestAdapter(t, true)
+	defer adapter.Close()
+	ctx := context.Background()
+
+	for i := 0; i < 16; i++ {
+		if _, err := adapter.AdmitJob(ctx, testAdmission(fmt.Sprintf("running-admission-%d", i), "tenant-a", "jobs.submit", fmt.Sprintf("running-admission-key-%d", i), "rebuild")); err != nil {
+			t.Fatalf("admit running fixture %d: %v", i, err)
+		}
+	}
+	claimed, err := adapter.ClaimJobEvents(ctx, "tenant-a", "worker-a", 16, 30_000)
+	if err != nil || len(claimed) != 16 {
+		t.Fatalf("fill global running capacity: claimed=%d err=%v", len(claimed), err)
+	}
+	request := testAdmission("00000000-0000-4000-8000-000000000201", "tenant-b", "jobs.submit", "running-admission-rejected-key", "rebuild")
+	request.AuditEvent.SchemaVersion = 1
+	request.AuditEvent.Route, request.AuditEvent.Method = "/items/rebuild", "POST"
+	request.AuditEvent.AuthzDecision, request.AuditEvent.ValidationResult = "allow", "pass"
+	rejected, err := adapter.AdmitJob(ctx, request)
+	if err != nil || rejected.Status != "rate_limited" {
+		t.Fatalf("admission at global running capacity was not rate limited: result=%+v err=%v", rejected, err)
+	}
+	if rejected.Outcome["code"] != "RateLimited" || rejected.Outcome["reason"] != "durable_work_queue_at_capacity" {
+		t.Fatalf("unexpected capacity response: %+v", rejected.Outcome)
+	}
+	var jobs, outbox, reservations int64
+	if err := adapter.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+adapter.table("e002_jobs")).Scan(&jobs); err != nil { t.Fatal(err) }
+	if err := adapter.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+adapter.table("e002_outbox")).Scan(&outbox); err != nil { t.Fatal(err) }
+	if err := adapter.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+adapter.table("e002_idempotency_reservations")+" WHERE idempotency_key='running-admission-rejected-key'").Scan(&reservations); err != nil { t.Fatal(err) }
+	if jobs != 16 || outbox != 16 || reservations != 0 {
+		t.Fatalf("running-cap rejection wrote work or stranded reservation: jobs=%d outbox=%d reservations=%d", jobs,outbox,reservations)
+	}
+}
+
 func TestAtomicJobOutboxIdempotencyAuditCommit(t *testing.T) {
 	adapter := openTestAdapter(t, true)
 	ctx := context.Background()

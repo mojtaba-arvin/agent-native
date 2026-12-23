@@ -92,6 +92,11 @@ pub trait WorkerStore: Send + Sync {
         cancellation_generation: i64, worker_id: &str, lease_token: i64,
         acknowledgement_id: &str, now_millis: i64,
     ) -> StorageResult<Value>;
+    async fn reap_stop_command(
+        &self, event_id: &str, tenant_id: &str, target_job_id: &str,
+        cancellation_generation: i64, worker_id: &str, lease_token: i64,
+        now_millis: i64,
+    ) -> StorageResult<Value>;
 }
 
 #[async_trait]
@@ -110,6 +115,10 @@ impl WorkerStore for V01PostgresStore {
 
     async fn acknowledge_stop(&self, event_id: &str, tenant_id: &str, target_job_id: &str, cancellation_generation: i64, worker_id: &str, lease_token: i64, acknowledgement_id: &str, now_millis: i64) -> StorageResult<Value> {
         self.acknowledge_worker_stop(event_id, tenant_id, target_job_id, cancellation_generation, worker_id, lease_token, acknowledgement_id, now_millis).await
+    }
+
+    async fn reap_stop_command(&self, event_id: &str, tenant_id: &str, target_job_id: &str, cancellation_generation: i64, worker_id: &str, lease_token: i64, now_millis: i64) -> StorageResult<Value> {
+        self.reap_worker_stop_command(event_id, tenant_id, target_job_id, cancellation_generation, worker_id, lease_token, now_millis).await
     }
 }
 
@@ -256,8 +265,36 @@ impl AuthenticatedWorkerAdapter {
             Ok(None) => return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::Cancelled)),
             Err(_) => return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::Database)),
         };
+        let command_execution_generation = payload
+            .get("execution_generation")
+            .and_then(Value::as_i64)
+            .filter(|value| *value > 0)
+            .ok_or(WorkerError::InvalidCommand)?;
+        let terminal_state = payload.get("terminal_state").and_then(Value::as_str).ok_or(WorkerError::InvalidCommand)?;
+        let terminal_reason = payload.get("terminal_reason").and_then(Value::as_str).ok_or(WorkerError::InvalidCommand)?;
+        if !matches!((terminal_state, terminal_reason),
+            ("cancelled", "manual_cancellation") | ("expired", "deadline_expired") | ("failed", "retry_exhausted")) {
+            return Err(WorkerError::InvalidCommand);
+        }
+        if command_execution_generation != execution_generation {
+            return Err(WorkerError::InvalidCommand);
+        }
         let Some(handle) = self.registry.resolve(&principal.tenant_id, job_id, execution_generation) else {
-            return Ok(CancellationOutcome::Deferred(DeferredCancellationReason::LeaseLost));
+            // A replacement worker has no in-memory execution handle after a
+            // process crash. Reap only when the persisted process incarnation
+            // is independently proven absent by same-host procfs inspection.
+            return match self.store.reap_stop_command(
+                &event.event_id,
+                &principal.tenant_id,
+                job_id,
+                generation,
+                &principal.principal_id,
+                event.lease_token,
+                now_millis()?,
+            ).await {
+                Ok(_) => Ok(CancellationOutcome::Confirmed),
+                Err(_) => Ok(CancellationOutcome::Deferred(DeferredCancellationReason::LeaseLost)),
+            };
         };
         let renew_interval =
             (Duration::from_millis(self.lease_millis as u64) / 3).max(MIN_RENEW_INTERVAL);
@@ -465,6 +502,10 @@ mod tests {
             self.acknowledgements.lock().await.push((event.to_owned(), tenant.to_owned(), job.to_owned(), generation, worker.to_owned(), token, _ack.to_owned()));
             Ok(json!({"acknowledged":true}))
         }
+
+        async fn reap_stop_command(&self, _event: &str, _tenant: &str, _job: &str, _generation: i64, _worker: &str, _token: i64, _now: i64) -> StorageResult<Value> {
+            Err(std::io::Error::other("test reaper not configured").into())
+        }
     }
 
     struct PendingRequestHandle;
@@ -505,7 +546,7 @@ mod tests {
             tenant_id: "tenant-a".to_owned(),
             operation_id: "jobs.stop".to_owned(),
             job_id: "00000000-0000-4000-8000-000000000002".to_owned(),
-            payload: json!({"topic":"jobs.stop","payload":{"job_id":"00000000-0000-4000-8000-000000000003","cancellation_generation":7}}),
+            payload: json!({"topic":"jobs.stop","payload":{"job_id":"00000000-0000-4000-8000-000000000003","cancellation_generation":7,"execution_generation":1,"terminal_state":"cancelled","terminal_reason":"manual_cancellation"}}),
             created_at: 1,
             lease_owner: Some("worker-authenticated".to_owned()),
             lease_token: 4,
@@ -571,6 +612,18 @@ mod tests {
         assert_eq!(acknowledgements[0].4,"worker-authenticated");
         assert_eq!(acknowledgements[0].5,4);
         assert_eq!(acknowledgements[0].6,acknowledgements[0].0);
+    }
+
+    #[tokio::test]
+    async fn stop_command_rejects_payload_generation_mismatch() {
+        let mut event = stop_event();
+        event.payload["payload"]["execution_generation"] = json!(2);
+        let store = Arc::new(TestStore::new(vec![event]));
+        let registry = Arc::new(InMemoryExecutionRegistry::default());
+        let adapter = adapter(store.clone(), registry);
+        let report = adapter.poll_once("Bearer worker-token").await;
+        assert!(report.is_err());
+        assert!(store.acknowledgements.lock().await.is_empty());
     }
 
     #[tokio::test]
