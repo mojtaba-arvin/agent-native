@@ -45,7 +45,7 @@ class GatewayManifestContractTests(unittest.TestCase):
             "group: agent-task-${{ github.repository }}-${{ inputs.gateway_request_id || github.event.issue.number || github.run_id }}",
             workflow_text,
         )
-        self.assertIn("\\n    if: >-", validate_job)
+        self.assertIn("\n    if: >-", validate_job)
         self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", validate_job)
         self.assertIn("github.event.issue.pull_request == null", validate_job)
         self.assertIn("!startsWith(github.event.issue.body || '', 'gateway-request:v1')", validate_job)
