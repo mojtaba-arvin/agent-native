@@ -6035,6 +6035,20 @@ impl PostgresAdapter {
                 self.table("e002_jobs"), column
             )).await?;
         }
+        client.batch_execute(&format!(
+            "CREATE TABLE IF NOT EXISTS {} (
+                proof_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, job_id UUID NOT NULL REFERENCES {}(job_id),
+                execution_generation BIGINT NOT NULL CHECK(execution_generation > 0),
+                cancellation_generation BIGINT NOT NULL CHECK(cancellation_generation > 0),
+                stop_event_id UUID NOT NULL, worker_id TEXT NOT NULL,
+                host_id TEXT NOT NULL, pid_namespace_id TEXT NOT NULL, boot_id TEXT NOT NULL,
+                pid BIGINT NOT NULL CHECK(pid > 0), start_token TEXT NOT NULL,
+                observation TEXT NOT NULL CHECK(observation IN ('process_absent','pid_reused','host_rebooted')),
+                observed_at BIGINT NOT NULL, proof_json TEXT NOT NULL,
+                UNIQUE(tenant_id,job_id,execution_generation,cancellation_generation,stop_event_id)
+            )",
+            self.table("e002_v01_reaper_proofs"), self.table("e002_jobs")
+        )).await?;
         Ok(())
     }
 
