@@ -131,5 +131,19 @@ class ReferenceAppsContractTests(unittest.TestCase):
         self.assertIn('ready = "false"', lock_gate)
 
 
+    def test_build_manifest_records_reproducibility_without_credentials(self) -> None:
+        repo_root = ROOT.parent.parent
+        manifest_script = (repo_root / "scripts" / "e012" / "create_candidate_manifest.py").read_text()
+        workflow = (repo_root / ".github" / "workflows" / "e012-reference-apps.yml").read_text()
+        for field in ("source_sha", "runtime", "framework", "dependency_lock", "schema", "image_lock_sha256", "images"):
+            with self.subTest(field=field):
+                self.assertIn('"' + field + '"', manifest_script)
+        for forbidden in ("E012_DATABASE_DSN", "E012_MIGRATOR_DSN", "E012_TOKEN_TENANT_A", "password"):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, manifest_script.lower())
+        self.assertIn("create_candidate_manifest.py", workflow)
+        self.assertIn("manifest.json", workflow)
+
+
 if __name__ == "__main__":
     unittest.main()
