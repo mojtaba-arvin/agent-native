@@ -502,6 +502,10 @@ mod tests {
             self.acknowledgements.lock().await.push((event.to_owned(), tenant.to_owned(), job.to_owned(), generation, worker.to_owned(), token, _ack.to_owned()));
             Ok(json!({"acknowledged":true}))
         }
+
+        async fn reap_stop_command(&self, _event: &str, _tenant: &str, _job: &str, _generation: i64, _worker: &str, _token: i64, _now: i64) -> StorageResult<Value> {
+            Err(std::io::Error::other("test reaper not configured").into())
+        }
     }
 
     struct PendingRequestHandle;
