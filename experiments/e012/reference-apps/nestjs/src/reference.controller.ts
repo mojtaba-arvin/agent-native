@@ -27,9 +27,9 @@ export class ReferenceController {
     @Headers("authorization") authorization: string | undefined,
     @Headers("idempotency-key") idempotencyKey: string | undefined,
     @Body() body: CreateItemDto,
-  ): Promise<{ id: string; title: string }> {
+  ): Promise<{ id: string; title: string; description: string | null }> {
     const principal = this.reference.requirePrincipal(authorization);
-    return this.reference.createItem(principal, idempotencyKey, body.title);
+    return this.reference.createItem(principal, idempotencyKey, body.title, body.description ?? null);
   }
 
   @Get("v1/items/:id")
