@@ -226,6 +226,30 @@ class FrozenCohortContractTests(unittest.TestCase):
                 fetch_run=lambda run_id: {},
             )
 
+    def test_prior_cell_run_ids_out_of_order_are_rejected(self):
+        order = ["task-01:strong", "task-02:medium", "task-03:weak"]
+        wrong_first_cell = {
+            "id": 987654321,
+            "path": ".github/workflows/m3-evaluator.yml",
+            "head_branch": "main",
+            "event": "workflow_dispatch",
+            "status": "completed",
+            "conclusion": "success",
+            "run_attempt": 1,
+            "display_title": (
+                "M3 evaluator / real-cohort / prereg=M3-POSTGRES-PREREG-001 / "
+                "cell=task-02:medium / seq=1 / request=m3-request-002"
+            ),
+        }
+        with self.assertRaisesRegex(PreflightError, "m3_prior_cell_run_not_successful"):
+            validate_completed_cells(
+                {"run_ids": [987654321]},
+                order,
+                "M3-POSTGRES-PREREG-001",
+                1,
+                fetch_run=lambda run_id: wrong_first_cell,
+            )
+
     def test_missing_canonical_preregistration_fails_closed(self):
         with tempfile.TemporaryDirectory() as temporary:
             with self.assertRaisesRegex(PreflightError, "m3_cohort_preregistration_missing"):
