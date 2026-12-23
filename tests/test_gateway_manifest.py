@@ -32,7 +32,7 @@ class GatewayManifestContractTests(unittest.TestCase):
         workflow_text = blob.decode("utf-8")
         trigger_block = workflow_text.split("on:", 1)[1].split("permissions:", 1)[0]
         validate_job = workflow_text.split("  validate:", 1)[1].split("  execute:", 1)[0]
-        if component["version"] in {"0.1.0-rc.7", "0.2.0"}:
+        if component["version"] in {"0.1.0-rc.7", "0.2.0", "0.3.3"}:
             self.assertIn("issues:", trigger_block)
             self.assertIn("types: [opened]", trigger_block)
             self.assertIn("issue_comment:", trigger_block)
@@ -130,7 +130,8 @@ class GatewayManifestContractTests(unittest.TestCase):
         self.assertEqual(task["end_to_end_gateway_status"], "VERIFIED")
         self.assertEqual([item["execution"] for item in task["tasks"]], ["VERIFIED", "VERIFIED", "VERIFIED"])
         qualification = evidence["gateway_instance_qualification"]
-        child_qualification = evidence["gateway_template_update_qualification"]
+        child_qualification = evidence["gateway_child_read_only_qualification"]
+        template_qualification = evidence["gateway_template_update_qualification"]
         component = self.manifest["desired_state"]["components"]["github-agent-gateway"]
         self.assertEqual(qualification["status"], "GATEWAY_INSTANCE_QUALIFIED")
         self.assertRegex(qualification["gateway_ref"], r"^[0-9a-f]{40}$")
@@ -138,13 +139,16 @@ class GatewayManifestContractTests(unittest.TestCase):
         self.assertEqual(child_qualification["status"], "GATEWAY_INSTANCE_QUALIFIED")
         self.assertEqual(child_qualification["gateway_ref"], component["commit"])
         self.assertEqual(child_qualification["gateway_skill_version"], component["version"])
-        self.assertEqual(qualification["gateway_ref"], component["commit"])
-        self.assertEqual(qualification["gateway_skill_version"], component["version"])
+        # The older instance and template-write qualifications remain historical evidence.
+        self.assertEqual(qualification["gateway_ref"], "3a4c433942f0f35d253efb3114a7ec351d3f075b")
+        self.assertEqual(qualification["gateway_skill_version"], "0.2.0")
+        self.assertEqual(template_qualification["status"], "GATEWAY_INSTANCE_QUALIFIED")
+        self.assertEqual(template_qualification["gateway_ref"], "3a4c433942f0f35d253efb3114a7ec351d3f075b")
+        self.assertEqual(template_qualification["gateway_skill_version"], "0.2.0")
         self.assertEqual(qualification["previous_gateway_ref"], "4e860a14efc0376661e05930d1394481d61162fd")
         self.assertEqual(qualification["previous_gateway_skill_version"], "0.1.0-dev.19")
         self.assertEqual(qualification["permissions"], {"contents": "read", "metadata": "read"})
-        self.assertEqual(child_qualification["permissions"]["contents"], "write")
-        self.assertEqual(child_qualification["permissions"]["issues"], "write")
+        self.assertEqual(child_qualification["permissions"], {"metadata": "read", "contents": "read"})
 
     def test_repository_administration_audit_is_recorded_without_mutation(self):
         administration = self.manifest["repository_administration"]
