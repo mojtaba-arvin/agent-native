@@ -13,6 +13,7 @@ class PackageInstallSmokeDiscoveryTests(unittest.TestCase):
         self.assertIn('"-p", "test_*.py"', source)
 
     def test_script_and_test_roots_are_packages_for_collision_free_discovery(self):
+        self.assertTrue((ROOT / "scripts" / "__init__.py").is_file())
         self.assertTrue((ROOT / "scripts" / "test_t02_preregistration_template_script.py").is_file())
         self.assertFalse((ROOT / "scripts" / "test_t02_preregistration_template.py").exists())
         self.assertTrue((ROOT / "tests" / "__init__.py").is_file())
