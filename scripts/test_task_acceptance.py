@@ -61,7 +61,7 @@ class TaskAcceptanceTests(unittest.TestCase):
                 "has_acceptance": has_acceptance,
                 "has_acceptance_script": has_acceptance_script,
             },
-            "changed_paths": ["project-control/PREREGISTRATIONS.json"],
+            "changed_paths": ["research/registry/preregistrations.json"],
         }
 
     def test_code_issue_selects_skip_code_mode(self):
@@ -89,7 +89,7 @@ class TaskAcceptanceTests(unittest.TestCase):
         for path in (
             "acceptance/T16.sh",
             ".github/workflows/task-acceptance.yml",
-            "project-control/PREREGISTRATIONS.json",
+            "research/registry/preregistrations.json",
             "DECISIONS.json",
             "scripts/task_acceptance.py",
             "scripts/test_task_acceptance.py",
