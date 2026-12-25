@@ -339,7 +339,10 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
             "started_at": datetime.now(timezone.utc).isoformat(),
             "capacity_evidence_authorized": False, "selection_authorized": False, "decision": "not_selected",
         }))
-    tag = "t02-measured-" + run_id
+    prefix = os.environ.get("T02_MEASURED_RELEASE_TAG_PREFIX", "t02-measured")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,80}", prefix):
+        raise ValueError("invalid T02 measured Release tag prefix")
+    tag = prefix + "-" + run_id
     asset_name = "t02-measured-evidence-" + run_id + ".tar.gz"
     archive = evidence.parent / asset_name
     built = build_bundle(evidence, source_sha, image_ref, prereg_sha, status, diagnostic_code, run_id, archive)
