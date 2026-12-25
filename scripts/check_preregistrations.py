@@ -90,27 +90,29 @@ def _validate_append_only_history(root: Path, base_ref: str, errors: list[str]) 
     if commit.returncode:
         errors.append(f"append-only history: base ref is not available: {base_ref}")
         return
-    for relative in (
-        "research/design-decisions.md",
-        "research/registry/decision-events.jsonl",
-        "research/registry/run-ledger.jsonl",
-    ):
+    history_paths = (
+        ("research/design-decisions.md", "research/design-decisions.md"),
+        ("research/registry/decision-events.jsonl", "project-control/DECISION_EVENTS.jsonl"),
+        ("research/registry/run-ledger.jsonl", "project-control/RUN_LEDGER.jsonl"),
+    )
+    for relative, legacy_relative in history_paths:
+        try:
+            current = (root / relative).read_bytes()
+        except OSError as exc:
+            errors.append(f"{relative}: cannot read current append-only file: {exc}")
+            continue
         prior = subprocess.run(
             ["git", "show", f"{base_ref}:{relative}"],
             cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
         )
         if prior.returncode:
-            exists = subprocess.run(
-                ["git", "cat-file", "-e", f"{base_ref}:{relative}"],
-                cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+            # One-time path migration: compare the new canonical file against the
+            # exact legacy blob from the PR base, never against a reconstructed copy.
+            prior = subprocess.run(
+                ["git", "show", f"{base_ref}:{legacy_relative}"],
+                cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
             )
-            if exists.returncode == 0:
-                errors.append(f"{relative}: unable to read append-only base content")
-            continue
-        try:
-            current = (root / relative).read_bytes()
-        except OSError as exc:
-            errors.append(f"{relative}: cannot read current append-only file: {exc}")
+        if prior.returncode:
             continue
         if not is_append_only(current, prior.stdout):
             errors.append(
