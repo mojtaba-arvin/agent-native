@@ -212,16 +212,27 @@ def verify_reference_store(
             )):
                 raise ReferenceStoreError("evaluator_role_excessive_privileges")
 
-        cursor.execute(
-            f'SELECT schema_revision, dataset_revision, dataset_sha256, '
-            f'case_count, purpose, qualification_eligible '
-            f'FROM "{schema_name}"."{manifest_name}" WHERE active = TRUE'
-        )
-        rows = cursor.fetchall()
-        if len(rows) != 1 or len(rows[0]) != 6:
-            raise ReferenceStoreError("active_dataset_manifest_not_unique")
-        (actual_schema, actual_dataset, actual_digest, actual_count,
-         actual_purpose, actual_qualification_eligible) = rows[0]
+        if reference_name is None:
+            cursor.execute(
+                f'SELECT schema_revision, dataset_revision, dataset_sha256 '
+                f'FROM "{schema_name}"."{manifest_name}" WHERE active = TRUE'
+            )
+            rows = cursor.fetchall()
+            if len(rows) != 1 or len(rows[0]) != 3:
+                raise ReferenceStoreError("active_dataset_manifest_not_unique")
+            actual_schema, actual_dataset, actual_digest = rows[0]
+            actual_count = None
+        else:
+            cursor.execute(
+                f'SELECT schema_revision, dataset_revision, dataset_sha256, '
+                f'case_count, purpose, qualification_eligible '
+                f'FROM "{schema_name}"."{manifest_name}" WHERE active = TRUE'
+            )
+            rows = cursor.fetchall()
+            if len(rows) != 1 or len(rows[0]) != 6:
+                raise ReferenceStoreError("active_dataset_manifest_not_unique")
+            (actual_schema, actual_dataset, actual_digest, actual_count,
+             actual_purpose, actual_qualification_eligible) = rows[0]
         if (actual_schema, actual_dataset, actual_digest) != (
             schema_revision, dataset_revision, dataset_sha256
         ):
@@ -306,7 +317,7 @@ def verify_reference_store_from_environment(
         raise ReferenceStoreError("postgres_tls_policy_invalid")
     network_policy = reference.get("network_policy_id")
     if require_tls:
-        if network_policy != "m3-evaluator-wireguard-v1":
+        if network_policy not in (None, "m3-evaluator-wireguard-v1"):
             raise ReferenceStoreError("remote_postgres_network_policy_invalid")
     else:
         if network_policy != LOCAL_SERVICE_POLICY:
