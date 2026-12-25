@@ -10,6 +10,11 @@ import json
 import re
 from typing import Any
 
+try:
+    from .wireguard_config import validate_local_postgres_dsn
+except ImportError:
+    from wireguard_config import validate_local_postgres_dsn
+
 
 class ReferenceStoreError(ValueError):
     """Stable, non-sensitive reference-store preflight failure."""
@@ -299,8 +304,25 @@ def verify_reference_store_from_environment(
     require_tls = reference.get("require_tls", True)
     if not isinstance(require_tls, bool):
         raise ReferenceStoreError("postgres_tls_policy_invalid")
-    if not require_tls and reference.get("network_policy_id") != LOCAL_SERVICE_POLICY:
-        raise ReferenceStoreError("remote_postgres_tls_downgrade_rejected")
+    network_policy = reference.get("network_policy_id")
+    if require_tls:
+        if network_policy != "m3-evaluator-wireguard-v1":
+            raise ReferenceStoreError("remote_postgres_network_policy_invalid")
+    else:
+        if network_policy != LOCAL_SERVICE_POLICY:
+            raise ReferenceStoreError("remote_postgres_tls_downgrade_rejected")
+        if (
+            reference.get("network_interface") != "lo"
+            or reference.get("network_mode") != "host"
+            or reference.get("agent_network_mode") != "none"
+        ):
+            raise ReferenceStoreError("local_postgres_network_policy_invalid")
+        try:
+            validate_local_postgres_dsn(
+                dsn, database_cidr=reference.get("database_cidr", "")
+            )
+        except ValueError as error:
+            raise ReferenceStoreError("local_postgres_dsn_policy_invalid") from error
 
     connection = None
     try:
