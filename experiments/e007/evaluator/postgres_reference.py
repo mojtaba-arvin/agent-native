@@ -245,7 +245,7 @@ def verify_reference_store(
                 raise ReferenceStoreError("reference_dataset_manifest_mismatch")
             cursor.execute(
                 f'SELECT task_id, case_id, expected_assertions, score_weight '
-                f'FROM "{schema_name}"."{reference_name}" ORDER BY task_id, case_id'
+                f'FROM "{schema_name}"."{reference_name}" ORDER BY case_order'
             )
             case_rows = cursor.fetchall()
             if len(case_rows) != expected_case_count:
