@@ -66,6 +66,8 @@ def main() -> int:
                 "NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS"
             ).format(sql.Literal(evaluator_password))
         )
+        connection.execute("REVOKE CREATE, TEMPORARY ON DATABASE m3_reference FROM PUBLIC")
+        connection.execute("REVOKE CREATE ON SCHEMA public FROM PUBLIC")
         connection.execute("CREATE SCHEMA m3_reference AUTHORIZATION CURRENT_USER")
         connection.execute("REVOKE ALL ON SCHEMA m3_reference FROM PUBLIC")
         connection.execute("GRANT USAGE ON SCHEMA m3_reference TO m3_evaluator")
