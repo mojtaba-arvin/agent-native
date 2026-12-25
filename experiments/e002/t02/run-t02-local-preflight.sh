@@ -66,7 +66,7 @@ if [[ -z "$GH_TOKEN" ]] && command -v gh >/dev/null 2>&1; then
 fi
 : > "$GITHUB_CURL_CONFIG"
 if [[ -n "$GH_TOKEN" ]]; then
-  printf 'header = "Authorization: Bearer %s"\\n' "$GH_TOKEN" > "$GITHUB_CURL_CONFIG"
+  printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" > "$GITHUB_CURL_CONFIG"
   chmod 600 "$GITHUB_CURL_CONFIG"
 fi
 github_curl() {
