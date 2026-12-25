@@ -76,7 +76,7 @@ def main() -> int:
             CREATE TABLE m3_reference.dataset_manifest (
                 schema_revision TEXT NOT NULL,
                 dataset_revision TEXT PRIMARY KEY,
-                dataset_sha256 CHAR(64) NOT NULL,
+                dataset_sha256 TEXT NOT NULL CHECK (length(dataset_sha256) = 64),
                 case_count INTEGER NOT NULL CHECK (case_count > 0),
                 purpose TEXT NOT NULL,
                 qualification_eligible BOOLEAN NOT NULL,
