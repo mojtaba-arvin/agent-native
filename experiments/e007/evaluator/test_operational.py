@@ -126,7 +126,7 @@ class RepeatedTrialTests(unittest.TestCase):
 class EvaluatorAdapterTests(unittest.TestCase):
     def lock(self):
         return {
-            "schema_version": 3,
+            "schema_version": 4,
             "provider": "local-ollama",
             "model_id": "provider/model",
             "model_revision": "sha256:" + "d" * 64,
@@ -146,6 +146,12 @@ class EvaluatorAdapterTests(unittest.TestCase):
                 "evaluator_role": "m3_evaluator",
                 "schema": "m3_reference",
                 "manifest_table": "dataset_manifest",
+                "reference_table": "reference_cases",
+                "expected_case_count": 3,
+                "purpose": "synthetic CI-only M3 reference fixture; not a model-qualification dataset",
+                "qualification_eligible": False,
+                "provisioning_mode": "owner_managed_remote",
+                "service_image": None,
                 "schema_revision": "schema-v1",
                 "dataset_revision": "dataset-v1",
                 "dataset_sha256": "a" * 64,
