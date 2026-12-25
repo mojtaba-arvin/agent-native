@@ -85,49 +85,83 @@ class SandboxLimits:
 def _validate_postgres_reference(reference: Any) -> None:
     if not isinstance(reference, dict) or set(reference) != REFERENCE_FIELDS:
         raise AdapterError("postgres_reference_fields_invalid")
-    exact = {
+    common = {
         "connection_secret_env": "M3_POSTGRES_DSN",
-        "wireguard_secret_env": "M3_EVALUATOR_WIREGUARD_CONFIG",
-        "network_policy_id": "m3-evaluator-wireguard-v1",
-        "network_interface": "wg0",
         "network_mode": "host",
         "agent_network_mode": "none",
-        "require_tls": True,
+        "evaluator_role": "m3_evaluator",
+        "schema": "m3_reference",
+        "manifest_table": "dataset_manifest",
+        "reference_table": "reference_cases",
     }
-    for field, expected in exact.items():
+    for field, expected in common.items():
         if reference.get(field) != expected:
             raise AdapterError(f"postgres_{field}_invalid")
-    for field in ("evaluator_role", "schema", "manifest_table"):
+
+    policy = reference.get("network_policy_id")
+    if policy == "m3-evaluator-job-local-postgres-v1":
+        local_exact = {
+            "wireguard_secret_env": None,
+            "network_interface": "lo",
+            "database_cidr": "127.0.0.1/32",
+            "require_tls": False,
+            "provisioning_mode": "ephemeral_per_protected_job",
+        }
+        for field, expected in local_exact.items():
+            if reference.get(field) != expected:
+                raise AdapterError(f"postgres_{field}_invalid")
+    elif policy == "m3-evaluator-wireguard-v1":
+        remote_exact = {
+            "wireguard_secret_env": "M3_EVALUATOR_WIREGUARD_CONFIG",
+            "network_interface": "wg0",
+            "require_tls": True,
+            "provisioning_mode": "owner_managed_remote",
+        }
+        for field, expected in remote_exact.items():
+            if reference.get(field) != expected:
+                raise AdapterError(f"postgres_{field}_invalid")
+    else:
+        raise AdapterError("postgres_network_policy_invalid")
+
+    for field in ("evaluator_role", "schema", "manifest_table", "reference_table"):
         value = reference.get(field)
         if not isinstance(value, str) or not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", value):
             raise AdapterError(f"postgres_{field}_invalid")
-    for field in ("schema_revision", "dataset_revision"):
+    for field in ("schema_revision", "dataset_revision", "purpose"):
         value = reference.get(field)
         if not isinstance(value, str) or not value.strip():
             raise AdapterError(f"postgres_{field}_invalid")
+    if type(reference.get("expected_case_count")) is not int or reference["expected_case_count"] < 1:
+        raise AdapterError("postgres_expected_case_count_invalid")
+    if type(reference.get("qualification_eligible")) is not bool:
+        raise AdapterError("postgres_qualification_eligibility_invalid")
     digest = reference.get("dataset_sha256")
     if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
         raise AdapterError("postgres_dataset_sha256_invalid")
+
     try:
         network = ipaddress.ip_network(reference.get("database_cidr", ""), strict=False)
     except ValueError as error:
         raise AdapterError("postgres_database_cidr_invalid") from error
-    private_ranges = (
-        ipaddress.ip_network("10.0.0.0/8"),
-        ipaddress.ip_network("172.16.0.0/12"),
-        ipaddress.ip_network("192.168.0.0/16"),
-    )
-    if (
-        not isinstance(network, ipaddress.IPv4Network)
-        or not any(network.subnet_of(private_range) for private_range in private_ranges)
-        or network.is_loopback
-        or network.is_link_local
-        or network.is_multicast
-        or network.is_unspecified
-        or network.prefixlen == 0
-    ):
-        raise AdapterError("postgres_database_cidr_invalid")
-
+    if policy == "m3-evaluator-job-local-postgres-v1":
+        if network != ipaddress.ip_network("127.0.0.1/32"):
+            raise AdapterError("postgres_database_cidr_invalid")
+    else:
+        private_ranges = (
+            ipaddress.ip_network("10.0.0.0/8"),
+            ipaddress.ip_network("172.16.0.0/12"),
+            ipaddress.ip_network("192.168.0.0/16"),
+        )
+        if (
+            not isinstance(network, ipaddress.IPv4Network)
+            or not any(network.subnet_of(private_range) for private_range in private_ranges)
+            or network.is_loopback
+            or network.is_link_local
+            or network.is_multicast
+            or network.is_unspecified
+            or network.prefixlen == 0
+        ):
+            raise AdapterError("postgres_database_cidr_invalid")
 
 def validate_run_lock(lock: dict[str, Any]) -> None:
     required = {
