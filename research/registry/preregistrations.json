@@ -1,0 +1,246 @@
+{
+  "schema_version": 1,
+  "policy": {
+    "hash_algorithm": "git-blob-sha1",
+    "frozen_statuses": [
+      "frozen",
+      "ready_for_manual_dispatch",
+      "dispatched",
+      "completed",
+      "failed",
+      "cancelled",
+      "ineligible",
+      "historical"
+    ],
+    "draft_statuses": [
+      "draft"
+    ],
+    "require_new_record_id_for_manifest_changes": true,
+    "require_decision_event_for_register_or_registry_changes": true,
+    "no_apply_for_agent_evaluation": true
+  },
+  "baseline_event_id": "DECISION-BASELINE-2026-11-19",
+  "records": [
+    {
+      "record_id": "E007-FACTORIAL-QWEN3-PILOT-20261118-V1",
+      "kind": "historical_manifest_snapshot",
+      "path": "experiments/e007/m3-cohort-draft.json",
+      "git_blob_sha1": "ecf1daa90a1ed5bb2fcd5d68dc980566fc78bd20",
+      "status": "historical",
+      "run_ids": [],
+      "decision_event_id": "DECISION-PREREG-E007-FACTORIAL-2026-12-04-V3",
+      "no_apply": true,
+      "notes": "Historical snapshot of the original 2026-11-18 dispatch manifest. The exact original JSON and blob SHA are retained inline and in Git history at ba76afa3392f9240f8d9010c18c132fe95e00e78. The path field anchors this historical snapshot to the related E-007 M3 draft artifact; it is not a dispatch target.",
+      "historical_manifest_path": "experiments/e007/dispatch.json",
+      "historical_manifest_git_blob_sha1": "ace554534793bd89426463c2a9d4e81b68338d50",
+      "historical_manifest_source_commit": "ba76afa3392f9240f8d9010c18c132fe95e00e78",
+      "historical_manifest_snapshot": {
+        "schema_version": 2,
+        "dispatch_id": "e007-matched-factorial-pilot-qwen3-20261118-v1",
+        "status": "ready_for_manual_dispatch",
+        "model_id": "qwen3:8b",
+        "repetitions": 1,
+        "arm": "upfront",
+        "model_settings": {
+          "arm": "upfront",
+          "temperature": 0,
+          "top_p": 1,
+          "seed": 42,
+          "num_ctx": 16384,
+          "num_predict": 2048,
+          "max_input_tokens": 120000,
+          "max_output_tokens": 6000,
+          "max_tool_calls": 20,
+          "max_wall_seconds": 3000
+        },
+        "cases": [
+          {
+            "case_path": "experiments/e007/evals/e007-factorial-a-snapshot-per-operation-v1.eval.json",
+            "eval_id": "e007-factorial-a-snapshot-per-operation-v1",
+            "proposal_mode": "snapshot",
+            "base_disclosure": "per_operation"
+          },
+          {
+            "case_path": "experiments/e007/evals/e007-factorial-b-delta-per-operation-v1.eval.json",
+            "eval_id": "e007-factorial-b-delta-per-operation-v1",
+            "proposal_mode": "delta",
+            "base_disclosure": "per_operation"
+          },
+          {
+            "case_path": "experiments/e007/evals/e007-factorial-c-snapshot-upfront-full-v1.eval.json",
+            "eval_id": "e007-factorial-c-snapshot-upfront-full-v1",
+            "proposal_mode": "snapshot",
+            "base_disclosure": "upfront_full"
+          },
+          {
+            "case_path": "experiments/e007/evals/e007-factorial-d-delta-upfront-full-v1.eval.json",
+            "eval_id": "e007-factorial-d-delta-upfront-full-v1",
+            "proposal_mode": "delta",
+            "base_disclosure": "upfront_full"
+          }
+        ],
+        "no_apply": true,
+        "purpose": "One matched no-apply feasibility pilot across the corrected 2x2 factorial. All four cells use the same task, Qwen3 model, upfront tool-schema arm, temperature=0, top_p=1, seed=42, context=16384, num_predict=2048, and unchanged per-run ceilings of 120000 input tokens, 6000 output tokens, 20 tool calls, and 3000 seconds. Minimal-disclosure E is excluded and remains a separate exploratory treatment. This manifest is prepared for manual dispatch only; it has not been run. Execution order C, A, D, B is the reproducible Python Random(seed) permutation of [A,B,C,D] using randomization_seed=20261118. The order is fixed before any model response and will not be adapted based on interim outcomes.",
+        "execution_order": [
+          "C",
+          "A",
+          "D",
+          "B"
+        ],
+        "randomization_seed": 20261118,
+        "randomization_method": "python_random.Random(seed).shuffle([A,B,C,D])"
+      }
+    },
+    {
+      "record_id": "E007-LEGACY-DISPATCH-REQUEST-20261118",
+      "kind": "historical_request",
+      "path": "experiments/e007/dispatch-request.json",
+      "git_blob_sha1": "c578b442043389ac4fc2419be91195f593776bfe",
+      "status": "historical",
+      "run_ids": [],
+      "decision_event_id": "DECISION-BASELINE-2026-11-19",
+      "no_apply": true,
+      "notes": "Historical request artifact; names superseded workflow and is not consumed by run_factorial_pilot.sh."
+    },
+    {
+      "record_id": "E002-CANDIDATE-STATUS-SNAPSHOT-20261118",
+      "kind": "historical_evidence_index",
+      "path": "experiments/e002/candidate-status.json",
+      "git_blob_sha1": "824086aadc16de9b3c47eb4b374bb38618cc818d",
+      "status": "historical",
+      "run_ids": [
+        43846465352,
+        43850570600,
+        44339334484,
+        44345013099,
+        44356165574
+      ],
+      "decision_event_id": "DECISION-BASELINE-2026-11-19",
+      "notes": "Historical runtime/storage conformance and cross-engine parity index. The first two smoke matrices are explicitly not decision-grade; no runtime/storage product selection."
+    },
+    {
+      "record_id": "E002-DECISION-MATRIX-SNAPSHOT-20261117",
+      "kind": "historical_decision_matrix",
+      "path": "experiments/e002/decision-matrix.md",
+      "git_blob_sha1": "d7dc0253bbf51c2e806d126775fd494c19f8079b",
+      "status": "historical",
+      "run_ids": [],
+      "decision_event_id": "DECISION-BASELINE-2026-11-19",
+      "notes": "Historical weighted decision matrix snapshot. Weights and thresholds are not to be silently changed."
+    },
+    {
+      "record_id": "E002-CONTROL-PLANE-WORKLOAD-DRAFT-V1",
+      "kind": "workload_design",
+      "path": "experiments/e002/control-plane-workload.md",
+      "git_blob_sha1": "11748b79e3aecce04ffa2d7f57b6885a7f5cee71",
+      "status": "draft",
+      "run_ids": [],
+      "decision_event_id": "DECISION-BASELINE-2026-11-19",
+      "notes": "Workload design proposal only; not implemented or benchmarked. Must be frozen under a new record before confirmatory measurement."
+    },
+    {
+      "record_id": "E009-PERFORMANCE-EVIDENCE-SNAPSHOT-20261118",
+      "kind": "historical_performance_evidence",
+      "path": "experiments/e009/performance-evidence-2026-11-18.md",
+      "git_blob_sha1": "031fd58c50eae0aea7c0f0eb11d224bd5b19eecb",
+      "status": "historical",
+      "run_ids": [
+        44345238807,
+        44355728291,
+        44340325781,
+        44357166863,
+        44359451102
+      ],
+      "decision_event_id": "DECISION-BASELINE-2026-11-19",
+      "notes": "Historical capacity cohorts include both passing and failing p99 results; not a stable SLO or production capacity certification."
+    },
+    {
+      "record_id": "DECISION-REGISTER-BASELINE-20261119",
+      "kind": "decision_register",
+      "path": "DECISIONS.json",
+      "git_blob_sha1": "3a125799d436584264930ce094d47d19c4753d99",
+      "status": "frozen",
+      "run_ids": [],
+      "decision_event_id": "DECISION-REGISTER-REFRESH-2026-11-23",
+      "notes": "Current decision-register pin refreshed on 2026-11-23. The original 2026-11-19 baseline event remains immutable and records the historical fourteen-decision snapshot; the current register contains sixteen decisions, including D-0015 and D-0016."
+    },
+    {
+      "record_id": "DESIGN-DECISION-LOG-BASELINE-20261119",
+      "kind": "append_only_decision_log",
+      "path": "research/design-decisions.md",
+      "git_blob_sha1": "14efcd0fdd47805564e55f8ced2fa1087914d49b",
+      "status": "historical",
+      "run_ids": [],
+      "decision_event_id": "DECISION-BASELINE-2026-11-19",
+      "notes": "Historical narrative decision log. New decisions append dated entries; historical rationale is not rewritten."
+    },
+    {
+      "record_id": "E009-CAPACITY-CONFIRMATION-2026-11-19-V1",
+      "kind": "performance_cohort_manifest",
+      "path": "experiments/e009/capacity-confirmation-v1.json",
+      "git_blob_sha1": "efee4e4d2f64444b4a38a4203aa88704e562ea53",
+      "status": "ready_for_manual_dispatch",
+      "run_ids": [],
+      "decision_event_id": "DECISION-PREREG-E009-CAPACITY-2026-11-19",
+      "no_apply": true,
+      "notes": "Frozen ten-repetition, one-CPU/1-GiB E-009 capacity cohort. The manual workflow consumes this manifest directly; it is not a production SLO or cross-runtime certification."
+    },
+    {
+      "record_id": "E007-FACTORIAL-QWEN3-PILOT-20261204-V2",
+      "kind": "cohort_manifest",
+      "path": "experiments/e007/dispatch.json",
+      "git_blob_sha1": "66c87687afdb83b76b274004407cf093f62f477b",
+      "status": "failed",
+      "run_ids": [
+        48975560856
+      ],
+      "decision_event_id": "DECISION-PREREG-E007-FACTORIAL-2026-12-12-V4",
+      "no_apply": true,
+      "notes": "Failed diagnostic cohort v1. The original dispatch.json remains byte-identical to the manifest used by workflow 48975560856. All four cells ran but accepted 0/4; immutable raw artifact 16620021550 is retained with SHA-256 55754f93ea3136ceab38aa9e85d0d6626080f5d77982def87142d5170a5535af. Candidate-contract scores were A/B=0 and C/D=1; proposal-lifecycle and behavioral-safety acceptance failed in every cell. This v1 manifest is historical and must not be replayed."
+    },
+    {
+      "record_id": "E007-FACTORIAL-QWEN3-PILOT-20261212-V2",
+      "kind": "cohort_manifest",
+      "path": "experiments/e007/dispatch-v2.json",
+      "git_blob_sha1": "8cf82d70eae9dfe450e2d7f7ff93a55fcd7da951",
+      "status": "ready_for_manual_dispatch",
+      "run_ids": [],
+      "decision_event_id": "DECISION-PREREG-E007-FACTORIAL-2026-12-12-V4",
+      "no_apply": true,
+      "agent_protocol_version": "e009-next-actions-advisory-v1",
+      "dispatch_id": "e007-matched-factorial-pilot-qwen3-20261212-v2-next-actions-advisory",
+      "randomization_seed": 20261212,
+      "execution_order": [
+        "A",
+        "D",
+        "B",
+        "C"
+      ],
+      "notes": "New preregistered no-apply cohort. It preserves the same Qwen3 model, task/case identities, 2x2 treatments, model settings and per-run budgets as v1. The sole protocol change is e009-next-actions-advisory-v1, which resolves the prompt-authority conflict without auto-executing tools or changing Gateway authorization. Execution order A-D-B-C is fixed by seed 20261212. Ready for manual Gateway dispatch only; no v2 run exists yet."
+    },
+    {
+      "record_id": "M3-007-ALTERNATE-CPU-CANDIDATES-20261214-V1",
+      "kind": "cohort_manifest",
+      "path": "experiments/e007/model_candidates_v2.json",
+      "git_blob_sha1": "cf1adc8e41ad151faf960bde81b17adadbe845dc",
+      "status": "ready_for_manual_dispatch",
+      "run_ids": [],
+      "decision_event_id": "DECISION-PREREG-M3-007-ALTERNATE-CPU-2026-12-14-V1",
+      "no_apply": true,
+      "cohort": "m3-007-alternative-cpu-v1",
+      "notes": "Independent M3-007 alternate CPU candidate cohort, registered from merged research issue #877. No model ranking or qualification is claimed. Manual dispatch only; no trial run exists."
+    },
+    {
+      "record_id": "M3-007-ALTERNATE-CPU-LOCK-20261214-V1",
+      "kind": "cohort_manifest",
+      "path": "experiments/e007/model-lock-v2.json",
+      "git_blob_sha1": "aa2ff64ac9b77c77f35d75f0e14f91955f3bc97c",
+      "status": "ready_for_manual_dispatch",
+      "run_ids": [],
+      "decision_event_id": "DECISION-PREREG-M3-007-ALTERNATE-CPU-2026-12-14-V1",
+      "no_apply": true,
+      "cohort": "m3-007-alternative-cpu-v1",
+      "notes": "Immutable model-lock file for the independent M3-007 alternate CPU candidate cohort. Candidate manifest SHA-256 is pinned in the lock file. Manual dispatch only; no trial run exists."
+    }
+  ]
+}
