@@ -26,6 +26,7 @@ except ImportError:  # direct script execution
     from boundary import validate_candidate_continuity
     from wireguard_config import (
         WireGuardConfigError,
+        validate_local_postgres_dsn,
         validate_postgres_dsn_route,
         validate_wireguard_config,
     )
@@ -317,23 +318,26 @@ def _validate_private_network(
     dsn = environ.get(reference["connection_secret_env"])
     if not dsn:
         raise AdapterError("postgres_connection_secret_missing")
+
+    if reference["network_policy_id"] == "m3-evaluator-job-local-postgres-v1":
+        try:
+            validate_local_postgres_dsn(dsn, database_cidr=reference["database_cidr"])
+        except WireGuardConfigError as error:
+            raise AdapterError(str(error)) from error
+        if not network_interface_exists("lo"):
+            raise AdapterError("local_postgres_loopback_missing")
+        return
+
     wireguard_config = environ.get(reference["wireguard_secret_env"])
     if not wireguard_config:
         raise AdapterError("wireguard_config_missing")
     try:
-        validate_wireguard_config(
-            wireguard_config,
-            database_cidr=reference["database_cidr"],
-        )
-        validate_postgres_dsn_route(
-            dsn,
-            database_cidr=reference["database_cidr"],
-        )
+        validate_wireguard_config(wireguard_config, database_cidr=reference["database_cidr"])
+        validate_postgres_dsn_route(dsn, database_cidr=reference["database_cidr"])
     except WireGuardConfigError as error:
         raise AdapterError(str(error)) from error
     if not network_interface_exists(reference["network_interface"]):
         raise AdapterError("wireguard_interface_missing")
-
 
 def build_evaluator_command(
     *,
