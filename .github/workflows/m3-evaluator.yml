@@ -308,7 +308,7 @@ jobs:
 
       - name: Publish only the sanitized custody attestation
         run: |
-          echo "Ephemeral PostgreSQL custody preflight passed. The evaluator role is read-only, the reference fixture digest is verified, and no model trial or cohort was dispatched." >> "$GITHUB_STEP_SUMMARY"
+          echo "Ephemeral PostgreSQL custody preflight passed. The evaluator role is read-only, the reference fixture digest is verified, and No model trial or cohort was dispatched." >> "$GITHUB_STEP_SUMMARY"
   real-cohort-authorization:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'real-cohort'
     needs: guard
