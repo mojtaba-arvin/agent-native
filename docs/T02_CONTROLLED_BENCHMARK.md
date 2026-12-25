@@ -30,10 +30,14 @@ tar -xzf t02-host-launcher-<source-sha>.tar.gz -C t02-host-launcher
 cd t02-host-launcher
 ```
 
-3. Run the single-command acceptance launcher on a dedicated Linux amd64 host with cgroup v2 and the two separately provisioned equivalent PostgreSQL instances:
+3. Prepare a dedicated Linux x86_64 host with unified cgroup v2, Docker Engine/daemon, `bash`, `curl`, `sha256sum`, `python3`, `tee`, and `ss`. The launcher verifies the one-CPU/1-GiB candidate cgroup contract and provisions the two separately isolated, equivalently configured local PostgreSQL containers/volumes itself; do not point it at the historical cohort's databases or manually reuse an old protected state directory.
+
+The complete launcher needs a GitHub token with repository Contents: write permission to publish preregistration and evidence assets. It uses `gh auth token` when available or prompts for the token without echoing it. If the GHCR image cannot be pulled anonymously, it prompts for a package-read credential. Do not put credentials in command-line arguments or commit them to files.
+
+4. The following command performs host preflight, creates and freezes the new preregistration, publishes/read-backs its receipt, and then **starts the measured ten-pair cohort in the same invocation**. It is not a preflight-only command:
 
 ```sh
 ./run-t02-complete.sh
 ```
 
-The launcher performs host preflight, freezes a fresh preregistration (including `bootstrap_seed`) before any measured request, then runs and publishes the measured cohort. It retains failed/interrupted evidence and does not infer a runtime winner. Do not execute it until the updated immutable image release is available and the operator has separately authorized the new cohort.
+The launcher performs host preflight, provisions the PostgreSQL pair, freezes a fresh preregistration (including `bootstrap_seed`) before any measured request, then runs and publishes the measured cohort. It retains failed/interrupted evidence and does not infer a runtime winner. Running this command is the explicit start of a new cohort; do not execute it until the updated immutable image release is available and the repository owner has separately authorized that cohort.
