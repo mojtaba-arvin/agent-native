@@ -212,7 +212,12 @@ class TaskGateTests(unittest.TestCase):
         self.assert_fails(
             make_context(
                 ["research/registry/decision-events.jsonl", "docs/decision.md"],
-                kind="d    def test_owner_authorized_issue_1101_can_retire_project_control_state(self):
+                kind="decision",
+            ),
+            "frozen",
+        )
+
+    def test_owner_authorized_issue_1101_can_retire_project_control_state(self):
         paths = [
             "project-control/STATE.json",
             "research/registry/preregistrations.json",
@@ -240,11 +245,6 @@ class TaskGateTests(unittest.TestCase):
         context["owner_authorized_governance"] = True
         context["files"] = paths + ["DECISIONS.json"]
         self.assertTrue(any("DECISIONS.json is frozen" in item for item in gate.evaluate(context)))
-ecision",
-            ),
-            "frozen",
-        )
-
 
     def test_owner_authorized_t29_governance_pin_is_narrowly_allowed(self):
         self.assert_passes(
