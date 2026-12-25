@@ -14,8 +14,8 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn("contents: write", workflow)
         self.assertIn('T02_CI_REHEARSAL: "1"', workflow)
         self.assertNotIn('T02_TEST_MODE: "1"', workflow)
-        self.assertIn("t02-ci-\${{ github.run_id }}-\${{ github.run_attempt }}-preflight", workflow)
-        self.assertIn("t02-ci-\${{ github.run_id }}-\${{ github.run_attempt }}-measured", workflow)
+        self.assertIn("t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-preflight", workflow)
+        self.assertIn("t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-measured", workflow)
 
     def test_release_publishers_have_isolated_overridable_prefixes(self):
         preflight = (T02 / "publish-preflight-evidence.py").read_text(encoding="utf-8")
