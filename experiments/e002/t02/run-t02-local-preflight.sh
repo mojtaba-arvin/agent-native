@@ -129,13 +129,13 @@ fi
 [[ "$IMAGE_REF" =~ ^ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$ ]] || fail "immutable GHCR image digest required"
 printf '%s  %s\n' "$LOCK_SHA256" "$TMP_DIR/t02-image-lock.json" | sha256sum -c -
 printf '%s  %s\n' "$SBOM_SHA256" "$TMP_DIR/t02-sbom.spdx.json" | sha256sum -c -
-python3 - "$TMP_DIR/t02-image-lock.json" "$IMAGE_REF" "$SOURCE_SHA" <<'PY'
+python3 - "$TMP_DIR/t02-image-lock.json" "$IMAGE_REF" "$SOURCE_SHA" "$SBOM_SHA256" <<'PY'
 import json,sys
 lock=json.load(open(sys.argv[1],encoding="utf-8"))
 assert lock["image_ref"]==sys.argv[2]
 assert lock["source_sha"]==sys.argv[3]
 assert lock["platform"]=="linux/amd64"
-assert lock["sbom_sha256"]=="646ca41fcca791dc3bc789c81634d95ba40bb5cdc735c3fe287fe133ec6e994d"
+assert lock["sbom_sha256"]==sys.argv[4]
 assert lock["provenance"]=="GitHub artifact attestation"
 print("Verified immutable T02 image lock:",lock["image_ref"])
 PY
