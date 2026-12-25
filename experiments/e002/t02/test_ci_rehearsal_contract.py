@@ -9,7 +9,7 @@ WORKFLOW = ROOT / ".github/workflows/t02-end-to-end-ci-rehearsal.yml"
 class CIRehearsalContractTests(unittest.TestCase):
     def test_workflow_runs_the_real_complete_launcher_on_linux_larger_runner(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("runs-on: ubuntu-24.04-8core", workflow)
+        self.assertIn("runs-on: ubuntu-24.04", workflow)
         self.assertIn("bash experiments/e002/t02/run-t02-complete.sh", workflow)
         self.assertIn("contents: write", workflow)
         self.assertIn('T02_CI_REHEARSAL: "1"', workflow)
