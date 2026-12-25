@@ -59,7 +59,7 @@ spending, or enable dispatch.
 - [ ] Freeze the 2x2 proposal/disclosure design, randomization seed procedure, repetitions per cell, and sampling parameters.
 - [ ] Define eligibility, timeout, retry, failure, and missing-data treatment.
 - [ ] Preserve all raw traces, failed runs, timeouts, invalid trials, and ineligible runs; never convert unknown cost or missing results to zero.
-- [ ] Hash the complete cohort manifest and add it to `project-control/PREREGISTRATIONS.json` only after every required field is fixed; initialize its append-only `run_ids` ledger as an empty list.
+- [ ] Hash the complete cohort manifest and add it to `research/registry/preregistrations.json` only after every required field is fixed; initialize its append-only `run_ids` ledger as an empty list.
 - [ ] After each successful cell, append its exact target workflow run ID to the registry record before issuing the next Gateway request in randomized order.
 
 ## 6. Automated preflight and owner verification

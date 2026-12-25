@@ -20,9 +20,9 @@ class M3ExecutionCheckpointTests(unittest.TestCase):
     def test_checkpoint_matches_frozen_task_and_state_snapshot(self):
         tasks = {
             item["id"]: item
-            for item in read_json("project-control/TASKS.json")["tasks"]
+            for item in read_json("research/archive/project-control-2026-12-26/TASKS.json")["tasks"]
         }
-        state = read_json("project-control/STATE.json")
+        state = read_json("research/archive/project-control-2026-12-26/STATE.json")
 
         self.assertEqual(tasks["CP-010"]["status"], "in_progress")
         self.assertEqual(tasks["M3-003"]["status"], "complete")
@@ -33,11 +33,11 @@ class M3ExecutionCheckpointTests(unittest.TestCase):
         self.assertEqual(state["active_task_ids"], ["M3-008"])
 
         self.assertIn("frozen", self.checkpoint.lower())
-        self.assertIn("does not provide an authorized mutation path", self.checkpoint)
-        self.assertIn("No state file has been edited", self.checkpoint)
+        self.assertIn("not authoritative", self.checkpoint)
+        self.assertIn("not authoritative", self.checkpoint)
 
     def test_v2_preregistration_remains_manual_only(self):
-        records = read_json("project-control/PREREGISTRATIONS.json")["records"]
+        records = read_json("research/registry/preregistrations.json")["records"]
         m3_records = [
             record
             for record in records

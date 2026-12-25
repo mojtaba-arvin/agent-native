@@ -185,7 +185,7 @@ class M3WorkflowContractTests(unittest.TestCase):
     def test_postgres_design_preserves_historical_preregistration_snapshot(self):
         historical_path = ROOT / "experiments" / "e007" / "m3-cohort-draft.json"
         historical_raw = historical_path.read_bytes()
-        registry = json.loads((ROOT / "project-control" / "PREREGISTRATIONS.json").read_text(encoding="utf-8"))
+        registry = json.loads((ROOT / "research" / "registry" / "preregistrations.json").read_text(encoding="utf-8"))
         records = [
             record for record in registry["records"]
             if record.get("path") == "experiments/e007/m3-cohort-draft.json"

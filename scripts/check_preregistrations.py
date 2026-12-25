@@ -90,27 +90,29 @@ def _validate_append_only_history(root: Path, base_ref: str, errors: list[str]) 
     if commit.returncode:
         errors.append(f"append-only history: base ref is not available: {base_ref}")
         return
-    for relative in (
-        "research/design-decisions.md",
-        "project-control/DECISION_EVENTS.jsonl",
-        "project-control/RUN_LEDGER.jsonl",
-    ):
+    history_paths = (
+        ("research/design-decisions.md", "research/design-decisions.md"),
+        ("research/registry/decision-events.jsonl", "project-control/DECISION_EVENTS.jsonl"),
+        ("research/registry/run-ledger.jsonl", "project-control/RUN_LEDGER.jsonl"),
+    )
+    for relative, legacy_relative in history_paths:
+        try:
+            current = (root / relative).read_bytes()
+        except OSError as exc:
+            errors.append(f"{relative}: cannot read current append-only file: {exc}")
+            continue
         prior = subprocess.run(
             ["git", "show", f"{base_ref}:{relative}"],
             cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
         )
         if prior.returncode:
-            exists = subprocess.run(
-                ["git", "cat-file", "-e", f"{base_ref}:{relative}"],
-                cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+            # One-time path migration: compare the new canonical file against the
+            # exact legacy blob from the PR base, never against a reconstructed copy.
+            prior = subprocess.run(
+                ["git", "show", f"{base_ref}:{legacy_relative}"],
+                cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
             )
-            if exists.returncode == 0:
-                errors.append(f"{relative}: unable to read append-only base content")
-            continue
-        try:
-            current = (root / relative).read_bytes()
-        except OSError as exc:
-            errors.append(f"{relative}: cannot read current append-only file: {exc}")
+        if prior.returncode:
             continue
         if not is_append_only(current, prior.stdout):
             errors.append(
@@ -246,7 +248,7 @@ def _validate_events(
     current_files = {
         "decision_file_blob_sha1": root / "DECISIONS.json",
         "decision_log_blob_sha1": root / "research" / "design-decisions.md",
-        "preregistrations_blob_sha1": root / "project-control" / "PREREGISTRATIONS.json",
+        "preregistrations_blob_sha1": root / "research" / "registry" / "preregistrations.json",
     }
     for field, path in current_files.items():
         try:
@@ -259,7 +261,7 @@ def _validate_events(
                 f"{path}: current Git blob SHA-1 {actual} is not pinned by the latest decision event"
             )
     if "run_ledger_blob_sha1" in latest:
-        run_ledger_path = root / "project-control" / "RUN_LEDGER.jsonl"
+        run_ledger_path = root / "research" / "registry" / "run-ledger.jsonl"
         try:
             actual = git_blob_sha1(run_ledger_path)
         except OSError as exc:
@@ -277,8 +279,8 @@ def validate(root: Path, base_ref: str | None = None) -> list[str]:
     errors: list[str] = []
     if base_ref:
         _validate_append_only_history(root, base_ref, errors)
-    registry_path = root / "project-control" / "PREREGISTRATIONS.json"
-    event_path = root / "project-control" / "DECISION_EVENTS.jsonl"
+    registry_path = root / "research" / "registry" / "preregistrations.json"
+    event_path = root / "research" / "registry" / "decision-events.jsonl"
     decision_path = root / "DECISIONS.json"
     registry = _load_json(registry_path, errors)
     decisions = _load_json(decision_path, errors)

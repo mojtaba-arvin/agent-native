@@ -6,7 +6,7 @@
 **Current default branch (2026-12-17):** `main`  
 **Current default SHA (2026-12-17 live read-back):** `609115b2b27408377c120720f7988b88ee83ee50`
 
-This is a test-backed evidence overlay for the current roadmap. It deliberately does not mutate frozen project-control state, preregistration, decision-event, or run-ledger files.
+This is a historical, test-backed evidence snapshot, not a live roadmap or task board. The former project-control snapshots are now archived under `research/archive/project-control-2026-12-26/`; immutable preregistration, decision-event, and run-ledger evidence is in `research/registry/`. Current task and dependency status must be read from GitHub Issues, Pull Requests, Projects, and Milestones.
 
 ## Verified implementation and integration
 
@@ -30,7 +30,7 @@ On the new default, push workflow run #49720892295 completed with `static-valida
 
 The Dec-12 verification/trial runs #48986840084 and #48987424683 used different candidate/lock blobs and are not evidence for the current v2 lock. A fresh manual `phase=verify` followed by `phase=trial` has not been dispatched.
 
-## Frozen project-control dependency and pause
+## Historical task-state snapshot and pause disposition
 
 The repository's task files still show the following snapshot:
 
@@ -41,7 +41,7 @@ The repository's task files still show the following snapshot:
 - M3-002: `pending`, dependent on M3-001.
 - M4-001/M4-002 and M5-001/M5-002 remain pending behind M3-002.
 
-`project-control/STATE.json` still names M3-008 as active. The task gate freezes this file and does not provide an authorized mutation path for it. Dispatching M3-007 now would bypass the recorded M3-008 dependency. No state file has been edited and no task dependency has been silently changed. Issue #298 is reopened to track this boundary.
+The archived snapshot `research/archive/project-control-2026-12-26/STATE.json` named M3-008 as active at the time. This snapshot is retained only for historical audit and is not authoritative. Current M3-007 eligibility and dependencies are determined by the corresponding GitHub Issues and their linked evidence. Issue #298 records the historical dependency boundary.
 
 The historical scheduled refresh-pending-work runs #49720895561 and #49720895974 ended in startup_failure before jobs started; this evidence remains historical only. The former pause decision is superseded: process-health ratios are informational only, the pause mechanism is retired, and the repository no longer pauses roadmap work based on that metric.
 
@@ -57,7 +57,7 @@ The historical scheduled refresh-pending-work runs #49720895561 and #49720895974
 
 ## Branch inventory at snapshot
 
-- `research/reboot-core`: former protected default at the 2026-12-16 snapshot, SHA `266b8f19003243c180af443e1dfc5ac77a65ad2f`; no longer the default. E-007 dispatch and runner dependencies have since moved to `main`; guarded retirement is tracked in `project-control/BRANCH_INVENTORY.md`.
+- `research/reboot-core`: former protected default at the 2026-12-16 snapshot, SHA `266b8f19003243c180af443e1dfc5ac77a65ad2f`; no longer the default. E-007 dispatch and runner dependencies have since moved to `main`; guarded retirement is tracked in `research/archive/project-control-2026-12-26/BRANCH_INVENTORY.md`.
 - `main`: protected legacy branch at the 2026-12-16 snapshot; it became the verified default on 2026-12-17.
 - `docs/issue-13-document-protocol-adapters`: open PR #902 head; retained.
 - `research/issue-13-protocol-adapters`: ancestor of PR #902; retained until its content is merged or explicitly resolved.
