@@ -48,6 +48,7 @@ on:
       - "experiments/e002/t02/test_publish_preflight_evidence.py"
       - "experiments/e002/t02/test_no_checkout_host_launcher.py"
       - ".github/workflows/t02-host-launcher.yml"
+      - ".github/workflows/t02-image.yml"
 
 permissions:
   contents: read
