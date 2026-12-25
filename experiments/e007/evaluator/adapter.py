@@ -177,7 +177,7 @@ def validate_run_lock(lock: dict[str, Any]) -> None:
     }
     if not isinstance(lock, dict) or set(lock) != required:
         raise AdapterError("run_lock_fields_invalid")
-    if lock["schema_version"] != 3:
+    if lock["schema_version"] != 4:
         raise AdapterError("unsupported_run_lock")
     for field in ("agent_image", "evaluator_image"):
         if not isinstance(lock[field], str) or not DIGEST_IMAGE.fullmatch(lock[field]):
