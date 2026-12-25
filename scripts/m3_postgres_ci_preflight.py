@@ -29,6 +29,9 @@ def main() -> int:
     if manifest.get("qualification_eligible") is not False:
         raise RuntimeError("ci_fixture_must_not_qualify_models")
 
+    if os.environ.get("M3_POSTGRES_SERVICE_IMAGE") != manifest.get("service_image"):
+        raise RuntimeError("m3_postgres_service_image_mismatch")
+
     reference = {
         "connection_secret_env": "M3_POSTGRES_DSN",
         "network_policy_id": "m3-evaluator-job-local-postgres-v1",
@@ -38,6 +41,7 @@ def main() -> int:
         "database_cidr": "127.0.0.1/32",
         "wireguard_secret_env": None,
         "provisioning_mode": "ephemeral_per_protected_job",
+        "service_image": manifest["service_image"],
         "require_tls": False,
         "evaluator_role": "m3_evaluator",
         "schema": "m3_reference",
