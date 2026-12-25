@@ -217,6 +217,50 @@ class TaskGateTests(unittest.TestCase):
             "frozen",
         )
 
+    def test_owner_authorized_issue_1101_can_retire_project_control_state(self):
+        paths = [
+            "project-control/STATE.json",
+            "research/registry/preregistrations.json",
+            "research/archive/project-control-2026-12-26/TASKS.json",
+            "project_control.py",
+            "scripts/task_gate.py",
+            "scripts/test_task_gate.py",
+            ".github/workflows/ci.yml",
+            "AGENTS.md",
+            "docs/V1_PLAN.md",
+        ]
+        self.assert_passes(
+            make_context(
+                paths,
+                kind="process",
+                body="Process issue: #1101",
+                process_issue={
+                    "number": 1101,
+                    "state": "open",
+                    "labels": ["kind:process"],
+                    "has_goal": True,
+                    "has_acceptance": True,
+                },
+                owner_authorized_governance=True,
+            )
+        )
+        self.assert_fails(
+            make_context(
+                paths,
+                kind="process",
+                body="Process issue: #1101",
+                process_issue={
+                    "number": 1101,
+                    "state": "open",
+                    "labels": ["kind:process"],
+                    "has_goal": True,
+                    "has_acceptance": True,
+                },
+                owner_authorized_governance=False,
+            ),
+            "frozen",
+        )
+
     def test_owner_authorized_t29_governance_pin_is_narrowly_allowed(self):
         self.assert_passes(
             make_context(
