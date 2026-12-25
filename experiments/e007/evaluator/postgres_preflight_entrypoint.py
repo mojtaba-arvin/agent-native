@@ -22,7 +22,7 @@ except ImportError:
 
 TIERS = ("strong", "medium", "weak")
 COHORT_RELATIVE_PATH = "experiments/e007/m3-cohort-preregistration.json"
-REGISTRY_RELATIVE_PATH = "project-control/PREREGISTRATIONS.json"
+REGISTRY_RELATIVE_PATH = "research/registry/preregistrations.json"
 LOCK_RELATIVE_TEMPLATE = "experiments/e007/evaluator/run-locks/{tier}.json"
 DIGEST_IMAGE = re.compile(r"^[A-Za-z0-9./:_-]+@sha256:[a-f0-9]{64}$")
 SHA256 = re.compile(r"^[a-f0-9]{64}$")
