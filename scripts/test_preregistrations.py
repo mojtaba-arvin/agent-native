@@ -14,9 +14,9 @@ class PreregistrationTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
-        (self.root / "project-control").mkdir()
+        (self.root / "research" / "registry").mkdir()
         (self.root / "research").mkdir()
-        (self.root / "project-control" / "RUN_LEDGER.jsonl").write_text('{"event_id": "RUN-1"}\n', encoding="utf-8")
+        (self.root / "research" / "registry" / "RUN_LEDGER.jsonl").write_text('{"event_id": "RUN-1"}\n', encoding="utf-8")
         (self.root / "DECISIONS.json").write_text('{"decisions": []}\n', encoding="utf-8")
         (self.root / "research" / "design-decisions.md").write_text("# Decisions\n", encoding="utf-8")
         (self.root / "manifest.json").write_text('{"no_apply": true}\n', encoding="utf-8")
@@ -56,11 +56,11 @@ class PreregistrationTests(unittest.TestCase):
 
     @property
     def registry_path(self):
-        return self.root / "project-control" / "PREREGISTRATIONS.json"
+        return self.root / "research" / "registry" / "PREREGISTRATIONS.json"
 
     @property
     def events_path(self):
-        return self.root / "project-control" / "DECISION_EVENTS.jsonl"
+        return self.root / "research" / "registry" / "DECISION_EVENTS.jsonl"
 
     def refresh_baseline(self):
         self.registry_path.write_text(json.dumps(self.registry, indent=2) + "\n", encoding="utf-8")
@@ -78,7 +78,7 @@ class PreregistrationTests(unittest.TestCase):
             "previous_decision_log_blob_sha1": self.event["decision_log_blob_sha1"],
             "previous_preregistrations_blob_sha1": self.event["preregistrations_blob_sha1"],
             "previous_run_ledger_blob_sha1": None,
-            "run_ledger_blob_sha1": git_blob_sha1(self.root / "project-control" / "RUN_LEDGER.jsonl"),
+            "run_ledger_blob_sha1": git_blob_sha1(self.root / "research" / "registry" / "RUN_LEDGER.jsonl"),
             "rationale": "Pin the append-only run ledger baseline.",
             "evidence_ids": ["RUN_LEDGER.jsonl"],
         })
@@ -184,7 +184,7 @@ class PreregistrationTests(unittest.TestCase):
 
     def test_rejects_modified_run_ledger_after_pin(self):
         self.append_run_ledger_pin()
-        with (self.root / "project-control" / "RUN_LEDGER.jsonl").open("a", encoding="utf-8") as handle:
+        with (self.root / "research" / "registry" / "RUN_LEDGER.jsonl").open("a", encoding="utf-8") as handle:
             handle.write('{"event_id": "RUN-2"}\n')
         self.assertTrue(any("RUN_LEDGER.jsonl" in error and "not pinned" in error for error in validate(self.root)))
 
