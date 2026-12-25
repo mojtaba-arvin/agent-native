@@ -176,7 +176,7 @@ def _validate_cohort(cohort: dict[str, Any], tier: str, root: Path) -> dict[str,
         "agent_network_mode", "network_policy_id", "network_interface",
         "wireguard_secret_env", "database_cidr", "reference_table",
         "expected_case_count", "purpose", "qualification_eligible",
-        "provisioning_mode", "require_tls",
+        "provisioning_mode", "service_image", "require_tls",
     }
     if not isinstance(reference_store, dict) or not required_reference_fields.issubset(reference_store):
         raise PreflightError("m3_reference_store_incomplete")
@@ -196,6 +196,7 @@ def _validate_cohort(cohort: dict[str, Any], tier: str, root: Path) -> dict[str,
             "wireguard_secret_env": None,
             "require_tls": False,
             "provisioning_mode": "ephemeral_per_protected_job",
+            "service_image": "amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986",
         }
         if any(reference_store.get(key) != value for key, value in expected_local.items()):
             raise PreflightError("m3_local_postgres_policy_invalid")
@@ -205,6 +206,7 @@ def _validate_cohort(cohort: dict[str, Any], tier: str, root: Path) -> dict[str,
             "wireguard_secret_env": "M3_EVALUATOR_WIREGUARD_CONFIG",
             "require_tls": True,
             "provisioning_mode": "owner_managed_remote",
+            "service_image": None,
         }
         if any(reference_store.get(key) != value for key, value in expected_remote.items()):
             raise PreflightError("m3_wireguard_policy_invalid")
@@ -308,6 +310,7 @@ def _validate_run_lock(
         "purpose": reference_store["purpose"],
         "qualification_eligible": reference_store["qualification_eligible"],
         "provisioning_mode": reference_store["provisioning_mode"],
+        "service_image": reference_store["service_image"],
         "schema_revision": reference_store["schema_revision"],
         "dataset_revision": reference_store["dataset_revision"],
         "dataset_sha256": reference_store["dataset_sha256"],
