@@ -83,6 +83,7 @@ def main() -> int:
         connection.execute(
             """
             CREATE TABLE m3_reference.reference_cases (
+                case_order INTEGER NOT NULL UNIQUE,
                 task_id TEXT NOT NULL,
                 case_id TEXT NOT NULL,
                 expected_assertions JSONB NOT NULL,
@@ -107,14 +108,15 @@ def main() -> int:
                 manifest["qualification_eligible"],
             ),
         )
-        for case in fixture["cases"]:
+        for case_order, case in enumerate(fixture["cases"]):
             connection.execute(
                 """
                 INSERT INTO m3_reference.reference_cases
-                    (task_id, case_id, expected_assertions, score_weight)
-                VALUES (%s, %s, %s, %s)
+                    (case_order, task_id, case_id, expected_assertions, score_weight)
+                VALUES (%s, %s, %s, %s, %s)
                 """,
                 (
+                    case_order,
                     case["task_id"],
                     case["case_id"],
                     Jsonb(case["expected_assertions"]),
