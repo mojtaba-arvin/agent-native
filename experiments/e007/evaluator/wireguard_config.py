@@ -177,3 +177,26 @@ def validate_postgres_dsn_route(dsn: str, *, database_cidr: str) -> None:
         if isinstance(error, WireGuardConfigError):
             raise
         raise WireGuardConfigError("postgres_dsn_invalid") from error
+
+
+def validate_local_postgres_dsn(dsn: str, *, database_cidr: str) -> None:
+    """Allow an unencrypted DSN only to the loopback-only job-scoped service."""
+    if database_cidr != "127.0.0.1/32":
+        raise WireGuardConfigError("local_postgres_cidr_must_be_loopback")
+    if not isinstance(dsn, str) or not dsn or len(dsn) > 4096:
+        raise WireGuardConfigError("postgres_dsn_invalid")
+    try:
+        parsed = urlsplit(dsn)
+        if parsed.scheme not in {"postgres", "postgresql"}:
+            raise WireGuardConfigError("postgres_dsn_must_use_loopback")
+        if parsed.hostname != "127.0.0.1" or parsed.port != 5432:
+            raise WireGuardConfigError("postgres_dsn_must_use_loopback")
+        if parsed.path != "/m3_reference" or parsed.fragment or parsed.username is None:
+            raise WireGuardConfigError("postgres_dsn_invalid")
+        ssl_modes = parse_qs(parsed.query).get("sslmode", [])
+        if ssl_modes != ["disable"]:
+            raise WireGuardConfigError("local_postgres_tls_mode_invalid")
+    except (ValueError, TypeError) as error:
+        if isinstance(error, WireGuardConfigError):
+            raise
+        raise WireGuardConfigError("postgres_dsn_invalid") from error
