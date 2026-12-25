@@ -69,6 +69,7 @@ jobs:
           python3 test_run_t02_measured.py -v
           python3 test_run_t02_complete.py -v
           python3 test_launcher_mock.py -v
+          python3 test_ci_rehearsal_contract.py -v
 
       - name: Execute the complete production host launcher on disposable CI infrastructure
         id: rehearsal
