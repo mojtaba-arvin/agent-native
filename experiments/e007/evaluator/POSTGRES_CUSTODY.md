@@ -65,3 +65,8 @@ The PostgreSQL service, roles, private dataset, TLS configuration, and network p
 - [ ] Record engine/version, schema revision, dataset revision, digest, role grants, and backup identity in the preregistration evidence.
 - [ ] Complete model-tier, immutable-version, repetition, budget, runner-image, and trial-order fields before freezing the cohort.
 
+
+
+## CI fixture and authorization boundary
+
+The checked-in fixture at `experiments/e007/reference-fixtures/m3-postgres-ci-v1.json` is synthetic and intentionally public. Its manifest pins the canonical digest and case count. It exists only to test ephemeral provisioning, database grants, content integrity, and the preflight boundary; it is not a qualification dataset and cannot authorize an M3 cohort. A separate qualification-eligible reference dataset and frozen model/evaluator run locks are still required before real execution.
