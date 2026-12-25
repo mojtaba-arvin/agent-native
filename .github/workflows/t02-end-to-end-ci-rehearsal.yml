@@ -22,7 +22,7 @@ permissions:
   packages: read
 
 concurrency:
-  group: t02-full-ci-rehearsal-\${{ github.ref }}
+  group: t02-full-ci-rehearsal-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -31,10 +31,10 @@ jobs:
     timeout-minutes: 120
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     env:
-      GH_TOKEN: \${{ github.token }}
+      GH_TOKEN: ${{ github.token }}
       T02_CI_REHEARSAL: "1"
-      T02_PREFLIGHT_RELEASE_TAG_PREFIX: t02-ci-\${{ github.run_id }}-\${{ github.run_attempt }}-preflight
-      T02_MEASURED_RELEASE_TAG_PREFIX: t02-ci-\${{ github.run_id }}-\${{ github.run_attempt }}-measured
+      T02_PREFLIGHT_RELEASE_TAG_PREFIX: t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-preflight
+      T02_MEASURED_RELEASE_TAG_PREFIX: t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-measured
     steps:
       - name: Checkout the exact candidate source
         uses: actions/checkout@v4
@@ -127,7 +127,7 @@ jobs:
         if: always() && steps.rehearsal.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: t02-ci-rehearsal-\${{ github.run_id }}-\${{ github.run_attempt }}
-          path: \${{ runner.temp }}/t02-ci-rehearsal-summary.json
+          name: t02-ci-rehearsal-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/t02-ci-rehearsal-summary.json
           if-no-files-found: error
           retention-days: 30
