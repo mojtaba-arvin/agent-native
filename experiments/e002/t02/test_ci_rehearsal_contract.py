@@ -17,6 +17,16 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn("t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-preflight", workflow)
         self.assertIn("t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-measured", workflow)
 
+    def test_failed_noncapacity_run_must_still_publish_and_cleanup(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        publisher = (T02 / "publish-measured-evidence.py").read_text(encoding="utf-8")
+        self.assertIn("continue-on-error: true", workflow)
+        self.assertIn('candidate_outcome: (if $candidate_outcome == "success" then "passed" else "failed_non_capacity" end)', workflow)
+        self.assertIn("Clean disposable T02 resources after verified evidence publication", workflow)
+        self.assertIn("FAILURE_ASSERTION_FILES", publisher)
+        self.assertIn('for suffix in FAILURE_ASSERTION_FILES:', publisher)
+
+
     def test_release_publishers_have_isolated_overridable_prefixes(self):
         preflight = (T02 / "publish-preflight-evidence.py").read_text(encoding="utf-8")
         measured = (T02 / "publish-measured-evidence.py").read_text(encoding="utf-8")
