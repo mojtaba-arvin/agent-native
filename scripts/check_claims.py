@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_PROGRESS = ROOT / "project-control" / "PROGRESS.json"
-DEFAULT_LEDGER = ROOT / "project-control" / "RUN_LEDGER.jsonl"
+DEFAULT_PROGRESS = ROOT / "research" / "archive" / "project-control-2026-12-26" / "PROGRESS.json"
+DEFAULT_LEDGER = ROOT / "research" / "registry" / "run-ledger.jsonl"
 ACCEPTED_OUTCOMES = {
     "all_layers_passed_on_pr_head",
     "observed_green",
