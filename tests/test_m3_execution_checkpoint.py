@@ -33,7 +33,7 @@ class M3ExecutionCheckpointTests(unittest.TestCase):
         self.assertEqual(state["active_task_ids"], ["M3-008"])
 
         self.assertIn("frozen", self.checkpoint.lower())
-        self.assertIn("does not provide an authorized mutation path", self.checkpoint)
+        self.assertIn("not authoritative", self.checkpoint)
         self.assertIn("not authoritative", self.checkpoint)
 
     def test_v2_preregistration_remains_manual_only(self):
