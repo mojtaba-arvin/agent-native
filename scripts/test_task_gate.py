@@ -217,6 +217,35 @@ class TaskGateTests(unittest.TestCase):
             "frozen",
         )
 
+    def test_owner_authorized_issue_1101_can_retire_project_control_state(self):
+        paths = [
+            "project-control/STATE.json",
+            "research/registry/preregistrations.json",
+            "research/archive/project-control-2026-12-26/TASKS.json",
+            "project_control.py",
+            "scripts/test_project_control.py",
+            "research/M3_PREFLIGHT.md",
+            "experiments/e007/verify_model_lock_v2.py",
+            "acceptance/T19.sh",
+            "scripts/task_gate.py",
+            "tests/test_task_gate.py",
+            ".github/workflows/ci.yml",
+            "AGENTS.md",
+            "docs/V1_PLAN.md",
+        ]
+        context = make_process_context(paths)
+        context["body"] = "Process issue: #1101"
+        context["process_issue"]["number"] = 1101
+        context["owner_authorized_governance"] = True
+        self.assertEqual(gate.evaluate(context), [])
+
+        context["owner_authorized_governance"] = False
+        self.assertTrue(any("frozen legacy state" in item for item in gate.evaluate(context)))
+
+        context["owner_authorized_governance"] = True
+        context["files"] = paths + ["DECISIONS.json"]
+        self.assertTrue(any("DECISIONS.json is frozen" in item for item in gate.evaluate(context)))
+
     def test_owner_authorized_t29_governance_pin_is_narrowly_allowed(self):
         self.assert_passes(
             make_context(
