@@ -35,18 +35,18 @@ class SuiteSelectionTests(unittest.TestCase):
     def test_e004_change_selects_security_and_kernel(self):
         self.assertEqual(self.names(["experiments/e004/removed.py"]), {"e004-security", "e009-kernel"})
 
-    def test_frozen_e002_decision_matrix_selects_project_control(self):
+    def test_frozen_e002_decision_matrix_selects_registry_validation(self):
         self.assertEqual(
             self.names(["experiments/e002/decision-matrix.md"]),
-            {"e002-python", "project-control"},
+            {"e002-python", "research-registry"},
         )
 
     def test_e001_change_selects_prototype_and_pilot(self):
         self.assertEqual(self.names(["experiments/e001/examples/catalog.an"]), {"e001-prototype", "pilot-protocol"})
 
-    def test_project_control_files_select_control_validator(self):
-        self.assertEqual(self.names(["project-control/STATE.json"]), {"project-control"})
-        self.assertEqual(self.names(["project_control.py"]), {"project-control"})
+    def test_research_registry_files_select_registry_validator(self):
+        self.assertEqual(self.names(["research/archive/project-control-2026-12-26/STATE.json"]), {"research-registry"})
+        self.assertEqual(self.names(["research/registry/preregistrations.json"]), {"research-registry"})
 
     def test_ci_selector_tests_select_themselves(self):
         self.assertEqual(self.names(["scripts/test_ci.py"]), {"ci-runner"})
