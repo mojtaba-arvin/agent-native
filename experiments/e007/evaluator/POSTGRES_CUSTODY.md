@@ -4,7 +4,7 @@
 
 PostgreSQL is the evaluator-only reference store for M3. The active implementation is a zero-managed-cost PostgreSQL 16.16 service created and destroyed with each protected GitHub Actions evaluator job. No persistent database, paid managed service, manually provisioned endpoint, WireGuard peer, or stored DSN secret is required for the active job-local policy.
 
-The workflow pins the PostgreSQL service image by digest. A protected setup step validates the versioned fixture and manifest, creates the schema and reference tables, generates a random per-run evaluator-role password, and writes the DSN only to that job's environment. The admin DSN is a test-only credential for the ephemeral service and is never passed into the evaluator container.
+The workflow pins the PostgreSQL service image by digest in run-lock schema v4. A protected setup step validates the versioned fixture and manifest, creates the schema and reference tables, generates a random per-run evaluator-role password, and writes the DSN only to that job's environment. The admin DSN is a test-only credential for the ephemeral service and is never passed into the evaluator container.
 
 ## Trust topology
 
@@ -26,7 +26,7 @@ The active policy is m3-evaluator-job-local-postgres-v1:
 - Database CIDR: 127.0.0.1/32.
 - DSN host and port: literal 127.0.0.1:5432.
 - Database: m3_reference.
-- Evaluator container network mode: host, only after the DSN and loopback route are validated.
+- Evaluator container network mode: host, only after the DSN and loopback route are validated. This currently shares the runner network namespace, so evaluator-specific outbound egress denial is not claimed; a dedicated Docker internal network and container-side DSN remain follow-up work.
 - Agent container network mode: none, on a separate runner with no service or credential.
 - TLS: sslmode=disable is accepted only for the validated loopback-only service. The validator rejects hostnames, remote IPs, other CIDRs, and any non-disabled TLS mode for this policy.
 
@@ -60,3 +60,8 @@ The fixture is marked qualification_eligible=false. The guarded cohort preflight
 ## What this implementation does not claim
 
 The PostgreSQL infrastructure and CI fixture do not prove model quality, do not authorize a cohort, and do not replace the required qualification-eligible dataset. The active draft remains preregistered=false, execution_allowed=false, and no_apply=true. No real cohort has been dispatched or scored by this work. The earlier experiments/e007/m3-cohort-draft.json is a byte-pinned historical snapshot and must remain unchanged.
+
+
+## Evaluator egress limitation
+
+The evaluator container currently uses host networking to reach the loopback PostgreSQL service. This shares the runner network namespace; the implementation does not claim that evaluator-specific outbound egress is blocked. The agent container remains separately isolated with network disabled. Closing the evaluator egress gap requires placing the PostgreSQL service and evaluator container on a dedicated Docker internal network and using a distinct container-side DSN; this is tracked as remaining work.
