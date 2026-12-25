@@ -9,7 +9,7 @@ import secrets
 from pathlib import Path
 
 import psycopg
-from psycopg.conninfo import make_conninfo
+from psycopg import sql
 from psycopg.types.json import Jsonb
 
 
@@ -59,9 +59,10 @@ def main() -> int:
     evaluator_password = secrets.token_urlsafe(32)
     with psycopg.connect(admin_dsn, autocommit=True) as connection:
         connection.execute(
-            "CREATE ROLE m3_evaluator LOGIN PASSWORD %s "
-            "NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS",
-            (evaluator_password,),
+            sql.SQL(
+                "CREATE ROLE m3_evaluator LOGIN PASSWORD {} "
+                "NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS"
+            ).format(sql.Literal(evaluator_password))
         )
         connection.execute("CREATE SCHEMA m3_reference AUTHORIZATION CURRENT_USER")
         connection.execute("REVOKE ALL ON SCHEMA m3_reference FROM PUBLIC")
@@ -137,15 +138,10 @@ def main() -> int:
             "GRANT CONNECT ON DATABASE m3_reference TO m3_evaluator"
         )
 
-    evaluator_dsn = make_conninfo(
-        host="127.0.0.1",
-        port=5432,
-        dbname="m3_reference",
-        user=EVALUATOR_ROLE,
-        password=evaluator_password,
-        sslmode="disable",
-        connect_timeout=5,
-        application_name="m3-protected-evaluator",
+    evaluator_dsn = (
+        "postgresql://m3_evaluator:"
+        + evaluator_password
+        + "@127.0.0.1:5432/m3_reference?sslmode=disable"
     )
     write_github_env(
         {
