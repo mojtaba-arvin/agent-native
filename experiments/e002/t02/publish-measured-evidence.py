@@ -49,6 +49,28 @@ WARM_FILES = {
     "phase_manifest.json", "request_schedule.json", "fixtures.json",
     "load/summary.json", "load/raw_trace.jsonl", "phase_manifest.sha256",
 }
+FAILURE_ASSERTION_FILES = {
+    "failure_assertion_suite.json",
+    "failure-assertions/cancel-paused.marker",
+    "failure-assertions/cancel-paused.marker.count",
+    "failure-assertions/cancellation_acknowledgement.json",
+    "failure-assertions/crash-paused.marker",
+    "failure-assertions/crash-paused.marker.count",
+    "failure-assertions/deadline-paused.marker",
+    "failure-assertions/deadline-paused.marker.count",
+    "failure-assertions/deadline_expiry.json",
+    "failure-assertions/idempotent_replay.json",
+    "failure-assertions/inbox_deduplication.json",
+    "failure-assertions/outbox_publish_before_ack.json",
+    "failure-assertions/overload-worker-paused.marker",
+    "failure-assertions/overload-worker-paused.marker.count",
+    "failure-assertions/overload_backpressure.json",
+    "failure-assertions/retry-paused.marker",
+    "failure-assertions/retry-paused.marker.count",
+    "failure-assertions/retry_exhaustion.json",
+    "failure-assertions/tenant_data_integrity.json",
+    "failure-assertions/worker_crash_lease_reclaim.json",
+}
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -98,6 +120,9 @@ def expected_paths(evidence: Path, pairs: list[dict]) -> set[str]:
             for suffix in LOAD_FILES:
                 expected.add(f"{pair_id}/{candidate}/{suffix}")
             for suffix in WARM_FILES:
+                expected.add(f"{pair_id}/{candidate}-warmup/{suffix}")
+            for suffix in FAILURE_ASSERTION_FILES:
+                expected.add(f"{pair_id}/{candidate}/{suffix}")
                 expected.add(f"{pair_id}/{candidate}-warmup/{suffix}")
     return expected
 
