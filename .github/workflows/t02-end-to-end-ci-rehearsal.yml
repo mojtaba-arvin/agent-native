@@ -1,0 +1,132 @@
+name: T02 full host-path CI rehearsal
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "experiments/e002/t02/**"
+      - "schemas/t02-*.schema.json"
+      - ".github/workflows/t02-host-launcher.yml"
+      - ".github/workflows/t02-end-to-end-ci-rehearsal.yml"
+  push:
+    branches: [main]
+    paths:
+      - "experiments/e002/t02/**"
+      - "schemas/t02-*.schema.json"
+      - ".github/workflows/t02-host-launcher.yml"
+      - ".github/workflows/t02-end-to-end-ci-rehearsal.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: read
+
+concurrency:
+  group: t02-full-ci-rehearsal-\${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  full-host-path:
+    runs-on: ubuntu-24.04-8core
+    timeout-minutes: 120
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    env:
+      GH_TOKEN: \${{ github.token }}
+      T02_CI_REHEARSAL: "1"
+      T02_PREFLIGHT_RELEASE_TAG_PREFIX: t02-ci-\${{ github.run_id }}-\${{ github.run_attempt }}-preflight
+      T02_MEASURED_RELEASE_TAG_PREFIX: t02-ci-\${{ github.run_id }}-\${{ github.run_attempt }}-measured
+    steps:
+      - name: Checkout the exact candidate source
+        uses: actions/checkout@v4
+
+      - name: Verify runner capabilities before touching T02 resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -s)" = Linux
+          test "$(uname -m)" = x86_64
+          test -r /sys/fs/cgroup/cgroup.controllers
+          docker info --format 'Docker cgroup={{.CgroupVersion}} root={{.DockerRootDir}}'
+          test "$(docker info --format '{{.CgroupVersion}}')" = 2
+          getconf _NPROCESSORS_ONLN
+          awk '/MemTotal:|MemAvailable:/ {print}' /proc/meminfo
+          df -Pk "$(docker info --format '{{.DockerRootDir}}')"
+          command -v bash curl sha256sum python3 tee ss gh
+
+      - name: Run existing contract, publisher, and orchestration regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd experiments/e002/t02
+          bash -n run-t02-local-preflight.sh
+          bash -n probe-t02-host.sh
+          bash -n run-t02-measured.sh
+          bash -n run-t02-external.sh
+          bash -n run-t02-complete.sh
+          python3 -m py_compile compare_volume_mounts.py publish-preflight-evidence.py publish-measured-evidence.py
+          python3 test_publish_preflight_evidence.py -v
+          python3 test_publish_measured_evidence.py -v
+          python3 test_run_t02_measured.py -v
+          python3 test_run_t02_complete.py -v
+          python3 test_launcher_mock.py -v
+
+      - name: Execute the complete production host launcher on disposable CI infrastructure
+        id: rehearsal
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          # Same entry point as the dedicated host. It performs real image pull,
+          # Docker/PostgreSQL provisioning, host probe, frozen preregistration,
+          # all ten matched pairs, evidence uploads/read-back, and cleanup.
+          bash experiments/e002/t02/run-t02-complete.sh 2>&1 | tee "$RUNNER_TEMP/t02-full-rehearsal.log"
+
+      - name: Verify isolated rehearsal Releases and record non-capacity result
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release list --limit 100 --json tagName,url,name > "$RUNNER_TEMP/t02-releases.json"
+          preflight_prefix="t02-ci-\${GITHUB_RUN_ID}-\${GITHUB_RUN_ATTEMPT}-preflight-"
+          measured_prefix="t02-ci-\${GITHUB_RUN_ID}-\${GITHUB_RUN_ATTEMPT}-measured-"
+          jq -e --arg p "$preflight_prefix" '[.[] | select(.tagName | startswith($p))] | length == 1' "$RUNNER_TEMP/t02-releases.json" >/dev/null
+          jq -e --arg p "$measured_prefix" '[.[] | select(.tagName | startswith($p))] | length == 1' "$RUNNER_TEMP/t02-releases.json" >/dev/null
+          jq -n \
+            --arg measurement_class "ci_rehearsal_non_capacity" \
+            --arg run_id "$GITHUB_RUN_ID" \
+            --arg run_attempt "$GITHUB_RUN_ATTEMPT" \
+            --arg preflight_prefix "$preflight_prefix" \
+            --arg measured_prefix "$measured_prefix" \
+            --arg image_ref "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:fd1044f13f78d8ee6b6919dc632848fb1e356cf883b7f03296820a14f6cb6143" \
+            '{
+              schema_version: 1,
+              status: "passed",
+              measurement_class: $measurement_class,
+              controlled_host: false,
+              capacity_decision_authorized: false,
+              selection_authorized: false,
+              run_id: $run_id,
+              run_attempt: $run_attempt,
+              image_ref: $image_ref,
+              preflight_release_tag_prefix: $preflight_prefix,
+              measured_release_tag_prefix: $measured_prefix,
+              note: "Full production host path executed on disposable GitHub Actions infrastructure; evidence uploads were downloaded and SHA-256 verified by the production publishers. Not D-0015 capacity evidence."
+            }' > "$RUNNER_TEMP/t02-ci-rehearsal-summary.json"
+          {
+            echo "## T02 full host-path CI rehearsal"
+            echo "- Result: PASS"
+            echo "- Measurement class: \`ci_rehearsal_non_capacity\`"
+            echo "- Controlled host: false"
+            echo "- Capacity decision authorized: false"
+            echo "- Runtime selection authorized: false"
+            echo "- Preflight and measured evidence Releases: isolated per-run CI tag prefixes"
+            echo "- Both production publishers completed authenticated upload and exact-byte/SHA-256 read-back."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload redacted CI rehearsal receipt
+        if: always() && steps.rehearsal.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: t02-ci-rehearsal-\${{ github.run_id }}-\${{ github.run_attempt }}
+          path: \${{ runner.temp }}/t02-ci-rehearsal-summary.json
+          if-no-files-found: error
+          retention-days: 30
