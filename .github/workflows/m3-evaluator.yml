@@ -9,12 +9,16 @@ on:
     paths:
       - ".github/workflows/m3-evaluator.yml"
       - "experiments/e007/evaluator/**"
+      - "experiments/e007/reference-fixtures/**"
+      - "experiments/e007/m3-cohort-draft-postgres.json"
       - "tests/test_m3_evaluator_workflow.py"
       - "tests/test_m3_real_cohort_authorization.py"
       - "scripts/validate_m3_gateway_dispatch.py"
       - "scripts/validate_m3_real_cohort_contract.py"
       - "scripts/run_m3_agent_cell.py"
       - "scripts/run_m3_evaluator_cell.py"
+      - "scripts/setup_m3_ephemeral_postgres.py"
+      - "scripts/m3_postgres_ci_preflight.py"
       - "experiments/e007/evaluator/AGENT_IMAGE_CONTRACT.md"
       - "experiments/e007/evaluator/REAL_COHORT_DISPATCH.md"
   workflow_dispatch:
