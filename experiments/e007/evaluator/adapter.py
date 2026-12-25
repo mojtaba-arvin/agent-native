@@ -56,6 +56,7 @@ REFERENCE_FIELDS = {
     "purpose",
     "qualification_eligible",
     "provisioning_mode",
+    "service_image",
     "require_tls",
 }
 PRIVATE_KEYS = {
@@ -107,6 +108,7 @@ def _validate_postgres_reference(reference: Any) -> None:
             "database_cidr": "127.0.0.1/32",
             "require_tls": False,
             "provisioning_mode": "ephemeral_per_protected_job",
+            "service_image": "amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986",
         }
         for field, expected in local_exact.items():
             if reference.get(field) != expected:
@@ -117,6 +119,7 @@ def _validate_postgres_reference(reference: Any) -> None:
             "network_interface": "wg0",
             "require_tls": True,
             "provisioning_mode": "owner_managed_remote",
+            "service_image": None,
         }
         for field, expected in remote_exact.items():
             if reference.get(field) != expected:
