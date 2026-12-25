@@ -14,11 +14,11 @@ from typing import Any, Callable, Mapping
 try:
     from .adapter import AdapterError, validate_run_lock
     from .postgres_reference import ReferenceStoreError, verify_reference_store_from_environment
-    from .wireguard_config import WireGuardConfigError, validate_postgres_dsn_route, validate_wireguard_config
+    from .wireguard_config import WireGuardConfigError, validate_local_postgres_dsn, validate_postgres_dsn_route, validate_wireguard_config
 except ImportError:
     from adapter import AdapterError, validate_run_lock
     from postgres_reference import ReferenceStoreError, verify_reference_store_from_environment
-    from wireguard_config import WireGuardConfigError, validate_postgres_dsn_route, validate_wireguard_config
+    from wireguard_config import WireGuardConfigError, validate_local_postgres_dsn, validate_postgres_dsn_route, validate_wireguard_config
 
 TIERS = ("strong", "medium", "weak")
 COHORT_RELATIVE_PATH = "experiments/e007/m3-cohort-preregistration.json"
@@ -174,7 +174,9 @@ def _validate_cohort(cohort: dict[str, Any], tier: str, root: Path) -> dict[str,
         "dataset_revision", "dataset_sha256", "connection_secret_name",
         "agent_network_access", "evaluator_role", "network_mode",
         "agent_network_mode", "network_policy_id", "network_interface",
-        "wireguard_secret_env", "database_cidr",
+        "wireguard_secret_env", "database_cidr", "reference_table",
+        "expected_case_count", "purpose", "qualification_eligible",
+        "provisioning_mode", "require_tls",
     }
     if not isinstance(reference_store, dict) or not required_reference_fields.issubset(reference_store):
         raise PreflightError("m3_reference_store_incomplete")
@@ -186,19 +188,39 @@ def _validate_cohort(cohort: dict[str, Any], tier: str, root: Path) -> dict[str,
         raise PreflightError("m3_connection_secret_scope_invalid")
     if reference_store.get("network_mode") != "host" or reference_store.get("agent_network_mode") != "none":
         raise PreflightError("m3_network_mode_invalid")
-    if reference_store.get("network_policy_id") != "m3-evaluator-wireguard-v1":
+    policy = reference_store.get("network_policy_id")
+    if policy == "m3-evaluator-job-local-postgres-v1":
+        expected_local = {
+            "network_interface": "lo",
+            "database_cidr": "127.0.0.1/32",
+            "wireguard_secret_env": None,
+            "require_tls": False,
+            "provisioning_mode": "ephemeral_per_protected_job",
+        }
+        if any(reference_store.get(key) != value for key, value in expected_local.items()):
+            raise PreflightError("m3_local_postgres_policy_invalid")
+    elif policy == "m3-evaluator-wireguard-v1":
+        expected_remote = {
+            "network_interface": "wg0",
+            "wireguard_secret_env": "M3_EVALUATOR_WIREGUARD_CONFIG",
+            "require_tls": True,
+            "provisioning_mode": "owner_managed_remote",
+        }
+        if any(reference_store.get(key) != value for key, value in expected_remote.items()):
+            raise PreflightError("m3_wireguard_policy_invalid")
+        if not isinstance(reference_store.get("database_cidr"), str) or not reference_store["database_cidr"].strip():
+            raise PreflightError("m3_database_cidr_missing")
+    else:
         raise PreflightError("m3_network_policy_invalid")
-    if reference_store.get("network_interface") != "wg0":
-        raise PreflightError("m3_network_interface_invalid")
-    if reference_store.get("wireguard_secret_env") != "M3_EVALUATOR_WIREGUARD_CONFIG":
-        raise PreflightError("m3_wireguard_secret_scope_invalid")
-    if not isinstance(reference_store.get("database_cidr"), str) or not reference_store["database_cidr"].strip():
-        raise PreflightError("m3_database_cidr_missing")
     if not isinstance(reference_store.get("evaluator_role"), str) or not reference_store["evaluator_role"]:
         raise PreflightError("m3_evaluator_role_missing")
-    for key in ("schema", "manifest_table", "schema_revision", "dataset_revision"):
+    for key in ("schema", "manifest_table", "reference_table", "schema_revision", "dataset_revision", "purpose"):
         if not isinstance(reference_store.get(key), str) or not reference_store[key].strip():
             raise PreflightError("m3_reference_store_incomplete")
+    if type(reference_store.get("expected_case_count")) is not int or reference_store["expected_case_count"] < 1:
+        raise PreflightError("m3_reference_case_count_invalid")
+    if type(reference_store.get("qualification_eligible")) is not bool:
+        raise PreflightError("m3_reference_qualification_eligibility_invalid")
     if not isinstance(reference_store.get("dataset_sha256"), str) or not SHA256.fullmatch(reference_store["dataset_sha256"]):
         raise PreflightError("m3_reference_dataset_digest_invalid")
     owner_setup = isolation.get("owner_setup_required")
