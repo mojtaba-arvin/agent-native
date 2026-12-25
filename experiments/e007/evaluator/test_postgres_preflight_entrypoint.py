@@ -35,16 +35,17 @@ VALID_DSN = "postgresql://private-user:private-pass@10.77.0.10:5432/private-db?s
 
 
 class FakeCursor:
-    def __init__(self):
+    def __init__(self, tls_active=True):
         self.calls = []
         self.closed = False
+        self.tls_active = tls_active
 
     def execute(self, query, params=None):
         self.calls.append((query, params))
 
     def fetchone(self):
         if len(self.calls) == 1:
-            return ("m3_evaluator", "private-db", 160000, True, False, False, False, False, False)
+            return ("m3_evaluator", "private-db", 160000, self.tls_active, False, False, False, False, False)
         if len(self.calls) == 2:
             return (False,)
         if len(self.calls) == 3:
@@ -54,10 +55,18 @@ class FakeCursor:
     def fetchall(self):
         call_count = len(self.calls)
         if call_count == 4:
-            return [("m3_reference", "dataset_manifest", "r", True, False, False, False, False, False, False)]
+            return [("m3_reference", "dataset_manifest", "r", True, False, False, False, False, False, False), ("m3_reference", "reference_cases", "r", True, False, False, False, False, False, False)]
         if call_count in (5, 6):
             return []
-        return [("schema-v1", "dataset-v1", "d" * 64)]
+        if call_count == 9:
+            return [("m3-reference-schema-v1", "m3-reference-ci-v1", "74dda13afd8f133ab067add4cb0f2cebc98207d10c08d540e99a889303828d80", 3, "synthetic CI-only M3 reference fixture; not a model-qualification dataset", False)]
+        if call_count == 10:
+            return [
+                ("m3-operation-add-v1", "operation-add-001", ["proposal_present", "validation_passed", "plan_no_apply"], 1.0),
+                ("m3-compatible-field-add-v1", "compatible-field-001", ["backward_compatible", "schema_migration_present", "tests_passed"], 1.0),
+                ("m3-tenant-isolation-v1", "tenant-isolation-001", ["tenant_scoped", "cross_tenant_denied", "no_data_leak"], 1.0),
+            ]
+        return []
 
     def close(self):
         self.closed = True
