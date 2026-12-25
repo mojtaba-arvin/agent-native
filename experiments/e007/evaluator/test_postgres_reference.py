@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import unittest
+from pathlib import Path
 from urllib.parse import urlparse
 
 try:
@@ -428,6 +431,160 @@ class PostgreSQLLiveIntegrationTests(unittest.TestCase):
                         "UPDATE m3_reference_test.dataset_manifest "
                         "SET dataset_sha256 = %s",
                         ("a" * 64,),
+                    )
+
+
+class PostgreSQLReferenceDatasetIntegrationTests(unittest.TestCase):
+    """Verify the versioned fixture, reference table and evaluator-only grants."""
+
+    @classmethod
+    def setUpClass(cls):
+        dsn = os.environ.get("M3_TEST_POSTGRES_DSN")
+        if not dsn:
+            raise unittest.SkipTest("local PostgreSQL integration DSN is not configured")
+        if urlparse(dsn).hostname not in {"localhost", "127.0.0.1", "::1"}:
+            raise RuntimeError("M3_TEST_POSTGRES_DSN must point to a local PostgreSQL service")
+        try:
+            import psycopg
+            from psycopg.types.json import Jsonb
+        except ImportError as error:
+            raise unittest.SkipTest("psycopg is not installed") from error
+        cls.psycopg = psycopg
+        cls.Jsonb = Jsonb
+        cls.dsn = dsn
+        fixture_root = Path(__file__).resolve().parents[3] / "experiments" / "e007" / "reference-fixtures"
+        cls.fixture = json.loads((fixture_root / "m3-postgres-ci-v1.json").read_text(encoding="utf-8"))
+        cls.manifest = json.loads((fixture_root / "m3-postgres-ci-v1.manifest.json").read_text(encoding="utf-8"))
+        canonical = json.dumps(cls.fixture, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        cls.digest = hashlib.sha256(canonical).hexdigest()
+        if cls.digest != cls.manifest["dataset_sha256"]:
+            raise RuntimeError("m3_ci_fixture_digest_mismatch")
+        cls.schema = "m3_reference_ci_test"
+        cls.role = "m3_evaluator_ci_test"
+        cls.password = "ci-only-reference-password"
+        with psycopg.connect(dsn) as admin:
+            with admin.cursor() as cursor:
+                cursor.execute("DROP SCHEMA IF EXISTS m3_reference_ci_test CASCADE")
+                cursor.execute("DROP ROLE IF EXISTS m3_evaluator_ci_test")
+                cursor.execute(
+                    "CREATE ROLE m3_evaluator_ci_test LOGIN PASSWORD 'ci-only-reference-password' "
+                    "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
+                )
+                cursor.execute("CREATE SCHEMA m3_reference_ci_test")
+                cursor.execute(
+                    "CREATE TABLE m3_reference_ci_test.dataset_manifest ("
+                    "schema_revision text NOT NULL, dataset_revision text NOT NULL, "
+                    "dataset_sha256 text NOT NULL, case_count integer NOT NULL, "
+                    "purpose text NOT NULL, qualification_eligible boolean NOT NULL, "
+                    "active boolean NOT NULL)"
+                )
+                cursor.execute(
+                    "CREATE TABLE m3_reference_ci_test.reference_cases ("
+                    "case_order integer NOT NULL UNIQUE, task_id text NOT NULL, "
+                    "case_id text NOT NULL, expected_assertions jsonb NOT NULL, "
+                    "score_weight double precision NOT NULL, PRIMARY KEY (task_id, case_id))"
+                )
+                cursor.execute(
+                    "INSERT INTO m3_reference_ci_test.dataset_manifest "
+                    "(schema_revision, dataset_revision, dataset_sha256, case_count, purpose, qualification_eligible, active) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, TRUE)",
+                    (
+                        cls.manifest["schema_revision"],
+                        cls.manifest["dataset_revision"],
+                        cls.digest,
+                        cls.manifest["case_count"],
+                        cls.manifest["purpose"],
+                        cls.manifest["qualification_eligible"],
+                    ),
+                )
+                for case_order, case in enumerate(cls.fixture["cases"]):
+                    cursor.execute(
+                        "INSERT INTO m3_reference_ci_test.reference_cases "
+                        "(case_order, task_id, case_id, expected_assertions, score_weight) "
+                        "VALUES (%s, %s, %s, %s, %s)",
+                        (
+                            case_order,
+                            case["task_id"],
+                            case["case_id"],
+                            Jsonb(case["expected_assertions"]),
+                            case["score_weight"],
+                        ),
+                    )
+                cursor.execute("GRANT USAGE ON SCHEMA m3_reference_ci_test TO m3_evaluator_ci_test")
+                cursor.execute(
+                    "GRANT SELECT ON TABLE m3_reference_ci_test.dataset_manifest, "
+                    "m3_reference_ci_test.reference_cases TO m3_evaluator_ci_test"
+                )
+
+    @classmethod
+    def tearDownClass(cls):
+        if not getattr(cls, "dsn", None):
+            return
+        with cls.psycopg.connect(cls.dsn) as admin:
+            with admin.cursor() as cursor:
+                cursor.execute("DROP SCHEMA IF EXISTS m3_reference_ci_test CASCADE")
+                cursor.execute("DROP OWNED BY m3_evaluator_ci_test")
+                cursor.execute("DROP ROLE IF EXISTS m3_evaluator_ci_test")
+
+    def verify_live(self):
+        with self.psycopg.connect(
+            self.dsn, user=self.role, password=self.password, sslmode="disable"
+        ) as evaluator:
+            return verify_reference_store(
+                evaluator,
+                expected_role=self.role,
+                schema=self.schema,
+                manifest_table="dataset_manifest",
+                reference_table="reference_cases",
+                schema_revision=self.manifest["schema_revision"],
+                dataset_revision=self.manifest["dataset_revision"],
+                dataset_sha256=self.digest,
+                expected_case_count=self.manifest["case_count"],
+                expected_purpose=self.manifest["purpose"],
+                qualification_eligible=self.manifest["qualification_eligible"],
+                require_tls=False,
+            )
+
+    def test_live_postgres_verifies_versioned_reference_dataset(self):
+        result = self.verify_live()
+        self.assertEqual(result["status"], "verified")
+        self.assertTrue(result["read_only_privileges_verified"])
+        self.assertTrue(result["reference_dataset_content_verified"])
+        self.assertEqual(result["reference_case_count"], self.manifest["case_count"])
+
+    def test_evaluator_role_can_read_reference_cases_but_cannot_write(self):
+        with self.psycopg.connect(
+            self.dsn, user=self.role, password=self.password, sslmode="disable"
+        ) as evaluator:
+            with evaluator.cursor() as cursor:
+                cursor.execute("SELECT COUNT(*) FROM m3_reference_ci_test.reference_cases")
+                self.assertEqual(cursor.fetchone()[0], self.manifest["case_count"])
+                with self.assertRaises(self.psycopg.errors.InsufficientPrivilege):
+                    cursor.execute(
+                        "INSERT INTO m3_reference_ci_test.reference_cases "
+                        "VALUES (99, 'unexpected', 'unexpected', '[]'::jsonb, 1.0)"
+                    )
+
+    def test_preflight_detects_reference_content_tampering(self):
+        with self.psycopg.connect(self.dsn) as admin:
+            with admin.cursor() as cursor:
+                cursor.execute(
+                    "UPDATE m3_reference_ci_test.reference_cases "
+                    "SET expected_assertions = %s WHERE case_order = 0",
+                    (self.Jsonb(["tampered"]),),
+                )
+        try:
+            with self.assertRaisesRegex(
+                ReferenceStoreError, "reference_dataset_content_digest_mismatch"
+            ):
+                self.verify_live()
+        finally:
+            with self.psycopg.connect(self.dsn) as admin:
+                with admin.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE m3_reference_ci_test.reference_cases "
+                        "SET expected_assertions = %s WHERE case_order = 0",
+                        (self.Jsonb(self.fixture["cases"][0]["expected_assertions"]),),
                     )
 
 
