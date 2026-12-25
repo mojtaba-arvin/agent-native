@@ -51,7 +51,7 @@ The current PostgreSQL design is an unregistered draft at experiments/e007/m3-co
 
 The synthetic topology smoke uses two separate GitHub-hosted jobs. The agent container runs non-root with no network, bounded CPU/RAM/PIDs, read-only root, noexec tmpfs, no-new-privileges, and zero effective capabilities. It uploads only candidate.json and trace.jsonl. The evaluator job downloads those files on a separate runner and uploads only score.json.
 
-The integrated runtime-probe rerun passed in run #46981151958. The m3-evaluator Environment branch policy is configured for main, with no required reviewers or wait timer and no admin bypass (policy ID 71303783; configuration SHA-256 aa59680da08ca16646cbbeb4c1eebce4aa9a34c41c49f5d3f7662e9825d45773).
+The integrated runtime-probe rerun passed in run #46981151958. GitHub's m3-evaluator Environment branch policy is restricted to main, with no required reviewers or wait timer and can_admins_bypass=false (policy ID 71303783; configuration SHA-256 aa59680da08ca16646cbbeb4c1eebce4aa9a34c41c49f5d3f7662e9825d45773). The m3-evaluator Environment branch policy is configured for main, with no required reviewers or wait timer and no admin bypass (policy ID 71303783; configuration SHA-256 aa59680da08ca16646cbbeb4c1eebce4aa9a34c41c49f5d3f7662e9825d45773).
 
 ## Remaining work
 
