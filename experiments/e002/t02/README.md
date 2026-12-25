@@ -175,3 +175,22 @@ The one-command acceptance procedure was executed for attempt `20261219T190520Z-
 The host launcher performed host/image/volume validation, froze the preregistration, executed the ten matched pairs in the same invocation, published both evidence records, verified asset read-back, and performed ownership-checked cleanup. Raw host fingerprints, credentials, DSNs, Docker auth, private keys, and raw host inventory were not published.
 
 **Do not rerun the installer or measured launcher for this cohort.** The previous launcher source, bundle digest, and host execution details are retained in [Issue #571](https://github.com/mojtaba-arvin/agent-native/issues/571) as historical evidence. No new benchmark dispatch is authorized. D-0016 remains **No Selection** until the complete registered analysis can be supported by immutable evidence.
+
+
+## Operator execution after the refreshed image is published
+
+After the PR that refreshes the workflow is merged and the exact-image acceptance run passes:
+
+1. Dispatch `T02 self-contained image acceptance` on `main` through Gateway with `publish_image=true`. The resulting release is named `t02-image-<source-sha>`; its lock contains the immutable GHCR digest.
+2. Download the matching `t02-host-launcher-<source-sha>` release (the launcher workflow publishes this bundle from the same merged source).
+3. Verify the bundle checksum, extract it, and run the complete acceptance command on the dedicated Linux amd64 host:
+
+```sh
+sha256sum -c t02-host-launcher-<source-sha>.tar.gz.sha256
+mkdir -m 700 t02-host-launcher
+tar -xzf t02-host-launcher-<source-sha>.tar.gz -C t02-host-launcher
+cd t02-host-launcher
+./run-t02-complete.sh
+```
+
+The launcher performs host preflight, freezes the new preregistration (including `bootstrap_seed`), then runs and publishes the measured cohort. It retains failed/interrupted evidence and does not infer a runtime winner. Do not execute it until the updated immutable image release is available and the operator has separately authorized the new cohort.
