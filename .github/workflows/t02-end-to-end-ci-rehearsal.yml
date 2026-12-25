@@ -93,6 +93,27 @@ jobs:
           candidate_outcome="${{ steps.rehearsal.outcome }}"
           jq -e --arg p "$preflight_prefix" '[.[] | select(.tagName | startswith($p))] | length == 1' "$RUNNER_TEMP/t02-releases.json" >/dev/null
           jq -e --arg p "$measured_prefix" '[.[] | select(.tagName | startswith($p))] | length == 1' "$RUNNER_TEMP/t02-releases.json" >/dev/null
+          preflight_tag="$(jq -r --arg p "$preflight_prefix" '.[] | select(.tagName | startswith($p)) | .tagName' "$RUNNER_TEMP/t02-releases.json")"
+          measured_tag="$(jq -r --arg p "$measured_prefix" '.[] | select(.tagName | startswith($p)) | .tagName' "$RUNNER_TEMP/t02-releases.json")"
+          verify_release_readback() {
+            local tag="$1" label="$2" dir archive receipt archive_sha archive_size receipt_sha body
+            dir="$RUNNER_TEMP/$label"
+            mkdir -m 700 -p "$dir"
+            gh release download "$tag" --dir "$dir"
+            mapfile -t archives < <(find "$dir" -maxdepth 1 -type f -name '*.tar.gz' -print)
+            mapfile -t receipts < <(find "$dir" -maxdepth 1 -type f -iname '*receipt*.json' -print)
+            [[ "${#archives[@]}" -eq 1 && "${#receipts[@]}" -eq 1 ]] || { echo "expected exactly one archive and one receipt for $tag" >&2; return 1; }
+            archive="${archives[0]}"
+            receipt="${receipts[0]}"
+            archive_sha="$(sha256sum "$archive" | awk '{print $1}')"
+            archive_size="$(stat -c '%s' "$archive")"
+            jq -e --arg sha "$archive_sha" --argjson size "$archive_size" '.status == "verified" and .asset_sha256 == $sha and .asset_size == $size' "$receipt" >/dev/null
+            receipt_sha="$(sha256sum "$receipt" | awk '{print $1}')"
+            body="$(gh release view "$tag" --json body --jq .body)"
+            grep -Fq "$receipt_sha" <<< "$body"
+          }
+          verify_release_readback "$preflight_tag" t02-preflight-readback
+          verify_release_readback "$measured_tag" t02-measured-readback
           jq -n \
             --arg measurement_class "ci_rehearsal_non_capacity" \
             --arg run_id "$GITHUB_RUN_ID" \
