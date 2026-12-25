@@ -194,7 +194,7 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
 
         for tier in ("strong", "medium", "weak"):
             lock = {
-                "schema_version": 3,
+                "schema_version": 4,
                 "provider": "ollama",
                 "model_id": f"{tier}-model",
                 "model_revision": f"{tier}-revision",
