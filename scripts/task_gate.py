@@ -67,7 +67,7 @@ def classify(path: str) -> str:
         return "acceptance"
     if path == DECISION_FILE:
         return "state"
-    if path.startswith("research/archive/project-control-2026-12-26/") or path.startswith("research/registry/"):
+    if path.startswith(("research/archive/project-control-2026-12-26/", "research/registry/", "project-control/")):
         return "state"
     if path in BOOTSTRAP_ADOPTION_CONTROL_ARTIFACTS:
         return "ci"
@@ -269,6 +269,26 @@ def evaluate_process_issue(ctx: dict[str, Any], issue_number: int) -> list[str]:
         ctx.get("owner_authorized_governance") is True
         and set(files) == GOVERNANCE_PIN_PATHS
     )
+    # One-time retirement migration: the repository owner may move the
+    # immutable registry and archive the legacy snapshots in the same PR.
+    # Authorization is bound to this exact PR head via the existing marker.
+    owner_authorized_project_control_retirement = (
+        issue_number == 1101
+        and ctx.get("owner_authorized_governance") is True
+        and all(
+            path.startswith((
+                "research/registry/",
+                "research/archive/project-control-2026-12-26/",
+                "project-control/",
+            )) or path in {"project_control.py", "scripts/test_project_control.py"}
+            or path.startswith((
+                "AGENTS.md", "docs/", "scripts/", "tests/",
+                ".github/", "experiments/", "acceptance/",
+                "research/",
+            ))
+            for path in files
+        )
+    )
     # Issue #572 authorized the main-branch migration T19 update; issue #931
     # may make the same exact-path repair after the full-history metric change.
     owner_authorized_t19_acceptance = (
@@ -285,7 +305,11 @@ def evaluate_process_issue(ctx: dict[str, Any], issue_number: int) -> list[str]:
     )
     for path, file_class in classes.items():
         if file_class == "state" and not (
-            owner_authorized_governance_pin and path in GOVERNANCE_PIN_PATHS
+            (owner_authorized_governance_pin and path in GOVERNANCE_PIN_PATHS)
+            or (owner_authorized_project_control_retirement and (
+                path.startswith(("research/registry/", "research/archive/project-control-2026-12-26/", "project-control/"))
+                or path in {"project_control.py", "scripts/test_project_control.py"}
+            ))
         ):
             violations.append(f"{path} is frozen legacy state; do not edit status or progress files.")
     allowed, required = KIND_RULES["process"]
@@ -295,6 +319,7 @@ def evaluate_process_issue(ctx: dict[str, Any], issue_number: int) -> list[str]:
         and file_class != "state"
         and not (owner_authorized_t19_acceptance and path == "acceptance/T19.sh")
         and not (owner_authorized_t36_acceptance and path == "acceptance/T36.sh")
+        and not (owner_authorized_project_control_retirement and file_class == "state")
     )
     if bad:
         violations.append("Process PR may not change: " + ", ".join(bad))
