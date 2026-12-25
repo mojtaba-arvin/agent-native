@@ -533,7 +533,7 @@ class PostgreSQLReferenceDatasetIntegrationTests(unittest.TestCase):
                 cursor.execute("REVOKE CREATE ON SCHEMA public FROM PUBLIC")
                 cursor.execute(
                     "CREATE ROLE m3_evaluator_ci_test LOGIN PASSWORD 'ci-only-reference-password' "
-                    "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
+                    "NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS"
                 )
                 cursor.execute(
                     cls.psycopg.sql.SQL("REVOKE CREATE, TEMP ON DATABASE {} FROM PUBLIC").format(
