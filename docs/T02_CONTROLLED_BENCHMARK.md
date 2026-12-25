@@ -8,13 +8,29 @@ The current T02 runner source already implements all three fields required for a
 - The preregistered D-0015 failure suite records passed, failed, unmeasured, and total assertion counts for each candidate repetition. Its suite digest is bound to the preregistration and run.
 - `prepare-preregistration.py` generates and freezes a distinct unsigned 64-bit `bootstrap_seed` before any candidate run. It is included in the immutable schema-v2 preregistration and is never added after measurement.
 
-These fields are **not** present in the historical December 20 cohort and must not be retrofitted into it. The published OCI image remains pinned to the historical source `c29572fc6e9588feed6fb6085d39a548a88e5938`; source readiness is not image readiness.
+These fields are **not** present in the historical December 20 cohort and must not be retrofitted into it. The December 20 historical cohort remains pinned to its original image/source `c29572fc6e9588feed6fb6085d39a548a88e5938`; it must not be retrofitted or rewritten. A refreshed, immutable Linux/amd64 image has since been built and published from source `cb899f3e1ceb6371141cedfa6b5848c1af62fb04` (details below). Source readiness, image publication, and cohort authorization are separate gates.
 
 ## Image publication boundary
 
-The `T02 self-contained image acceptance` workflow exposes Gateway correlation inputs (`gateway_request_id`, source Issue number, actor ID, and actor login). After the workflow change is merged, dispatch it on `main` with `publish_image=true` through the configured Gateway. The workflow builds and validates the exact Linux/amd64 image, then publishes that same tested image to GHCR with an immutable digest, SBOM, provenance attestation, and a source-SHA release lock.
+The `T02 self-contained image acceptance` workflow exposes Gateway correlation inputs (`gateway_request_id`, source Issue number, actor ID, and actor login). The Gateway dispatch is complete: request [#16569](https://github.com/mojtaba-arvin/github-agent-gateway/issues/16569), target run [#51849137390](https://github.com/mojtaba-arvin/agent-native/actions/runs/51849137390), source SHA `cb899f3e1ceb6371141cedfa6b5848c1af62fb04`. Both exact-image validation and publication jobs succeeded. The exact tested image was published to GHCR with an immutable digest, SBOM, provenance attestation, and a source-SHA release lock.
 
 Image publication does not start a controlled-host cohort and does not authorize runtime selection.
+
+
+## Latest immutable artifacts — 2026-12-25 UTC
+
+The current image and matching standalone host launcher were both published from the same immutable `main` source SHA:
+
+- Source: `cb899f3e1ceb6371141cedfa6b5848c1af62fb04`
+- Tested and published image (Linux/amd64): `ghcr.io/mojtaba-arvin/agent-native-t02@sha256:fd1044f13f78d8ee6b6919dc632848fb1e356cf883b7f03296820a14f6cb6143`
+- Image workflow: [run #51849137390](https://github.com/mojtaba-arvin/agent-native/actions/runs/51849137390); both jobs succeeded.
+- Gateway dispatch receipt: [request #16569](https://github.com/mojtaba-arvin/github-agent-gateway/issues/16569).
+- Image Release (lock + SBOM): [t02-image-cb899f3e1ceb6371141cedfa6b5848c1af62fb04](https://github.com/mojtaba-arvin/agent-native/releases/tag/t02-image-cb899f3e1ceb6371141cedfa6b5848c1af62fb04).
+- Provenance attestation: [GitHub attestation #86892425](https://github.com/mojtaba-arvin/agent-native/attestations/86892425); the workflow reports successful Sigstore transparency-log publication.
+- Matching host-launcher workflow: [run #51848875783](https://github.com/mojtaba-arvin/agent-native/actions/runs/51848875783); validation and publication jobs succeeded.
+- Host-launcher Release: [t02-host-launcher-cb899f3e1ceb6371141cedfa6b5848c1af62fb04](https://github.com/mojtaba-arvin/agent-native/releases/tag/t02-host-launcher-cb899f3e1ceb6371141cedfa6b5848c1af62fb04).
+
+This publication does **not** contain or claim new benchmark results. It does not change the historical December 20 cohort, authorize a new controlled-host run, or select Rust/Go. A new cohort still requires a fresh preregistration and separate explicit authorization.
 
 ## Operator execution after the refreshed image is published
 
