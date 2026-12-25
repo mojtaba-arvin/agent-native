@@ -1,4 +1,5 @@
 name: T02 self-contained image acceptance
+run-name: T02 image ${{ inputs.gateway_request_id || github.run_id }}
 
 on:
   pull_request:
@@ -63,6 +64,22 @@ on:
         required: false
         default: false
         type: boolean
+      gateway_request_id:
+        description: "Gateway-injected request ID for exact workflow-run correlation."
+        required: false
+        type: string
+      gateway_source_issue_number:
+        description: "Gateway-injected source Issue number."
+        required: false
+        type: number
+      gateway_actor_id:
+        description: "Gateway-injected authenticated actor ID."
+        required: false
+        type: string
+      gateway_actor_login:
+        description: "Gateway-injected authenticated actor login."
+        required: false
+        type: string
 
 permissions:
   contents: read
