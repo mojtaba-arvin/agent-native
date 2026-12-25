@@ -526,6 +526,12 @@ class PostgreSQLReferenceDatasetIntegrationTests(unittest.TestCase):
                 cursor.execute("DROP SCHEMA IF EXISTS m3_reference_ci_test CASCADE")
                 cursor.execute("DROP ROLE IF EXISTS m3_evaluator_ci_test")
                 cursor.execute(
+                    cls.psycopg.sql.SQL("REVOKE CREATE, TEMP ON DATABASE {} FROM PUBLIC").format(
+                        cls.psycopg.sql.Identifier(admin.info.dbname)
+                    )
+                )
+                cursor.execute("REVOKE CREATE ON SCHEMA public FROM PUBLIC")
+                cursor.execute(
                     "CREATE ROLE m3_evaluator_ci_test LOGIN PASSWORD 'ci-only-reference-password' "
                     "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
                 )
