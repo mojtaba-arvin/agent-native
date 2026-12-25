@@ -2,6 +2,20 @@
 
 The T02 measured cohort is complete and its immutable evidence is published. This directory contains the D-0015 analysis stage for Issue #484; it does **not** dispatch a benchmark, start containers, generate candidate traffic, or modify D-0016.
 
+## Current runner implementation and image publication boundary — 26 December 2026
+
+The current source on `main` already implements the instrumentation required for a **new** cohort:
+
+- `startup_ms` is measured on the controlled host from the candidate container launch timestamp to the first successful `GET /health` response, then written into each run manifest.
+- The preregistered D-0015 failure suite records passed, failed, unmeasured, and total assertion counts for each candidate repetition; the set digest is bound to the preregistration and run.
+- `prepare-preregistration.py` generates and freezes a distinct unsigned 64-bit `bootstrap_seed` before any candidate run. It is included in the immutable schema-v2 preregistration and is never added after measurement.
+
+These fields are **not** present in the historical December 20 cohort and must not be retrofitted into it. The current published OCI image below is still pinned to the historical source `c29572fc6e9588feed6fb6085d39a548a88e5938`; it does not contain the later executor/instrumentation changes on `main`. Source readiness is not image readiness.
+
+The `T02 self-contained image acceptance` workflow now exposes Gateway correlation inputs (`gateway_request_id`, source Issue number, actor ID, and actor login). After this PR is merged, dispatch that workflow on `main` with `publish_image=true` through the configured Gateway. The workflow first builds and runs the exact Linux/amd64 image through the CI functional acceptance path, then publishes **that same tested image** to GHCR with an immutable digest, SBOM, provenance attestation, and a source-SHA release lock. This publication does not start a controlled-host cohort and does not authorize runtime selection.
+
+The operator's next local action is to download the matching standalone host-launcher release and run its one-command acceptance entry point on a dedicated Linux amd64 cgroup-v2 host with the two equivalent PostgreSQL instances. The launcher creates a fresh preregistration (including `bootstrap_seed`) before any measured requests, then captures all twenty run manifests. Do not reuse the historical preregistration, image digest, or measured archive.
+
 ## Current measured cohort — 20 December 2026
 
 - Attempt: `20261219T190520Z-f1be6c850209`; source SHA: `c29572fc6e9588feed6fb6085d39a548a88e5938`.
