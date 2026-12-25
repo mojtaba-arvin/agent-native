@@ -25,7 +25,7 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn("Clean disposable T02 resources after verified evidence publication", workflow)
         self.assertIn("gh release download", workflow)
         self.assertIn("verify_release_readback", workflow)
-        self.assertIn('".status == \"verified\"', workflow) if False else None
+        self.assertIn('.status == "verified"', workflow)
         self.assertIn("FAILURE_ASSERTION_FILES", publisher)
         self.assertIn('for suffix in FAILURE_ASSERTION_FILES:', publisher)
 
