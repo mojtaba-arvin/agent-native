@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "schema_revision": "m3-reference-schema-v1",
+  "dataset_revision": "m3-reference-ci-v1",
+  "fixture_path": "experiments/e007/reference-fixtures/m3-postgres-ci-v1.json",
+  "dataset_sha256": "74dda13afd8f133ab067add4cb0f2cebc98207d10c08d540e99a889303828d80",
+  "case_count": 3,
+  "purpose": "synthetic CI-only M3 reference fixture; not a model-qualification dataset",
+  "qualification_eligible": false
+}
