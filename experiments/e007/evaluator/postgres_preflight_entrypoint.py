@@ -303,10 +303,15 @@ def _validate_run_lock(
         "evaluator_role": reference_store["evaluator_role"],
         "schema": reference_store["schema"],
         "manifest_table": reference_store["manifest_table"],
+        "reference_table": reference_store["reference_table"],
+        "expected_case_count": reference_store["expected_case_count"],
+        "purpose": reference_store["purpose"],
+        "qualification_eligible": reference_store["qualification_eligible"],
+        "provisioning_mode": reference_store["provisioning_mode"],
         "schema_revision": reference_store["schema_revision"],
         "dataset_revision": reference_store["dataset_revision"],
         "dataset_sha256": reference_store["dataset_sha256"],
-        "require_tls": True,
+        "require_tls": reference_store["require_tls"],
     }
     if reference != expected:
         raise PreflightError("m3_run_lock_reference_mismatch")
@@ -345,11 +350,8 @@ def run_preflight(
     lock, lock_raw = locks[tier]
     reference = lock["postgres_reference"]
     dsn = environ.get(reference["connection_secret_env"])
-    wireguard_config = environ.get(reference["wireguard_secret_env"])
     if not dsn:
         raise ReferenceStoreError("postgres_connection_secret_missing")
-    if not wireguard_config:
-        raise PreflightError("wireguard_config_missing")
     expected_network_values = {
         "M3_EVALUATOR_NETWORK_POLICY": reference["network_policy_id"],
         "M3_EVALUATOR_NETWORK_INTERFACE": reference["network_interface"],
@@ -358,22 +360,31 @@ def run_preflight(
     for key, expected_value in expected_network_values.items():
         if environ.get(key) != expected_value:
             raise PreflightError(f"{key.lower()}_mismatch")
-    try:
-        validate_wireguard_config(
-            wireguard_config,
-            database_cidr=reference["database_cidr"],
-        )
-        validate_postgres_dsn_route(
-            dsn,
-            database_cidr=reference["database_cidr"],
-        )
-    except WireGuardConfigError as error:
-        raise PreflightError(str(error)) from error
     interface_exists = network_interface_exists or (
         lambda name: (Path("/sys/class/net") / name).is_dir()
     )
-    if not interface_exists(reference["network_interface"]):
-        raise PreflightError("wireguard_interface_missing")
+    if reference["network_policy_id"] == "m3-evaluator-job-local-postgres-v1":
+        try:
+            validate_local_postgres_dsn(dsn, database_cidr=reference["database_cidr"])
+        except WireGuardConfigError as error:
+            raise PreflightError(str(error)) from error
+        if not interface_exists("lo"):
+            raise PreflightError("local_postgres_loopback_missing")
+        job_local_service_verified = True
+        private_network_verified = False
+    else:
+        wireguard_config = environ.get(reference["wireguard_secret_env"])
+        if not wireguard_config:
+            raise PreflightError("wireguard_config_missing")
+        try:
+            validate_wireguard_config(wireguard_config, database_cidr=reference["database_cidr"])
+            validate_postgres_dsn_route(dsn, database_cidr=reference["database_cidr"])
+        except WireGuardConfigError as error:
+            raise PreflightError(str(error)) from error
+        if not interface_exists(reference["network_interface"]):
+            raise PreflightError("wireguard_interface_missing")
+        job_local_service_verified = False
+        private_network_verified = True
     result = verify_reference_store_from_environment(
         reference, environ=environ, connect=connect
     )
@@ -388,7 +399,10 @@ def run_preflight(
         "tls_verified": result["tls_verified"],
         "read_only_privileges_verified": result["read_only_privileges_verified"],
         "network_policy_verified": True,
-        "private_network_verified": True,
+        "private_network_verified": private_network_verified,
+        "job_local_service_verified": job_local_service_verified,
+        "reference_case_count": result.get("reference_case_count"),
+        "reference_dataset_content_verified": result.get("reference_dataset_content_verified"),
         "execution_allowed": cohort["execution_allowed"],
         "no_apply": cohort["no_apply"],
     }
