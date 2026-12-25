@@ -253,19 +253,30 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'postgres-preflight'
     needs: guard
     concurrency:
-      group: m3-evaluator-wireguard
+      group: m3-evaluator-postgres
       cancel-in-progress: false
     runs-on: ubuntu-latest
     environment: m3-evaluator
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
+    services:
+      postgres:
+        image: amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986
+        env:
+          POSTGRES_DB: m3_reference
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: m3-ci-only-admin
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d m3_reference"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     env:
-      M3_POSTGRES_DSN: ${{ secrets.M3_POSTGRES_DSN }}
-      M3_EVALUATOR_WIREGUARD_CONFIG: ${{ secrets.M3_EVALUATOR_WIREGUARD_CONFIG }}
-      M3_EVALUATOR_NETWORK_POLICY: m3-evaluator-wireguard-v1
-      M3_EVALUATOR_NETWORK_INTERFACE: wg0
-      M3_EVALUATOR_DATABASE_CIDR: ${{ vars.M3_EVALUATOR_DATABASE_CIDR }}
+      M3_POSTGRES_ADMIN_DSN: postgresql://postgres:m3-ci-only-admin@127.0.0.1:5432/m3_reference?sslmode=disable
+      M3_POSTGRES_SERVICE_IMAGE: amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986
     steps:
       - uses: actions/checkout@v4
         with:
@@ -278,49 +289,22 @@ jobs:
       - name: Install the pinned PostgreSQL driver
         run: python -m pip install "psycopg[binary]==3.2.13"
 
-      - name: Validate the append-only preregistration registry
-        run: python scripts/check_preregistrations.py
+      - name: Provision the per-run PostgreSQL reference store and read-only role
+        run: python scripts/setup_m3_ephemeral_postgres.py
 
-      - name: Install WireGuard tools when absent
+      - name: Verify the guarded PostgreSQL preflight against the live service
+        run: python scripts/m3_postgres_ci_preflight.py
+
+      - name: Run live database privilege and guarded-entrypoint tests
         run: |
           set -euo pipefail
-          if ! command -v wg-quick >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y wireguard-tools
-          fi
-
-      - name: Validate the evaluator-only WireGuard route without exposing secrets
-        env:
-          MODEL_TIER: ${{ inputs.tier }}
-        run: python experiments/e007/evaluator/validate_wireguard_config.py --tier "$MODEL_TIER"
-
-      - name: Establish the evaluator-only private database route
-        run: |
-          set -euo pipefail
-          set +x
-          printf '%s' "$M3_EVALUATOR_WIREGUARD_CONFIG" | sudo tee /etc/wireguard/wg0.conf >/dev/null
-          sudo chmod 600 /etc/wireguard/wg0.conf
-          sudo wg-quick up wg0
-          test -d /sys/class/net/wg0
-
-      - name: Verify the selected frozen cohort lock and PostgreSQL custody
-        env:
-          MODEL_TIER: ${{ inputs.tier }}
-        run: |
-          set -euo pipefail
-          python experiments/e007/evaluator/postgres_preflight_entrypoint.py --tier "$MODEL_TIER"
+          python -m unittest experiments.e007.evaluator.test_postgres_reference
+          python -m unittest experiments.e007.evaluator.test_postgres_preflight_entrypoint
+          python -m unittest tests.test_m3_evaluator_workflow
 
       - name: Publish only the sanitized custody attestation
         run: |
-          echo "PostgreSQL custody and evaluator-only WireGuard preflight passed. No model trial or cohort was dispatched." >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Tear down evaluator-only private database route
-        if: always()
-        run: |
-          set +e
-          sudo wg-quick down wg0 >/dev/null 2>&1
-          sudo rm -f /etc/wireguard/wg0.conf
-
+          echo "Ephemeral PostgreSQL custody preflight passed. The evaluator role is read-only, the reference fixture digest is verified, and no model trial or cohort was dispatched." >> "$GITHUB_STEP_SUMMARY"
   real-cohort-authorization:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'real-cohort'
     needs: guard
@@ -369,7 +353,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'real-cohort'
     needs: [guard, real-cohort-authorization]
     concurrency:
-      group: m3-evaluator-wireguard
+      group: m3-evaluator-postgres
       cancel-in-progress: false
     runs-on: ubuntu-latest
     environment: m3-evaluator
@@ -378,12 +362,23 @@ jobs:
       contents: read
     outputs:
       execution_allowed: ${{ steps.preflight.outputs.execution_allowed }}
+    services:
+      postgres:
+        image: amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986
+        env:
+          POSTGRES_DB: m3_reference
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: m3-ci-only-admin
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d m3_reference"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     env:
-      M3_POSTGRES_DSN: ${{ secrets.M3_POSTGRES_DSN }}
-      M3_EVALUATOR_WIREGUARD_CONFIG: ${{ secrets.M3_EVALUATOR_WIREGUARD_CONFIG }}
-      M3_EVALUATOR_NETWORK_POLICY: m3-evaluator-wireguard-v1
-      M3_EVALUATOR_NETWORK_INTERFACE: wg0
-      M3_EVALUATOR_DATABASE_CIDR: ${{ vars.M3_EVALUATOR_DATABASE_CIDR }}
+      M3_POSTGRES_ADMIN_DSN: postgresql://postgres:m3-ci-only-admin@127.0.0.1:5432/m3_reference?sslmode=disable
+      M3_POSTGRES_SERVICE_IMAGE: amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986
     steps:
       - uses: actions/checkout@v4
         with:
@@ -396,30 +391,11 @@ jobs:
       - name: Install the pinned PostgreSQL driver
         run: python -m pip install "psycopg[binary]==3.2.13"
 
+      - name: Provision the per-run PostgreSQL reference store and read-only role
+        run: python scripts/setup_m3_ephemeral_postgres.py
+
       - name: Validate the append-only preregistration registry
         run: python scripts/check_preregistrations.py
-
-      - name: Install WireGuard tools when absent
-        run: |
-          set -euo pipefail
-          if ! command -v wg-quick >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y wireguard-tools
-          fi
-
-      - name: Validate the evaluator-only WireGuard route without exposing secrets
-        env:
-          MODEL_TIER: ${{ inputs.tier }}
-        run: python experiments/e007/evaluator/validate_wireguard_config.py --tier "$MODEL_TIER"
-
-      - name: Establish the evaluator-only private database route
-        run: |
-          set -euo pipefail
-          set +x
-          printf '%s' "$M3_EVALUATOR_WIREGUARD_CONFIG" | sudo tee /etc/wireguard/wg0.conf >/dev/null
-          sudo chmod 600 /etc/wireguard/wg0.conf
-          sudo wg-quick up wg0
-          test -d /sys/class/net/wg0
 
       - name: Require the protected PostgreSQL preflight to authorize execution
         id: preflight
@@ -439,14 +415,6 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write("execution_allowed=true\n")
           PY
-
-      - name: Tear down evaluator-only private database route
-        if: always()
-        run: |
-          set +e
-          sudo wg-quick down wg0 >/dev/null 2>&1
-          sudo rm -f /etc/wireguard/wg0.conf
-
   real-agent:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'real-cohort' && needs.real-cohort-authorization.outputs.authorized == 'true' && needs.real-cohort-preflight.outputs.execution_allowed == 'true'
     needs: [guard, real-cohort-authorization, real-cohort-preflight]
@@ -502,12 +470,23 @@ jobs:
     permissions:
       contents: read
       actions: read
+    services:
+      postgres:
+        image: amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986
+        env:
+          POSTGRES_DB: m3_reference
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: m3-ci-only-admin
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d m3_reference"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     env:
-      M3_POSTGRES_DSN: ${{ secrets.M3_POSTGRES_DSN }}
-      M3_EVALUATOR_WIREGUARD_CONFIG: ${{ secrets.M3_EVALUATOR_WIREGUARD_CONFIG }}
-      M3_EVALUATOR_NETWORK_POLICY: m3-evaluator-wireguard-v1
-      M3_EVALUATOR_NETWORK_INTERFACE: wg0
-      M3_EVALUATOR_DATABASE_CIDR: ${{ vars.M3_EVALUATOR_DATABASE_CIDR }}
+      M3_POSTGRES_ADMIN_DSN: postgresql://postgres:m3-ci-only-admin@127.0.0.1:5432/m3_reference?sslmode=disable
+      M3_POSTGRES_SERVICE_IMAGE: amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986
     steps:
       - uses: actions/checkout@v4
         with:
@@ -520,30 +499,11 @@ jobs:
       - name: Install the pinned PostgreSQL driver
         run: python -m pip install "psycopg[binary]==3.2.13"
 
+      - name: Provision the per-run PostgreSQL reference store and read-only role
+        run: python scripts/setup_m3_ephemeral_postgres.py
+
       - name: Validate the append-only preregistration registry
         run: python scripts/check_preregistrations.py
-
-      - name: Install WireGuard tools when absent
-        run: |
-          set -euo pipefail
-          if ! command -v wg-quick >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y wireguard-tools
-          fi
-
-      - name: Validate the evaluator-only WireGuard route without exposing secrets
-        env:
-          MODEL_TIER: ${{ inputs.tier }}
-        run: python experiments/e007/evaluator/validate_wireguard_config.py --tier "$MODEL_TIER"
-
-      - name: Establish the evaluator-only private database route
-        run: |
-          set -euo pipefail
-          set +x
-          printf '%s' "$M3_EVALUATOR_WIREGUARD_CONFIG" | sudo tee /etc/wireguard/wg0.conf >/dev/null
-          sudo chmod 600 /etc/wireguard/wg0.conf
-          sudo wg-quick up wg0
-          test -d /sys/class/net/wg0
 
       - name: Download only the isolated agent cell artifact
         uses: actions/download-artifact@v4
@@ -581,11 +541,3 @@ jobs:
             ${{ runner.temp }}/m3-public-scores/failures.json
           if-no-files-found: warn
           retention-days: 1
-
-      - name: Tear down evaluator-only private database route
-        if: always()
-        run: |
-          set +e
-          sudo wg-quick down wg0 >/dev/null 2>&1
-          sudo rm -f /etc/wireguard/wg0.conf
-
