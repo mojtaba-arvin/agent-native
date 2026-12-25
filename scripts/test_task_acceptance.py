@@ -163,7 +163,7 @@ class TaskAcceptanceTests(unittest.TestCase):
                                                      "experiments/e007/test_x.py")))
         with self.assertRaisesRegex(ValueError, "frozen project state"):
             select_mode(self.research_context(paths=("experiments/e007/test_x.py",
-                                                     "project-control/HANDOFF.md")))
+                                                     "research/archive/project-control-2026-12-26/HANDOFF.md")))
 
     def test_issue_324_can_change_only_exact_t16_acceptance_path(self):
         context = self.research_context(
