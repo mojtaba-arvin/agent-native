@@ -38,7 +38,7 @@ SUITES = (
     Suite("e011-semantics", (sys.executable, "-m", "unittest", "discover", "-s", "experiments/e011", "-p", "test*.py"), ("experiments/e011/**",)),
     Suite("e012-framework-baselines", (sys.executable, "-m", "unittest", "discover", "-s", "experiments/e012", "-p", "test*.py"), ("experiments/e012/**",)),
     Suite("pilot-protocol", (sys.executable, "-m", "unittest", "discover", "-s", "experiments/pilot", "-p", "test*.py"), ("experiments/pilot/**",)),
-    Suite("project-control", (sys.executable, "project_control.py", "validate"), ("project-control/**", "project_control.py")),
+    Suite("research-registry", (sys.executable, "scripts/check_preregistrations.py"), ("research/registry/**", "research/archive/project-control-2026-12-26/PROGRESS.json")),
     Suite("ci-runner", (sys.executable, "-m", "unittest", "discover", "-s", "scripts", "-p", "test*.py"), ("scripts/**",)),
     Suite("physical-acceptance-launcher", ("bash", "scripts/physical-acceptance/test-run-ghcr-acceptance.sh"), ("scripts/physical-acceptance/**",)),
     Suite("gateway-manifest", (sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_gateway_manifest.py", "-v"), ("bootstrap-manifest.json", ".github/agent-gateway.json", ".github/agent-gateway-skill.json", ".github/agent-capabilities.md", ".github/workflows/agent-task.yml", "tests/test_gateway_manifest.py")),
@@ -49,7 +49,7 @@ SUITES = (
     Suite("agent-native-package", (sys.executable, "scripts/package_install_smoke.py"), ("src/agent_native/**", "tests/**", "pyproject.toml", "scripts/package_install_smoke.py", "services/**", "schemas/service-manifest-v1.schema.json", "schemas/service-manifest-v2.schema.json", "src/agent_native/handlers.py")),
 )
 DEPENDENCIES = {
-    "experiments/e002/decision-matrix.md": {"project-control"},
+    "experiments/e002/decision-matrix.md": {"research-registry"},
     "experiments/e001/": {"e001-prototype", "pilot-protocol"},
     "experiments/e004/": {"e004-security", "e009-kernel"},
     "experiments/e005/": {"e005-interface", "pilot-protocol"},
