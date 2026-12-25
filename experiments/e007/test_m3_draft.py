@@ -20,7 +20,7 @@ class M3DraftSafetyTests(unittest.TestCase):
         self.assertTrue(self.draft["no_apply"])
         self.assertEqual(self.draft["schema_version"], 1)
         preregistrations = json.loads(
-            (ROOT / "project-control" / "PREREGISTRATIONS.json").read_text(encoding="utf-8")
+            (ROOT / "research" / "registry" / "preregistrations.json").read_text(encoding="utf-8")
         )
         prereg_text = json.dumps(preregistrations)
         self.assertNotIn(self.draft["cohort_id"], prereg_text)
