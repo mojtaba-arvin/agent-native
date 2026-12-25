@@ -67,6 +67,8 @@ def classify(path: str) -> str:
         return "acceptance"
     if path == DECISION_FILE:
         return "state"
+    if path in {"project_control.py", "scripts/test_project_control.py"}:
+        return "state"
     if path.startswith(("research/archive/project-control-2026-12-26/", "research/registry/", "project-control/")):
         return "state"
     if path in BOOTSTRAP_ADOPTION_CONTROL_ARTIFACTS:
