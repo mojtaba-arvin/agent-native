@@ -38,6 +38,15 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn('LOCK_SHA256="14fe76130b6e8fb06f36756ce1927bec743f7c97290e5c6c84501c6e4e5de648"', preflight)
         self.assertIn('get("sbom_sha256"', preflight)
         self.assertIn('sha256sum -c', preflight)
+        self.assertIn('MIN_HOST_CPUS=8', preflight)
+        self.assertIn('MIN_HOST_CPUS=4', preflight)
+        self.assertIn('T02_CI_REHEARSAL', preflight)
+
+    def test_host_probe_keeps_dedicated_host_floor_outside_ci_rehearsal(self):
+        probe = (T02 / "probe-t02-host.sh").read_text(encoding="utf-8")
+        self.assertIn('MIN_HOST_CPUS=8', probe)
+        self.assertIn('MIN_HOST_CPUS=4', probe)
+        self.assertIn('T02_CI_REHEARSAL', probe)
 
 
 if __name__ == "__main__":
