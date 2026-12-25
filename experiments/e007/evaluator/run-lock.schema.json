@@ -23,7 +23,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": 3
+      "const": 4
     },
     "provider": {
       "type": "string",
@@ -79,6 +79,12 @@
         "evaluator_role",
         "schema",
         "manifest_table",
+        "reference_table",
+        "expected_case_count",
+        "purpose",
+        "qualification_eligible",
+        "provisioning_mode",
+        "service_image",
         "schema_revision",
         "dataset_revision",
         "dataset_sha256",
@@ -89,13 +95,26 @@
           "const": "M3_POSTGRES_DSN"
         },
         "wireguard_secret_env": {
-          "const": "M3_EVALUATOR_WIREGUARD_CONFIG"
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "const": "M3_EVALUATOR_WIREGUARD_CONFIG"
+            }
+          ]
         },
         "network_policy_id": {
-          "const": "m3-evaluator-wireguard-v1"
+          "enum": [
+            "m3-evaluator-job-local-postgres-v1",
+            "m3-evaluator-wireguard-v1"
+          ]
         },
         "network_interface": {
-          "const": "wg0"
+          "enum": [
+            "lo",
+            "wg0"
+          ]
         },
         "network_mode": {
           "const": "host"
@@ -104,8 +123,15 @@
           "const": "none"
         },
         "database_cidr": {
-          "type": "string",
-          "pattern": "^(10\\.(?:[0-9]{1,3}\\.){2}[0-9]{1,3}|172\\.(?:1[6-9]|2[0-9]|3[01])\\.(?:[0-9]{1,3}\\.)[0-9]{1,3}|192\\.168\\.(?:[0-9]{1,3}\\.)[0-9]{1,3})/(?:[0-9]|[12][0-9]|3[0-2])$"
+          "oneOf": [
+            {
+              "const": "127.0.0.1/32"
+            },
+            {
+              "type": "string",
+              "pattern": "^(10\\.(?:[0-9]{1,3}\\.){2}[0-9]{1,3}|172\\.(?:1[6-9]|2[0-9]|3[01])\\.(?:[0-9]{1,3}\\.)[0-9]{1,3}|192\\.168\\.(?:[0-9]{1,3}\\.)[0-9]{1,3})/(?:[0-9]|[12][0-9]|3[0-2])$"
+            }
+          ]
         },
         "evaluator_role": {
           "type": "string",
@@ -132,9 +158,106 @@
           "pattern": "^[a-f0-9]{64}$"
         },
         "require_tls": {
-          "const": true
+          "type": "boolean"
+        },
+        "reference_table": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_]{0,62}$"
+        },
+        "expected_case_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "purpose": {
+          "type": "string",
+          "minLength": 1
+        },
+        "qualification_eligible": {
+          "type": "boolean"
+        },
+        "provisioning_mode": {
+          "enum": [
+            "ephemeral_per_protected_job",
+            "owner_managed_remote"
+          ]
+        },
+        "service_image": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9./:_-]+@sha256:[a-f0-9]{64}$"
+            }
+          ]
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "network_policy_id": {
+                "const": "m3-evaluator-job-local-postgres-v1"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "wireguard_secret_env": {
+                "type": "null"
+              },
+              "network_interface": {
+                "const": "lo"
+              },
+              "database_cidr": {
+                "const": "127.0.0.1/32"
+              },
+              "require_tls": {
+                "const": false
+              },
+              "provisioning_mode": {
+                "const": "ephemeral_per_protected_job"
+              },
+              "service_image": {
+                "const": "amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "network_policy_id": {
+                "const": "m3-evaluator-wireguard-v1"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "wireguard_secret_env": {
+                "const": "M3_EVALUATOR_WIREGUARD_CONFIG"
+              },
+              "network_interface": {
+                "const": "wg0"
+              },
+              "database_cidr": {
+                "type": "string",
+                "pattern": "^(10\\.(?:[0-9]{1,3}\\.){2}[0-9]{1,3}|172\\.(?:1[6-9]|2[0-9]|3[01])\\.(?:[0-9]{1,3}\\.)[0-9]{1,3}|192\\.168\\.(?:[0-9]{1,3}\\.)[0-9]{1,3})/(?:[0-9]|[12][0-9]|3[0-2])$"
+              },
+              "require_tls": {
+                "const": true
+              },
+              "provisioning_mode": {
+                "const": "owner_managed_remote"
+              },
+              "service_image": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
     },
     "evaluator_command": {
       "type": "array",
