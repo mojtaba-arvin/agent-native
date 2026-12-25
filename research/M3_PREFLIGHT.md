@@ -62,7 +62,7 @@ No paid API/GPU workload has been started. No hidden-oracle cohort or real LLM r
 
 This addendum supersedes older draft-path and oracle-custody statements above.
 
-- `experiments/e007/m3-cohort-draft.json` is the immutable historical snapshot pinned by `project-control/PREREGISTRATIONS.json`. Its Git blob hash must not change.
+- `experiments/e007/m3-cohort-draft.json` is the immutable historical snapshot pinned by `research/registry/preregistrations.json`. Its Git blob hash must not change.
 - The current PostgreSQL design is kept separately in `experiments/e007/m3-cohort-draft-postgres.json`. It remains unregistered, `status=draft`, `preregistered=false`, `execution_allowed=false`, and `no_apply=true`.
 - PR #998 merged the PostgreSQL reference-store preflight helper, run-lock schema v2, TLS enforcement, exact manifest checks, and least-privilege role checks. It also rejects privileged PostgreSQL role attributes and membership in any other role.
 - PR #999 merged a manual, main-only `postgres-preflight` mode bound to the `m3-evaluator` GitHub Environment. It is preflight-only and does not dispatch a model or score a candidate. The agent and synthetic evaluator jobs remain credential-free.

@@ -38,7 +38,7 @@ def select_mode(context: dict[str, Any]) -> str:
             forbidden = [
                 path for path in paths
                 if (
-                    path.startswith(("acceptance/", ".github/workflows/", "project-control/"))
+                    path.startswith(("acceptance/", ".github/workflows/", "research/registry/", "research/archive/project-control-2026-12-26/"))
                     or path in {
                         "DECISIONS.json",
                         "scripts/task_acceptance.py",
@@ -110,7 +110,7 @@ def select_mode(context: dict[str, Any]) -> str:
         ]
         if bad:
             raise ValueError("Research PR contains non-research paths: " + ", ".join(sorted(bad)))
-        if any(path.startswith("project-control/") or path == "DECISIONS.json" for path in paths):
+        if any(path.startswith(("research/registry/", "research/archive/project-control-2026-12-26/")) or path == "DECISIONS.json" for path in paths):
             raise ValueError("Research PR may not modify frozen project state.")
         return "research-ci"
     if not isinstance(task_id, str) or len(task_id) != 3 or not task_id.startswith("T") or not task_id[1:].isdigit():

@@ -29,7 +29,7 @@ if missing:
 
 # DECISIONS.json is the canonical decision registry on the current base
 # (T22); it is explicitly permitted for kind:decision PRs. The ratio
-# classifier currently counts project-control/* but silently misses this
+# classifier now counts the research registry and archived governance snapshots but silently misses this
 # root-level state file, undercounting process/state changes.
 case = re.search(r'case "\$path" in(?P<body>.*?)\n\s*esac', workflow, re.S)
 if case is None:

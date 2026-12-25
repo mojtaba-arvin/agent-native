@@ -60,7 +60,7 @@ Do not write status tables, handoff notes, progress logs or summaries into the r
 
 No docs-only PR for a `kind:code` task. A code task must change product or test files.
 
-`project-control/` is frozen legacy. Only `kind:decision` PRs may append to `DECISION_EVENTS.jsonl`.
+Live task state is maintained in GitHub Issues, Pull Requests, Projects, and Milestones. Immutable experiment preregistrations, decision-event integrity records, and run evidence live under `research/registry/`; only authorized `kind:decision` changes may append to the decision-event chain. Historical project-control snapshots are archived under `research/archive/` and are not an execution source.
 
 An acceptance PR may touch only `acceptance/Txx*`.
 

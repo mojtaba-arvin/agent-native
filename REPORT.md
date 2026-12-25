@@ -95,7 +95,7 @@ Mock-provider CI verifies adapter behavior and trace integrity. It is not a real
 4. Run the E-005 paired disclosure pilot with real model/provider usage and independent evaluator results; missing traces or run identities must stop analysis rather than disappear from the sample.
 5. Derive any future E-002 CPU gate from a product capacity/cost model before preregistration; then measure controlled-host persistence, authorization, serialization, inter-service, fault-injection and ecosystem criteria. The 25 CPU-s/5,000-request bound remains a hypothesis; no runtime is selected.
 6. Extend E-009 with process supervision, remote/tamper-evident audit retention, streaming/cancellation semantics, and versioned service migrations with rollback. Its 0.5 ms audit collection window is provisional; shared-runner p99 evidence does not establish a stable SLO.
-7. Track the v0.1 implementation sequence in [the project control plane](project-control/README.md): package the core, generalize service/Gateway loading, prove safe dev apply/rollback, and close identity/audit/documentation gaps before release.
+7. Track the v0.1 implementation sequence in GitHub Issues, Pull Requests, Projects, and Milestones: package the core, generalize service/Gateway loading, prove safe dev apply/rollback, and close identity/audit/documentation gaps before release.
 
 ## Presentation-safe project description
 
@@ -105,8 +105,8 @@ This description intentionally distinguishes an ambitious product direction from
 ## Current evidence register
 
 - [Evidence index](research/evidence-index.md) links E-002/E-007/E-009 artifacts and evidence status.
-- [M0 source audit](project-control/M0_AUDIT.md) reconciles current implementation facts, limitations, and v0.1 gaps.
-- [v0.1 execution roadmap](project-control/README.md) tracks implementation milestones separately from research conclusions.
+- [M0 source audit](research/archive/project-control-2026-12-26/M0_AUDIT.md) reconciles current implementation facts, limitations, and v0.1 gaps.
+- [v0.1 execution plan](docs/V1_PLAN.md) is the canonical implementation plan; live milestone/task status is maintained in GitHub.
 - [Design decisions](research/design-decisions.md) records the Qwen3 cache/determinism, complete-IR contract, validation gate, budget, and CPU-gate findings.
 - [CPU-gate analysis](experiments/e002/cpu-gate-analysis.md) explains why the 0.5 s/5k threshold remains a provisional screen rather than a proven product SLO.
 - [E-009 IR contract](experiments/e009/ir-contract.md) defines full-snapshot semantics and validation rules.

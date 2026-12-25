@@ -9,7 +9,7 @@ A real-cohort dispatch must satisfy all of the following:
 1. It is a `workflow_dispatch` against `main`, routed through the Gateway `workflow.dispatch` operation. Direct/manual dispatch is rejected.
 2. The Gateway source Issue is authored by `mojtaba-arvin` (GitHub actor ID `6056661`), targets this repository and `m3-evaluator.yml`, and carries the exact mode, preregistration ID, tier, cell ID, sequence index, and `execution_authorized: true` inputs.
 3. The Gateway result comment confirms a successful workflow dispatch for that exact request.
-4. The preregistration manifest exists at the canonical path, is frozen and registered in `project-control/PREREGISTRATIONS.json`, has `no_apply: true`, and explicitly has `execution_allowed: true`.
+4. The preregistration manifest exists at the canonical path, is frozen and registered in `research/registry/preregistrations.json`, has `no_apply: true`, and explicitly has `execution_allowed: true`.
 5. All three tier run locks exist, are immutable, and match the manifest's SHA-256 pins. Model revisions, agent/evaluator image digests, corpus, trace schema, budgets, and PostgreSQL reference-store identity must validate.
 6. The selected `cell_id` must equal `randomized_order[sequence_index]`. The registry record's `run_ids` must contain exactly the successful first-attempt target workflow run IDs for all earlier cells, in order. Each prior run is read back from GitHub and verified as a completed successful `m3-evaluator` run with matching preregistration, cell, and sequence in its run title. The owner appends a run ID only after the previous cell completes successfully, then issues the next Gateway request. This prevents out-of-order cells and replay.
 

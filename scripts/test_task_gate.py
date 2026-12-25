@@ -201,8 +201,8 @@ class TaskGateTests(unittest.TestCase):
         self.assert_fails(make_context(["README.md", "docs/status.md"]), "must change at least one")
 
     def test_status_files_frozen(self):
-        self.assert_fails(make_context(["src/a.py", "project-control/HANDOFF.md"]), "frozen")
-        self.assert_fails(make_context(["src/a.py", "project-control/TASKS.json"]), "frozen")
+        self.assert_fails(make_context(["src/a.py", "research/archive/project-control-2026-12-26/HANDOFF.md"]), "frozen")
+        self.assert_fails(make_context(["src/a.py", "research/archive/project-control-2026-12-26/TASKS.json"]), "frozen")
 
     def test_root_decision_registry_only_for_decision_kind(self):
         self.assert_passes(make_context(["DECISIONS.json", "docs/decision.md"], kind="decision"))
@@ -211,7 +211,7 @@ class TaskGateTests(unittest.TestCase):
     def test_project_control_decision_event_remains_frozen(self):
         self.assert_fails(
             make_context(
-                ["project-control/DECISION_EVENTS.jsonl", "docs/decision.md"],
+                ["research/registry/decision-events.jsonl", "docs/decision.md"],
                 kind="decision",
             ),
             "frozen",
@@ -250,8 +250,8 @@ class TaskGateTests(unittest.TestCase):
         self.assert_passes(
             make_context(
                 [
-                    "project-control/PREREGISTRATIONS.json",
-                    "project-control/DECISION_EVENTS.jsonl",
+                    "research/registry/preregistrations.json",
+                    "research/registry/decision-events.jsonl",
                 ],
                 kind="process",
                 body="Task: T29",
@@ -263,8 +263,8 @@ class TaskGateTests(unittest.TestCase):
     def test_governance_pin_requires_exact_owner_authorization(self):
         context = make_context(
             [
-                "project-control/PREREGISTRATIONS.json",
-                "project-control/DECISION_EVENTS.jsonl",
+                "research/registry/preregistrations.json",
+                "research/registry/decision-events.jsonl",
             ],
             kind="process",
             body="Task: T29",
@@ -275,10 +275,10 @@ class TaskGateTests(unittest.TestCase):
 
     def test_governance_pin_exception_rejects_extra_paths_and_other_tasks(self):
         paths = [
-            "project-control/PREREGISTRATIONS.json",
-            "project-control/DECISION_EVENTS.jsonl",
+            "research/registry/preregistrations.json",
+            "research/registry/decision-events.jsonl",
             ".github/workflows/task-gate.yml",
-            "project-control/HANDOFF.md",
+            "research/archive/project-control-2026-12-26/HANDOFF.md",
         ]
         context = make_context(
             paths,
@@ -337,14 +337,14 @@ class TaskGateTests(unittest.TestCase):
         self.assertEqual(
             gate.GOVERNANCE_POLICY_PATHS,
             frozenset({
-                "project-control/OWNER_ACTIONS.md",
-                "project-control/POLICY.json",
-                "project-control/ROADMAP.json",
-                "project-control/PROGRESS.json",
-                "project-control/TASKS.json",
-                "project-control/BLOCKERS.json",
-                "project-control/README.md",
-                "project-control/HANDOFF.md",
+                "research/archive/project-control-2026-12-26/OWNER_ACTIONS.md",
+                "research/archive/project-control-2026-12-26/POLICY.json",
+                "research/archive/project-control-2026-12-26/ROADMAP.json",
+                "research/archive/project-control-2026-12-26/PROGRESS.json",
+                "research/archive/project-control-2026-12-26/TASKS.json",
+                "research/archive/project-control-2026-12-26/BLOCKERS.json",
+                "research/archive/project-control-2026-12-26/README.md",
+                "research/archive/project-control-2026-12-26/HANDOFF.md",
             }),
         )
 
@@ -355,14 +355,14 @@ class TaskGateTests(unittest.TestCase):
             "scripts/test_task_gate.py",
             "AGENTS.md",
             "docs/governance/evidence-gated-pr-merge.md",
-            "project-control/OWNER_ACTIONS.md",
-            "project-control/POLICY.json",
-            "project-control/ROADMAP.json",
-            "project-control/PROGRESS.json",
-            "project-control/TASKS.json",
-            "project-control/BLOCKERS.json",
-            "project-control/README.md",
-            "project-control/HANDOFF.md",
+            "research/archive/project-control-2026-12-26/OWNER_ACTIONS.md",
+            "research/archive/project-control-2026-12-26/POLICY.json",
+            "research/archive/project-control-2026-12-26/ROADMAP.json",
+            "research/archive/project-control-2026-12-26/PROGRESS.json",
+            "research/archive/project-control-2026-12-26/TASKS.json",
+            "research/archive/project-control-2026-12-26/BLOCKERS.json",
+            "research/archive/project-control-2026-12-26/README.md",
+            "research/archive/project-control-2026-12-26/HANDOFF.md",
         ]
         self.assert_passes(
             make_context(
@@ -379,7 +379,7 @@ class TaskGateTests(unittest.TestCase):
             ".github/workflows/ci.yml",
             "scripts/task_gate.py",
             "scripts/test_task_gate.py",
-            "project-control/POLICY.json",
+            "research/archive/project-control-2026-12-26/POLICY.json",
         ]
         unauthorized = make_context(
             paths,
@@ -390,7 +390,7 @@ class TaskGateTests(unittest.TestCase):
         )
         self.assert_fails(unauthorized, "frozen")
         extra_state = make_context(
-            paths + ["project-control/STATE.json"],
+            paths + ["research/archive/project-control-2026-12-26/STATE.json"],
             kind="process",
             body="Task: T30\nGovernance authorization: #308",
             owner_authorized_policy_change=True,
@@ -586,7 +586,7 @@ class TaskGateTests(unittest.TestCase):
         self.assert_fails(make_research_context(["src/agent_native/runtime.py"]), "may not change")
         self.assert_fails(make_research_context(["research/a.md"]), "test file")
         self.assert_fails(
-            make_research_context(["experiments/a.py", "project-control/HANDOFF.md"]),
+            make_research_context(["experiments/a.py", "research/archive/project-control-2026-12-26/HANDOFF.md"]),
             "frozen legacy state",
         )
 
@@ -690,7 +690,7 @@ class TaskGateTests(unittest.TestCase):
         self.assert_fails(unauthorized, "frozen")
 
         extra_state_path = make_process_context(
-            paths + ["project-control/HANDOFF.md"],
+            paths + ["research/archive/project-control-2026-12-26/HANDOFF.md"],
             owner_authorized_governance=True,
         )
         self.assert_fails(extra_state_path, "frozen")
@@ -856,7 +856,7 @@ class TaskGateTests(unittest.TestCase):
         )
 
     def test_code_issue_cannot_modify_workflows_state_or_acceptance(self):
-        for path in (".github/workflows/ci.yml", "project-control/PROGRESS.json", "acceptance/T07.sh", "scripts/task_acceptance.py"):
+        for path in (".github/workflows/ci.yml", "research/archive/project-control-2026-12-26/PROGRESS.json", "acceptance/T07.sh", "scripts/task_acceptance.py"):
             with self.subTest(path=path):
                 self.assert_fails(
                     make_code_issue_context(["src/runtime.py", "tests/test_runtime.py", path]),

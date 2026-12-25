@@ -29,8 +29,8 @@ PRODUCT_PREFIXES = (
 KINDS = ("code", "docs", "decision", "research", "process")
 DECISION_FILE = "DECISIONS.json"
 GOVERNANCE_PIN_PATHS = frozenset({
-    "project-control/PREREGISTRATIONS.json",
-    "project-control/DECISION_EVENTS.jsonl",
+    "research/registry/preregistrations.json",
+    "research/registry/decision-events.jsonl",
 })
 BOOTSTRAP_ADOPTION_CONTROL_ARTIFACTS = frozenset({
     "bootstrap-manifest.json",
@@ -43,14 +43,14 @@ BOOTSTRAP_ADOPTION_CONTROL_ARTIFACTS = frozenset({
 })
 
 GOVERNANCE_POLICY_PATHS = frozenset({
-    "project-control/OWNER_ACTIONS.md",
-    "project-control/POLICY.json",
-    "project-control/ROADMAP.json",
-    "project-control/PROGRESS.json",
-    "project-control/TASKS.json",
-    "project-control/BLOCKERS.json",
-    "project-control/README.md",
-    "project-control/HANDOFF.md",
+    "research/archive/project-control-2026-12-26/OWNER_ACTIONS.md",
+    "research/archive/project-control-2026-12-26/POLICY.json",
+    "research/archive/project-control-2026-12-26/ROADMAP.json",
+    "research/archive/project-control-2026-12-26/PROGRESS.json",
+    "research/archive/project-control-2026-12-26/TASKS.json",
+    "research/archive/project-control-2026-12-26/BLOCKERS.json",
+    "research/archive/project-control-2026-12-26/README.md",
+    "research/archive/project-control-2026-12-26/HANDOFF.md",
 })
 
 KIND_RULES: dict[str, tuple[set[str], set[str]]] = {

@@ -126,5 +126,5 @@ This audit PR adds a separate static contract regression test. It does not claim
 - [PR #312](https://github.com/mojtaba-arvin/agent-native/pull/312)
 - [PR #323](https://github.com/mojtaba-arvin/agent-native/pull/323)
 - [PR #65](https://github.com/mojtaba-arvin/agent-native/pull/65)
-- [Branch inventory](https://github.com/mojtaba-arvin/agent-native/blob/research/reboot-core/project-control/BRANCH_INVENTORY.md)
+- [Branch inventory](https://github.com/mojtaba-arvin/agent-native/blob/research/reboot-core/research/archive/project-control-2026-12-26/BRANCH_INVENTORY.md)
 - [Commit identity and ruleset evidence](https://github.com/mojtaba-arvin/agent-native/blob/research/reboot-core/research/commit-identity-attribution.md)

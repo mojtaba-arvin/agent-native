@@ -85,7 +85,7 @@
   },
   "notes": [
     "This is a new, unregistered PostgreSQL planning draft, not a frozen preregistration.",
-    "The earlier experiments/e007/m3-cohort-draft.json is an immutable historical snapshot pinned by project-control/PREREGISTRATIONS.json; do not edit or replace it.",
+    "The earlier experiments/e007/m3-cohort-draft.json is an immutable historical snapshot pinned by research/registry/preregistrations.json; do not edit or replace it.",
     "Do not register this draft until all model, task, repetition, cost, runner, PostgreSQL dataset, network-isolation, and evaluator fields are fixed.",
     "The protected postgres-preflight workflow mode is preflight-only; it does not dispatch a model or execute a cohort.",
     "No database credentials or hidden reference data belong in the public repository, agent workspace, artifacts, or logs."

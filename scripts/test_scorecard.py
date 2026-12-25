@@ -26,7 +26,7 @@ class EvidenceScorecardTests(unittest.TestCase):
             },
             "selection": {
                 "changed_paths": ["scripts/example.py"],
-                "selected_suites": ["unit", "project-control"],
+                "selected_suites": ["unit", "research-registry"],
                 "selected_suite_count": 2,
             },
             "result": {
@@ -39,11 +39,11 @@ class EvidenceScorecardTests(unittest.TestCase):
                 "total_known": 7,
                 "skipped_known": 1,
                 "complete": False,
-                "unknown_suites": ["project-control"],
+                "unknown_suites": ["research-registry"],
                 "negative_self_test_cases": 4,
                 "by_suite": {
                     "unit": {"tests": 7, "skipped": 1, "negative_self_test_cases": None, "source": "unittest-output"},
-                    "project-control": {"tests": None, "skipped": None, "negative_self_test_cases": 4, "source": "not-reported"},
+                    "research-registry": {"tests": None, "skipped": None, "negative_self_test_cases": 4, "source": "not-reported"},
                 },
             },
             "suites": [
@@ -59,7 +59,7 @@ class EvidenceScorecardTests(unittest.TestCase):
                     "output_sha256": "c" * 64,
                 },
                 {
-                    "name": "project-control",
+                    "name": "research-registry",
                     "status": "passed",
                     "exit_code": 0,
                     "elapsed_seconds": 0.25,
@@ -164,7 +164,7 @@ class EvidenceScorecardTests(unittest.TestCase):
         self.assertEqual(summary["test_counts"]["skipped_known"], 1)
 
     def test_ci_summary_keeps_non_unittest_suite_counts_unknown(self):
-        suite = Suite("project-control", ("python", "project_control.py", "status"), ("project-control/**",))
+        suite = Suite("research-registry", ("python", "scripts/check_preregistrations.py"), ("research/registry/**",))
         output = "SELF-TEST PASS: 4 negative cases\n"
         with patch.dict(os.environ, {
             "AGENT_NATIVE_SOURCE_SHA": "a" * 40,
@@ -175,14 +175,14 @@ class EvidenceScorecardTests(unittest.TestCase):
         }, clear=True):
             summary = build_ci_summary(
                 suites=[suite],
-                results=[("project-control", 0, 0.01, output)],
-                paths=["project-control/TASKS.json"],
+                results=[("research-registry", 0, 0.01, output)],
+                paths=["research/archive/project-control-2026-12-26/TASKS.json"],
                 base_sha="c" * 40,
                 elapsed_seconds=0.02,
             )
-        self.assertIsNone(summary["test_counts"]["by_suite"]["project-control"]["tests"])
+        self.assertIsNone(summary["test_counts"]["by_suite"]["research-registry"]["tests"])
         self.assertFalse(summary["test_counts"]["complete"])
-        self.assertEqual(summary["test_counts"]["unknown_suites"], ["project-control"])
+        self.assertEqual(summary["test_counts"]["unknown_suites"], ["research-registry"])
         self.assertEqual(summary["test_counts"]["negative_self_test_cases"], 4)
 
     def test_unreported_counts_remain_unknown_and_self_tests_are_separate(self):

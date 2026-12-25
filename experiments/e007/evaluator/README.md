@@ -55,7 +55,7 @@ digest-pinned, no-network agent image interface.
 The current PostgreSQL design is an unregistered draft at
 `experiments/e007/m3-cohort-draft-postgres.json`. The earlier
 `experiments/e007/m3-cohort-draft.json` is an immutable historical snapshot
-pinned by `project-control/PREREGISTRATIONS.json` and must not be edited.
+pinned by `research/registry/preregistrations.json` and must not be edited.
 No frozen M3 manifest or per-tier run locks exist, so dispatch remains
 fail-closed until owner decisions and provisioning are complete.
 

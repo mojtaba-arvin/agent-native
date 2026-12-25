@@ -62,15 +62,15 @@ The former E-007 branch dependency has been removed from active execution:
 
 The E-007 model cohort remains manual, Gateway-authorized, no-apply, and disabled until the existing owner-controlled gates are satisfied. Changing the ref does not dispatch a model or authorize apply.
 
-At the live inventory checkpoint, `main` was `556152549bbd52c1a664f3c78867f6131c8a9c6f`; `research/reboot-core` was `580e1d9c6af08c1784b2a9e8f6333f4943670cf0`, with 93 commits behind and zero ahead. The ref remains protected pending guarded GH-005 retirement; it is not deleted by this PR. The project-control inventory remains a historical snapshot until a separate owner-authorized state update records the terminal GH-005 result.
+At the live inventory checkpoint, `main` was `556152549bbd52c1a664f3c78867f6131c8a9c6f`; `research/reboot-core` was `580e1d9c6af08c1784b2a9e8f6333f4943670cf0`, with 93 commits behind and zero ahead. The ref remains protected pending guarded GH-005 retirement; it is not deleted by this PR. The archived branch inventory remains a historical snapshot until a separate owner-authorized state update records the terminal GH-005 result.
 
 
 ### Post-PR #946 live comparison — 2026-12-17
 
-After PR #946 merged, GitHub read-back reports `main` at `41b32f63bcfa6b1c81557f766a04dcb66665dfec`. The protected legacy ref remains at `580e1d9c6af08c1784b2a9e8f6333f4943670cf0`; compare reports zero commits ahead and 103 behind. The 93-behind figure above is the earlier checkpoint and is superseded by this current comparison. The active PR inventory and guarded deletion sequence are maintained in `project-control/BRANCH_INVENTORY.md`.
+After PR #946 merged, GitHub read-back reports `main` at `41b32f63bcfa6b1c81557f766a04dcb66665dfec`. The protected legacy ref remains at `580e1d9c6af08c1784b2a9e8f6333f4943670cf0`; compare reports zero commits ahead and 103 behind. The 93-behind figure above is the earlier checkpoint and is superseded by this current comparison. The active PR inventory and guarded deletion sequence are maintained in `research/archive/project-control-2026-12-26/BRANCH_INVENTORY.md`.
 
 
-The machine-maintained `project-control/BRANCH_INVENTORY.md` and `project-control/HANDOFF.md` are frozen historical state artifacts and were intentionally left unchanged by this migration PR. Do not treat their old snapshots as the live branch inventory or current handoff. Use this governance record, the live GitHub branch/PR APIs, and the exact-SHA Gateway GH-005 preflight for current branch decisions.
+The archived `research/archive/project-control-2026-12-26/BRANCH_INVENTORY.md` and `research/archive/project-control-2026-12-26/HANDOFF.md` are frozen historical artifacts and were intentionally left unchanged by this migration PR. Do not treat their old snapshots as the live branch inventory or current handoff. Use this governance record, the live GitHub branch/PR APIs, and the exact-SHA Gateway GH-005 preflight for current branch decisions.
 
 
 ### Environment policy read-back — 2026-12-17 (GH-019)
@@ -111,4 +111,4 @@ The `m3-evaluator` Environment has ID `27838139012` and configuration SHA-256 `a
 - The separate owner-authored T36 host-assertion repair is being carried on `fix/issue-931-t36-host-assertion`. The branch is retained only until its PR is merged and the nightly acceptance suite is re-run.
 - The repository's current live branch inventory is available from GitHub; the machine-maintained branch inventory and handoff remain historical snapshots.
 
-The machine-maintained `project-control/BRANCH_INVENTORY.md` and `project-control/HANDOFF.md` remain historical snapshots; use the live GitHub branch/PR APIs and exact-SHA Gateway results for current lifecycle decisions.
+The archived `research/archive/project-control-2026-12-26/BRANCH_INVENTORY.md` and `research/archive/project-control-2026-12-26/HANDOFF.md` remain historical snapshots; use the live GitHub branch/PR APIs and exact-SHA Gateway results for current lifecycle decisions.

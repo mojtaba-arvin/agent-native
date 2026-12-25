@@ -23,7 +23,7 @@ The framework must enable agents across capability levels to produce, verify, op
 
 Agents should inspect the repository, form hypotheses, implement experiments, run tests, review diffs, record decisions, and continue without narrating progress to the user. Ask the user only for decisions that require personal authority, credentials, irreversible actions, or material spending.
 
-v1 work follows docs/V1_PLAN.md on main. Task state lives in GitHub Issues. Do not edit project-control/.
+v1 work follows docs/V1_PLAN.md on main. Task state and execution status live in GitHub Issues, Pull Requests, GitHub Projects, and Milestones. Do not create a parallel task/status/branch-inventory system in repository files. `research/registry/` contains immutable experiment preregistrations, decision-event integrity records, and execution evidence only; `research/archive/project-control-2026-12-26/` is a read-only historical snapshot, not live project state.
 
 ## Required engineering loop
 
