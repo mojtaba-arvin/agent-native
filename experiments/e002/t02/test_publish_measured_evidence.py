@@ -108,7 +108,7 @@ class MeasuredEvidenceTests(unittest.TestCase):
             ):
                 target = root / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text("{}\\n", encoding="utf-8")
+                target.write_text("{}\n", encoding="utf-8")
             result = MODULE.build_bundle(
                 root, SOURCE, IMAGE, prereg_sha, "failed", "candidate_failed",
                 "20261215T120000Z-abcdef123456", Path(temp) / "bundle.tar.gz",
