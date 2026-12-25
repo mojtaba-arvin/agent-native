@@ -1,195 +1,69 @@
 # E-007 evaluator isolation preflight
 
-This directory contains evaluator boundary contracts and tests. It contains no
-private M3 reference fixtures, provider credentials, or hidden expected answers.
+This directory contains evaluator-boundary contracts and tests. The repository contains no provider credentials or qualification-eligible hidden M3 expected answers. The only checked-in reference fixture is a synthetic CI-only fixture explicitly marked qualification_eligible=false.
 
-## Target real-evaluation topology
+## Active evaluation topology
 
-1. The agent job receives public task prompts and writes a candidate artifact.
-2. The agent job has no PostgreSQL credential, database route, evaluator
-   Environment, or private reference-data material.
-3. A separate protected evaluator job downloads only the candidate artifact.
-4. The evaluator job connects to the owner-provisioned PostgreSQL reference
-   store using a dedicated read-only role and a credential plus WireGuard peer
-   configuration scoped only to the protected `m3-evaluator` Environment.
-5. The evaluator checks proposal/validation/plan candidate-hash continuity,
-   `no_apply`, database role privileges, schema/dataset revision, and dataset
-   digest before scoring.
-6. Only score summaries, raw-trace references, and evidence hashes leave the
-   evaluator job. Reference rows, SQL diagnostics, credentials, and connection
-   details are never uploaded as artifacts.
+1. The agent job receives public task prompts and writes candidate and trace artifacts.
+2. The agent job has no PostgreSQL service, DSN, credential, database route, evaluator Environment, or reference-fixture mount. Its container remains network-disabled.
+3. A separate protected evaluator job provisions a digest-pinned PostgreSQL 16.16 service for that job only.
+4. The setup step loads the versioned fixture and manifest, creates a random per-run evaluator password, and grants the evaluator role SELECT on exactly the manifest and reference_cases tables.
+5. The evaluator job validates the loopback-only DSN, role attributes and effective privileges, schema/dataset revisions, case count, and reconstructed canonical dataset digest before scoring.
+6. Only validated score summaries and evidence hashes leave the evaluator job. Reference rows, SQL diagnostics, credentials, connection strings, and raw evaluator logs are never uploaded.
 
-## PostgreSQL custody contract
+The service is ephemeral and destroyed with its job. No persistent database, paid managed service, manually provisioned endpoint, WireGuard peer, or stored DSN secret is required for the active job-local policy. The generated DSN exists only in the protected job environment.
 
-See [POSTGRES_CUSTODY.md](POSTGRES_CUSTODY.md) for the authoritative M3
-reference-store architecture, least-privilege grants, network/TLS requirements,
-fail-closed preflight, and owner provisioning checklist.
+## PostgreSQL custody and network policy
+
+See POSTGRES_CUSTODY.md for the authoritative architecture and privilege contract.
+
+The active policy is m3-evaluator-job-local-postgres-v1:
+- PostgreSQL service image: amd64/postgres:16.16 pinned by digest in the workflow and draft.
+- Database route: literal 127.0.0.1:5432, CIDR 127.0.0.1/32, loopback interface lo.
+- Evaluator container network mode: host, only after local DSN validation.
+- Agent container network mode: none; it runs in a separate job and receives no database service or credential.
+- Evaluator role: non-superuser, non-inheriting, no CREATEDB/CREATEROLE/REPLICATION/BYPASSRLS, no write grants, no sequence grants, no schema CREATE, and no database CREATE/TEMP.
+- Allowed relations: dataset_manifest and reference_cases only.
+- TLS: disabled only for the validated loopback-only ephemeral service. The retained remote WireGuard policy continues to require sslmode=verify-full and cannot use the local-service exception.
+
+The versioned CI fixture lives at experiments/e007/reference-fixtures/m3-postgres-ci-v1.json. Its manifest pins the canonical SHA-256, schema revision, dataset revision, purpose, case count, and service image. The preflight reconstructs the canonical fixture from the database rows and compares the digest. The fixture is synthetic infrastructure evidence only; it is not eligible to qualify models and cannot authorize a cohort.
 
 ## Protected PostgreSQL preflight mode
 
-The manual `postgres-preflight` mode in `.github/workflows/m3-evaluator.yml`
-runs only on `main` and binds the `m3-evaluator` Environment and its
-`M3_POSTGRES_DSN` and `M3_EVALUATOR_WIREGUARD_CONFIG` secrets to a dedicated
-preflight job. The `M3_EVALUATOR_DATABASE_CIDR` Environment variable must match
-the frozen cohort and run locks. The job validates a single private WireGuard
-route to that CIDR before bringing up `wg0`, then verifies the database TLS
-and read-only custody. The protected job serializes use of its shared WireGuard
-peer key; parallel evaluator jobs require separate per-run peers. The agent
-and synthetic evaluator jobs do not run in this mode and receive no database
-or WireGuard secret or Environment access. The preflight entrypoint requires a frozen, registered
-M3 cohort manifest plus digest-pinned per-tier run locks before it opens a
-database connection. It emits only a sanitized custody attestation.
+The manual postgres-preflight mode in .github/workflows/m3-evaluator.yml runs on main and binds the m3-evaluator Environment. It starts the ephemeral PostgreSQL service, provisions the evaluator role, verifies the live custody boundary, and runs the database and guarded-preflight test suites. It does not dispatch a model or cohort.
 
-This mode by itself does not dispatch a model or evaluate a candidate. The
-workflow also exposes an owner-gated `real-cohort` mode described in
-[REAL_COHORT_DISPATCH.md](REAL_COHORT_DISPATCH.md). It validates Gateway
-provenance and frozen preregistration/run-locks, runs protected PostgreSQL
-preflight, then generates a candidate in a separate no-network agent job
-outside the Environment and scores it in a protected evaluator job. The agent
-job never receives database or WireGuard secrets. This path remains inert until
-the owner-provisioned prerequisites exist and a successful owner-authored
-Gateway request explicitly authorizes one preregistered cell.
+The workflow's real-cohort path uses the same ephemeral service in its protected preflight and evaluator jobs. It remains fail-closed until a separate qualification-eligible reference dataset, exact model revisions, immutable agent/evaluator images, complete per-tier run locks, trial order, sampling parameters, budgets, raw-evidence policy, frozen preregistration, and explicit Gateway authorization exist. The checked-in CI fixture cannot satisfy those gates. No real cohort has been dispatched or scored.
 
-See [AGENT_IMAGE_CONTRACT.md](AGENT_IMAGE_CONTRACT.md) for the public,
-digest-pinned, no-network agent image interface.
-The current PostgreSQL design is an unregistered draft at
-`experiments/e007/m3-cohort-draft-postgres.json`. The earlier
-`experiments/e007/m3-cohort-draft.json` is an immutable historical snapshot
-pinned by `research/registry/preregistrations.json` and must not be edited.
-No frozen M3 manifest or per-tier run locks exist, so dispatch remains
-fail-closed until owner decisions and provisioning are complete.
+The current PostgreSQL design is an unregistered draft at experiments/e007/m3-cohort-draft-postgres.json. The earlier experiments/e007/m3-cohort-draft.json is an immutable historical snapshot pinned by research/registry/preregistrations.json and must not be edited.
 
-PostgreSQL replaces the previously described external oracle service and
-encrypted oracle package. This does not expose expected outcomes to agents or
-weaken the evaluator trust boundary. The store and dataset are not yet
-provisioned; no credentials have been created or accessed.
+## Implemented components
 
-## What is implemented here
+- boundary.py rejects private reference paths inside the agent workspace, symlinks, non-regular files, additional hard links, unsafe ownership/permissions, and candidate artifacts outside the agent workspace. It checks proposal/validation/plan candidate-hash continuity and no-apply evidence.
+- adapter.py validates the immutable run-lock contract, the selected network policy, candidate-hash continuity, and no-apply evidence before constructing the evaluator invocation. The agent sandbox remains network-disabled.
+- postgres_reference.py verifies evaluator identity, TLS policy, role memberships and attributes, effective database/schema/table/sequence privileges, the exact allowed relation set, active manifest metadata, reference case count, and canonical fixture digest. It returns only sanitized metadata.
+- postgres_preflight_entrypoint.py validates the frozen cohort manifest, append-only registry entry, run-lock hashes, network route, and PostgreSQL custody before a cohort can execute. A synthetic fixture with qualification_eligible=false cannot authorize execution.
+- telemetry.py normalizes common OpenAI-compatible and Ollama usage envelopes plus provider-specific mappings. Missing usage/cost fields remain null; conflicting usage fields fail.
+- repeated_trials.py aggregates randomized repeated trials and reports Wilson 95% acceptance intervals and deterministic bootstrap intervals. Missing observations remain incomplete.
+- public-score.schema.json defines the only evaluator output that may leave the protected boundary.
+- run-lock.schema.json pins model/provider identity, tool policy, image digests, corpus/schema hashes, PostgreSQL policy and dataset contract, randomization, repetitions, and resource limits.
 
-- `boundary.py` rejects private reference paths inside the workspace,
-  symlinks, non-regular files, additional hard links, wrong file/directory
-  ownership, group/world accessible private files or parent directories, and
-  candidate artifacts outside the agent workspace.
-- It validates that proposal, semantic validation, and safe plan use one
-  candidate hash and that apply was not invoked.
-- These checks are defense-in-depth preflight checks only. They do not provide
-  process, filesystem, network, container, or VM isolation and do not claim
-  that the evaluator is safe to run against an untrusted agent on the same host.
+## Topology smoke evidence
 
-## Topology smoke implementation
+The synthetic topology smoke uses two separate GitHub-hosted jobs. The agent container runs non-root with no network, bounded CPU/RAM/PIDs, read-only root, noexec tmpfs, no-new-privileges, and zero effective capabilities. It uploads only candidate.json and trace.jsonl. The evaluator job downloads those files on a separate runner and uploads only score.json.
 
-`.github/workflows/m3-evaluator.yml` provides a no-cost synthetic topology
-smoke. It runs only on relevant pushes to `main` or by manual
-dispatch on that branch. It uses two separate GitHub-hosted jobs:
+The integrated runtime-probe rerun passed in run #46981151958. The m3-evaluator Environment branch policy is configured for main, with no required reviewers or wait timer and no admin bypass (policy ID 71303783; configuration SHA-256 aa59680da08ca16646cbbeb4c1eebce4aa9a34c41c49f5d3f7662e9825d45773).
 
-- The agent job has no evaluator Environment or database input. A deterministic
-  stub runs in a non-root Docker container with no network, bounded CPU/RAM/PIDs,
-  a read-only root filesystem, and one output mount. It uploads only
-  `candidate.json` and `trace.jsonl`.
-- The evaluator job downloads only those two files on a separate runner,
-  rejects unexpected/symlink/hard-link entries, and reads candidate JSON as
-  data. It creates a synthetic reference fixture inside its private container
-  and uploads only `score.json`.
+## Remaining work
 
-The Python 3.12 slim image is pinned by its multi-platform manifest digest.
-This is a topology smoke, not an LLM run, PostgreSQL integration, or M3
-acceptance evidence. Runtime probes enforce non-root UID, read-only root,
-noexec tmpfs, no-new-privileges, zero effective capabilities, blocked outbound
-networking, and cgroup limits. The integrated runtime-probe rerun passed in
-[run #46981151958](https://github.com/mojtaba-arvin/agent-native/actions/runs/46981151958).
-The `m3-evaluator` Environment is configured through Gateway and independently
-read back with exactly one branch-policy rule for `main`,
-`can_admins_bypass=false`, no required reviewers, and no wait timer (policy
-ID `71303783`; configuration SHA-256
-`aa59680da08ca16646cbbeb4c1eebce4aa9a34c41c49f5d3f7662e9825d45773`).
-GitHub's policy-list response omits branch/tag type, so the submitted
-`branch` type cannot be independently confirmed by read-back.
+See OWNER_SETUP.md for the complete checklist. Remaining M3 work is research and preregistration, not database provisioning:
+- Replace the synthetic CI fixture with a separately reviewed, qualification-eligible reference dataset and pin its immutable revision/digest.
+- Freeze exact strong/medium/weak model identities and revisions, provider, sampling parameters, repetitions, randomized order, and resource budgets under the zero-paid-spend ceiling.
+- Publish and pin immutable agent and evaluator images and the scoring revision.
+- Create and validate complete per-tier run locks and freeze the raw-evidence retention policy.
+- Register the final cohort manifest and keep execution disabled until the separate explicit authorization is present.
 
-## Owner setup still required
-
-See [OWNER_SETUP.md](OWNER_SETUP.md) for the complete security, runner,
-PostgreSQL, model-budget, preregistration, and preflight checklist.
-
-- The `m3-evaluator` Environment branch policy is already configured and read
-  back as `main`, with no required reviewers or wait timer and no admin bypass.
-  The synthetic smoke and its agent job do not bind to this Environment.
-- Provision the PostgreSQL reference store and a dedicated read-only evaluator
-  role; scope its connection credential only to the protected preflight/evaluator job.
-- Keep the smoke image pinned by digest and separately pin any future real
-  evaluator runtime.
-- Select free/open-weight model identities, versions, repetitions, and sampling
-  parameters; paid API/GPU use is not authorized.
-- Freeze the preregistration only after a qualifying zero-cost model path,
-  PostgreSQL custody, and evaluator isolation are verified.
-
-Until those owner-side controls are configured and automated checks pass,
-`evaluator_isolation.implemented` remains false and the M3 cohort remains a
-non-executable draft.
-
-## Issue #15 operational evaluator components
-
-- `public-score.schema.json` defines the only evaluator output that may leave
-  the protected boundary. The adapter rejects extra files, unknown fields,
-  hidden diagnostics, and mismatches against the pinned cohort, candidate,
-  model, and dataset.
-- `adapter.py` validates a complete immutable run lock, the private
-  WireGuard route, the DSN host, candidate-hash continuity, and no-apply
-  evidence before constructing a PostgreSQL-backed OCI evaluator invocation.
-  The evaluator container uses host networking only after route validation;
-  the agent sandbox remains network-disabled. It classifies agent, sandbox,
-  and evaluator failures separately.
-- `telemetry.py` normalizes common OpenAI-compatible and Ollama usage
-  envelopes plus arbitrary provider field mappings. Missing token, cost,
-  tool-call, retry, or intervention values remain null; conflicting usage
-  fields fail. Raw provider records must be retained separately; normalized
-  records include a SHA-256 reference.
-- `repeated_trials.py` aggregates randomized repeated trials per
-  task/candidate, reports Wilson 95% acceptance intervals and deterministic
-  percentile bootstrap intervals for observed numeric metrics. Missing
-  observations remain explicitly incomplete.
-- `run-lock.schema.json` v3 requires exact model/revision, provider, tool-policy
-  digest, tool catalog version, context limit, agent/evaluator image digests,
-  corpus/schema hashes, PostgreSQL secret-variable name, evaluator role,
-  schema/manifest identifiers, immutable schema and dataset revisions, dataset
-  SHA-256, TLS requirement, WireGuard secret-variable name, private database
-  CIDR, network policy/interface/mode, randomization seed, repetitions, and
-  resource limits.
-- `postgres_reference.py` uses only the named Environment-scoped secret, forces
-  TLS certificate/hostname verification (`sslmode=verify-full`), rejects
-  SUPERUSER/CREATEDB/CREATEROLE/REPLICATION/BYPASSRLS attributes and membership
-  in any other role, rejects excess schema/table grants, and checks exactly one
-  active manifest against the frozen revisions and digest. Database diagnostics
-  and reference rows are never returned. Tests use a DB-API fake and a disposable
-  local PostgreSQL service in CI; the owner-provisioned M3 database has not yet
-  been integration-tested. The protected preflight-only workflow invokes this
-  entrypoint, but the real scoring workflow still needs to consume agent output
-  and run the evaluator after custody verification.
-
-The workflow path is implemented but is not authorization to run an agent
-cohort. Real evaluation remains blocked until PostgreSQL reference custody, a
-pinned public agent image, frozen preregistration/run-locks, owner Gateway
-authorization, a separate ephemeral evaluator runner, and all owner setup
-requirements are verified. No cohort has been dispatched by this
-implementation. No productivity or cost claim is supported by these
-components.
-
-The public trace schema and metrics aggregator accept partial model-usage
-events. Token completeness and cost completeness are evaluated independently,
-so a cost-only record can contribute known cost while token totals remain null;
-a partial token record is never padded with zero.
+The owner-approved spend ceiling remains zero paid spend. No cohort has been dispatched by this infrastructure work.
 
 ## Evaluator output confidentiality
 
-The operational adapter never returns evaluator stdout/stderr content:
-evaluator output can contain private reference details or expected values. For
-execution, `--private-log-dir` is required and must be disjoint from both the
-agent workspace and the candidate/score output directory. Raw stdout/stderr are
-retained only in that owner-private directory (directory mode `0700`, files
-mode `0600` on POSIX); the adapter returns stable status, byte counts, and
-SHA-256 digests, not log contents or absolute paths. Keep this directory on the
-protected evaluator runner and do not upload it to agent-visible artifacts.
-
-
-## Effective PostgreSQL privilege audit
-
-The reference-store preflight verifies effective database and object privileges, not only direct grants on the pinned manifest table. It requires database CONNECT while rejecting database CREATE/TEMP, checks effective privileges (including PUBLIC grants) across non-system relations and sequences, permits SELECT only on the exact pinned manifest table, and rejects schema CREATE privileges. Disposable PostgreSQL integration tests exercise unrelated-table grants, PUBLIC SELECT, sequence access, and database TEMP grants. This remains a testable policy contract; it does not establish custody or privileges on the owner's protected database.
+The operational adapter never returns evaluator stdout/stderr content. For execution, --private-log-dir is required and must be disjoint from the agent workspace and candidate/score output directory. Raw logs remain only in the owner-private evaluator directory; public artifacts contain stable status, byte counts, and SHA-256 digests, not log contents or absolute paths.
