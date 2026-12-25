@@ -34,7 +34,7 @@ class M3ExecutionCheckpointTests(unittest.TestCase):
 
         self.assertIn("frozen", self.checkpoint.lower())
         self.assertIn("does not provide an authorized mutation path", self.checkpoint)
-        self.assertIn("archived snapshots are not live task state", self.checkpoint)
+        self.assertIn("not authoritative", self.checkpoint)
 
     def test_v2_preregistration_remains_manual_only(self):
         records = read_json("research/registry/preregistrations.json")["records"]
