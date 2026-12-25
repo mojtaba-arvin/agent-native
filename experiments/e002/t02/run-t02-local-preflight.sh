@@ -5,6 +5,8 @@ set -Eeuo pipefail
 umask 077
 
 IMAGE_REF="${1:-}"
+GH_TOKEN="${GH_TOKEN:-}"
+GITHUB_CURL_CONFIG=""
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_SHA="cb899f3e1ceb6371141cedfa6b5848c1af62fb04"
 LOCK_SHA256="14fe76130b6e8fb06f36756ce1927bec743f7c97290e5c6c84501c6e4e5de648"
@@ -58,6 +60,22 @@ if ss -H -ltn 'sport = :18080' | grep -q LISTEN || ss -H -ltn 'sport = :18081' |
 
 TMP_DIR="$(mktemp -d)"
 DOCKER_CONFIG_DIR="$TMP_DIR/docker-config"
+GITHUB_CURL_CONFIG="$TMP_DIR/github-curl.conf"
+if [[ -z "$GH_TOKEN" ]] && command -v gh >/dev/null 2>&1; then
+  GH_TOKEN="$(gh auth token --hostname github.com 2>/dev/null || true)"
+fi
+: > "$GITHUB_CURL_CONFIG"
+if [[ -n "$GH_TOKEN" ]]; then
+  printf 'header = "Authorization: Bearer %s"\\n' "$GH_TOKEN" > "$GITHUB_CURL_CONFIG"
+  chmod 600 "$GITHUB_CURL_CONFIG"
+fi
+github_curl() {
+  if [[ -s "$GITHUB_CURL_CONFIG" ]]; then
+    curl --config "$GITHUB_CURL_CONFIG" "$@"
+  else
+    curl "$@"
+  fi
+}
 RUNTIME_STATE_DIR=""
 
 cleanup() {
@@ -93,7 +111,7 @@ export T02_EVIDENCE_DIR="$EVIDENCE_DIR"
 FREE_EVIDENCE_DISK_KB="$(df -Pk "$EVIDENCE_DIR" | awk 'NR==2 {print $4}')"
 (( FREE_EVIDENCE_DISK_KB >= 1048576 )) || fail "at least 1 GiB free in evidence filesystem required"
 
-curl -fsSL "https://api.github.com/repos/mojtaba-arvin/agent-native/releases/tags/t02-image-$SOURCE_SHA" -o "$TMP_DIR/release.json"
+github_curl -fsSL "https://api.github.com/repos/mojtaba-arvin/agent-native/releases/tags/t02-image-$SOURCE_SHA" -o "$TMP_DIR/release.json"
 LOCK_URL="$(python3 - "$TMP_DIR/release.json" "$SOURCE_SHA" <<'PY'
 import json,sys
 release=json.load(open(sys.argv[1],encoding="utf-8"))
@@ -110,8 +128,8 @@ release=json.load(open(sys.argv[1],encoding="utf-8"))
 print(next(asset["browser_download_url"] for asset in release["assets"] if asset["name"]=="t02-sbom.spdx.json"))
 PY
 )"
-curl -fsSL "$LOCK_URL" -o "$TMP_DIR/t02-image-lock.json"
-curl -fsSL "$SBOM_URL" -o "$TMP_DIR/t02-sbom.spdx.json"
+github_curl -fsSL "$LOCK_URL" -o "$TMP_DIR/t02-image-lock.json"
+github_curl -fsSL "$SBOM_URL" -o "$TMP_DIR/t02-sbom.spdx.json"
 SBOM_SHA256="$(python3 - "$TMP_DIR/t02-image-lock.json" <<'PY'
 import json,sys
 value=json.load(open(sys.argv[1],encoding="utf-8")).get("sbom_sha256","")
