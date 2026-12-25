@@ -18,6 +18,7 @@ try:
     from .boundary import validate_candidate_continuity
     from .wireguard_config import (
         WireGuardConfigError,
+        validate_local_postgres_dsn,
         validate_postgres_dsn_route,
         validate_wireguard_config,
     )
@@ -49,6 +50,11 @@ REFERENCE_FIELDS = {
     "schema_revision",
     "dataset_revision",
     "dataset_sha256",
+    "reference_table",
+    "expected_case_count",
+    "purpose",
+    "qualification_eligible",
+    "provisioning_mode",
     "require_tls",
 }
 PRIVATE_KEYS = {
