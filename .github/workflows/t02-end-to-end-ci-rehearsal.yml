@@ -88,8 +88,9 @@ jobs:
         run: |
           set -euo pipefail
           gh release list --limit 100 --json tagName,url,name > "$RUNNER_TEMP/t02-releases.json"
-          preflight_prefix="t02-ci-\${GITHUB_RUN_ID}-\${GITHUB_RUN_ATTEMPT}-preflight-"
-          measured_prefix="t02-ci-\${GITHUB_RUN_ID}-\${GITHUB_RUN_ATTEMPT}-measured-"
+          preflight_prefix="t02-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-preflight-"
+          measured_prefix="t02-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-measured-"
+          candidate_outcome="${{ steps.rehearsal.outcome }}"
           jq -e --arg p "$preflight_prefix" '[.[] | select(.tagName | startswith($p))] | length == 1' "$RUNNER_TEMP/t02-releases.json" >/dev/null
           jq -e --arg p "$measured_prefix" '[.[] | select(.tagName | startswith($p))] | length == 1' "$RUNNER_TEMP/t02-releases.json" >/dev/null
           jq -n \
