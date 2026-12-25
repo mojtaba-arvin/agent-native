@@ -90,7 +90,7 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
         self.e007 = self.root / "experiments" / "e007"
         self.tasks = self.e007 / "tasks"
         self.locks = self.e007 / "evaluator" / "run-locks"
-        self.control = self.root / "project-control"
+        self.control = self.root / "research" / "registry"
         self.tasks.mkdir(parents=True)
         self.locks.mkdir(parents=True)
         self.control.mkdir(parents=True)
