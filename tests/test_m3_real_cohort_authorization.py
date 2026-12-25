@@ -393,8 +393,12 @@ class RealCohortWorkflowBoundaryTests(unittest.TestCase):
         self.assertIn("environment: m3-evaluator", job)
         self.assertIn("postgres_preflight_entrypoint.py --tier", job)
         self.assertIn("execution_allowed", job)
-        self.assertIn("M3_POSTGRES_DSN: ${{ secrets.M3_POSTGRES_DSN }}", job)
-        self.assertIn("M3_EVALUATOR_WIREGUARD_CONFIG: ${{ secrets.M3_EVALUATOR_WIREGUARD_CONFIG }}", job)
+        self.assertIn("services:", job)
+        self.assertIn("M3_POSTGRES_ADMIN_DSN:", job)
+        self.assertIn("M3_POSTGRES_SERVICE_IMAGE:", job)
+        self.assertIn("python scripts/setup_m3_ephemeral_postgres.py", job)
+        self.assertNotIn("secrets.", job)
+        self.assertNotIn("M3_EVALUATOR_WIREGUARD_CONFIG", job)
 
     def test_agent_generation_is_outside_environment_and_gated_by_preflight(self):
         job = self._job("real-agent")
@@ -413,7 +417,11 @@ class RealCohortWorkflowBoundaryTests(unittest.TestCase):
         self.assertIn("run_m3_evaluator_cell.py", job)
         self.assertIn("m3-real-public-scores", job)
         self.assertNotIn("private-evaluator-logs", job.split("Upload only validated public score summaries", 1)[1])
-        self.assertIn("wg-quick down wg0", job)
+        self.assertIn("services:", job)
+        self.assertIn("M3_POSTGRES_ADMIN_DSN:", job)
+        self.assertIn("python scripts/setup_m3_ephemeral_postgres.py", job)
+        self.assertNotIn("M3_EVALUATOR_WIREGUARD_CONFIG", job)
+        self.assertNotIn("wg-quick", job)
 
     def test_current_draft_and_missing_preregistration_keep_real_cohort_inert(self):
         draft = json.loads(
