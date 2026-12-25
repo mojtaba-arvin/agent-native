@@ -355,7 +355,7 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertIn("PostgreSQL reference-data custody", owner_setup)
         self.assertIn("ephemeral PostgreSQL", owner_setup)
         self.assertIn("M3_POSTGRES_DSN", owner_setup)
-        self.assertIn("run-lock schema v3", owner_setup)
+        self.assertIn("run-lock schema v4", owner_setup)
         self.assertNotIn("owner-provisioned PostgreSQL", owner_setup)
         self.assertIn("public-score.schema.json", readme)
         self.assertIn("WireGuard", postgres_custody)
