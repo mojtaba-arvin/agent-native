@@ -193,6 +193,65 @@ class PostgreSQLReferenceTests(unittest.TestCase):
         self.assertTrue(connection.closed)
         self.assertEqual(result["status"], "verified")
 
+    def test_local_service_policy_uses_loopback_and_allows_only_local_transport(self):
+        cursor = FakeCursor(identity=("m3_evaluator", "m3_reference", 160000, False, False, False, False, False, False))
+        connection = FakeConnection(cursor)
+        captured = {}
+        reference = {
+            "connection_secret_env": "M3_POSTGRES_DSN",
+            "network_policy_id": "m3-evaluator-job-local-postgres-v1",
+            "network_interface": "lo",
+            "network_mode": "host",
+            "agent_network_mode": "none",
+            "database_cidr": "127.0.0.1/32",
+            "require_tls": False,
+            "schema": "m3_reference",
+            "manifest_table": "dataset_manifest",
+            "schema_revision": "schema-v1",
+            "dataset_revision": "dataset-v1",
+            "dataset_sha256": "a" * 64,
+        }
+        def connect(dsn, **kwargs):
+            captured.update({"dsn": dsn, **kwargs})
+            return connection
+        result = verify_reference_store_from_environment(
+            reference,
+            environ={"M3_POSTGRES_DSN": "postgresql://user:pass@127.0.0.1:5432/m3_reference?sslmode=disable"},
+            connect=connect,
+        )
+        self.assertEqual(captured["sslmode"], "disable")
+        self.assertFalse(result["tls_verified"])
+        self.assertEqual(result["status"], "verified")
+
+    def test_remote_policy_cannot_disable_tls(self):
+        reference = {
+            "connection_secret_env": "M3_POSTGRES_DSN",
+            "network_policy_id": "m3-evaluator-wireguard-v1",
+            "require_tls": False,
+        }
+        with self.assertRaisesRegex(ReferenceStoreError, "remote_postgres_tls_downgrade_rejected"):
+            verify_reference_store_from_environment(
+                reference,
+                environ={"M3_POSTGRES_DSN": "postgresql://user:pass@127.0.0.1:5432/m3_reference?sslmode=disable"},
+                connect=lambda *args, **kwargs: self.fail("must not connect"),
+            )
+
+    def test_local_service_policy_rejects_remote_host_before_connect(self):
+        reference = {
+            "connection_secret_env": "M3_POSTGRES_DSN",
+            "network_policy_id": "m3-evaluator-job-local-postgres-v1",
+            "network_interface": "lo",
+            "network_mode": "host",
+            "agent_network_mode": "none",
+            "database_cidr": "127.0.0.1/32",
+            "require_tls": False,
+        }
+        with self.assertRaisesRegex(ReferenceStoreError, "local_postgres_dsn_policy_invalid"):
+            verify_reference_store_from_environment(
+                reference,
+                environ={"M3_POSTGRES_DSN": "postgresql://user:pass@10.77.0.10:5432/m3_reference?sslmode=disable"},
+                connect=lambda *args, **kwargs: self.fail("must not connect"),
+            )
     def test_missing_environment_secret_fails_closed(self):
         reference = {"connection_secret_env": "M3_POSTGRES_DSN", "schema": "m3_reference", "manifest_table": "dataset_manifest", "schema_revision": "schema-v1", "dataset_revision": "dataset-v1", "dataset_sha256": "a" * 64}
         with self.assertRaisesRegex(ReferenceStoreError, "postgres_connection_secret_missing"):
