@@ -6,9 +6,9 @@ umask 077
 
 IMAGE_REF="${1:-}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-SOURCE_SHA="c29572fc6e9588feed6fb6085d39a548a88e5938"
-LOCK_SHA256="8209df2a5a5e997e53f50253d87d23fc35d6a31b798570718b847c11dde6c3aa"
-SBOM_SHA256="646ca41fcca791dc3bc789c81634d95ba40bb5cdc735c3fe287fe133ec6e994d"
+SOURCE_SHA="cb899f3e1ceb6371141cedfa6b5848c1af62fb04"
+LOCK_SHA256="14fe76130b6e8fb06f36756ce1927bec743f7c97290e5c6c84501c6e4e5de648"
+
 PREFLIGHT_OK=0
 TMP_DIR=""
 DOCKER_CONFIG_DIR=""
@@ -103,6 +103,13 @@ PY
 )"
 curl -fsSL "$LOCK_URL" -o "$TMP_DIR/t02-image-lock.json"
 curl -fsSL "$SBOM_URL" -o "$TMP_DIR/t02-sbom.spdx.json"
+SBOM_SHA256="$(python3 - "$TMP_DIR/t02-image-lock.json" <<'PY'
+import json,sys
+value=json.load(open(sys.argv[1],encoding="utf-8")).get("sbom_sha256","")
+if len(value)!=64 or any(ch not in "0123456789abcdef" for ch in value): raise SystemExit("invalid SBOM SHA-256 in image lock")
+print(value)
+PY
+)"
 if [[ -z "$IMAGE_REF" ]]; then
   IMAGE_REF="$(python3 - "$TMP_DIR/t02-image-lock.json" <<'PY'
 import json,sys
