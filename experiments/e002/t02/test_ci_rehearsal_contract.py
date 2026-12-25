@@ -37,6 +37,8 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn('SOURCE_SHA="cb899f3e1ceb6371141cedfa6b5848c1af62fb04"', preflight)
         self.assertIn('LOCK_SHA256="14fe76130b6e8fb06f36756ce1927bec743f7c97290e5c6c84501c6e4e5de648"', preflight)
         self.assertIn('get("sbom_sha256"', preflight)
+        self.assertIn('github_curl -fsSL', preflight)
+        self.assertIn('chmod 600 "$GITHUB_CURL_CONFIG"', preflight)
         self.assertIn('sha256sum -c', preflight)
         self.assertIn('MIN_HOST_CPUS=8', preflight)
         self.assertIn('MIN_HOST_CPUS=4', preflight)
