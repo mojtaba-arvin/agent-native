@@ -45,7 +45,7 @@ The current PostgreSQL design is an unregistered draft at experiments/e007/m3-co
 - telemetry.py normalizes common OpenAI-compatible and Ollama usage envelopes plus provider-specific mappings. Missing usage/cost fields remain null; conflicting usage fields fail.
 - repeated_trials.py aggregates randomized repeated trials and reports Wilson 95% acceptance intervals and deterministic bootstrap intervals. Missing observations remain incomplete.
 - public-score.schema.json defines the only evaluator output that may leave the protected boundary.
-- run-lock.schema.json pins model/provider identity, tool policy, image digests, corpus/schema hashes, PostgreSQL policy and dataset contract, randomization, repetitions, and resource limits.
+- run-lock.schema.json v4 pins model/provider identity, tool policy, image digests, corpus/schema hashes, PostgreSQL service image, reference table, local/remote network policy and dataset contract, randomization, repetitions, and resource limits.
 
 ## Topology smoke evidence
 
