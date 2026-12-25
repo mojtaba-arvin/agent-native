@@ -164,7 +164,7 @@ class EvidenceScorecardTests(unittest.TestCase):
         self.assertEqual(summary["test_counts"]["skipped_known"], 1)
 
     def test_ci_summary_keeps_non_unittest_suite_counts_unknown(self):
-        suite = Suite("research-registry", ("python", "project_control.py", "status"), ("project-control/**",))
+        suite = Suite("research-registry", ("python", "scripts/check_preregistrations.py"), ("research/registry/**",))
         output = "SELF-TEST PASS: 4 negative cases\n"
         with patch.dict(os.environ, {
             "AGENT_NATIVE_SOURCE_SHA": "a" * 40,
