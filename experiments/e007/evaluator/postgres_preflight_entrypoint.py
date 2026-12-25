@@ -225,6 +225,8 @@ def _validate_cohort(cohort: dict[str, Any], tier: str, root: Path) -> dict[str,
         raise PreflightError("m3_reference_qualification_eligibility_invalid")
     if not isinstance(reference_store.get("dataset_sha256"), str) or not SHA256.fullmatch(reference_store["dataset_sha256"]):
         raise PreflightError("m3_reference_dataset_digest_invalid")
+    if cohort.get("execution_allowed") is True and reference_store.get("qualification_eligible") is not True:
+        raise PreflightError("m3_reference_dataset_not_qualification_eligible")
     owner_setup = isolation.get("owner_setup_required")
     if not isinstance(owner_setup, list) or owner_setup:
         raise PreflightError("m3_owner_setup_incomplete")
