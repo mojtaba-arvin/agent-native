@@ -55,6 +55,8 @@ def main() -> int:
         raise RuntimeError("m3_reference_fixture_case_count_mismatch")
     if manifest.get("qualification_eligible") is not False:
         raise RuntimeError("m3_ci_fixture_must_not_qualify_models")
+    if os.environ.get("M3_POSTGRES_SERVICE_IMAGE") != manifest.get("service_image"):
+        raise RuntimeError("m3_postgres_service_image_mismatch")
 
     evaluator_password = secrets.token_urlsafe(32)
     with psycopg.connect(admin_dsn, autocommit=True) as connection:
