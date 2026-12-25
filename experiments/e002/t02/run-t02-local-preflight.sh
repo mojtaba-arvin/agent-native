@@ -39,10 +39,19 @@ HOST_MEM_BYTES="$(awk '/MemTotal:/ {print $2 * 1024}' /proc/meminfo)"
 HOST_AVAILABLE_BYTES="$(awk '/MemAvailable:/ {print $2 * 1024}' /proc/meminfo)"
 DOCKER_ROOT="$(docker info --format '{{.DockerRootDir}}')"
 FREE_DISK_KB="$(df -Pk "$DOCKER_ROOT" | awk 'NR==2 {print $4}')"
-(( HOST_CPUS >= 8 )) || fail "at least 8 logical CPUs required; found $HOST_CPUS"
-(( HOST_MEM_BYTES >= 15032385536 )) || fail "at least 14 GiB RAM required"
-(( HOST_AVAILABLE_BYTES >= 8589934592 )) || fail "at least 8 GiB currently available RAM required"
-(( FREE_DISK_KB >= 10485760 )) || fail "at least 10 GiB free Docker storage required"
+MIN_HOST_CPUS=8
+MIN_HOST_MEM_BYTES=15032385536
+MIN_HOST_AVAILABLE_BYTES=8589934592
+MIN_DOCKER_DISK_KB=10485760
+if [[ "${T02_CI_REHEARSAL:-0}" == "1" ]]; then
+  MIN_HOST_CPUS=4
+  MIN_HOST_MEM_BYTES=12884901888
+  MIN_HOST_AVAILABLE_BYTES=4294967296
+fi
+(( HOST_CPUS >= MIN_HOST_CPUS )) || fail "at least $MIN_HOST_CPUS logical CPUs required; found $HOST_CPUS"
+(( HOST_MEM_BYTES >= MIN_HOST_MEM_BYTES )) || fail "insufficient RAM for this T02 execution profile"
+(( HOST_AVAILABLE_BYTES >= MIN_HOST_AVAILABLE_BYTES )) || fail "insufficient currently available RAM for this T02 execution profile"
+(( FREE_DISK_KB >= MIN_DOCKER_DISK_KB )) || fail "at least 10 GiB free Docker storage required"
 if ss -H -ltn 'sport = :18080' | grep -q LISTEN || ss -H -ltn 'sport = :18081' | grep -q LISTEN; then fail "one of the temporary T02 candidate-probe ports is already in use"; fi
 
 [[ ! -e "$EVIDENCE_DIR" ]] || fail "evidence directory already exists: $EVIDENCE_DIR"
