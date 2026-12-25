@@ -91,7 +91,7 @@ jobs:
               path.startsWith('tests/') ||
               path.startsWith('schemas/') ||
               path.startsWith('services/') ||
-              path.startsWith('project-control/') ||
+              path.startsWith('research/registry/') ||
               path.startsWith('experiments/e001/baselines/') ||
               path.startsWith('experiments/e002/') ||
               path.startsWith('experiments/e009/');
@@ -216,8 +216,8 @@ jobs:
           fi
           python scripts/generate_scorecard.py \
             --summary "$RUNNER_TEMP/fast-ci-summary.json" \
-            --ledger project-control/RUN_LEDGER.jsonl \
-            --progress project-control/PROGRESS.json \
+            --ledger research/registry/run-ledger.jsonl \
+            --progress research/archive/project-control-2026-12-26/PROGRESS.json \
             --output "$RUNNER_TEMP/fast-ci-scorecard.json"
       - name: Upload fast-CI evidence artifacts
         if: always()
