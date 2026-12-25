@@ -15,9 +15,9 @@ spending, or enable dispatch.
 
 ## 2. PostgreSQL reference-data custody
 
-- [x] Use a digest-pinned PostgreSQL 16.16 service created and destroyed with each protected evaluator job; no persistent or paid database is required.
+- [x] Use an ephemeral, digest-pinned PostgreSQL 16.16 service created and destroyed with each protected evaluator job; no persistent or paid database is required.
 - [x] Pin the synthetic CI fixture and manifest at experiments/e007/reference-fixtures/m3-postgres-ci-v1.json; canonical SHA-256 and case count are checked before loading.
-- [x] Generate a random evaluator-role password inside each protected job and expose the DSN only through that job's environment.
+- [x] Generate a random evaluator-role password inside each protected job and expose M3_POSTGRES_DSN only through that job's GITHUB_ENV; it is not stored as a GitHub secret.
 - [x] Create a non-superuser, non-inheriting evaluator role with no CREATEDB, CREATEROLE, REPLICATION, or BYPASSRLS attributes.
 - [x] Grant only CONNECT, schema USAGE, and SELECT on the exact manifest and reference-case tables; revoke PUBLIC CREATE/TEMP and verify no write, sequence, role-membership, or schema-create privileges.
 - [x] Pin the active network policy to loopback only: interface lo, database CIDR 127.0.0.1/32, host 127.0.0.1:5432, and agent network mode none.
@@ -66,8 +66,8 @@ spending, or enable dispatch.
 - [x] Implement a synthetic topology smoke with no paid provider calls.
 - [x] Initial smoke run #44493638711 completed successfully; agent artifact contained only candidate/trace and evaluator artifact contained only score.json.
 - [x] Run the updated sandbox-attestation version after merge and preserve its score artifact — score artifact `15659493637`; agent artifact `15659356881`.
-- [x] Implement the PostgreSQL preflight contract and DB-API unit tests for role identity, privileged attributes and memberships, TLS, privilege denial, manifest pinning, secret handling, and diagnostic redaction.
-- [x] Add disposable local-PostgreSQL CI integration tests for least-privilege success, role-membership rejection, write-grant rejection, and manifest-digest mismatch.
+- [x] Implement the PostgreSQL preflight contract and DB-API unit tests for role identity, privileged attributes and memberships, TLS, privilege denial, manifest pinning, job-scoped DSN handling, and diagnostic redaction.
+- [x] Add disposable local-PostgreSQL CI integration tests for least-privilege success, reference-table access, write denial, manifest/content-digest mismatch, and local-route enforcement.
 - [x] Merge the protected manual preflight-only workflow mode; it does not dispatch a model cohort.
 - [x] Provision the loopback-only PostgreSQL service and generated evaluator role from the protected workflow; verify the live reference-store custody with the CI preflight.
 - [x] Verify agent/evaluator job separation: the agent job has no service, DSN, credential, fixture mount, or database route; the protected evaluator job owns the ephemeral service.
@@ -82,7 +82,7 @@ The PostgreSQL design now uses a digest-pinned, job-local PostgreSQL 16.16 servi
 
 The CI fixture is intentionally synthetic and marked qualification_eligible=false. It proves service provisioning, digest integrity, read-only grants, loopback-only routing, and the guarded preflight boundary; it is not model-qualification evidence and cannot authorize a cohort. The protected preflight-only workflow mode runs the live database check and preflight tests without dispatching a model. The real-cohort workflow also provisions its own service, but remains fail-closed until a qualification-eligible reference dataset, exact model revisions, immutable evaluator/agent images, complete run locks, randomized trial order, budgets, and a frozen preregistration exist. No real cohort has been dispatched or scored. The earlier experiments/e007/m3-cohort-draft.json remains a byte-pinned historical snapshot and must not be changed.
 
-The owner-approved spend ceiling remains zero paid spend. Keep execution_allowed=false until the remaining research and preregistration requirements are satisfied; the synthetic PostgreSQL fixture must never be substituted for a qualification-eligible dataset.
+The evaluator container currently uses host networking to reach the job-local PostgreSQL service. That shares the runner network namespace, so container-specific outbound egress denial is not claimed yet; the agent container remains --network none on a separate runner. Closing evaluator egress requires moving the service and evaluator container onto a dedicated Docker internal network and passing a distinct container-side DSN; this is a remaining engineering task. The run-lock contract is now schema v4. The owner-approved spend ceiling remains zero paid spend. Keep execution_allowed=false until the remaining research and preregistration requirements are satisfied; the synthetic PostgreSQL fixture must never be substituted for a qualification-eligible dataset.
 
 ## Runtime-attestation regression coverage
 
