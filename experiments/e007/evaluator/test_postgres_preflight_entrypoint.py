@@ -306,6 +306,14 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
         self.assertTrue(connection.closed)
         self.assertTrue(connection._cursor.closed)
 
+    def test_synthetic_reference_fixture_cannot_authorize_execution(self):
+        self.cohort["execution_allowed"] = True
+        self._rewrite_cohort()
+        with self.assertRaisesRegex(PreflightError, "m3_reference_dataset_not_qualification_eligible"):
+            self._run(
+                self.root, tier="strong", environ=self.environ(),
+                connect=lambda *args, **kwargs: self.fail("must not connect"),
+            )
     def test_draft_cohort_fails_before_database_connection(self):
         self.cohort["status"] = "draft"
         self._rewrite_cohort()
