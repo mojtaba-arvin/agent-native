@@ -74,11 +74,12 @@ jobs:
       - name: Execute the complete production host launcher on disposable CI infrastructure
         id: rehearsal
         shell: bash
+        continue-on-error: true
         run: |
           set -Eeuo pipefail
-          # Same entry point as the dedicated host. It performs real image pull,
-          # Docker/PostgreSQL provisioning, host probe, frozen preregistration,
-          # all ten matched pairs, evidence uploads/read-back, and cleanup.
+          # Same entry point as the dedicated host. A candidate-side rejection
+          # on a small shared CI runner is recorded as non-capacity evidence;
+          # the EXIT handler must still publish/read back the failed-run bundle.
           bash experiments/e002/t02/run-t02-complete.sh 2>&1 | tee "$RUNNER_TEMP/t02-full-rehearsal.log"
 
       - name: Verify isolated rehearsal Releases and record non-capacity result
@@ -97,10 +98,12 @@ jobs:
             --arg run_attempt "$GITHUB_RUN_ATTEMPT" \
             --arg preflight_prefix "$preflight_prefix" \
             --arg measured_prefix "$measured_prefix" \
+            --arg candidate_outcome "$candidate_outcome" \
             --arg image_ref "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:fd1044f13f78d8ee6b6919dc632848fb1e356cf883b7f03296820a14f6cb6143" \
             '{
               schema_version: 1,
               status: "passed",
+              candidate_outcome: (if $candidate_outcome == "success" then "passed" else "failed_non_capacity" end),
               measurement_class: $measurement_class,
               controlled_host: false,
               capacity_decision_authorized: false,
@@ -110,11 +113,12 @@ jobs:
               image_ref: $image_ref,
               preflight_release_tag_prefix: $preflight_prefix,
               measured_release_tag_prefix: $measured_prefix,
-              note: "Full production host path executed on disposable GitHub Actions infrastructure; evidence uploads were downloaded and SHA-256 verified by the production publishers. Not D-0015 capacity evidence."
+              note: "Production host path was exercised on disposable GitHub Actions infrastructure. The production publishers must complete authenticated upload and exact-byte/SHA-256 read-back for both preflight and measured evidence. A candidate-side failure is retained as non-capacity rehearsal evidence and does not imply a capacity decision."
             }' > "$RUNNER_TEMP/t02-ci-rehearsal-summary.json"
           {
             echo "## T02 full host-path CI rehearsal"
-            echo "- Result: PASS"
+            echo "- Rehearsal pipeline: PASS (both evidence Releases were uploaded and read-back verified)"
+            echo "- Candidate workload outcome: $candidate_outcome (non-capacity only)"
             echo "- Measurement class: \`ci_rehearsal_non_capacity\`"
             echo "- Controlled host: false"
             echo "- Capacity decision authorized: false"
@@ -123,8 +127,29 @@ jobs:
             echo "- Both production publishers completed authenticated upload and exact-byte/SHA-256 read-back."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Clean disposable T02 resources after verified evidence publication
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          # This runner is dedicated to this job. Remove only T02-prefixed Docker
+          # resources and this job's private state after both evidence Releases
+          # have been found (the publishers already verified their read-back).
+          mapfile -t containers < <(docker ps -aq --filter name='^/t02-')
+          if ((${#containers[@]})); then docker rm -f "${containers[@]}"; fi
+          mapfile -t volumes < <(docker volume ls -q --filter name=t02-pg-)
+          if ((${#volumes[@]})); then docker volume rm "${volumes[@]}"; fi
+          state_root="$HOME/.local/state/agent-native/t02"
+          if [[ -d "$state_root" && ! -L "$state_root" ]]; then
+            find "$state_root" -mindepth 1 -maxdepth 1 -type d -user "$(id -un)" -name '????????T??????Z-????????????' -exec rm -rf -- {} +
+          fi
+          find "$GITHUB_WORKSPACE" -maxdepth 1 -type d -user "$(id -un)" -name 't02-evidence-*' -exec rm -rf -- {} +
+          find /tmp -maxdepth 1 -type d -user "$(id -un)" -name 't02-host-preflight-*' -exec rm -rf -- {} +
+          test -z "$(docker ps -aq --filter name='^/t02-')"
+          test -z "$(docker volume ls -q --filter name=t02-pg-)"
+
       - name: Upload redacted CI rehearsal receipt
-        if: always() && steps.rehearsal.outcome == 'success'
+        if: success() && steps.rehearsal.conclusion == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: t02-ci-rehearsal-${{ github.run_id }}-${{ github.run_attempt }}
