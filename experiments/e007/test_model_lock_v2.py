@@ -32,8 +32,8 @@ class ModelLockV2PrereqTests(unittest.TestCase):
         self.candidates_path = self.root / CANDIDATE_PATH
         self.lock_path = self.root / LOCK_PATH
         self.sidecar_path = self.root / "experiments/e007/model-lock-v2.sha256"
-        self.registry_path = self.root / "project-control/PREREGISTRATIONS.json"
-        self.events_path = self.root / "project-control/DECISION_EVENTS.jsonl"
+        self.registry_path = self.root / "research/registry/preregistrations.json"
+        self.events_path = self.root / "research/registry/decision-events.jsonl"
         self.candidates_path.parent.mkdir(parents=True)
         self.sidecar_path.parent.mkdir(parents=True, exist_ok=True)
         self.registry_path.parent.mkdir(parents=True)
@@ -146,8 +146,8 @@ class ModelLockV2PrereqTests(unittest.TestCase):
             candidates=Path(CANDIDATE_PATH),
             lock=Path(LOCK_PATH),
             sha256_file=Path("experiments/e007/model-lock-v2.sha256"),
-            registry=Path("project-control/PREREGISTRATIONS.json"),
-            events=Path("project-control/DECISION_EVENTS.jsonl"),
+            registry=Path("research/registry/preregistrations.json"),
+            events=Path("research/registry/decision-events.jsonl"),
             candidate_record_id=CANDIDATE_RECORD_ID,
             lock_record_id=LOCK_RECORD_ID,
             output=None,
