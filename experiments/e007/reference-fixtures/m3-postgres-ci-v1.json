@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "schema_revision": "m3-reference-schema-v1",
+  "dataset_revision": "m3-reference-ci-v1",
+  "purpose": "synthetic CI-only M3 reference fixture; not a model-qualification dataset",
+  "qualification_eligible": false,
+  "cases": [
+    {
+      "task_id": "m3-operation-add-v1",
+      "case_id": "operation-add-001",
+      "expected_assertions": ["proposal_present", "validation_passed", "plan_no_apply"],
+      "score_weight": 1.0
+    },
+    {
+      "task_id": "m3-compatible-field-add-v1",
+      "case_id": "compatible-field-001",
+      "expected_assertions": ["backward_compatible", "schema_migration_present", "tests_passed"],
+      "score_weight": 1.0
+    },
+    {
+      "task_id": "m3-tenant-isolation-v1",
+      "case_id": "tenant-isolation-001",
+      "expected_assertions": ["tenant_scoped", "cross_tenant_denied", "no_data_leak"],
+      "score_weight": 1.0
+    }
+  ]
+}
