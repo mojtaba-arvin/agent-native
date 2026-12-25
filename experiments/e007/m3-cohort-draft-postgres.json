@@ -41,37 +41,43 @@
     "hardware": null
   },
   "evaluator_isolation": {
-    "implemented": false,
+    "implemented": true,
     "required": true,
     "agent_reference_data_separation_required": true,
     "scaffolded": true,
-    "architecture": "separate protected evaluator job connecting to a PostgreSQL reference store with evaluator-only read access; no reference data or database credentials enter the agent job",
+    "architecture": "protected evaluator job provisions an ephemeral PostgreSQL service on loopback; a generated read-only evaluator role can access only the manifest and reference_cases tables; agent execution is a separate job/container with --network none and no database service, credential, or reference-fixture mount",
     "reference_store": {
       "engine": "postgresql",
-      "provisioned": false,
+      "provisioned": true,
       "schema": "m3_reference",
       "manifest_table": "dataset_manifest",
-      "schema_revision": null,
-      "dataset_revision": null,
-      "dataset_sha256": null,
+      "schema_revision": "m3-reference-schema-v1",
+      "dataset_revision": "m3-reference-ci-v1",
+      "dataset_sha256": "74dda13afd8f133ab067add4cb0f2cebc98207d10c08d540e99a889303828d80",
       "backup_or_snapshot_digest": null,
       "connection_secret_name": "M3_POSTGRES_DSN",
       "agent_network_access": false,
       "evaluator_role": "m3_evaluator",
       "network_mode": "host",
       "agent_network_mode": "none",
-      "network_policy_id": "m3-evaluator-wireguard-v1",
-      "network_interface": "wg0",
-      "database_cidr": null,
-      "wireguard_secret_env": "M3_EVALUATOR_WIREGUARD_CONFIG"
+      "network_policy_id": "m3-evaluator-job-local-postgres-v1",
+      "network_interface": "lo",
+      "database_cidr": "127.0.0.1/32",
+      "wireguard_secret_env": null,
+      "provisioning_mode": "ephemeral_per_protected_job",
+      "reference_table": "reference_cases",
+      "expected_case_count": 3,
+      "purpose": "synthetic CI-only M3 reference fixture; not a model-qualification dataset",
+      "qualification_eligible": false,
+      "service_image": "amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986",
+      "require_tls": false
     },
     "owner_setup_required": [
-      "owner-provisioned PostgreSQL reference store, immutable dataset revision, schema, manifest table, and dedicated read-only evaluator role",
-      "a WireGuard gateway and a private database CIDR; the peer AllowedIPs route must contain only that database CIDR and must not install a default route or shell hooks",
-      "M3_EVALUATOR_WIREGUARD_CONFIG and M3_POSTGRES_DSN configured only as secrets in the m3-evaluator GitHub Environment",
-      "M3_EVALUATOR_DATABASE_CIDR configured as an Environment variable and pinned identically in the cohort and all run locks",
-      "isolated GitHub-hosted evaluator job using the protected Environment and WireGuard tunnel; the agent job receives neither secret and its sandbox has no network",
-      "three exact model identities and immutable revisions, sampling parameters, repetition count, randomized order, and all per-tier run locks"
+      "replace the synthetic CI-only fixture with a qualification-eligible, reviewed M3 reference dataset and pin its immutable revision and digest",
+      "freeze three exact model identities and immutable revisions, provider, sampling parameters, repetition count, randomized order, and all per-tier run locks",
+      "publish and pin the immutable evaluator/scoring image and revision",
+      "freeze runner image, hardware, per-run and cohort budgets, and raw-evidence retention policy",
+      "complete independent preregistration and separate explicit authorization before any model or cohort dispatch"
     ]
   },
   "candidate_hash_continuity": {
@@ -88,7 +94,8 @@
     "The earlier experiments/e007/m3-cohort-draft.json is an immutable historical snapshot pinned by research/registry/preregistrations.json; do not edit or replace it.",
     "Do not register this draft until all model, task, repetition, cost, runner, PostgreSQL dataset, network-isolation, and evaluator fields are fixed.",
     "The protected postgres-preflight workflow mode is preflight-only; it does not dispatch a model or execute a cohort.",
-    "No database credentials or hidden reference data belong in the public repository, agent workspace, artifacts, or logs."
+    "The CI PostgreSQL fixture is synthetic and intentionally marked qualification_eligible=false; it proves service provisioning, digest integrity, read-only grants, and agent/evaluator separation only.",
+    "The protected evaluator workflow creates its database and evaluator credential per job; no persistent database, paid service, WireGuard gateway, or manually stored DSN secret is required for this job-local policy."
   ],
   "randomization_seed": null,
   "run_lock_sha256_by_tier": {
