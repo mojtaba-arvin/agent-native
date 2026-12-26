@@ -23,6 +23,8 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn("continue-on-error: true", workflow)
         self.assertIn('candidate_outcome: (if $candidate_outcome == "success" then "passed" else "failed_non_capacity" end)', workflow)
         self.assertIn("Clean disposable T02 resources after verified evidence publication", workflow)
+        cleanup = workflow.split("      - name: Clean disposable T02 resources after verified evidence publication", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("if: always()", cleanup)
         self.assertIn("gh release download", workflow)
         self.assertIn("verify_release_readback", workflow)
         self.assertIn('.status == "verified"', workflow)
