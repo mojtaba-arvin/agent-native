@@ -62,7 +62,7 @@ chmod 700 "$TMP_DIR"
 PREFLIGHT_LOG="$TMP_DIR/host-validation.log"
 STATE_ROOT="$HOME/.local/state/agent-native/t02"
 
-EXISTING_STATE="$(python3 - "$STATE_ROOT" "$REQUESTED_STATE" "$LATEST_SOURCE_SHA" <<'PY'
+EXISTING_STATE="$(python3 - "$STATE_ROOT" "$REQUESTED_STATE" "$LATEST_SOURCE_SHA" "$LATEST_LOCK_SHA256" <<'PY'
 import hashlib
 import json
 import os
@@ -78,7 +78,8 @@ from urllib.parse import urlsplit
 root = Path(sys.argv[1])
 requested = sys.argv[2]
 expected_source_sha = sys.argv[3]
-if not re.fullmatch(r"[0-9a-f]{40}", expected_source_sha):
+expected_lock_sha = sys.argv[4]
+if not re.fullmatch(r"[0-9a-f]{40}", expected_source_sha) or not re.fullmatch(r"[0-9a-f]{64}", expected_lock_sha):
     raise SystemExit("latest published T02 image source SHA is invalid")
 run_id = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$")
 uid = os.getuid()
