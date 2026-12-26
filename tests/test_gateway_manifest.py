@@ -48,7 +48,7 @@ class GatewayManifestContractTests(unittest.TestCase):
         self.assertIn("Determine whether this event carries an authorized task", validate_job)
         self.assertIn("id: trigger", validate_job)
         self.assertIn("if: steps.trigger.outputs.authorized == 'true'", validate_job)
-        self.assertIn('EVENT_ACTOR"] == "mojtaba-repository-automation[bot]"', validate_job)
+        self.assertIn('EVENT_ACTOR"] != "mojtaba-repository-automation[bot]"', validate_job)
         self.assertNotIn("github.event.issue", workflow_text)
         self.assertNotIn("github.event.comment", workflow_text)
         self.assertIn("Capture canonical Task-v1 policy digest before any runtime overlay", validate_job)
