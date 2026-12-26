@@ -149,14 +149,13 @@ jobs:
             echo "- Both production publishers completed authenticated upload and exact-byte/SHA-256 read-back."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Clean disposable T02 resources after verified evidence publication
+      - name: Clean disposable T02 resources after rehearsal attempt
         if: always()
         shell: bash
         run: |
           set -euo pipefail
-          # This runner is dedicated to this job. Remove only T02-prefixed Docker
-          # resources and this job's private state after both evidence Releases
-          # have been found (the publishers already verified their read-back).
+          # This runner is dedicated to this job. Always remove only job-scoped T02
+          # resources, including when publication or read-back fails.
           mapfile -t containers < <(docker ps -aq --filter name='^/t02-')
           if ((${#containers[@]})); then docker rm -f "${containers[@]}"; fi
           mapfile -t volumes < <(docker volume ls -q --filter name=t02-pg-)
