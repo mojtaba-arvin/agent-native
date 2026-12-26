@@ -186,7 +186,7 @@ case "$1" in
         printf '259:0 rbytes=1000 wbytes=2000 rios=10 wios=20\\n' > "$pg/io.stat"
       done
     elif [[ "$phase" == "measured" ]]; then
-      printf '{"status":"pass","candidate":"%s","pair_id":"%s","controlled_host":false,"capacity_evidence_authorized":false,"latency_ms":{"p99":50.0},"raw_trace_sha256":"%064d","failure_assertions_passed":0,"failure_assertions_failed":0,"failure_assertions_unmeasured":9,"failure_assertions_total":9,"failure_assertion_set_sha256":"%s","failure_assertion_status":"unmeasured","failure_assertion_results":%s}\\n' \
+      printf '{"status":"pass","candidate":"%s","pair_id":"%s","controlled_host":false,"capacity_evidence_authorized":false,"latency_ms":{"p99":50.0},"raw_trace_sha256":"%064d","measured_summary":{"counters":{"dropped":0,"dropped_late":0,"dropped_concurrency":0}},"failure_assertions_passed":0,"failure_assertions_failed":0,"failure_assertions_unmeasured":9,"failure_assertions_total":9,"failure_assertion_set_sha256":"%s","failure_assertion_status":"unmeasured","failure_assertion_results":%s}\\n' \
         "$candidate" "$pair_id" 1 "$MOCK_FAILURE_ASSERTION_SET_SHA256" "$MOCK_FAILURE_ASSERTION_RESULTS_JSON" > "$destination/run_manifest.json"
       printf 'usage_usec 7000000\\nuser_usec 3500000\\nsystem_usec 3500000\\nnr_periods 7\\nnr_throttled 0\\nthrottled_usec 0\\n' > "$MOCK_CANDIDATE_CGROUP_DIR/cpu.stat"
       for pg in "$MOCK_PG_RUST_CGROUP_DIR" "$MOCK_PG_GO_CGROUP_DIR"; do
