@@ -408,3 +408,9 @@ class M3InternalNetworkWorkflowTests(unittest.TestCase):
         self.assertIn('"qualification_eligible": False', workflow)
         self.assertNotIn("environment: m3-evaluator", workflow)
         self.assertNotIn("M3_MODEL_", workflow)
+
+    def test_container_side_dsn_does_not_replace_host_preflight_dsn(self):
+        setup = (ROOT / "scripts" / "setup_m3_ephemeral_postgres.py").read_text(encoding="utf-8")
+        self.assertIn('"M3_POSTGRES_DSN": evaluator_dsn', setup)
+        self.assertIn('"M3_POSTGRES_CONTAINER_DSN": evaluator_dsn.replace("@127.0.0.1:", "@172.30.0.2:")', setup)
+        self.assertIn('"M3_EVALUATOR_DOCKER_NETWORK": "m3-evaluator-internal"', setup)
