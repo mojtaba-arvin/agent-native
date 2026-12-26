@@ -22,10 +22,15 @@ IMAGE_LOCK_META=""
 UPLOAD_RESPONSE=""
 RELEASE_UPLOAD_URL=""
 RELEASE_ID=""
+CLAIM_DIR=""
+CLAIM_CREATED=0
+COHORT_RUN_ID=""
 T02_TEST_MODE="${T02_TEST_MODE:-0}"
 PROC_ROOT="${T02_PROC_ROOT:-/proc}"
 CGROUP_ROOT="${T02_CGROUP_ROOT:-/sys/fs/cgroup}"
 T02_RUNTIME_STATE_DIR="${T02_RUNTIME_STATE_DIR:-}"
+CI_REHEARSAL_FLAG=""
+if [[ "${T02_CI_REHEARSAL:-0}" == "1" ]]; then CI_REHEARSAL_FLAG="--ci-rehearsal"; fi
 
 cleanup() {
   local status=$?
@@ -62,6 +67,36 @@ cleanup() {
       printf 'ERROR: measured evidence publication failed; recovery evidence retained at %s\n' "$EVIDENCE_DIR" >&2
       if [[ "$status" -eq 0 ]]; then status=2; fi
     fi
+  fi
+  if [[ "$CLAIM_CREATED" == "1" && -n "$CLAIM_DIR" && -d "$CLAIM_DIR" ]]; then
+    local claim_status="failed"
+    if [[ "$status" -eq 0 && "$ATTEMPT_STATUS" == "completed" ]]; then claim_status="completed"; fi
+    if [[ "$status" -eq 130 || "$status" -eq 143 || "$ATTEMPT_STATUS" == "interrupted" ]]; then claim_status="interrupted"; fi
+    python3 - "$CLAIM_DIR" "$claim_status" "$status" "$DIAGNOSTIC_CODE" <<'PY' || true
+import json, os, pathlib, sys
+root=pathlib.Path(sys.argv[1])
+path=root/"claim.json"
+try:
+    claim=json.loads(path.read_text(encoding="utf-8"))
+except (OSError, ValueError):
+    claim={"schema_version":1,"status":"incomplete"}
+claim["status"]=sys.argv[2]
+claim["exit_code"]=int(sys.argv[3])
+claim["diagnostic_code"]=sys.argv[4]
+claim["finished_at"]=__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
+temporary=root/f".claim-{os.getpid()}.tmp"
+flags=os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,"O_NOFOLLOW",0)
+fd=os.open(temporary,flags,0o600)
+with os.fdopen(fd,"w",encoding="utf-8") as stream:
+    json.dump(claim,stream,indent=2,sort_keys=True)
+    stream.write("\n")
+    stream.flush()
+    os.fsync(stream.fileno())
+os.replace(temporary,path)
+directory_fd=os.open(root,os.O_RDONLY)
+try: os.fsync(directory_fd)
+finally: os.close(directory_fd)
+PY
   fi
   unset GHCR_TOKEN GH_TOKEN AGENT_NATIVE_E002_POSTGRES_DSN
   exit "$status"
@@ -386,25 +421,27 @@ run_candidate() {
   awk '{print}' "$pg_cgroup_dir/memory.events" > "$EVIDENCE_DIR/$pair_id/.pg-$candidate-memory-events-before"
   AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --rm --network host --user "$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 --cpus=2 --memory=2g --memory-swap=2g \
     --tmpfs /tmp:rw,noexec,nosuid,size=128m --tmpfs /var/lib/postgresql/data:rw,size=64m --env PYTHONDONTWRITEBYTECODE=1 --env AGENT_NATIVE_E002_POSTGRES_DSN \
+    --env T02_CI_REHEARSAL --env GITHUB_ACTIONS --env GITHUB_WORKFLOW \
     --volume "$EVIDENCE_DIR:/evidence" --volume "$T02_PREREGISTRATION:/preregistration.json:ro" --volume "$HOST_PROBE_JSON:/host-probe.json:ro" \
     --entrypoint python3 "$IMAGE_REF" /opt/t02/experiments/e002/t02/runner.py \
     --candidate "$candidate" --pair-id "$pair_id" --binary /opt/t02/bin/t02-openloop \
     --source-sha "$SOURCE_SHA" --base-url http://127.0.0.1:8080 \
     --output-dir "/evidence/$pair_id/$candidate-warmup" --schema "$schema" --seed "$seed" --phase warmup \
-    --preregistration /preregistration.json --host-probe /host-probe.json --image-ref "$IMAGE_REF"
+    --preregistration /preregistration.json --host-probe /host-probe.json --image-ref "$IMAGE_REF" ${CI_REHEARSAL_FLAG:+$CI_REHEARSAL_FLAG}
   cpu_before="$(awk '$1=="usage_usec" {print $2}' "$cgroup_dir/cpu.stat")"
   pg_cpu_before="$(awk '$1=="usage_usec" {print $2}' "$pg_cgroup_dir/cpu.stat")"
   printf '%s\n' "$pg_cpu_before" > "$EVIDENCE_DIR/$pair_id/.pg-$candidate-cpu-before"
   cp "$pg_cgroup_dir/io.stat" "$EVIDENCE_DIR/$pair_id/.pg-$candidate-io-before"
   AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --rm --network host --user "$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 --cpus=2 --memory=2g --memory-swap=2g \
     --tmpfs /tmp:rw,noexec,nosuid,size=128m --tmpfs /var/lib/postgresql/data:rw,size=64m --env PYTHONDONTWRITEBYTECODE=1 --env AGENT_NATIVE_E002_POSTGRES_DSN \
+    --env T02_CI_REHEARSAL --env GITHUB_ACTIONS --env GITHUB_WORKFLOW \
     --volume "$EVIDENCE_DIR:/evidence" --volume "$T02_PREREGISTRATION:/preregistration.json:ro" --volume "$HOST_PROBE_JSON:/host-probe.json:ro" \
     --entrypoint python3 "$IMAGE_REF" /opt/t02/experiments/e002/t02/runner.py \
     --candidate "$candidate" --pair-id "$pair_id" --binary /opt/t02/bin/t02-openloop \
     --source-sha "$SOURCE_SHA" --base-url http://127.0.0.1:8080 \
     --output-dir "/evidence/$pair_id/$candidate" --schema "$schema" --seed "$seed" --phase measured \
     --warmup-manifest "/evidence/$pair_id/$candidate-warmup/phase_manifest.json" \
-    --preregistration /preregistration.json --host-probe /host-probe.json --image-ref "$IMAGE_REF"
+    --preregistration /preregistration.json --host-probe /host-probe.json --image-ref "$IMAGE_REF" ${CI_REHEARSAL_FLAG:+$CI_REHEARSAL_FLAG}
   docker logs "$name" >/dev/null 2>&1 || true
   python3 - "$cgroup_dir" "$cpu_before" "$oom_before" "$oom_kill_before" "$measured_dir/candidate_cgroup.json" <<'PY'
 import json, pathlib, sys
@@ -516,6 +553,80 @@ PY
   ACTIVE_CONTAINER=""
   printf 'PASS: %s %s warmup, measured workload and candidate cgroup evidence completed\n' "$pair_id" "$candidate"
 }
+# Atomically consume this preregistration before the first candidate is dispatched.
+# The directory itself is the durable claim: even a crash before claim.json is
+# written leaves the preregistration consumed and prevents an accidental replay.
+CLAIM_ROOT="$(cd "$(dirname "$T02_PREREGISTRATION")" && pwd)"
+CLAIM_DIR="$CLAIM_ROOT/cohort-claim"
+COHORT_RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$(python3 -c 'import secrets; print(secrets.token_hex(6))')"
+if ! mkdir -m 700 -- "$CLAIM_DIR" 2>/dev/null; then
+  fail "this frozen preregistration has already been consumed by a measured attempt; create a fresh host preflight and preregistration"
+fi
+CLAIM_CREATED=1
+python3 - "$CLAIM_DIR" "$PREREG_SHA256" "$SOURCE_SHA" "$IMAGE_REF" "$COHORT_RUN_ID" <<'PY'
+import json, os, pathlib, stat, sys
+root=pathlib.Path(sys.argv[1])
+info=root.lstat()
+if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+    raise SystemExit("cohort_claim_directory_ownership_or_mode_invalid")
+claim={
+    "schema_version":1,
+    "status":"running",
+    "preregistration_sha256":sys.argv[2],
+    "source_sha":sys.argv[3],
+    "image_ref":sys.argv[4],
+    "cohort_run_id":sys.argv[5],
+    "started_at":__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+}
+path=root/"claim.json"
+flags=os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,"O_NOFOLLOW",0)
+fd=os.open(path,flags,0o600)
+with os.fdopen(fd,"w",encoding="utf-8") as stream:
+    json.dump(claim,stream,indent=2,sort_keys=True)
+    stream.write("\n")
+    stream.flush()
+    os.fsync(stream.fileno())
+directory_fd=os.open(root,os.O_RDONLY)
+try: os.fsync(directory_fd)
+finally: os.close(directory_fd)
+PY
+printf 'Consumed preregistration %s for one measured cohort attempt (%s).\\n' "$PREREG_SHA256" "$COHORT_RUN_ID"
+if [[ "$T02_TEST_MODE" != "1" ]]; then
+  CLAIM_RECEIPT="$(python3 "$SCRIPT_DIR/publish-measured-evidence.py" --claim-preregistration --preregistration "$T02_PREREGISTRATION" --source-sha "$SOURCE_SHA" --image-ref "$IMAGE_REF" --prereg-sha256 "$PREREG_SHA256" --cohort-run-id "$COHORT_RUN_ID")"
+  python3 - "$CLAIM_DIR/claim.json" "$CLAIM_RECEIPT" <<'PY'
+import json, os, pathlib, re, sys
+path=pathlib.Path(sys.argv[1])
+claim=json.loads(path.read_text(encoding="utf-8"))
+receipt=json.loads(sys.argv[2])
+if receipt.get("status") != "claimed" or receipt.get("readback_verified") is not True:
+    raise SystemExit("global_preregistration_claim_readback_not_verified")
+if receipt.get("cohort_run_id") != claim.get("cohort_run_id"):
+    raise SystemExit("global_preregistration_claim_id_mismatch")
+if receipt.get("preregistration_sha256") != claim.get("preregistration_sha256"):
+    raise SystemExit("global_preregistration_claim_preregistration_mismatch")
+if not re.fullmatch(r"[0-9a-f]{64}", str(receipt.get("asset_sha256", ""))):
+    raise SystemExit("global_preregistration_claim_asset_digest_invalid")
+release_url=receipt.get("release_url")
+if not isinstance(release_url,str) or not release_url.startswith("https://github.com/mojtaba-arvin/agent-native/releases/tag/t02-cohort-claim-"):
+    raise SystemExit("global_preregistration_claim_release_url_invalid")
+claim["global_claim_release_url"]=release_url
+claim["global_claim_asset_sha256"]=receipt["asset_sha256"]
+claim["global_claim_readback_verified"]=True
+temporary=path.parent/f".claim-{os.getpid()}.tmp"
+flags=os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,"O_NOFOLLOW",0)
+fd=os.open(temporary,flags,0o600)
+with os.fdopen(fd,"w",encoding="utf-8") as stream:
+    json.dump(claim,stream,indent=2,sort_keys=True)
+    stream.write("\n")
+    stream.flush()
+    os.fsync(stream.fileno())
+os.replace(temporary,path)
+directory_fd=os.open(path.parent,os.O_RDONLY)
+try: os.fsync(directory_fd)
+finally: os.close(directory_fd)
+PY
+fi
+
 while read -r pair_id seed first_candidate second_candidate; do
   for candidate in "$first_candidate" "$second_candidate"; do
     case "$candidate" in
@@ -529,6 +640,7 @@ done < "$EVIDENCE_DIR/pairs.tsv"
 python3 - "$EVIDENCE_DIR" "$SOURCE_SHA" "$IMAGE_REF" "$PREREG_SHA256" "$HOST_PROBE_SHA256" "$HOST_FINGERPRINT_SHA256" <<'PY'
 import hashlib, json, os, pathlib, sys
 root=pathlib.Path(sys.argv[1])
+ci_rehearsal=os.environ.get("T02_CI_REHEARSAL")=="1"
 prereg=json.loads((root/"preregistration.json").read_text(encoding="utf-8"))
 paired=[]
 for pair in prereg["pairs"]:
@@ -566,7 +678,7 @@ for pair in prereg["pairs"]:
             raise SystemExit(f"candidate_cgroup_gate_failed:{pair_id}:{candidate}")
         if pg_cgroup.get("memory_peak_bytes",1e18)>4294967296 or pg_cgroup.get("oom_delta") or pg_cgroup.get("oom_kill_delta"):
             raise SystemExit(f"postgres_cgroup_gate_failed:{pair_id}:{candidate}")
-        if manifest.get("latency_ms",{}).get("p99",1e9)>100:
+        if not ci_rehearsal and manifest.get("latency_ms",{}).get("p99",1e9)>100:
             raise SystemExit(f"p99_gate_failed:{pair_id}:{candidate}")
         candidates[candidate]={
             "run_manifest_sha256":hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
@@ -589,7 +701,6 @@ for pair in prereg["pairs"]:
             "postgres_metrics_delta":manifest.get("postgres_metrics_delta"),
         }
     paired.append({"pair_id":pair_id,"seed":pair["seed"],"candidate_order":pair["candidate_order"],"runs":candidates})
-ci_rehearsal=os.environ.get("T02_CI_REHEARSAL")=="1"
 controlled=(os.environ.get("T02_TEST_MODE")!="1" and not ci_rehearsal)
 cohort={
     "schema_version":1,"status":"collected","image_ref":sys.argv[3],"source_sha":sys.argv[2],
