@@ -339,6 +339,22 @@ PY
 )" || fail "could not select one safe T02 host-state record"
 
 if [[ -n "$EXISTING_STATE" ]]; then
+  EXISTING_PREREG_SHA="$(sha256sum "$EXISTING_STATE/preregistration.json" | awk '{print $1}')"
+  CLAIM_HTTP_CODE="$(curl --silent --show-error --retry 3 \
+    -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+    -o /dev/null -w '%{http_code}' \
+    "https://api.github.com/repos/mojtaba-arvin/agent-native/releases/tags/t02-cohort-claim-$EXISTING_PREREG_SHA")" || fail "could not verify global T02 preregistration claim status"
+  case "$CLAIM_HTTP_CODE" in
+    404) ;;
+    200)
+      printf 'The selected preregistration is already globally claimed; preparing a fresh preflight instead.\\n'
+      EXISTING_STATE=""
+      ;;
+    *) fail "unexpected GitHub response while checking global T02 claim: HTTP $CLAIM_HTTP_CODE" ;;
+  esac
+fi
+
+if [[ -n "$EXISTING_STATE" ]]; then
   printf 'Reusing the existing protected T02 host-state record in this complete run.\n'
   printf 'export T02_RUNTIME_STATE_DIR=%q\n' "$EXISTING_STATE" > "$PREFLIGHT_LOG"
   EXISTING_PREREG_SHA="$(sha256sum "$EXISTING_STATE/preregistration.json" | awk '{print $1}')"
