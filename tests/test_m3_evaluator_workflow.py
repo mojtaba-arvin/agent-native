@@ -373,3 +373,27 @@ class M3WorkflowContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class M3InternalNetworkWorkflowTests(unittest.TestCase):
+    def test_internal_network_probe_is_part_of_protected_postgres_preflight(self):
+        workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
+        self.assertIn("Verify evaluator-only internal network and blocked egress", workflow)
+        self.assertIn("m3-evaluator-container/attestation.json", workflow)
+
+    def test_internal_network_probe_uses_pinned_image_and_no_egress_network(self):
+        dockerfile = (ROOT / "experiments" / "e007" / "evaluator" / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b", dockerfile)
+        script = (ROOT / "scripts" / "m3_evaluator_internal_network_smoke.sh").read_text(encoding="utf-8")
+        self.assertIn("--internal", script)
+        self.assertIn("--network", script)
+        self.assertIn("--cap-drop ALL", script)
+        self.assertIn("--read-only", script)
+        self.assertIn("172.30.0.2", script)
+        self.assertIn("M3_POSTGRES_CONTAINER_DSN", script)
+
+    def test_container_probe_reports_only_sanitized_non_authorizing_evidence(self):
+        probe = (ROOT / "scripts" / "m3_evaluator_container_probe.py").read_text(encoding="utf-8")
+        self.assertIn('"qualification_eligible": False', probe)
+        self.assertIn('"outbound_egress_blocked": True', probe)
+        self.assertNotIn("print(dsn", probe)
