@@ -1,21 +1,27 @@
 name: T02 full host-path CI rehearsal
+run-name: T02 full host-path CI rehearsal ${{ inputs.gateway_request_id || github.run_id }}
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - "experiments/e002/t02/**"
-      - "schemas/t02-*.schema.json"
-      - ".github/workflows/t02-host-launcher.yml"
-      - ".github/workflows/t02-end-to-end-ci-rehearsal.yml"
-  push:
-    branches: [main]
-    paths:
-      - "experiments/e002/t02/**"
-      - "schemas/t02-*.schema.json"
-      - ".github/workflows/t02-host-launcher.yml"
-      - ".github/workflows/t02-end-to-end-ci-rehearsal.yml"
+  # The full rehearsal requires the immutable image Release for current main.
+  # Dispatch only after the image workflow has published that exact source SHA.
   workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: "Gateway-injected request ID for exact workflow-run correlation."
+        required: false
+        type: string
+      gateway_source_issue_number:
+        description: "Gateway-injected source Issue number."
+        required: false
+        type: number
+      gateway_actor_id:
+        description: "Gateway-injected authenticated actor ID."
+        required: false
+        type: string
+      gateway_actor_login:
+        description: "Gateway-injected authenticated actor login."
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -114,6 +120,31 @@ jobs:
           }
           verify_release_readback "$preflight_tag" t02-preflight-readback
           verify_release_readback "$measured_tag" t02-measured-readback
+          preflight_receipt="$(find "$RUNNER_TEMP/t02-preflight-readback" -maxdepth 1 -type f -iname '*receipt*.json' -print -quit)"
+          prereg_sha="$(jq -r '.preregistration_sha256' "$preflight_receipt")"
+          source_sha="$(jq -r '.source_sha' "$preflight_receipt")"
+          image_ref="$(jq -r '.image_ref' "$preflight_receipt")"
+          [[ "$prereg_sha" =~ ^[0-9a-f]{64}$ && "$source_sha" =~ ^[0-9a-f]{40}$ && "$image_ref" == *@sha256:* ]]
+          claim_tag="t02-cohort-claim-${prereg_sha}"
+          claim_dir="$RUNNER_TEMP/t02-claim-readback"
+          mkdir -m 700 -p "$claim_dir"
+          gh release download "$claim_tag" --dir "$claim_dir"
+          claim_asset="$claim_dir/t02-cohort-claim.json"
+          [[ -s "$claim_asset" ]]
+          claim_asset_sha="$(sha256sum "$claim_asset" | awk '{print $1}')"
+          claim_asset_size="$(stat -c '%s' "$claim_asset")"
+          claim_body="$(gh release view "$claim_tag" --json body --jq .body)"
+          jq -e --arg prereg "$prereg_sha" --arg source "$source_sha" --arg image "$image_ref" '
+            .schema_version == 1 and .status == "claimed"
+            and .preregistration_sha256 == $prereg
+            and .source_sha == $source and .image_ref == $image
+            and .capacity_evidence_authorized == false
+            and .selection_authorized == false and .decision == "not_selected"
+          ' "$claim_asset" >/dev/null
+          grep -Fq "Asset: t02-cohort-claim.json" <<< "$claim_body"
+          grep -Fq "Asset size: $claim_asset_size" <<< "$claim_body"
+          grep -Fq "Asset SHA-256: $claim_asset_sha" <<< "$claim_body"
+          grep -Fq "Read-back: verified" <<< "$claim_body"
           jq -n \
             --arg measurement_class "ci_rehearsal_non_capacity" \
             --arg run_id "$GITHUB_RUN_ID" \
@@ -121,7 +152,12 @@ jobs:
             --arg preflight_prefix "$preflight_prefix" \
             --arg measured_prefix "$measured_prefix" \
             --arg candidate_outcome "$candidate_outcome" \
-            --arg image_ref "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:fd1044f13f78d8ee6b6919dc632848fb1e356cf883b7f03296820a14f6cb6143" \
+            --arg source_sha "$source_sha" \
+            --arg prereg_sha "$prereg_sha" \
+            --arg claim_tag "$claim_tag" \
+            --arg claim_asset_sha "$claim_asset_sha" \
+            --argjson claim_asset_size "$claim_asset_size" \
+            --arg image_ref "$image_ref" \
             '{
               schema_version: 1,
               status: "passed",
@@ -132,10 +168,16 @@ jobs:
               selection_authorized: false,
               run_id: $run_id,
               run_attempt: $run_attempt,
+              source_sha: $source_sha,
+              preregistration_sha256: $prereg_sha,
               image_ref: $image_ref,
               preflight_release_tag_prefix: $preflight_prefix,
               measured_release_tag_prefix: $measured_prefix,
-              note: "Production host path was exercised on disposable GitHub Actions infrastructure. The production publishers must complete authenticated upload and exact-byte/SHA-256 read-back for both preflight and measured evidence. A candidate-side failure is retained as non-capacity rehearsal evidence and does not imply a capacity decision."
+              global_claim_release_tag: $claim_tag,
+              global_claim_asset_sha256: $claim_asset_sha,
+              global_claim_asset_size: $claim_asset_size,
+              global_claim_readback_verified: true,
+              note: "Production host path was exercised on disposable GitHub Actions infrastructure. The production publishers must complete authenticated upload and exact-byte/SHA-256 read-back for the preflight, global one-time preregistration claim, and measured evidence. A candidate-side failure is retained as non-capacity rehearsal evidence and does not imply a capacity decision."
             }' > "$RUNNER_TEMP/t02-ci-rehearsal-summary.json"
           {
             echo "## T02 full host-path CI rehearsal"
@@ -146,7 +188,9 @@ jobs:
             echo "- Capacity decision authorized: false"
             echo "- Runtime selection authorized: false"
             echo "- Preflight and measured evidence Releases: isolated per-run CI tag prefixes"
-            echo "- Both production publishers completed authenticated upload and exact-byte/SHA-256 read-back."
+            echo "- Global preregistration claim Release: $claim_tag"
+            echo "- Claim asset SHA-256: $claim_asset_sha (size $claim_asset_size bytes)"
+            echo "- Preflight, claim, and measured assets completed authenticated upload and exact-byte/SHA-256 read-back."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Clean disposable T02 resources after rehearsal attempt

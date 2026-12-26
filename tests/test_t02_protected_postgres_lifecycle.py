@@ -55,10 +55,7 @@ class T02ProtectedPostgresLifecycleTests(unittest.TestCase):
         installed.update(
             re.findall(r'(?:install -m 600|mv) [^\n]*?"\$RUNTIME_STATE_DIR/([^"$]+)"', preflight)
         )
-        # The preregistration claim is created by the measured attempt, not by preflight.
-        self.assertTrue(installed.issubset(allow_list))
-        self.assertEqual(allow_list - installed, {"cohort-claim/claim.json"})
-        self.assertIn("cohort-claim", publisher)
+        self.assertEqual(allow_list, installed)
         self.assertIn("preflight-publication-receipt.json", allow_list)
         self.assertIn("image-lock.json", allow_list)
 
@@ -150,7 +147,7 @@ class T02ProtectedPostgresLifecycleTests(unittest.TestCase):
 
     def test_complete_inline_runtime_state_selector_is_valid_python(self):
         complete = (ROOT / "experiments/e002/t02/run-t02-complete.sh").read_text(encoding="utf-8")
-        start = 'EXISTING_STATE="$(python3 - "$STATE_ROOT" "$REQUESTED_STATE" "$LATEST_SOURCE_SHA" "$LATEST_LOCK_SHA256" <<\'PY\'\n'
+        start = 'EXISTING_STATE="$(python3 - "$STATE_ROOT" "$REQUESTED_STATE" <<\'PY\'\n'
         self.assertIn(start, complete)
         selector = complete.split(start, 1)[1].split("\nPY\n)", 1)[0]
         ast.parse(selector)
