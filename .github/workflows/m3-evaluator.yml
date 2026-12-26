@@ -306,9 +306,28 @@ jobs:
           python -m unittest experiments.e007.evaluator.test_postgres_preflight_entrypoint
           python -m unittest tests.test_m3_evaluator_workflow
 
+      - name: Verify evaluator-only internal network and blocked egress
+        run: bash scripts/m3_evaluator_internal_network_smoke.sh
+
       - name: Publish only the sanitized custody attestation
         run: |
-          echo "Ephemeral PostgreSQL custody preflight passed. The evaluator role is read-only, the reference fixture digest is verified, and No model trial or cohort was dispatched." >> "$GITHUB_STEP_SUMMARY"
+          EVIDENCE_PATH="$RUNNER_TEMP/m3-evaluator-container/attestation.json" python - <<'PY'
+          import json
+          from pathlib import Path
+          evidence = json.loads(Path(__import__("os").environ["EVIDENCE_PATH"]).read_text())
+          if evidence != {
+              "schema_version": 1,
+              "database_connected": True,
+              "reference_digest_verified": True,
+              "evaluator_role_read_only": True,
+              "outbound_egress_blocked": True,
+              "qualification_eligible": False,
+              "model_or_cohort_dispatched": False,
+          }:
+              raise SystemExit("m3_evaluator_container_attestation_invalid")
+          print("Evaluator container internal-network and egress-denial attestation verified.")
+          PY
+          echo "Ephemeral PostgreSQL custody preflight passed. The evaluator role is read-only, the reference fixture digest is verified, and no model trial or cohort was dispatched." >> "$GITHUB_STEP_SUMMARY"
   real-cohort-authorization:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'real-cohort'
     needs: guard
