@@ -31,7 +31,7 @@ class T02CompleteCommandTests(unittest.TestCase):
             "provenance": "GitHub artifact attestation",
             "sbom_sha256": "0" * 63 + "1",
         }
-        image_lock_bytes = json.dumps(image_lock_doc, separators=(",", ":")).encode() + b"\\n"
+        image_lock_bytes = json.dumps(image_lock_doc, separators=(",", ":")).encode() + b"\n"
         self.expected_lock_sha = hashlib.sha256(image_lock_bytes).hexdigest()
         release_list = json.dumps([{
             "tag_name": f"t02-image-{SOURCE_SHA}",
