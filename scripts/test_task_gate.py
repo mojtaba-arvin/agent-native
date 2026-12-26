@@ -72,6 +72,13 @@ def make_process_context(files, **overrides):
     return context
 
 
+def make_t02_process_context(files, issue_number=1156):
+    context = make_process_context(files)
+    context["body"] = f"Process issue: #{issue_number}"
+    context["process_issue"]["number"] = issue_number
+    return context
+
+
 def make_main_branch_migration_context(files, owner=True, issue_number=572):
     context = make_process_context(files)
     context["body"] = f"Process issue: #{issue_number}"
@@ -215,6 +222,49 @@ class TaskGateTests(unittest.TestCase):
                 kind="decision",
             ),
             "frozen",
+        )
+
+    def test_t02_process_issue_allows_only_the_exact_operational_script_paths(self):
+        files = [
+            ".github/workflows/t02-end-to-end-ci-rehearsal.yml",
+            "experiments/e002/t02/probe-t02-host.sh",
+            "experiments/e002/t02/publish-measured-evidence.py",
+            "experiments/e002/t02/publish-preflight-evidence.py",
+            "experiments/e002/t02/run-t02-external.sh",
+            "experiments/e002/t02/run-t02-local-preflight.sh",
+            "experiments/e002/t02/test_ci_rehearsal_contract.py",
+            "docs/T02_CONTROLLED_BENCHMARK.md",
+        ]
+        self.assert_passes(make_t02_process_context(files))
+        self.assertEqual(
+            gate.T02_PROCESS_IMPLEMENTATION_PATHS,
+            frozenset({
+                "experiments/e002/t02/probe-t02-host.sh",
+                "experiments/e002/t02/publish-measured-evidence.py",
+                "experiments/e002/t02/publish-preflight-evidence.py",
+                "experiments/e002/t02/run-t02-external.sh",
+                "experiments/e002/t02/run-t02-local-preflight.sh",
+            }),
+        )
+
+    def test_t02_process_issue_does_not_allow_other_research_paths(self):
+        files = [
+            ".github/workflows/t02-end-to-end-ci-rehearsal.yml",
+            "experiments/e002/t02/probe-t02-host.sh",
+            "experiments/e002/t02/unlisted-research-artifact.md",
+            "tests/test_t02.py",
+        ]
+        self.assert_fails(make_t02_process_context(files), "Process PR may not change")
+
+    def test_other_process_issues_cannot_use_t02_script_exception(self):
+        files = [
+            ".github/workflows/ci.yml",
+            "experiments/e002/t02/probe-t02-host.sh",
+            "tests/test_gate.py",
+        ]
+        self.assert_fails(
+            make_t02_process_context(files, issue_number=1166),
+            "Process PR may not change",
         )
 
     def test_owner_authorized_issue_1101_can_retire_project_control_state(self):
