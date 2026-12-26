@@ -26,6 +26,11 @@ def canonical_json(value: object) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
+def mask_github_secret(value: str) -> None:
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::add-mask::{value}", flush=True)
+
+
 def write_github_env(values: dict[str, str]) -> None:
     env_path = os.environ.get("GITHUB_ENV")
     if not env_path:
@@ -34,6 +39,8 @@ def write_github_env(values: dict[str, str]) -> None:
         for key, value in values.items():
             if "\n" in value or "\r" in value:
                 raise RuntimeError("github_env_value_invalid")
+            if key.endswith("_DSN"):
+                mask_github_secret(value)
             handle.write(f"{key}={value}\n")
 
 
@@ -41,6 +48,7 @@ def main() -> int:
     admin_dsn = os.environ.get("M3_POSTGRES_ADMIN_DSN")
     if not admin_dsn:
         raise RuntimeError("postgres_admin_dsn_missing")
+    mask_github_secret(admin_dsn)
 
     fixture = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
@@ -59,6 +67,7 @@ def main() -> int:
         raise RuntimeError("m3_postgres_service_image_mismatch")
 
     evaluator_password = secrets.token_urlsafe(32)
+    mask_github_secret(evaluator_password)
     with psycopg.connect(admin_dsn, autocommit=True) as connection:
         connection.execute(
             sql.SQL(
@@ -152,6 +161,8 @@ def main() -> int:
     write_github_env(
         {
             "M3_POSTGRES_DSN": evaluator_dsn,
+            "M3_POSTGRES_CONTAINER_DSN": evaluator_dsn.replace("@127.0.0.1:", "@172.30.0.2:"),
+            "M3_EVALUATOR_DOCKER_NETWORK": "m3-evaluator-internal",
             "M3_TEST_POSTGRES_DSN": admin_dsn,
             "M3_EVALUATOR_NETWORK_POLICY": "m3-evaluator-job-local-postgres-v1",
             "M3_EVALUATOR_NETWORK_INTERFACE": "lo",
