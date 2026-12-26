@@ -20,7 +20,7 @@ See POSTGRES_CUSTODY.md for the authoritative architecture and privilege contrac
 The active policy is m3-evaluator-job-local-postgres-v1:
 - PostgreSQL service image: amd64/postgres:16.16 pinned by digest in the workflow and draft.
 - Database route: literal 127.0.0.1:5432, CIDR 127.0.0.1/32, loopback interface lo.
-- Evaluator container network mode: host, only after local DSN validation. This shares the runner network namespace, so evaluator-specific outbound egress denial is not claimed; a dedicated Docker internal network and container-side DSN remain follow-up work.
+- Evaluator container network mode: a dedicated Docker internal network (`m3-evaluator-internal`, `172.30.0.0/28`) attached only to the ephemeral PostgreSQL service and evaluator container. PostgreSQL uses the fixed service address `172.30.0.2`; the evaluator receives a separate container-side DSN and cannot route to public IPs. The protected PostgreSQL preflight runs a live non-authorizing probe inside this network and records only a sanitized attestation. The separate host-side orchestration still handles artifact transfer; it does not receive evaluator reference rows or raw evaluator logs.
 - Agent container network mode: none; it runs in a separate job and receives no database service or credential.
 - Evaluator role: non-superuser, non-inheriting, no CREATEDB/CREATEROLE/REPLICATION/BYPASSRLS, no write grants, no sequence grants, no schema CREATE, and no database CREATE/TEMP.
 - Allowed relations: dataset_manifest and reference_cases only.
