@@ -152,6 +152,8 @@ def main() -> int:
     write_github_env(
         {
             "M3_POSTGRES_DSN": evaluator_dsn,
+            "M3_POSTGRES_CONTAINER_DSN": evaluator_dsn.replace("@127.0.0.1:", "@172.30.0.2:"),
+            "M3_EVALUATOR_DOCKER_NETWORK": "m3-evaluator-internal",
             "M3_TEST_POSTGRES_DSN": admin_dsn,
             "M3_EVALUATOR_NETWORK_POLICY": "m3-evaluator-job-local-postgres-v1",
             "M3_EVALUATOR_NETWORK_INTERFACE": "lo",
