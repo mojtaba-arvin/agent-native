@@ -640,6 +640,7 @@ done < "$EVIDENCE_DIR/pairs.tsv"
 python3 - "$EVIDENCE_DIR" "$SOURCE_SHA" "$IMAGE_REF" "$PREREG_SHA256" "$HOST_PROBE_SHA256" "$HOST_FINGERPRINT_SHA256" <<'PY'
 import hashlib, json, os, pathlib, sys
 root=pathlib.Path(sys.argv[1])
+ci_rehearsal=os.environ.get("T02_CI_REHEARSAL")=="1"
 prereg=json.loads((root/"preregistration.json").read_text(encoding="utf-8"))
 paired=[]
 for pair in prereg["pairs"]:
@@ -700,7 +701,6 @@ for pair in prereg["pairs"]:
             "postgres_metrics_delta":manifest.get("postgres_metrics_delta"),
         }
     paired.append({"pair_id":pair_id,"seed":pair["seed"],"candidate_order":pair["candidate_order"],"runs":candidates})
-ci_rehearsal=os.environ.get("T02_CI_REHEARSAL")=="1"
 controlled=(os.environ.get("T02_TEST_MODE")!="1" and not ci_rehearsal)
 cohort={
     "schema_version":1,"status":"collected","image_ref":sys.argv[3],"source_sha":sys.argv[2],

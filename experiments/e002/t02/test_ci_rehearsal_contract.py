@@ -53,6 +53,8 @@ class CIRehearsalContractTests(unittest.TestCase):
         external = (T02 / "run-t02-external.sh").read_text(encoding="utf-8")
         runner = (T02 / "runner.py").read_text(encoding="utf-8")
         self.assertIn('if not ci_rehearsal and manifest.get("latency_ms",{}).get("p99",1e9)>100:', external)
+        evidence_block = external[external.index('python3 - "$EVIDENCE_DIR"'):]
+        self.assertLess(evidence_block.index('ci_rehearsal=os.environ.get("T02_CI_REHEARSAL")=="1"'), evidence_block.index('if not ci_rehearsal and manifest.get("latency_ms",{}).get("p99",1e9)>100:'))
         self.assertIn('--env T02_CI_REHEARSAL', external)
         self.assertIn('--env GITHUB_ACTIONS', external)
         self.assertIn('--env GITHUB_WORKFLOW', external)
