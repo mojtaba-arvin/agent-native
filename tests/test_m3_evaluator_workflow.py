@@ -184,6 +184,8 @@ class M3WorkflowContractTests(unittest.TestCase):
 
     def test_ci_postgres_preflight_bootstraps_repo_root_before_reference_import(self):
         script = (ROOT / "scripts" / "m3_postgres_ci_preflight.py").read_text(encoding="utf-8")
+        self.assertIn("ROOT = Path(__file__).resolve().parents[1]", script)
+        self.assertIn("if str(ROOT) not in sys.path", script)
         root_bootstrap = script.index("sys.path.insert(0, str(ROOT))")
         reference_import = script.index("from experiments.e007.evaluator.postgres_reference import")
         self.assertLess(root_bootstrap, reference_import)
