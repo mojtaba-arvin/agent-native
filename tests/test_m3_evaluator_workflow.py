@@ -414,3 +414,10 @@ class M3InternalNetworkWorkflowTests(unittest.TestCase):
         self.assertIn('"M3_POSTGRES_DSN": evaluator_dsn', setup)
         self.assertIn('"M3_POSTGRES_CONTAINER_DSN": evaluator_dsn.replace("@127.0.0.1:", "@172.30.0.2:")', setup)
         self.assertIn('"M3_EVALUATOR_DOCKER_NETWORK": "m3-evaluator-internal"', setup)
+
+    def test_ephemeral_postgres_credentials_are_masked_before_export(self):
+        setup = (ROOT / "scripts" / "setup_m3_ephemeral_postgres.py").read_text(encoding="utf-8")
+        self.assertIn('print(f"::add-mask::{value}"', setup)
+        self.assertIn('if key.endswith("_DSN"):', setup)
+        self.assertIn("mask_github_secret(evaluator_password)", setup)
+        self.assertIn("mask_github_secret(admin_dsn)", setup)
