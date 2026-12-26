@@ -24,17 +24,49 @@ class T02CompleteCommandTests(unittest.TestCase):
         self.fakebin = self.base / "bin"
         self.fakebin.mkdir(mode=0o700)
         fake_curl = self.fakebin / "curl"
+        image_lock_doc = {
+            "source_sha": SOURCE_SHA,
+            "image_ref": IMAGE,
+            "platform": "linux/amd64",
+            "provenance": "GitHub artifact attestation",
+            "sbom_sha256": "0" * 63 + "1",
+        }
+        image_lock_bytes = json.dumps(image_lock_doc, separators=(",", ":")).encode() + b"\\n"
+        self.expected_lock_sha = hashlib.sha256(image_lock_bytes).hexdigest()
         release_list = json.dumps([{
             "tag_name": f"t02-image-{SOURCE_SHA}",
             "draft": False,
             "prerelease": False,
             "published_at": "2026-12-26T00:00:00Z",
         }], separators=(",", ":"))
-        fake_curl.write_text(
-            "#!/usr/bin/env bash\n"
-            + "echo '" + release_list + "'\n",
-            encoding="utf-8",
-        )
+        release_meta = json.dumps({
+            "tag_name": f"t02-image-{SOURCE_SHA}",
+            "draft": False,
+            "prerelease": False,
+            "body": f"Image lock SHA-256: {self.expected_lock_sha}.",
+            "assets": [
+                {"name": "t02-image-lock.json"},
+                {"name": "t02-image-lock.json.sha256"},
+                {"name": "t02-sbom.spdx.json"},
+            ],
+        }, separators=(",", ":"))
+        fake_curl.write_text(f"""#!/usr/bin/env bash
+case "$*" in
+  *"/releases?per_page=100"*)
+    cat <<'JSON'
+{release_list}
+JSON
+    ;;
+  *"/releases/tags/t02-image-"*)
+    cat <<'JSON'
+{release_meta}
+JSON
+    ;;
+  *)
+    exit 22
+    ;;
+esac
+""", encoding="utf-8")
         fake_curl.chmod(0o755)
         self.script = self.bundle / "run-t02-complete.sh"
         self.script.write_text(WRAPPER_SOURCE.read_text(encoding="utf-8"), encoding="utf-8")
@@ -56,7 +88,13 @@ chmod 600 "$state/preregistration.json"
 sha="$(sha256sum "$state/preregistration.json" | awk '{print $1}')"
 printf '%s  preregistration.json\n' "$sha" > "$state/preregistration.sha256"
 chmod 600 "$state/preregistration.sha256"
-printf '{"source_sha":"%s","image_ref":"%s","platform":"linux/amd64","provenance":"GitHub artifact attestation","sbom_sha256":"%064d"}\n' "$EXPECTED_SOURCE_SHA" "$EXPECTED_IMAGE_REF" 1 > "$state/image-lock.json"
+python3 - "$state/image-lock.json" "$EXPECTED_SOURCE_SHA" "$EXPECTED_IMAGE_REF" <<'PY'
+import json,sys
+doc={"source_sha":sys.argv[2],"image_ref":sys.argv[3],"platform":"linux/amd64","provenance":"GitHub artifact attestation","sbom_sha256":"0"*63+"1"}
+with open(sys.argv[1],"w",encoding="utf-8") as stream:
+    json.dump(doc,stream,separators=(",",":"))
+    stream.write("\n")
+PY
 printf '{"source_sha":"%s"}\n' "$EXPECTED_SOURCE_SHA" > "$state/image-source.json"
 chmod 600 "$state/image-lock.json" "$state/image-source.json"
 if [[ "${PREFLIGHT_MODE:-success}" != "missing-receipt" ]]; then
