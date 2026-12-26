@@ -33,7 +33,6 @@ on:
   push:
     branches: [main]
     paths:
-      - "experiments/e002/t02/**"
       - "experiments/e002/t02/Dockerfile"
       - "experiments/e002/t02/Dockerfile.dockerignore"
       - "experiments/e002/t02/runner.py"
