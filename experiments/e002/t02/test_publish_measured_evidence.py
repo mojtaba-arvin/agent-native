@@ -379,10 +379,99 @@ class MeasuredEvidenceTests(unittest.TestCase):
                     MODULE.publish(root, SOURCE, IMAGE, prereg_sha, "failed", "candidate_failed")
 
 
+
+    def test_global_preregistration_claim_is_idempotent_only_for_same_attempt(self):
+        with tempfile.TemporaryDirectory() as temp:
+            prereg_path = Path(temp) / "preregistration.json"
+            prereg_path.write_bytes(MODULE.canonical_json(PREREG))
+            prereg_sha = MODULE.sha256_file(prereg_path)
+            state = {"release": None, "data": {}, "next_id": 41}
+
+            def fake_request(method, url, token, payload=None, content_type="application/vnd.github+json"):
+                if method == "GET" and "/releases/tags/" in url:
+                    if state["release"] is None:
+                        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+                    return json.dumps(state["release"]).encode(), {}
+                if method == "POST" and url.endswith("/releases"):
+                    state["release"] = {
+                        "id": 41, "tag_name": payload["tag_name"], "body": payload["body"],
+                        "upload_url": "https://uploads.github.com/x/assets{?name,label}",
+                        "html_url": "https://github.com/mojtaba-arvin/agent-native/releases/tag/" + payload["tag_name"],
+                        "draft": False, "prerelease": False, "assets": [],
+                    }
+                    return json.dumps(state["release"]).encode(), {}
+                if method == "POST" and "uploads.github.com" in url:
+                    asset_id = state["next_id"]
+                    state["next_id"] += 1
+                    state["data"][asset_id] = payload
+                    asset = {
+                        "id": asset_id,
+                        "name": MODULE.urllib.parse.unquote(url.split("name=", 1)[1]),
+                        "state": "uploaded",
+                        "size": len(payload),
+                        "browser_download_url": "https://github.com/mojtaba-arvin/agent-native/assets/" + str(asset_id),
+                    }
+                    state["release"]["assets"].append(asset)
+                    return json.dumps(asset).encode(), {}
+                if method == "GET" and "/releases/assets/" in url:
+                    return state["data"][int(url.rsplit("/", 1)[1])], {}
+                if method == "PATCH" and url.endswith("/releases/41"):
+                    state["release"]["body"] = payload["body"]
+                    return json.dumps(state["release"]).encode(), {}
+                raise AssertionError((method, url))
+
+            with patch.dict(os.environ, {"GH_TOKEN": "test-token"}), patch.object(MODULE, "request", side_effect=fake_request):
+                first = MODULE.claim_preregistration(prereg_path, SOURCE, IMAGE, prereg_sha, RUN_ID)
+                second = MODULE.claim_preregistration(prereg_path, SOURCE, IMAGE, prereg_sha, RUN_ID)
+                self.assertEqual(first["status"], "claimed")
+                self.assertTrue(first["readback_verified"])
+                self.assertEqual(first["asset_sha256"], second["asset_sha256"])
+                self.assertEqual(len(state["release"]["assets"]), 1)
+                with self.assertRaisesRegex(RuntimeError, "preregistration_already_consumed"):
+                    MODULE.claim_preregistration(
+                        prereg_path, SOURCE, IMAGE, prereg_sha, "20261215T120001Z-abcdef123456"
+                    )
+
+    def test_global_preregistration_claim_rejects_asset_readback_mismatch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            prereg_path = Path(temp) / "preregistration.json"
+            prereg_path.write_bytes(MODULE.canonical_json(PREREG))
+            prereg_sha = MODULE.sha256_file(prereg_path)
+            state = {"release": None, "data": {}, "next_id": 51}
+
+            def fake_request(method, url, token, payload=None, content_type="application/vnd.github+json"):
+                if method == "GET" and "/releases/tags/" in url:
+                    if state["release"] is None:
+                        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+                    return json.dumps(state["release"]).encode(), {}
+                if method == "POST" and url.endswith("/releases"):
+                    state["release"] = {
+                        "id": 51, "tag_name": payload["tag_name"], "body": payload["body"],
+                        "upload_url": "https://uploads.github.com/x/assets{?name,label}",
+                        "html_url": "https://github.com/mojtaba-arvin/agent-native/releases/tag/" + payload["tag_name"],
+                        "draft": False, "prerelease": False, "assets": [],
+                    }
+                    return json.dumps(state["release"]).encode(), {}
+                if method == "POST" and "uploads.github.com" in url:
+                    asset_id = state["next_id"]
+                    state["next_id"] += 1
+                    asset = {"id": asset_id, "name": "t02-cohort-claim.json", "state": "uploaded", "size": len(payload)}
+                    state["release"]["assets"].append(asset)
+                    state["data"][asset_id] = payload
+                    return json.dumps(asset).encode(), {}
+                if method == "GET" and "/releases/assets/" in url:
+                    return b"tampered", {}
+                raise AssertionError((method, url))
+
+            with patch.dict(os.environ, {"GH_TOKEN": "test-token"}), patch.object(MODULE, "request", side_effect=fake_request):
+                with self.assertRaisesRegex(RuntimeError, "read-back size/SHA-256 verification failed"):
+                    MODULE.claim_preregistration(prereg_path, SOURCE, IMAGE, prereg_sha, RUN_ID)
+
 class RuntimeCleanupTests(unittest.TestCase):
     def make_state(self, parent):
         root = Path(parent) / RUN_ID
         (root / "host-probe/loadgen-calibration").mkdir(parents=True)
+        (root / "cohort-claim").mkdir(mode=0o700)
         resources = {
             "PG_RUST": "t02-pg-rust-20261215T120000Z-abcdef123456",
             "PG_GO": "t02-pg-go-20261215T120000Z-abcdef123456",
@@ -422,13 +511,21 @@ class RuntimeCleanupTests(unittest.TestCase):
         }
         prereg_bytes = json.dumps(prereg).encode()
         (root / "preregistration.json").write_bytes(prereg_bytes)
-        (root / "preregistration.sha256").write_text(MODULE.hashlib.sha256(prereg_bytes).hexdigest() + "  preregistration.json" + chr(10))
+        prereg_sha = MODULE.hashlib.sha256(prereg_bytes).hexdigest()
+        (root / "preregistration.sha256").write_text(prereg_sha + "  preregistration.json" + chr(10))
+        claim = {
+            "schema_version": 1, "status": "running", "cohort_run_id": RUN_ID,
+            "source_sha": "c" * 40, "image_ref": IMAGE, "preregistration_sha256": prereg_sha,
+            "global_claim_release_url": f"https://github.com/{MODULE.REPO}/releases/tag/t02-cohort-claim-{prereg_sha}",
+            "global_claim_asset_sha256": "d" * 64, "global_claim_readback_verified": True,
+        }
+        (root / "cohort-claim/claim.json").write_text(json.dumps(claim), encoding="utf-8")
         (root / "postgres-containers.env").write_text("".join(f"{key}={value}" + chr(10) for key, value in resources.items()))
         files = MODULE.HOST_STATE_FILES - {
             "host-probe/host-probe.json", "host-probe/loadgen-calibration/calibration.json",
             "preregistration.json", "preregistration.sha256", "host-fingerprint.txt",
             "host-fingerprint.sha256", "postgres-containers.env", "image-source.json", "image-lock.json",
-            "postgres-storage-profile.txt",
+            "postgres-storage-profile.txt", "cohort-claim/claim.json",
         }
         for name in files:
             (root / name).write_text("protected", encoding="utf-8")
@@ -438,6 +535,7 @@ class RuntimeCleanupTests(unittest.TestCase):
                 path.chmod(0o600)
         (root / "host-probe").chmod(0o700)
         (root / "host-probe/loadgen-calibration").chmod(0o700)
+        (root / "cohort-claim").chmod(0o700)
         root.chmod(0o700)
         return root, resources
 

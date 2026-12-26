@@ -33,6 +33,7 @@ on:
   push:
     branches: [main]
     paths:
+      - "experiments/e002/t02/**"
       - "experiments/e002/t02/Dockerfile"
       - "experiments/e002/t02/Dockerfile.dockerignore"
       - "experiments/e002/t02/runner.py"
@@ -453,8 +454,10 @@ jobs:
             --slurpfile base_images "$bases" \
             '{schema_version:1,image_ref:$image_ref,source_sha:$source_sha,platform:$platform,build_run_id:$build_run_id,base_images:$base_images[0],sbom:"t02-sbom.spdx.json",sbom_sha256:$sbom_sha256,provenance:"GitHub artifact attestation"}' \
             > "$RUNNER_TEMP/t02-image-lock.json"
+          LOCK_SHA256="$(sha256sum "$RUNNER_TEMP/t02-image-lock.json" | awk '{print $1}')"
+          printf '%s  t02-image-lock.json\n' "$LOCK_SHA256" > "$RUNNER_TEMP/t02-image-lock.json.sha256"
           gh release create "t02-image-$SOURCE_SHA" --target "$SOURCE_SHA" \
-            "$RUNNER_TEMP/t02-image-lock.json" "$RUNNER_TEMP/t02-sbom.spdx.json" \
+            "$RUNNER_TEMP/t02-image-lock.json" "$RUNNER_TEMP/t02-image-lock.json.sha256" "$RUNNER_TEMP/t02-sbom.spdx.json" \
             --title "T02 image $SOURCE_SHA" \
-            --notes "Digest-pinned Linux amd64 T02 image. This is the exact image archive that passed the T02 self-contained image acceptance workflow. Provenance is published as a GitHub artifact attestation. This release does not authorize or contain capacity benchmark results."
+            --notes "Digest-pinned Linux amd64 T02 image. This is the exact image archive that passed the T02 self-contained image acceptance workflow. Provenance is published as a GitHub artifact attestation. Image lock SHA-256: $LOCK_SHA256. This release does not authorize or contain capacity benchmark results."
           printf '## T02 published image\n\n%s\n' "$IMAGE_REF" >> "$GITHUB_STEP_SUMMARY"

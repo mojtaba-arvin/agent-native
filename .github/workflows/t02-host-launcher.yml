@@ -74,6 +74,8 @@ jobs:
           python3 -m py_compile experiments/e002/t02/publish-preflight-evidence.py
           python3 -m py_compile experiments/e002/t02/publish-measured-evidence.py
           python3 experiments/e002/t02/test_publish_preflight_evidence.py -v
+          python3 experiments/e002/t02/test_publish_measured_evidence.py -v
+          python3 experiments/e002/t02/test_launcher_mock.py -v
           python3 experiments/e002/t02/test_run_t02_measured.py -v
           python3 experiments/e002/t02/test_run_t02_complete.py -v
           python3 experiments/e002/t02/test_no_checkout_host_launcher.py -v
