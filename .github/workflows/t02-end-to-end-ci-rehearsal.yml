@@ -87,7 +87,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh release list --limit 100 --json tagName,url,name > "$RUNNER_TEMP/t02-releases.json"
+          gh release list --limit 100 --json tagName > "$RUNNER_TEMP/t02-releases.json"
           preflight_prefix="t02-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-preflight-"
           measured_prefix="t02-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-measured-"
           candidate_outcome="${{ steps.rehearsal.outcome }}"
