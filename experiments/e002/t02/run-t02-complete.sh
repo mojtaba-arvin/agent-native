@@ -49,7 +49,7 @@ export GH_TOKEN
 TMP_DIR="$(mktemp -d)"
 chmod 700 "$TMP_DIR"
 GITHUB_CURL_CONFIG="$TMP_DIR/github-curl.conf"
-printf 'header = "Authorization: Bearer %s"\\nheader = "Accept: application/vnd.github+json"\\n' "$GH_TOKEN" > "$GITHUB_CURL_CONFIG"
+printf 'header = "Authorization: Bearer %s"\nheader = "Accept: application/vnd.github+json"\n' "$GH_TOKEN" > "$GITHUB_CURL_CONFIG"
 chmod 600 "$GITHUB_CURL_CONFIG"
 github_curl() { curl --config "$GITHUB_CURL_CONFIG" "$@"; }
 
