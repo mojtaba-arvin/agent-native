@@ -60,9 +60,9 @@ class MeasuredEvidenceTests(unittest.TestCase):
         rust = pair / "rust"
         rust.mkdir(parents=True)
         (rust / "run_manifest.json").write_text(json.dumps({
-            "status": "pass", "candidate": "rust", "pair_id": "pair-01",
+            "status": "pass", "candidate": "rust", "pair_id": "pair-01", "candidate_binary_path": "/home/runner/work/agent-native/agent-native/bin/candidate",
             "host_fingerprint_sha256": "f" * 64, "host_probe_sha256": "d" * 64, "token_hmac_key_sha256": "e" * 64,
-            "postgres": {"data_directory": "/var/lib/postgresql/16/main", "unix_socket_directories": "/var/run/postgresql"},
+            "postgres": {"data_directory": "/var/lib/postgresql/16/main", "unix_socket_directories": "/var/run/postgresql", "lease_token": "ephemeral-lease-secret", "lease_id": "lease-123"},
             "latency_ms": {"p99": 50}, "postgres_metrics_delta": {"database_counters": {"xact_commit": 10}},
         }), encoding="utf-8")
         (rust / "candidate_cgroup.json").write_text(json.dumps({"cpu_seconds_per_5000": 10}), encoding="utf-8")
@@ -88,10 +88,60 @@ class MeasuredEvidenceTests(unittest.TestCase):
             self.assertNotIn(b"host_fingerprint_sha256", payload)
             self.assertNotIn(b"token_hmac_key_sha256", payload)
             self.assertNotIn(b"host_probe_sha256", payload)
+            self.assertNotIn(b"lease_token", payload)
+            self.assertNotIn(b"ephemeral-lease-secret", payload)
+            self.assertNotIn(b"candidate_binary_path", payload)
+            self.assertNotIn(b"/home/runner", payload)
             self.assertNotIn(b"data_directory", payload)
             self.assertNotIn(b"unix_socket_directories", payload)
             self.assertNotIn(b"/var/lib/", payload)
             self.assertNotIn(b"/var/run/", payload)
+
+    def test_rejects_unrecognized_private_host_paths(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "evidence"
+            root.mkdir()
+            prereg_sha = self.make_evidence(root)
+            manifest_path = root / "pair-01/rust/run_manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["unexpected_path"] = "/home/runner/private-data"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "private host path"):
+                MODULE.build_bundle(root, SOURCE, IMAGE, prereg_sha, "failed", "candidate_failed", "20261215T120000Z-abcdef123456", Path(temp) / "x.tar.gz")
+
+    def test_rejects_non_lease_credential_fields(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "evidence"
+            root.mkdir()
+            prereg_sha = self.make_evidence(root)
+            manifest_path = root / "pair-01/rust/run_manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["postgres"]["api_token"] = "must-not-be-published"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "disallowed credential field"):
+                MODULE.build_bundle(root, SOURCE, IMAGE, prereg_sha, "failed", "candidate_failed", "20261215T120000Z-abcdef123456", Path(temp) / "x.tar.gz")
+
+    def test_allows_registered_failure_assertion_artifacts_for_measured_and_warmup(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "evidence"
+            root.mkdir()
+            prereg_sha = self.make_evidence(root)
+            for relative in (
+                "pair-01/rust/failure_assertion_suite.json",
+                "pair-01/rust/failure-assertions/cancellation_acknowledgement.json",
+                "pair-01/rust/failure-assertions/cancel-paused.marker",
+                "pair-01/rust/failure-assertions/cancel-paused.marker.count",
+                "pair-01/rust-warmup/failure_assertion_suite.json",
+                "pair-01/rust-warmup/failure-assertions/cancellation_acknowledgement.json",
+            ):
+                target = root / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("{}\n", encoding="utf-8")
+            result = MODULE.build_bundle(
+                root, SOURCE, IMAGE, prereg_sha, "failed", "candidate_failed",
+                "20261215T120000Z-abcdef123456", Path(temp) / "bundle.tar.gz",
+            )
+            self.assertTrue(result["asset_size"] if "asset_size" in result else result["manifest"]["files"])
 
     def test_rejects_unknown_file_even_if_filename_looks_harmless(self):
         with tempfile.TemporaryDirectory() as temp:

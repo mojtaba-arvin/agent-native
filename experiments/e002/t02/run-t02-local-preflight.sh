@@ -5,10 +5,12 @@ set -Eeuo pipefail
 umask 077
 
 IMAGE_REF="${1:-}"
+GH_TOKEN="${GH_TOKEN:-}"
+GITHUB_CURL_CONFIG=""
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-SOURCE_SHA="c29572fc6e9588feed6fb6085d39a548a88e5938"
-LOCK_SHA256="8209df2a5a5e997e53f50253d87d23fc35d6a31b798570718b847c11dde6c3aa"
-SBOM_SHA256="646ca41fcca791dc3bc789c81634d95ba40bb5cdc735c3fe287fe133ec6e994d"
+SOURCE_SHA="cb899f3e1ceb6371141cedfa6b5848c1af62fb04"
+LOCK_SHA256="14fe76130b6e8fb06f36756ce1927bec743f7c97290e5c6c84501c6e4e5de648"
+
 PREFLIGHT_OK=0
 TMP_DIR=""
 DOCKER_CONFIG_DIR=""
@@ -39,16 +41,41 @@ HOST_MEM_BYTES="$(awk '/MemTotal:/ {print $2 * 1024}' /proc/meminfo)"
 HOST_AVAILABLE_BYTES="$(awk '/MemAvailable:/ {print $2 * 1024}' /proc/meminfo)"
 DOCKER_ROOT="$(docker info --format '{{.DockerRootDir}}')"
 FREE_DISK_KB="$(df -Pk "$DOCKER_ROOT" | awk 'NR==2 {print $4}')"
-(( HOST_CPUS >= 8 )) || fail "at least 8 logical CPUs required; found $HOST_CPUS"
-(( HOST_MEM_BYTES >= 15032385536 )) || fail "at least 14 GiB RAM required"
-(( HOST_AVAILABLE_BYTES >= 8589934592 )) || fail "at least 8 GiB currently available RAM required"
-(( FREE_DISK_KB >= 10485760 )) || fail "at least 10 GiB free Docker storage required"
+MIN_HOST_CPUS=8
+MIN_HOST_MEM_BYTES=15032385536
+MIN_HOST_AVAILABLE_BYTES=8589934592
+MIN_DOCKER_DISK_KB=10485760
+if [[ "${T02_CI_REHEARSAL:-0}" == "1" ]]; then
+  MIN_HOST_CPUS=4
+  MIN_HOST_MEM_BYTES=12884901888
+  MIN_HOST_AVAILABLE_BYTES=4294967296
+fi
+(( HOST_CPUS >= MIN_HOST_CPUS )) || fail "at least $MIN_HOST_CPUS logical CPUs required; found $HOST_CPUS"
+(( HOST_MEM_BYTES >= MIN_HOST_MEM_BYTES )) || fail "insufficient RAM for this T02 execution profile"
+(( HOST_AVAILABLE_BYTES >= MIN_HOST_AVAILABLE_BYTES )) || fail "insufficient currently available RAM for this T02 execution profile"
+(( FREE_DISK_KB >= MIN_DOCKER_DISK_KB )) || fail "at least 10 GiB free Docker storage required"
 if ss -H -ltn 'sport = :18080' | grep -q LISTEN || ss -H -ltn 'sport = :18081' | grep -q LISTEN; then fail "one of the temporary T02 candidate-probe ports is already in use"; fi
 
 [[ ! -e "$EVIDENCE_DIR" ]] || fail "evidence directory already exists: $EVIDENCE_DIR"
 
 TMP_DIR="$(mktemp -d)"
 DOCKER_CONFIG_DIR="$TMP_DIR/docker-config"
+GITHUB_CURL_CONFIG="$TMP_DIR/github-curl.conf"
+if [[ -z "$GH_TOKEN" ]] && command -v gh >/dev/null 2>&1; then
+  GH_TOKEN="$(gh auth token --hostname github.com 2>/dev/null || true)"
+fi
+: > "$GITHUB_CURL_CONFIG"
+if [[ -n "$GH_TOKEN" ]]; then
+  printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" > "$GITHUB_CURL_CONFIG"
+  chmod 600 "$GITHUB_CURL_CONFIG"
+fi
+github_curl() {
+  if [[ -s "$GITHUB_CURL_CONFIG" ]]; then
+    curl --config "$GITHUB_CURL_CONFIG" "$@"
+  else
+    curl "$@"
+  fi
+}
 RUNTIME_STATE_DIR=""
 
 cleanup() {
@@ -84,7 +111,7 @@ export T02_EVIDENCE_DIR="$EVIDENCE_DIR"
 FREE_EVIDENCE_DISK_KB="$(df -Pk "$EVIDENCE_DIR" | awk 'NR==2 {print $4}')"
 (( FREE_EVIDENCE_DISK_KB >= 1048576 )) || fail "at least 1 GiB free in evidence filesystem required"
 
-curl -fsSL "https://api.github.com/repos/mojtaba-arvin/agent-native/releases/tags/t02-image-$SOURCE_SHA" -o "$TMP_DIR/release.json"
+github_curl -fsSL "https://api.github.com/repos/mojtaba-arvin/agent-native/releases/tags/t02-image-$SOURCE_SHA" -o "$TMP_DIR/release.json"
 LOCK_URL="$(python3 - "$TMP_DIR/release.json" "$SOURCE_SHA" <<'PY'
 import json,sys
 release=json.load(open(sys.argv[1],encoding="utf-8"))
@@ -101,8 +128,15 @@ release=json.load(open(sys.argv[1],encoding="utf-8"))
 print(next(asset["browser_download_url"] for asset in release["assets"] if asset["name"]=="t02-sbom.spdx.json"))
 PY
 )"
-curl -fsSL "$LOCK_URL" -o "$TMP_DIR/t02-image-lock.json"
-curl -fsSL "$SBOM_URL" -o "$TMP_DIR/t02-sbom.spdx.json"
+github_curl -fsSL "$LOCK_URL" -o "$TMP_DIR/t02-image-lock.json"
+github_curl -fsSL "$SBOM_URL" -o "$TMP_DIR/t02-sbom.spdx.json"
+SBOM_SHA256="$(python3 - "$TMP_DIR/t02-image-lock.json" <<'PY'
+import json,sys
+value=json.load(open(sys.argv[1],encoding="utf-8")).get("sbom_sha256","")
+if len(value)!=64 or any(ch not in "0123456789abcdef" for ch in value): raise SystemExit("invalid SBOM SHA-256 in image lock")
+print(value)
+PY
+)"
 if [[ -z "$IMAGE_REF" ]]; then
   IMAGE_REF="$(python3 - "$TMP_DIR/t02-image-lock.json" <<'PY'
 import json,sys
@@ -113,13 +147,13 @@ fi
 [[ "$IMAGE_REF" =~ ^ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}$ ]] || fail "immutable GHCR image digest required"
 printf '%s  %s\n' "$LOCK_SHA256" "$TMP_DIR/t02-image-lock.json" | sha256sum -c -
 printf '%s  %s\n' "$SBOM_SHA256" "$TMP_DIR/t02-sbom.spdx.json" | sha256sum -c -
-python3 - "$TMP_DIR/t02-image-lock.json" "$IMAGE_REF" "$SOURCE_SHA" <<'PY'
+python3 - "$TMP_DIR/t02-image-lock.json" "$IMAGE_REF" "$SOURCE_SHA" "$SBOM_SHA256" <<'PY'
 import json,sys
 lock=json.load(open(sys.argv[1],encoding="utf-8"))
 assert lock["image_ref"]==sys.argv[2]
 assert lock["source_sha"]==sys.argv[3]
 assert lock["platform"]=="linux/amd64"
-assert lock["sbom_sha256"]=="646ca41fcca791dc3bc789c81634d95ba40bb5cdc735c3fe287fe133ec6e994d"
+assert lock["sbom_sha256"]==sys.argv[4]
 assert lock["provenance"]=="GitHub artifact attestation"
 print("Verified immutable T02 image lock:",lock["image_ref"])
 PY

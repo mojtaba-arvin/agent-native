@@ -107,10 +107,10 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
     def test_launcher_and_plan_pin_the_same_immutable_release(self):
         launcher = (ROOT / "experiments/e002/t02/run-t02-local-preflight.sh").read_text(encoding="utf-8")
         for expected in (
-            'SOURCE_SHA="c29572fc6e9588feed6fb6085d39a548a88e5938"',
+            'SOURCE_SHA="cb899f3e1ceb6371141cedfa6b5848c1af62fb04"',
             'SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"',
-            'LOCK_SHA256="8209df2a5a5e997e53f50253d87d23fc35d6a31b798570718b847c11dde6c3aa"',
-            'SBOM_SHA256="646ca41fcca791dc3bc789c81634d95ba40bb5cdc735c3fe287fe133ec6e994d"',
+            'LOCK_SHA256="14fe76130b6e8fb06f36756ce1927bec743f7c97290e5c6c84501c6e4e5de648"',
+            'get("sbom_sha256"',
             'IMAGE_REF="' + "$" + '{1:-}"',
             'assert lock["image_ref"]==sys.argv[2]',
             'assert lock["source_sha"]==sys.argv[3]',

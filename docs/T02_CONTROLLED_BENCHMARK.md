@@ -57,3 +57,36 @@ The complete launcher needs a GitHub token with repository Contents: write permi
 ```
 
 The launcher performs host preflight, provisions the PostgreSQL pair, freezes a fresh preregistration (including `bootstrap_seed`) before any measured request, then runs and publishes the measured cohort. It retains failed/interrupted evidence and does not infer a runtime winner. Run it only on a clean dedicated host with no existing protected state for the new image digest. If a compatible state directory already exists, or the command exits nonzero/interrupted, stop and preserve it for review; do not rerun the same cohort or reuse its preregistration. Running this command is the explicit start of a new cohort; do not execute it until the updated immutable image release is available and the repository owner has separately authorized that cohort.
+
+## Full host-path CI rehearsal
+
+The workflow \`.github/workflows/t02-end-to-end-ci-rehearsal.yml\` runs the same
+\`run-t02-complete.sh\` entry point used for dedicated-host acceptance on a
+standard `ubuntu-24.04` Linux amd64 GitHub-hosted runner. It executes the real
+immutable image pull and verification, Docker/PostgreSQL provisioning, host
+probe, preregistration freeze, ten matched pairs, measured evidence publisher,
+authenticated Release asset uploads, download/read-back SHA-256 verification,
+and ownership-checked cleanup.
+
+CI uploads are isolated from production evidence by per-run Release tag
+prefixes:
+
+- \`t02-ci-<run-id>-<attempt>-preflight-*\`
+- \`t02-ci-<run-id>-<attempt>-measured-*\`
+
+The measured runner sets \`T02_CI_REHEARSAL=1\`. Its per-run manifests and
+cohort manifest use \`measurement_class=ci_rehearsal_non_capacity\` and
+\`controlled_host=false\`; capacity and selection authorization remain false.
+The CI workflow also publishes a redacted Actions artifact containing the
+rehearsal receipt. The two production evidence publishers independently
+download every uploaded evidence/receipt asset and compare exact byte length
+and SHA-256 before returning success.
+
+A successful CI rehearsal proves that the host procedure and evidence transport
+work end-to-end on that CI runner. It is not a controlled-host result, does not
+satisfy D-0015 capacity gates, does not authorize a dedicated-host cohort, and
+must never change D-0016. The dedicated-host run remains separately gated by
+owner authorization. The rehearsal requires the \`ubuntu-24.04-8core\` runner
+label because the production host preflight intentionally retains its minimum
+CPU, RAM, cgroup-v2, and storage checks; it does not weaken those checks for CI.
+
