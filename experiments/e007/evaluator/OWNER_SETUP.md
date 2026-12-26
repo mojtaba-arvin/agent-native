@@ -1,8 +1,6 @@
 # M3 evaluator owner setup checklist
 
-This checklist prepares the owner-controlled execution boundary. It does not
-create secrets, provision databases, configure GitHub settings, approve
-spending, or enable dispatch.
+This checklist tracks engineering-owned prerequisites and explicit execution gates. The PostgreSQL service and evaluator credential are provisioned ephemerally by the protected workflow; no owner-provisioned database, DSN secret, WireGuard peer, or reviewer approval is required.
 
 ## 1. Protected GitHub Environment
 
@@ -40,7 +38,7 @@ spending, or enable dispatch.
 - [ ] Confirm the agent job and evaluator job do not share writable volumes, caches, home directories, or process namespaces.
 - [ ] Preserve the runner image digest and environment inventory in the run manifest.
 
-## 4. Model and spend approval
+## 4. Model and spend configuration (engineering-owned)
 
 - [x] Record the owner-approved zero-paid-spend ceiling: GitHub Actions free usage for this public repository only.
 - [ ] Select exact open-weight model identifiers and immutable model versions for strong, medium, and weak tiers using a qualifying free route.
@@ -49,7 +47,7 @@ spending, or enable dispatch.
 - [ ] Ensure any future agent credential cannot access the PostgreSQL reference store.
 - [ ] If no free model path meets the preregistered quality threshold, do not run a decision-grade cohort; do not substitute a paid provider.
 
-## 5. Freeze the preregistration
+## 5. Freeze the preregistration (engineering-owned)
 
 - [ ] Pin the three public task files and their SHA-256 hashes.
 - [ ] Pin the PostgreSQL schema revision, dataset revision, canonical dataset digest, and evaluator/scoring revision.
@@ -59,7 +57,7 @@ spending, or enable dispatch.
 - [ ] Hash the complete cohort manifest and add it to `research/registry/preregistrations.json` only after every required field is fixed; initialize its append-only `run_ids` ledger as an empty list.
 - [ ] After each successful cell, append its exact target workflow run ID to the registry record before issuing the next Gateway request in randomized order.
 
-## 6. Automated preflight and owner verification
+## 6. Automated preflight and release gates
 
 - [x] Run the boundary tests and verify the candidate hash is identical across proposal, semantic validation, and plan.
 - [x] Verify `no_apply=true` and prove no apply endpoint or handler is invoked.
@@ -69,7 +67,8 @@ spending, or enable dispatch.
 - [x] Implement the PostgreSQL preflight contract and DB-API unit tests for role identity, privileged attributes and memberships, TLS, privilege denial, manifest pinning, job-scoped DSN handling, and diagnostic redaction.
 - [x] Add disposable local-PostgreSQL CI integration tests for least-privilege success, reference-table access, write denial, manifest/content-digest mismatch, and local-route enforcement.
 - [x] Merge the protected manual preflight-only workflow mode; it does not dispatch a model cohort.
-- [x] Provision the loopback-only PostgreSQL service and generated evaluator role from the protected workflow; verify the live reference-store custody with the CI preflight.
+- [x] Provision the loopback-only PostgreSQL service and generated evaluator role from the protected workflow.
+- [ ] Verify live reference-store custody with the CI preflight. First live run #51874580545 reached the protected job and provisioned PostgreSQL, then exposed a repository-root import-path defect in the guarded preflight; fix is tracked in PR #1163.
 - [x] Verify agent/evaluator job separation: the agent job has no service, DSN, credential, fixture mount, or database route; the protected evaluator job owns the ephemeral service.
 - [x] Run automated checks for the workflow, Environment boundary, artifact handling, and zero-cost controls; preserve their evidence. A separate reviewer approval is not required.
 - [ ] Keep the real model cohort disabled until every required checkbox has evidence; paid execution is not authorized.
@@ -78,7 +77,7 @@ spending, or enable dispatch.
 
 The live Environment branch policy is already configured and read back as main, no required reviewers, no wait timer, and can_admins_bypass=false. The integrated synthetic topology smoke completed successfully on the research branch in [run #46981151958](https://github.com/mojtaba-arvin/agent-native/actions/runs/46981151958). Its agent and evaluator jobs ran on separate ephemeral GitHub-hosted runners and both runtime probes reported non-root UID 1001, read-only root, noexec /tmp, no-new-privileges, zero effective capabilities, blocked outbound networking, 2 GiB memory, one CPU, and 64 PIDs. The agent artifact contained only candidate.json and trace.jsonl; the evaluator artifact contained only score.json.
 
-The PostgreSQL design now uses a digest-pinned, job-local PostgreSQL 16.16 service. The protected job creates the database, loads the versioned synthetic fixture, creates a random least-privilege evaluator role, and verifies the exact manifest/reference-table digest. No persistent database, paid managed service, manually configured WireGuard peer, or stored DSN secret is required. The remote WireGuard policy remains supported only for future remote endpoints and continues to require TLS certificate verification.
+The PostgreSQL design now uses a digest-pinned, job-local PostgreSQL 16.16 service. The protected job creates the database, loads the versioned synthetic fixture, and creates a random least-privilege evaluator role. No persistent database, paid managed service, manually configured WireGuard peer, or stored DSN secret is required. The first live Gateway-dispatched preflight (#51874580545) proved the service provisioning step and exposed only a Python import-path defect before reference verification; PR #1163 fixes that code-owned defect. The remote WireGuard policy remains supported only for future remote endpoints and continues to require TLS certificate verification.
 
 The CI fixture is intentionally synthetic and marked qualification_eligible=false. It proves service provisioning, digest integrity, read-only grants, loopback-only routing, and the guarded preflight boundary; it is not model-qualification evidence and cannot authorize a cohort. The protected preflight-only workflow mode runs the live database check and preflight tests without dispatching a model. The real-cohort workflow also provisions its own service, but remains fail-closed until a qualification-eligible reference dataset, exact model revisions, immutable evaluator/agent images, complete run locks, randomized trial order, budgets, and a frozen preregistration exist. No real cohort has been dispatched or scored. The earlier experiments/e007/m3-cohort-draft.json remains a byte-pinned historical snapshot and must not be changed.
 
