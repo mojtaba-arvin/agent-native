@@ -361,6 +361,7 @@ from pathlib import Path
 log = Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
 root = Path(sys.argv[2]).resolve(strict=True)
 expected_source_sha = sys.argv[3]
+expected_lock_sha = sys.argv[4]
 state_lines = [line for line in log if line.startswith("export T02_RUNTIME_STATE_DIR=")]
 sha_lines = [line for line in log if line.startswith("PREREGISTRATION_SHA256=")]
 if len(state_lines) != 1 or len(sha_lines) != 1:
