@@ -55,7 +55,10 @@ class T02ProtectedPostgresLifecycleTests(unittest.TestCase):
         installed.update(
             re.findall(r'(?:install -m 600|mv) [^\n]*?"\$RUNTIME_STATE_DIR/([^"$]+)"', preflight)
         )
-        self.assertEqual(allow_list, installed)
+        # The global claim is created by the measured attempt, not by preflight.
+        self.assertTrue(installed.issubset(allow_list))
+        self.assertEqual(allow_list - installed, {"cohort-claim/claim.json"})
+        self.assertIn("cohort-claim", publisher)
         self.assertIn("preflight-publication-receipt.json", allow_list)
         self.assertIn("image-lock.json", allow_list)
 
@@ -142,12 +145,12 @@ class T02ProtectedPostgresLifecycleTests(unittest.TestCase):
         complete = (ROOT / "experiments/e002/t02/run-t02-complete.sh").read_text(encoding="utf-8")
         self.assertIn('inspect_value(container, "{{.HostConfig.NetworkMode}}") != "bridge"', complete)
         self.assertIn("legacy or non-bridge PostgreSQL state is not automatically reusable", complete)
-        self.assertIn("state_is_reusable(candidate, prereg)", complete)
+        self.assertIn("state_is_reusable(candidate, prereg, expected_source_sha, expected_lock_sha)", complete)
         self.assertIn("No compatible protected bridge-network T02 state exists", complete)
 
     def test_complete_inline_runtime_state_selector_is_valid_python(self):
         complete = (ROOT / "experiments/e002/t02/run-t02-complete.sh").read_text(encoding="utf-8")
-        start = 'EXISTING_STATE="$(python3 - "$STATE_ROOT" "$REQUESTED_STATE" <<\'PY\'\n'
+        start = 'EXISTING_STATE="$(python3 - "$STATE_ROOT" "$REQUESTED_STATE" "$LATEST_SOURCE_SHA" "$LATEST_LOCK_SHA256" <<\'PY\'\n'
         self.assertIn(start, complete)
         selector = complete.split(start, 1)[1].split("\nPY\n)", 1)[0]
         ast.parse(selector)
