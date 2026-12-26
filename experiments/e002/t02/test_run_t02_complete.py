@@ -62,6 +62,9 @@ JSON
 {release_meta}
 JSON
     ;;
+  *"/releases/tags/t02-cohort-claim-"*)
+    printf '404'
+    ;;
   *)
     exit 22
     ;;
