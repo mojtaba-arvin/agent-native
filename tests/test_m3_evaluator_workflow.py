@@ -397,3 +397,14 @@ class M3InternalNetworkWorkflowTests(unittest.TestCase):
         self.assertIn('"qualification_eligible": False', probe)
         self.assertIn('"outbound_egress_blocked": True', probe)
         self.assertNotIn("print(dsn", probe)
+
+
+    def test_internal_network_smoke_runs_on_pull_request_before_protected_dispatch(self):
+        workflow = (ROOT / ".github" / "workflows" / "m3-evaluator-container-ci.yml").read_text(encoding="utf-8")
+        self.assertIn("pull_request:", workflow)
+        self.assertIn("amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986", workflow)
+        self.assertIn("scripts/m3_evaluator_internal_network_smoke.sh", workflow)
+        self.assertIn("actions/upload-artifact@v4", workflow)
+        self.assertIn('"qualification_eligible": False', workflow)
+        self.assertNotIn("environment: m3-evaluator", workflow)
+        self.assertNotIn("M3_MODEL_", workflow)
