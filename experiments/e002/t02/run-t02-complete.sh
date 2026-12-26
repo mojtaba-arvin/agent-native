@@ -51,6 +51,11 @@ LATEST_SOURCE_SHA="$(curl --fail --silent --show-error --retry 3 \
   "https://api.github.com/repos/mojtaba-arvin/agent-native/releases?per_page=100" | \
   python3 -c 'import json,re,sys; releases=json.load(sys.stdin); matches=[r for r in releases if re.fullmatch(r"t02-image-[0-9a-f]{40}",str(r.get("tag_name",""))) and not r.get("draft") and not r.get("prerelease") and isinstance(r.get("published_at"),str)]; matches.sort(key=lambda r:(r["published_at"],r["tag_name"])); print(matches[-1]["tag_name"][len("t02-image-"):] if matches else "")')" || fail "could not resolve the latest published immutable T02 image Release"
 [[ "$LATEST_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "latest published T02 image source SHA is invalid"
+LATEST_LOCK_SHA256="$(curl --fail --silent --show-error --retry 3 \
+  -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+  "https://api.github.com/repos/mojtaba-arvin/agent-native/releases/tags/t02-image-$LATEST_SOURCE_SHA" | \
+  python3 -c 'import json,re,sys; r=json.load(sys.stdin); assets={a["name"] for a in r.get("assets",[])}; required={"t02-image-lock.json","t02-image-lock.json.sha256","t02-sbom.spdx.json"}; m=re.search(r"Image lock SHA-256: ([0-9a-f]{64})",r.get("body","")); assert r.get("tag_name")=="t02-image-"+sys.argv[1] and not r.get("draft") and not r.get("prerelease") and required.issubset(assets) and m; print(m.group(1))' "$LATEST_SOURCE_SHA")" || fail "latest T02 image Release lacks a verifiable lock checksum sidecar or SBOM"
+[[ "$LATEST_LOCK_SHA256" =~ ^[0-9a-f]{64}$ ]] || fail "latest T02 image lock SHA-256 is invalid"
 
 TMP_DIR="$(mktemp -d)"
 chmod 700 "$TMP_DIR"
@@ -114,7 +119,7 @@ def inspect_value(container, template):
         raise ValueError(f"protected PostgreSQL container is unavailable: {container}")
     return result.stdout.strip()
 
-def state_is_reusable(candidate, prereg, expected_source_sha):
+def state_is_reusable(candidate, prereg, expected_source_sha, expected_lock_sha):
     claim_dir = candidate / "cohort-claim"
     if claim_dir.exists() or claim_dir.is_symlink():
         raise ValueError("preregistration has already been consumed by a measured attempt")
@@ -144,7 +149,10 @@ def state_is_reusable(candidate, prereg, expected_source_sha):
     calibration_dir_info = calibration_dir.lstat()
     if not stat.S_ISDIR(calibration_dir_info.st_mode) or calibration_dir_info.st_uid != uid or stat.S_IMODE(calibration_dir_info.st_mode) != 0o700:
         raise ValueError("protected load-generator calibration directory ownership or permissions are invalid")
-    image_lock = json.loads((candidate / "image-lock.json").read_text(encoding="utf-8"))
+    image_lock_path = candidate / "image-lock.json"
+    image_lock = json.loads(image_lock_path.read_text(encoding="utf-8"))
+    if hashlib.sha256(image_lock_path.read_bytes()).hexdigest() != expected_lock_sha:
+        raise ValueError("image lock does not match the latest published Release checksum")
     image_source = json.loads((candidate / "image-source.json").read_text(encoding="utf-8"))
     host_probe_path = candidate / "host-probe" / "host-probe.json"
     host_probe = json.loads(host_probe_path.read_text(encoding="utf-8"))
@@ -272,7 +280,7 @@ if requested:
         raise SystemExit("Requested T02 runtime state is not a real directory")
     try:
         prereg = __import__("json").loads((path / "preregistration.json").read_text(encoding="utf-8"))
-        state_is_reusable(path, prereg, expected_source_sha)
+        state_is_reusable(path, prereg, expected_source_sha, expected_lock_sha)
     except (OSError, ValueError, KeyError, TypeError, __import__("json").JSONDecodeError) as error:
         raise SystemExit(f"Requested T02 state is not a compatible protected bridge-network state: {error}")
     print(path.resolve(strict=True))
@@ -315,7 +323,7 @@ for candidate in candidates:
             raise ValueError("publication receipt does not verify this preregistration")
         if receipt.get("source_sha") != expected_source_sha or receipt.get("image_ref") != prereg.get("image_ref"):
             raise ValueError("publication receipt is not bound to the latest published image")
-        state_is_reusable(candidate, prereg, expected_source_sha)
+        state_is_reusable(candidate, prereg, expected_source_sha, expected_lock_sha)
         verified.append(candidate)
     except (OSError, ValueError, KeyError, TypeError, __import__("json").JSONDecodeError):
         continue
@@ -339,7 +347,7 @@ else
   bash "$SCRIPT_DIR/run-t02-local-preflight.sh" 2>&1 | tee "$PREFLIGHT_LOG"
 fi
 
-PARSED="$(python3 - "$PREFLIGHT_LOG" "$HOME/.local/state/agent-native/t02" "$LATEST_SOURCE_SHA" <<'PY'
+PARSED="$(python3 - "$PREFLIGHT_LOG" "$HOME/.local/state/agent-native/t02" "$LATEST_SOURCE_SHA" "$LATEST_LOCK_SHA256" <<'PY'
 import hashlib
 import json
 import os
@@ -391,6 +399,8 @@ if checksum != f"{prereg_sha}  preregistration.json":
 prereg = json.loads(prereg_bytes)
 image_lock = json.loads((state / "image-lock.json").read_text(encoding="utf-8"))
 image_source = json.loads((state / "image-source.json").read_text(encoding="utf-8"))
+if hashlib.sha256((state / "image-lock.json").read_bytes()).hexdigest() != expected_lock_sha:
+    raise SystemExit("preflight image lock does not match the latest published Release checksum")
 if prereg.get("source_sha") != image_lock.get("source_sha") or prereg.get("source_sha") != image_source.get("source_sha") or prereg.get("source_sha") != expected_source_sha:
     raise SystemExit("preflight preregistration is not bound to the latest exact published image source")
 if prereg.get("image_ref") != image_lock.get("image_ref"):
