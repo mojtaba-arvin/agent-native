@@ -76,6 +76,19 @@ func TestDropReasonDistinguishesLateAndConcurrencyDrops(t *testing.T) {
 	}
 }
 
+func TestDropCountersSeparateLateAndConcurrencyReasons(t *testing.T) {
+	var counts counters
+	recordDrop(&counts, "dropped_late")
+	recordDrop(&counts, "dropped_concurrency")
+	recordDrop(&counts, "dropped_concurrency")
+	if counts.Dropped != 3 || counts.DroppedLate != 1 || counts.DroppedConcurrency != 2 {
+		t.Fatalf("drop reason counters mismatch: %+v", counts)
+	}
+	if counts.DroppedLate+counts.DroppedConcurrency != counts.Dropped {
+		t.Fatal("drop reason counters must account for every dropped arrival")
+	}
+}
+
 func TestRunOneRecordsTimeoutAndArrivalLateness(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(100 * time.Millisecond)

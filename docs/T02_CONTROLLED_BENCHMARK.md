@@ -90,3 +90,13 @@ owner authorization. The rehearsal requires the \`ubuntu-24.04-8core\` runner
 label because the production host preflight intentionally retains its minimum
 CPU, RAM, cgroup-v2, and storage checks; it does not weaken those checks for CI.
 
+
+
+## Open-loop drop diagnostics
+
+The fixed-arrival generator summary reports the aggregate `counters.dropped` value and its mutually exclusive causes:
+
+- `counters.dropped_late`: the planned arrival exceeded the preregistered maximum scheduler lateness.
+- `counters.dropped_concurrency`: the arrival was on time enough to be considered, but all preregistered in-flight slots were occupied.
+
+The runner requires both reason counters and verifies that their sum equals `counters.dropped`. The raw trace retains the per-request `outcome` field. These diagnostics do not change the fixed 100-RPS / 32-concurrency workload, the 10-ms late threshold, the 250-ms maximum lateness, or the zero-drop acceptance rule. A CI drop remains non-capacity evidence; inspect the reason breakdown and raw trace before diagnosing a candidate.
