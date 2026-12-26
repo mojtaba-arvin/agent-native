@@ -693,6 +693,7 @@ class TaskGateTests(unittest.TestCase):
 
     def test_bootstrap_adoption_control_artifacts_are_process_ci(self):
         paths = [
+            ".codex/hooks.json",
             "bootstrap-manifest.json",
             "bootstrap-manifest.schema.json",
             "policies/engineering-baseline/v1/engineering-policy.json",
@@ -712,6 +713,7 @@ class TaskGateTests(unittest.TestCase):
     def test_bootstrap_adoption_classification_does_not_expand_to_unrelated_artifacts(self):
         self.assertEqual(gate.classify("schemas/unrelated.schema.json"), "product")
         self.assertEqual(gate.classify("unrelated-manifest.json"), "other")
+        self.assertEqual(gate.classify(".codex/other.json"), "other")
         self.assertEqual(gate.classify(".agents/skills/other/scripts/check.py"), "other")
         self.assert_fails(make_process_context([
             "schemas/unrelated.schema.json",
