@@ -347,7 +347,7 @@ if [[ -n "$EXISTING_STATE" ]]; then
   case "$CLAIM_HTTP_CODE" in
     404) ;;
     200)
-      printf 'The selected preregistration is already globally claimed; preparing a fresh preflight instead.\\n'
+      printf 'The selected preregistration is already globally claimed; preparing a fresh preflight instead.\n'
       EXISTING_STATE=""
       ;;
     *) fail "unexpected GitHub response while checking global T02 claim: HTTP $CLAIM_HTTP_CODE" ;;
