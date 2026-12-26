@@ -29,6 +29,7 @@ CANDIDATES = ("rust", "go")
 PAIR_RE = re.compile(r"pair-[0-9]{2}\Z")
 SOURCE_RE = re.compile(r"[0-9a-f]{40}\Z")
 IMAGE_RE = re.compile(r"ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{64}\Z")
+REDACTED_LEASE_KEY = re.compile(r"(?:^|_)lease_token$", re.I)
 REJECT_KEY = re.compile(r"(?:dsn|password|passwd|secret|credential|private.?key|token(?!_hmac_key_sha256)|docker.?config|username)", re.I)
 SENSITIVE_KEY = re.compile(
     r"(?:host.?fingerprint|host.?probe.?sha|token.?hmac.?key|system.?identifier|server.?addr|server.?port|postmaster|^host$|"
@@ -93,6 +94,12 @@ def safe_json(value, path="$"):
     if isinstance(value, dict):
         clean = {}
         for key, child in value.items():
+            # Ephemeral lease bearer tokens are expected in runtime manifests,
+            # but are never part of publishable evidence. Drop only this
+            # explicitly recognized field; keep rejecting every other
+            # credential-bearing key.
+            if REDACTED_LEASE_KEY.search(str(key)):
+                continue
             if REJECT_KEY.search(str(key)):
                 raise ValueError(f"disallowed credential field: {key}")
             if SENSITIVE_KEY.search(str(key)):
