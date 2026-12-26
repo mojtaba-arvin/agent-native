@@ -1,0 +1,106 @@
+name: M3 evaluator container network CI
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/m3-evaluator-container-ci.yml"
+      - ".github/workflows/m3-evaluator.yml"
+      - "experiments/e007/evaluator/**"
+      - "experiments/e007/reference-fixtures/m3-postgres-ci-v1*"
+      - "scripts/setup_m3_ephemeral_postgres.py"
+      - "scripts/m3_postgres_ci_preflight.py"
+      - "scripts/m3_evaluator_container_probe.py"
+      - "scripts/m3_evaluator_internal_network_smoke.sh"
+      - "tests/test_m3_evaluator_workflow.py"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/m3-evaluator-container-ci.yml"
+      - ".github/workflows/m3-evaluator.yml"
+      - "experiments/e007/evaluator/**"
+      - "experiments/e007/reference-fixtures/m3-postgres-ci-v1*"
+      - "scripts/setup_m3_ephemeral_postgres.py"
+      - "scripts/m3_postgres_ci_preflight.py"
+      - "scripts/m3_evaluator_container_probe.py"
+      - "scripts/m3_evaluator_internal_network_smoke.sh"
+      - "tests/test_m3_evaluator_workflow.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: m3-evaluator-container-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  container-network-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986
+        env:
+          POSTGRES_DB: m3_reference
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: m3-ci-only-admin
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d m3_reference"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      M3_POSTGRES_ADMIN_DSN: postgresql://postgres:m3-ci-only-admin@127.0.0.1:5432/m3_reference?sslmode=disable
+      M3_POSTGRES_SERVICE_IMAGE: amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+
+      - name: Install pinned PostgreSQL driver
+        run: python -m pip install "psycopg[binary]==3.2.13"
+
+      - name: Provision ephemeral synthetic reference store
+        run: python scripts/setup_m3_ephemeral_postgres.py
+
+      - name: Verify host-side fixture custody preflight
+        run: python scripts/m3_postgres_ci_preflight.py
+
+      - name: Run evaluator container on internal-only network
+        run: bash scripts/m3_evaluator_internal_network_smoke.sh
+
+      - name: Read back sanitized non-authorizing attestation
+        run: |
+          python - "$RUNNER_TEMP/m3-evaluator-container/attestation.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          expected = {
+              "schema_version": 1,
+              "database_connected": True,
+              "reference_digest_verified": True,
+              "evaluator_role_read_only": True,
+              "outbound_egress_blocked": True,
+              "qualification_eligible": False,
+              "model_or_cohort_dispatched": False,
+          }
+          actual = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if actual != expected:
+              raise SystemExit("m3_evaluator_container_attestation_invalid")
+          print("M3 synthetic evaluator container custody and egress evidence verified.")
+          PY
+
+      - name: Upload sanitized attestation
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3-evaluator-container-attestation-${{ github.run_id }}
+          path: ${{ runner.temp }}/m3-evaluator-container/attestation.json
+          if-no-files-found: error
+          retention-days: 30
