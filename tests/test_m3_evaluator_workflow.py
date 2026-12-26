@@ -371,10 +371,6 @@ class M3WorkflowContractTests(unittest.TestCase):
 
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class M3InternalNetworkWorkflowTests(unittest.TestCase):
     def test_internal_network_probe_is_part_of_protected_postgres_preflight(self):
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
@@ -421,3 +417,20 @@ class M3InternalNetworkWorkflowTests(unittest.TestCase):
         self.assertIn('if key.endswith("_DSN"):', setup)
         self.assertIn("mask_github_secret(evaluator_password)", setup)
         self.assertIn("mask_github_secret(admin_dsn)", setup)
+
+    def test_protected_postgres_preflight_uploads_and_reads_back_sanitized_attestation(self):
+        workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
+        preflight = workflow.split("postgres-custody-preflight:", 1)[1].split("real-cohort-authorization:", 1)[0]
+        self.assertIn("Upload sanitized custody attestation", preflight)
+        self.assertIn("actions/upload-artifact@v4", preflight)
+        self.assertIn("actions/download-artifact@v4", preflight)
+        self.assertIn("m3-postgres-custody-preflight-${{ github.run_id }}", preflight)
+        self.assertIn("retention-days: 7", preflight)
+        self.assertIn("original_bytes != readback_bytes", preflight)
+        self.assertIn("m3_custody_attestation_readback_mismatch", preflight)
+        self.assertIn('"qualification_eligible": False', preflight)
+        self.assertIn('"model_or_cohort_dispatched": False', preflight)
+
+
+if __name__ == "__main__":
+    unittest.main()

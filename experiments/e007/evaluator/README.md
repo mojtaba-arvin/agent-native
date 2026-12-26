@@ -67,3 +67,12 @@ The owner-approved spend ceiling remains zero paid spend. No cohort has been dis
 ## Evaluator output confidentiality
 
 The operational adapter never returns evaluator stdout/stderr content. For execution, --private-log-dir is required and must be disjoint from the agent workspace and candidate/score output directory. Raw logs remain only in the owner-private evaluator directory; public artifacts contain stable status, byte counts, and SHA-256 digests, not log contents or absolute paths.
+
+
+## Protected preflight custody artifact
+
+The protected `postgres-preflight` mode in `.github/workflows/m3-evaluator.yml` publishes a short-retention, sanitized custody attestation after the live database privilege and internal-network checks pass. The artifact name is `m3-postgres-custody-preflight-<run_id>` and retention is seven days.
+
+The same workflow run downloads the artifact again and verifies byte-for-byte equality with the source attestation, then validates the exact allowlisted JSON shape. The artifact contains only the schema version and non-authorizing booleans for database connectivity, fixture digest verification, read-only evaluator role, blocked outbound egress, qualification eligibility, and model/cohort dispatch state. It contains no DSNs, passwords, reference rows, raw stdout/stderr, private traces, or model outputs.
+
+This artifact is infrastructure-custody evidence only. The synthetic fixture remains `qualification_eligible=false`, and the protected preflight records `model_or_cohort_dispatched=false`. Upload/read-back success does not authorize a model run, a cohort, or a controlled-host capacity benchmark.

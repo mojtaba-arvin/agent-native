@@ -312,7 +312,7 @@ jobs:
       - name: Verify evaluator-only internal network and blocked egress
         run: bash scripts/m3_evaluator_internal_network_smoke.sh
 
-      - name: Publish only the sanitized custody attestation
+      - name: Validate sanitized custody attestation and publish summary
         run: |
           EVIDENCE_PATH="$RUNNER_TEMP/m3-evaluator-container/attestation.json" python - <<'PY'
           import json
@@ -331,6 +331,57 @@ jobs:
           print("Evaluator container internal-network and egress-denial attestation verified.")
           PY
           echo "Ephemeral PostgreSQL custody preflight passed. The evaluator role is read-only, the reference fixture digest is verified, and No model trial or cohort was dispatched." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload sanitized custody attestation
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3-postgres-custody-preflight-${{ github.run_id }}
+          path: ${{ runner.temp }}/m3-evaluator-container/attestation.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Download custody attestation for read-back
+        uses: actions/download-artifact@v4
+        with:
+          name: m3-postgres-custody-preflight-${{ github.run_id }}
+          path: ${{ runner.temp }}/m3-postgres-custody-readback
+
+      - name: Verify custody attestation byte-for-byte read-back
+        env:
+          EXPECTED_ATTESTATION_PATH: ${{ runner.temp }}/m3-evaluator-container/attestation.json
+          READBACK_ATTESTATION_PATH: ${{ runner.temp }}/m3-postgres-custody-readback/attestation.json
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          original = Path(os.environ["EXPECTED_ATTESTATION_PATH"])
+          readback = Path(os.environ["READBACK_ATTESTATION_PATH"])
+          if not original.is_file() or not readback.is_file():
+              raise SystemExit("m3_custody_attestation_readback_missing")
+          original_bytes = original.read_bytes()
+          readback_bytes = readback.read_bytes()
+          if original_bytes != readback_bytes:
+              raise SystemExit("m3_custody_attestation_readback_mismatch")
+          evidence = json.loads(readback_bytes)
+          expected = {
+              "schema_version": 1,
+              "database_connected": True,
+              "reference_digest_verified": True,
+              "evaluator_role_read_only": True,
+              "outbound_egress_blocked": True,
+              "qualification_eligible": False,
+              "model_or_cohort_dispatched": False,
+          }
+          if evidence != expected:
+              raise SystemExit("m3_custody_attestation_readback_invalid")
+          digest = hashlib.sha256(readback_bytes).hexdigest()
+          print(f"custody_attestation_readback_sha256={digest}")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(f"\nSanitized custody attestation artifact read back byte-for-byte. SHA-256: `{digest}`.\n")
+          PY
   real-cohort-authorization:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'real-cohort'
     needs: guard
