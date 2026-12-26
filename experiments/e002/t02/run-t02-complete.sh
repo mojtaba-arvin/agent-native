@@ -46,19 +46,22 @@ fi
 [[ -n "$GH_TOKEN" ]] || fail "GitHub Release upload token is required"
 export GH_TOKEN
 
-LATEST_SOURCE_SHA="$(curl --fail --silent --show-error --retry 3 \
-  -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+TMP_DIR="$(mktemp -d)"
+chmod 700 "$TMP_DIR"
+GITHUB_CURL_CONFIG="$TMP_DIR/github-curl.conf"
+printf 'header = "Authorization: Bearer %s"\\nheader = "Accept: application/vnd.github+json"\\n' "$GH_TOKEN" > "$GITHUB_CURL_CONFIG"
+chmod 600 "$GITHUB_CURL_CONFIG"
+github_curl() { curl --config "$GITHUB_CURL_CONFIG" "$@"; }
+
+LATEST_SOURCE_SHA="$(github_curl --fail --silent --show-error --retry 3 \
   "https://api.github.com/repos/mojtaba-arvin/agent-native/releases?per_page=100" | \
   python3 -c 'import json,re,sys; releases=json.load(sys.stdin); matches=[r for r in releases if re.fullmatch(r"t02-image-[0-9a-f]{40}",str(r.get("tag_name",""))) and not r.get("draft") and not r.get("prerelease") and isinstance(r.get("published_at"),str)]; matches.sort(key=lambda r:(r["published_at"],r["tag_name"])); print(matches[-1]["tag_name"][len("t02-image-"):] if matches else "")')" || fail "could not resolve the latest published immutable T02 image Release"
 [[ "$LATEST_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "latest published T02 image source SHA is invalid"
-LATEST_LOCK_SHA256="$(curl --fail --silent --show-error --retry 3 \
-  -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+LATEST_LOCK_SHA256="$(github_curl --fail --silent --show-error --retry 3 \
   "https://api.github.com/repos/mojtaba-arvin/agent-native/releases/tags/t02-image-$LATEST_SOURCE_SHA" | \
   python3 -c 'import json,re,sys; r=json.load(sys.stdin); assets={a["name"] for a in r.get("assets",[])}; required={"t02-image-lock.json","t02-image-lock.json.sha256","t02-sbom.spdx.json"}; m=re.search(r"Image lock SHA-256: ([0-9a-f]{64})",r.get("body","")); assert r.get("tag_name")=="t02-image-"+sys.argv[1] and not r.get("draft") and not r.get("prerelease") and required.issubset(assets) and m; print(m.group(1))' "$LATEST_SOURCE_SHA")" || fail "latest T02 image Release lacks a verifiable lock checksum sidecar or SBOM"
 [[ "$LATEST_LOCK_SHA256" =~ ^[0-9a-f]{64}$ ]] || fail "latest T02 image lock SHA-256 is invalid"
 
-TMP_DIR="$(mktemp -d)"
-chmod 700 "$TMP_DIR"
 PREFLIGHT_LOG="$TMP_DIR/host-validation.log"
 STATE_ROOT="$HOME/.local/state/agent-native/t02"
 
@@ -340,8 +343,7 @@ PY
 
 if [[ -n "$EXISTING_STATE" ]]; then
   EXISTING_PREREG_SHA="$(sha256sum "$EXISTING_STATE/preregistration.json" | awk '{print $1}')"
-  CLAIM_HTTP_CODE="$(curl --silent --show-error --retry 3 \
-    -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+  CLAIM_HTTP_CODE="$(github_curl --silent --show-error --retry 3 \
     -o /dev/null -w '%{http_code}' \
     "https://api.github.com/repos/mojtaba-arvin/agent-native/releases/tags/t02-cohort-claim-$EXISTING_PREREG_SHA")" || fail "could not verify global T02 preregistration claim status"
   case "$CLAIM_HTTP_CODE" in
