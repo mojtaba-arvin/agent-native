@@ -62,7 +62,7 @@ The launcher performs host preflight, provisions the PostgreSQL pair, freezes a 
 
 The workflow \`.github/workflows/t02-end-to-end-ci-rehearsal.yml\` runs the same
 \`run-t02-complete.sh\` entry point used for dedicated-host acceptance on a
-disposable Linux amd64 GitHub Actions larger runner. It executes the real
+standard `ubuntu-24.04` Linux amd64 GitHub-hosted runner. It executes the real
 immutable image pull and verification, Docker/PostgreSQL provisioning, host
 probe, preregistration freeze, ten matched pairs, measured evidence publisher,
 authenticated Release asset uploads, download/read-back SHA-256 verification,
