@@ -17,9 +17,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mapfile -t postgres_ids < <(docker ps -q --filter "ancestor=amd64/postgres:16.16")
+mapfile -t postgres_ids < <(docker ps -q --filter "name=postgres")
 if [[ "${#postgres_ids[@]}" -ne 1 ]]; then
-  echo "expected exactly one pinned PostgreSQL service container" >&2
+  echo "expected exactly one PostgreSQL service container" >&2
+  exit 1
+fi
+actual_image="$(docker inspect --format '{{.Config.Image}}' "${postgres_ids[0]}")"
+if [[ "$actual_image" != "$M3_POSTGRES_SERVICE_IMAGE" ]]; then
+  echo "PostgreSQL service image does not match the pinned image" >&2
   exit 1
 fi
 docker network connect --ip 172.30.0.2 "$network" "${postgres_ids[0]}"
