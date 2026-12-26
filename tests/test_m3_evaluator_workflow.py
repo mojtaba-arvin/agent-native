@@ -182,6 +182,12 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertIsNotNone(match, f"missing workflow job: {name}")
         return match.group(1)
 
+    def test_ci_postgres_preflight_bootstraps_repo_root_before_reference_import(self):
+        script = (ROOT / "scripts" / "m3_postgres_ci_preflight.py").read_text(encoding="utf-8")
+        root_bootstrap = script.index("sys.path.insert(0, str(ROOT))")
+        reference_import = script.index("from experiments.e007.evaluator.postgres_reference import")
+        self.assertLess(root_bootstrap, reference_import)
+
     def test_postgres_design_preserves_historical_preregistration_snapshot(self):
         historical_path = ROOT / "experiments" / "e007" / "m3-cohort-draft.json"
         historical_raw = historical_path.read_bytes()
