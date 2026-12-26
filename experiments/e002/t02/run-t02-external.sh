@@ -543,6 +543,14 @@ for pair in prereg["pairs"]:
         pg_cgroup=json.loads(pg_cgroup_path.read_text(encoding="utf-8"))
         if manifest.get("status")!="pass" or manifest.get("pair_id")!=pair_id or manifest.get("candidate")!=candidate:
             raise SystemExit(f"invalid_run_manifest:{pair_id}:{candidate}")
+        drop_counters=(manifest.get("measured_summary") or {}).get("counters", {})
+        dropped=drop_counters.get("dropped")
+        dropped_late=drop_counters.get("dropped_late")
+        dropped_concurrency=drop_counters.get("dropped_concurrency")
+        if any(type(value) is not int or value < 0 for value in (dropped,dropped_late,dropped_concurrency)):
+            raise SystemExit(f"drop_reason_counters_invalid:{pair_id}:{candidate}")
+        if dropped_late+dropped_concurrency!=dropped:
+            raise SystemExit(f"drop_reason_counters_mismatch:{pair_id}:{candidate}")
         assertion_counts = [manifest.get(key) for key in ("failure_assertions_passed", "failure_assertions_failed", "failure_assertions_unmeasured", "failure_assertions_total")]
         if any(isinstance(value, bool) or not isinstance(value, int) for value in assertion_counts):
             raise SystemExit(f"failure_assertion_counts_invalid:{pair_id}:{candidate}")
@@ -563,6 +571,7 @@ for pair in prereg["pairs"]:
         candidates[candidate]={
             "run_manifest_sha256":hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
             "raw_trace_sha256":manifest.get("raw_trace_sha256"),
+            "dropped":dropped,"dropped_late":dropped_late,"dropped_concurrency":dropped_concurrency,
             "candidate_cgroup_sha256":hashlib.sha256(cgroup_path.read_bytes()).hexdigest(),
             "postgres_cgroup_sha256":hashlib.sha256(pg_cgroup_path.read_bytes()).hexdigest(),
             "p99_ms":manifest["latency_ms"]["p99"],
