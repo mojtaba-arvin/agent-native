@@ -93,6 +93,28 @@ class MeasuredEvidenceTests(unittest.TestCase):
             self.assertNotIn(b"/var/lib/", payload)
             self.assertNotIn(b"/var/run/", payload)
 
+    def test_allows_registered_failure_assertion_artifacts_for_measured_and_warmup(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "evidence"
+            root.mkdir()
+            prereg_sha = self.make_evidence(root)
+            for relative in (
+                "pair-01/rust/failure_assertion_suite.json",
+                "pair-01/rust/failure-assertions/cancellation_acknowledgement.json",
+                "pair-01/rust/failure-assertions/cancel-paused.marker",
+                "pair-01/rust/failure-assertions/cancel-paused.marker.count",
+                "pair-01/rust-warmup/failure_assertion_suite.json",
+                "pair-01/rust-warmup/failure-assertions/cancellation_acknowledgement.json",
+            ):
+                target = root / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("{}\n", encoding="utf-8")
+            result = MODULE.build_bundle(
+                root, SOURCE, IMAGE, prereg_sha, "failed", "candidate_failed",
+                "20261215T120000Z-abcdef123456", Path(temp) / "bundle.tar.gz",
+            )
+            self.assertTrue(result["asset_size"] if "asset_size" in result else result["manifest"]["files"])
+
     def test_rejects_unknown_file_even_if_filename_looks_harmless(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "evidence"
