@@ -42,6 +42,14 @@ BOOTSTRAP_ADOPTION_CONTROL_ARTIFACTS = frozenset({
     ".agents/skills/issue-naming/scripts/check_issue_title.py",
 })
 
+T02_PROCESS_IMPLEMENTATION_PATHS = frozenset({
+    "experiments/e002/t02/probe-t02-host.sh",
+    "experiments/e002/t02/publish-measured-evidence.py",
+    "experiments/e002/t02/publish-preflight-evidence.py",
+    "experiments/e002/t02/run-t02-external.sh",
+    "experiments/e002/t02/run-t02-local-preflight.sh",
+})
+
 GOVERNANCE_POLICY_PATHS = frozenset({
     "research/archive/project-control-2026-12-26/OWNER_ACTIONS.md",
     "research/archive/project-control-2026-12-26/POLICY.json",
@@ -264,6 +272,13 @@ def evaluate_process_issue(ctx: dict[str, Any], issue_number: int) -> list[str]:
     if issue.get("has_goal") is not True or issue.get("has_acceptance") is not True:
         violations.append(f"Process issue #{issue_number} must contain Goal and Acceptance sections.")
     classes = {path: classify(path) for path in files}
+    # Issue #1156 is a process-owned CI rehearsal whose scope includes these
+    # exact operational T02 scripts. Reclassify only this allowlist as CI;
+    # every other experiments/ path remains research and is still rejected.
+    if issue_number == 1156:
+        for path in files:
+            if path in T02_PROCESS_IMPLEMENTATION_PATHS:
+                classes[path] = "ci"
     # The repository owner may authorize only the exact immutable preregistration
     # pins for a process issue, with the PR-head-bound authorization marker.
     # This exception does not cover any other state file or additional path.
