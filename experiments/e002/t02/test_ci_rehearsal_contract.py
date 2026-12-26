@@ -56,7 +56,8 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn('--env T02_CI_REHEARSAL', external)
         self.assertIn('--env GITHUB_ACTIONS', external)
         self.assertIn('--env GITHUB_WORKFLOW', external)
-        self.assertIn('CI_REHEARSAL_ARGS+=(--ci-rehearsal)', external)
+        self.assertIn('CI_REHEARSAL_FLAG="--ci-rehearsal"', external)
+        self.assertIn('${CI_REHEARSAL_FLAG:+$CI_REHEARSAL_FLAG}', external)
         self.assertIn('ci_rehearsal_non_capacity', runner)
         self.assertIn('p99_gate_failures(latency_ms, non_capacity_rehearsal=non_capacity_rehearsal)', runner)
 

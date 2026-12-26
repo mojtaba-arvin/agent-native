@@ -29,8 +29,8 @@ T02_TEST_MODE="${T02_TEST_MODE:-0}"
 PROC_ROOT="${T02_PROC_ROOT:-/proc}"
 CGROUP_ROOT="${T02_CGROUP_ROOT:-/sys/fs/cgroup}"
 T02_RUNTIME_STATE_DIR="${T02_RUNTIME_STATE_DIR:-}"
-CI_REHEARSAL_ARGS=()
-if [[ "${T02_CI_REHEARSAL:-0}" == "1" ]]; then CI_REHEARSAL_ARGS+=(--ci-rehearsal); fi
+CI_REHEARSAL_FLAG=""
+if [[ "${T02_CI_REHEARSAL:-0}" == "1" ]]; then CI_REHEARSAL_FLAG="--ci-rehearsal"; fi
 
 cleanup() {
   local status=$?
@@ -427,7 +427,7 @@ run_candidate() {
     --candidate "$candidate" --pair-id "$pair_id" --binary /opt/t02/bin/t02-openloop \
     --source-sha "$SOURCE_SHA" --base-url http://127.0.0.1:8080 \
     --output-dir "/evidence/$pair_id/$candidate-warmup" --schema "$schema" --seed "$seed" --phase warmup \
-    --preregistration /preregistration.json --host-probe /host-probe.json --image-ref "$IMAGE_REF" "${CI_REHEARSAL_ARGS[@]}"
+    --preregistration /preregistration.json --host-probe /host-probe.json --image-ref "$IMAGE_REF" ${CI_REHEARSAL_FLAG:+$CI_REHEARSAL_FLAG}
   cpu_before="$(awk '$1=="usage_usec" {print $2}' "$cgroup_dir/cpu.stat")"
   pg_cpu_before="$(awk '$1=="usage_usec" {print $2}' "$pg_cgroup_dir/cpu.stat")"
   printf '%s\n' "$pg_cpu_before" > "$EVIDENCE_DIR/$pair_id/.pg-$candidate-cpu-before"
@@ -441,7 +441,7 @@ run_candidate() {
     --source-sha "$SOURCE_SHA" --base-url http://127.0.0.1:8080 \
     --output-dir "/evidence/$pair_id/$candidate" --schema "$schema" --seed "$seed" --phase measured \
     --warmup-manifest "/evidence/$pair_id/$candidate-warmup/phase_manifest.json" \
-    --preregistration /preregistration.json --host-probe /host-probe.json --image-ref "$IMAGE_REF" "${CI_REHEARSAL_ARGS[@]}"
+    --preregistration /preregistration.json --host-probe /host-probe.json --image-ref "$IMAGE_REF" ${CI_REHEARSAL_FLAG:+$CI_REHEARSAL_FLAG}
   docker logs "$name" >/dev/null 2>&1 || true
   python3 - "$cgroup_dir" "$cpu_before" "$oom_before" "$oom_kill_before" "$measured_dir/candidate_cgroup.json" <<'PY'
 import json, pathlib, sys
