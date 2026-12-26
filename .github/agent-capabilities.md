@@ -26,14 +26,14 @@ The canonical target installation contains:
 
 The policy uses a reviewed immutable Gateway commit SHA, explicit numeric trusted actor IDs, and exactly `inspect`, `test`, and `build`.
 
-The target repository's own Actions workflow validates Issue/Issue-comment task envelopes and invokes only the fixed repository-owned script for the selected task type. Generic scripts autodetect supported repository conventions and fail closed when no supported convention is detected. Do not customize the canonical scripts per project.
+The target repository's own Actions workflow accepts only a Gateway-dispatched `workflow_dispatch` from the pinned central Gateway App. Direct Issue-body and Issue-comment ingress are disabled. The exact `agent-task:v1` envelope is carried in the Gateway `task_body` input and is bound to the Gateway source Issue, request ID, target repository, target ref, and authenticated requester. The workflow invokes only the fixed repository-owned script for the selected task type. Generic scripts autodetect supported repository conventions and fail closed when no supported convention is detected. Do not customize the canonical scripts per project.
 
 ## Security and permissions
 
 - Target task jobs have `contents: read` only.
 - Validation and execution receive no repository or Environment secrets.
 - No PAT, GitHub App key, installation token, write token, central secret, private control repository, external runner, MCP server, hosted service, permanent worker, or cross-repository dispatch is used for task-v1.
-- Authenticated identity comes from `github.actor_id`, not task text.
+- The dispatcher identity is the pinned Gateway App; the human requester ID/login are injected by Gateway and independently checked against the source Gateway Issue author, never trusted from task text.
 - The policy, workflow, and scripts stay on the protected default branch and are changed only through the target repository's normal PR governance.
 - Task requests use the strict `agent-task:v1` JSON contract with a full immutable target commit SHA that is already merged into the protected default branch.
 
@@ -52,7 +52,7 @@ Record the Gateway SHA, canonical file hashes, task request ID, exact workflow r
 
 ## Task request format
 
-Submit the following as the complete body of a non-PR Issue or Issue comment, replacing only the unique request ID and full target commit SHA:
+Submit the following exact `agent-task:v1` payload as the `task_body` input of a Gateway `workflow.dispatch` request for `.github/workflows/agent-task.yml`, replacing only the unique request ID and full target commit SHA. Do not submit it directly to the target repository as an Issue or Issue comment:
 
 ```text
 agent-task:v1
