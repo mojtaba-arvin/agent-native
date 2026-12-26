@@ -25,6 +25,8 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn("Clean disposable T02 resources after rehearsal attempt", workflow)
         cleanup = workflow.split("      - name: Clean disposable T02 resources after rehearsal attempt", 1)[1].split("      - name:", 1)[0]
         self.assertIn("if: always()", cleanup)
+        self.assertIn("gh release list --limit 100 --json tagName", workflow)
+        self.assertNotIn("--json tagName,url,name", workflow)
         self.assertIn("gh release download", workflow)
         self.assertIn("verify_release_readback", workflow)
         self.assertIn('.status == "verified"', workflow)
