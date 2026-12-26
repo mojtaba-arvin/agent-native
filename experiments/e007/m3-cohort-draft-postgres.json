@@ -72,12 +72,13 @@
       "service_image": "amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986",
       "require_tls": false
     },
-    "owner_setup_required": [
-      "replace the synthetic CI-only fixture with a qualification-eligible, reviewed M3 reference dataset and pin its immutable revision and digest",
+    "owner_setup_required": [],
+    "engineering_prerequisites": [
+      "replace the synthetic CI-only fixture with a separately reviewed, qualification-eligible M3 reference dataset and pin its immutable revision and digest",
       "freeze three exact model identities and immutable revisions, provider, sampling parameters, repetition count, randomized order, and all per-tier run locks",
       "publish and pin the immutable evaluator/scoring image and revision",
       "freeze runner image, hardware, per-run and cohort budgets, and raw-evidence retention policy",
-      "complete independent preregistration and separate explicit authorization before any model or cohort dispatch"
+      "complete independent preregistration and preserve the separate explicit execution-authorization gate before any model or cohort dispatch"
     ]
   },
   "candidate_hash_continuity": {
