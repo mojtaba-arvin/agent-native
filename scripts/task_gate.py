@@ -33,6 +33,7 @@ GOVERNANCE_PIN_PATHS = frozenset({
     "research/registry/decision-events.jsonl",
 })
 BOOTSTRAP_ADOPTION_CONTROL_ARTIFACTS = frozenset({
+    ".codex/hooks.json",
     "bootstrap-manifest.json",
     "bootstrap-manifest.schema.json",
     "policies/engineering-baseline/v1/engineering-policy.json",

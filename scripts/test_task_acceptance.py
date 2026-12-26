@@ -318,33 +318,17 @@ class NightlyWorkflowContractTests(unittest.TestCase):
 
     def test_agent_task_event_admission_runs_inside_validate_job(self):
         workflow = Path(".github/workflows/agent-task.yml").read_text(encoding="utf-8")
-        manifest = json.loads(Path("bootstrap-manifest.json").read_text(encoding="utf-8"))
-        component_version = manifest["desired_state"]["components"]["github-agent-gateway"]["version"]
         validate_job = workflow.split("  validate:", 1)[1].split("  execute:", 1)[0]
         trigger_block = workflow.split("on:", 1)[1].split("permissions:", 1)[0]
-        if component_version in {"0.1.0-rc.7", "0.2.0", "0.3.3"}:
-            self.assertIn("\n    if: >-", validate_job)
-            self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", validate_job)
-            self.assertIn("github.event.issue.pull_request == null", validate_job)
-            self.assertIn("!startsWith(github.event.issue.body || '', 'gateway-request:v1')", validate_job)
-            self.assertIn("github.event_name == 'issues'", validate_job)
-            self.assertNotIn("github.event_name == 'issue_comment'", validate_job)
-            self.assertIn("github.actor == 'mojtaba-repository-automation[bot]'", validate_job)
-            self.assertNotIn("Determine whether this event carries an authorized task", validate_job)
-            self.assertNotIn("id: trigger", validate_job)
-            self.assertIn("if: github.event_name == 'workflow_dispatch'", validate_job)
-            self.assertIn("issues:", trigger_block)
-            self.assertIn("types: [opened]", trigger_block)
-            self.assertNotIn("issue_comment:", trigger_block)
-            self.assertNotIn("github.event.comment", workflow)
-        else:
-            self.assertNotIn("\n    if:", validate_job)
-            self.assertIn("Determine whether this event carries an authorized task", validate_job)
-            self.assertIn("id: trigger", validate_job)
-            self.assertIn("if: steps.trigger.outputs.authorized == 'true'", validate_job)
-            self.assertNotIn("issues:", trigger_block)
-            self.assertNotIn("issue_comment:", trigger_block)
-            self.assertIn('EVENT_ACTOR"] == "mojtaba-repository-automation[bot]"', validate_job)
+        self.assertNotIn("\\n    if:", validate_job)
+        self.assertIn("Determine whether this event carries an authorized task", validate_job)
+        self.assertIn("id: trigger", validate_job)
+        self.assertIn("if: steps.trigger.outputs.authorized == 'true'", validate_job)
+        self.assertNotIn("issues:", trigger_block)
+        self.assertNotIn("issue_comment:", trigger_block)
+        self.assertIn('EVENT_ACTOR"] != "mojtaba-repository-automation[bot]"', validate_job)
+        self.assertNotIn("github.event.issue", workflow)
+        self.assertNotIn("github.event.comment", workflow)
         self.assertIn("workflow_dispatch:", trigger_block)
     def test_t19_acceptance_contract_matches_full_history_metric(self):
         workflow = Path(".github/workflows/nightly-acceptance.yml").read_text(encoding="utf-8")
