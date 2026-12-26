@@ -32,7 +32,7 @@ class T02CompleteCommandTests(unittest.TestCase):
         }], separators=(",", ":"))
         fake_curl.write_text(
             "#!/usr/bin/env bash\n"
-            + "printf '%s\\\n' '" + release_list + "'\n",
+            + "echo '" + release_list + "'\n",
             encoding="utf-8",
         )
         fake_curl.chmod(0o755)
