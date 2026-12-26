@@ -17,7 +17,6 @@ required = {
     "all acceptance scripts": 'scripts=(acceptance/*.sh)',
     "complete first-parent history": "git rev-list --first-parent main",
     "job-summary pass list": '"## Nightly acceptance" >> "$GITHUB_STEP_SUMMARY"',
-    "process-health summary": '"## Process health" >> "$GITHUB_STEP_SUMMARY"',
     "informational process-health metric": "This metric does not pause work or affect task/PR eligibility.",
 }
 if "git rev-list --first-parent -n 50 main" in workflow:
@@ -26,6 +25,13 @@ if "git rev-list --first-parent -n 50 main" in workflow:
 missing = [label for label, marker in required.items() if marker not in workflow]
 if missing:
     raise SystemExit("T19 acceptance: nightly workflow is missing: " + ", ".join(missing))
+
+process_health_markers = (
+    '"## Process health" >> "$GITHUB_STEP_SUMMARY"',
+    '"## Process health (informational)" >> "$GITHUB_STEP_SUMMARY"',
+)
+if not any(marker in workflow for marker in process_health_markers):
+    raise SystemExit("T19 acceptance: nightly workflow is missing a recognized process-health summary heading")
 
 # DECISIONS.json is the canonical decision registry on the current base
 # (T22); it is explicitly permitted for kind:decision PRs. The ratio
