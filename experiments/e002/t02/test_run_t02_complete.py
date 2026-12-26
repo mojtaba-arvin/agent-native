@@ -9,6 +9,7 @@ import tempfile
 import unittest
 
 IMAGE = "ghcr.io/mojtaba-arvin/agent-native-t02@sha256:" + "a" * 64
+SOURCE_SHA = "b" * 40
 WRAPPER_SOURCE = Path(__file__).with_name("run-t02-complete.sh")
 
 
@@ -20,6 +21,21 @@ class T02CompleteCommandTests(unittest.TestCase):
         self.home.mkdir(mode=0o700)
         self.bundle = self.base / "bundle"
         self.bundle.mkdir(mode=0o700)
+        self.fakebin = self.base / "bin"
+        self.fakebin.mkdir(mode=0o700)
+        fake_curl = self.fakebin / "curl"
+        release_list = json.dumps([{
+            "tag_name": f"t02-image-{SOURCE_SHA}",
+            "draft": False,
+            "prerelease": False,
+            "published_at": "2026-12-26T00:00:00Z",
+        }], separators=(",", ":"))
+        fake_curl.write_text(
+            "#!/usr/bin/env bash\n"
+            + "echo '" + release_list + "'\n",
+            encoding="utf-8",
+        )
+        fake_curl.chmod(0o755)
         self.script = self.bundle / "run-t02-complete.sh"
         self.script.write_text(WRAPPER_SOURCE.read_text(encoding="utf-8"), encoding="utf-8")
         self.script.chmod(0o755)
@@ -35,13 +51,16 @@ set -euo pipefail
 state="$HOME/.local/state/agent-native/t02/20261215T120000Z-012345abcdef"
 printf started > "$PREFLIGHT_SENTINEL"
 mkdir -m 700 -p "$state"
-printf '{"status":"frozen","image_ref":"%s"}\n' "$EXPECTED_IMAGE_REF" > "$state/preregistration.json"
+printf '{"status":"frozen","image_ref":"%s","source_sha":"%s"}\n' "$EXPECTED_IMAGE_REF" "$EXPECTED_SOURCE_SHA" > "$state/preregistration.json"
 chmod 600 "$state/preregistration.json"
 sha="$(sha256sum "$state/preregistration.json" | awk '{print $1}')"
 printf '%s  preregistration.json\n' "$sha" > "$state/preregistration.sha256"
 chmod 600 "$state/preregistration.sha256"
+printf '{"source_sha":"%s","image_ref":"%s","platform":"linux/amd64","provenance":"GitHub artifact attestation","sbom_sha256":"%064d"}\n' "$EXPECTED_SOURCE_SHA" "$EXPECTED_IMAGE_REF" 1 > "$state/image-lock.json"
+printf '{"source_sha":"%s"}\n' "$EXPECTED_SOURCE_SHA" > "$state/image-source.json"
+chmod 600 "$state/image-lock.json" "$state/image-source.json"
 if [[ "${PREFLIGHT_MODE:-success}" != "missing-receipt" ]]; then
-  printf '{"status":"verified","preregistration_sha256":"%s"}\n' "$sha" > "$state/preflight-publication-receipt.json"
+  printf '{"schema_version":1,"task":"T02-preflight","status":"verified","preregistration_sha256":"%s","source_sha":"%s","image_ref":"%s"}\n' "$sha" "$EXPECTED_SOURCE_SHA" "$EXPECTED_IMAGE_REF" > "$state/preflight-publication-receipt.json"
   chmod 600 "$state/preflight-publication-receipt.json"
 fi
 if [[ "${PREFLIGHT_MODE:-success}" == "bad-digest" ]]; then
@@ -68,6 +87,8 @@ printf 'started\n' > "$MEASURED_SENTINEL"
         self.env = os.environ.copy()
         self.env.update({
             "HOME": str(self.home),
+            "PATH": f"{self.fakebin}:{os.environ['PATH']}",
+            "EXPECTED_SOURCE_SHA": SOURCE_SHA,
             "GH_TOKEN": self.expected_token,
             "EXPECTED_TOKEN": self.expected_token,
             "EXPECTED_IMAGE_REF": IMAGE,
@@ -94,19 +115,23 @@ printf 'started\n' > "$MEASURED_SENTINEL"
             timeout=30,
         )
 
-    def _create_existing_state(self, run_id: str = "20261218T105702Z-545ca2d4ab23") -> tuple[Path, str]:
+    def _create_existing_state(
+        self,
+        run_id: str = "20261218T105702Z-545ca2d4ab23",
+        source_sha: str = SOURCE_SHA,
+    ) -> tuple[Path, str]:
         state = self.home / ".local/state/agent-native/t02" / run_id
         state.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         state.parent.chmod(0o700)
         state.mkdir(mode=0o700)
-        prereg = json.dumps({"status": "frozen", "image_ref": IMAGE}, separators=(",", ":")) + "\n"
+        prereg = json.dumps({"status": "frozen", "image_ref": IMAGE, "source_sha": source_sha}, separators=(",", ":")) + "\n"
         (state / "preregistration.json").write_text(prereg, encoding="utf-8")
         (state / "preregistration.json").chmod(0o600)
         digest = hashlib.sha256(prereg.encode()).hexdigest()
         (state / "preregistration.sha256").write_text(f"{digest}  preregistration.json\n", encoding="ascii")
         (state / "preregistration.sha256").chmod(0o600)
         (state / "preflight-publication-receipt.json").write_text(
-            json.dumps({"status": "verified", "preregistration_sha256": digest}) + "\n",
+            json.dumps({"status": "verified", "preregistration_sha256": digest, "source_sha": source_sha, "image_ref": IMAGE}) + "\n",
             encoding="utf-8",
         )
         (state / "preflight-publication-receipt.json").chmod(0o600)
@@ -131,6 +156,43 @@ printf 'started\n' > "$MEASURED_SENTINEL"
         self.assertTrue(self.sentinel.exists())
         self.assertTrue((older / "preregistration.json").is_file())
         self.assertTrue((newer / "preregistration.json").is_file())
+
+    def test_consumed_preregistration_is_not_reused_and_fresh_preflight_runs(self):
+        consumed_state, _ = self._create_existing_state()
+        claim_dir = consumed_state / "cohort-claim"
+        claim_dir.mkdir(mode=0o700)
+        (claim_dir / "claim.json").write_text(
+            json.dumps({"schema_version": 1, "status": "failed"}) + "\n",
+            encoding="utf-8",
+        )
+        (claim_dir / "claim.json").chmod(0o600)
+        result = self.run_command()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("No compatible protected bridge-network T02 state exists", result.stdout)
+        self.assertTrue(self.preflight_sentinel.exists())
+        self.assertTrue(self.sentinel.exists())
+        self.assertTrue((claim_dir / "claim.json").is_file())
+
+    def test_stale_source_state_is_not_reused_and_fresh_preflight_runs(self):
+        stale_state, _ = self._create_existing_state(source_sha="d" * 40)
+        result = self.run_command()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("No compatible protected bridge-network T02 state exists", result.stdout)
+        self.assertTrue(self.preflight_sentinel.exists())
+        self.assertTrue(self.sentinel.exists())
+        self.assertTrue((stale_state / "preregistration.json").is_file())
+
+    def test_explicit_consumed_state_fails_closed(self):
+        consumed_state, _ = self._create_existing_state()
+        claim_dir = consumed_state / "cohort-claim"
+        claim_dir.mkdir(mode=0o700)
+        (claim_dir / "claim.json").write_text('{"schema_version":1,"status":"failed"}\n', encoding="utf-8")
+        (claim_dir / "claim.json").chmod(0o600)
+        result = self.run_command({"T02_RUNTIME_STATE_DIR": str(consumed_state)})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("already been consumed", result.stdout + result.stderr)
+        self.assertFalse(self.preflight_sentinel.exists())
+        self.assertFalse(self.sentinel.exists())
 
     def test_no_second_approval_prompt_or_interactive_terminal_is_required(self):
         result = self.run_command()

@@ -61,6 +61,9 @@ def validate(path):
     if not run_id_re.fullmatch(path.name):
         raise ValueError("runtime-state directory name is not a valid T02 run ID")
     require_dir(path, 0o700)
+    claim_dir = path / "cohort-claim"
+    if claim_dir.exists() or claim_dir.is_symlink():
+        raise ValueError("frozen preregistration has already been consumed by a measured attempt")
 
     host_dir = path / "host-probe"
     calibration_dir = host_dir / "loadgen-calibration"

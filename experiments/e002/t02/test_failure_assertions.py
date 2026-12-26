@@ -31,7 +31,9 @@ class FailureAssertionContractTests(unittest.TestCase):
         readme = (HERE / "README.md").read_text(encoding="utf-8")
         self.assertIn("source-level executor readiness gate is now **true on `main`**", readme)
         self.assertIn("currently published immutable image and the host launcher remain pinned", readme)
-        self.assertIn("separate explicit authorization", readme)
+        self.assertIn("operator-initiated one-command run", readme)
+        self.assertIn("must not ask for a second approval", readme)
+        self.assertIn("A frozen preregistration is globally single-use", readme)
         self.assertNotIn("The current executor readiness flag remains false", readme)
 
     def test_measured_evidence_publisher_fails_closed_when_executor_is_not_ready(self):

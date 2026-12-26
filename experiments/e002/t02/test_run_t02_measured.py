@@ -257,6 +257,18 @@ class T02MeasuredLauncherTests(unittest.TestCase):
         self.assertIn("host probe source/image pins do not match", result.stderr)
         self.assertFalse(self.sentinel.exists())
 
+    def test_consumed_preregistration_fails_before_dispatch(self):
+        state = make_state(self.home)
+        claim_dir = state / "cohort-claim"
+        claim_dir.mkdir(mode=0o700)
+        claim_file = claim_dir / "claim.json"
+        claim_file.write_text('{"schema_version":1,"status":"failed"}\\n', encoding="utf-8")
+        claim_file.chmod(0o600)
+        result = self.run_wrapper({"T02_RUNTIME_STATE_DIR": str(state)})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("already been consumed", result.stderr)
+        self.assertFalse(self.sentinel.exists())
+
     def test_equal_database_dsns_fail_before_dispatch(self):
         same = "postgresql://same:secret@127.0.0.1:5433/agent_native"
         make_state(self.home, rust_dsn=same, go_dsn=same)

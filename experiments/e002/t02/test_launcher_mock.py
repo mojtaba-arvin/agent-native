@@ -29,10 +29,21 @@ class LauncherMockTest(unittest.TestCase):
     def test_measured_run_failure_cleans_candidate_container(self) -> None:
         self._run_full_harness(fail_on_measured=True)
 
+    def test_same_preregistration_cannot_be_measured_twice(self) -> None:
+        self._run_full_harness(retry_same_prereg=True)
+
+    def test_failed_attempt_consumes_preregistration(self) -> None:
+        self._run_full_harness(fail_on_measured=True, retry_same_prereg=True)
+
     def test_readiness_timeout_fails_without_emitting_a_measured_manifest(self) -> None:
         self._run_full_harness(fail_on_health=True)
 
-    def _run_full_harness(self, fail_on_measured: bool = False, fail_on_health: bool = False) -> None:
+    def _run_full_harness(
+        self,
+        fail_on_measured: bool = False,
+        fail_on_health: bool = False,
+        retry_same_prereg: bool = False,
+    ) -> None:
         with tempfile.TemporaryDirectory(prefix="t02-launcher-mock-") as temp:
             root = Path(temp)
             fakebin = root / "bin"
@@ -95,6 +106,7 @@ class LauncherMockTest(unittest.TestCase):
             failure_registry_sha = hashlib.sha256((HERE / "failure-assertions.json").read_bytes()).hexdigest()
             failure_results_json = json.dumps([{"id": item["id"], "status": "unmeasured", "reason": "Mock suite not executed."} for item in failure_registry["assertions"]])
             prereg = root / "preregistration.json"
+            claim_dir = root / "cohort-claim"
             prereg.write_text(json.dumps({
                 "schema_version": 2, "status": "frozen", "frozen_at": "2026-12-08T00:00:00Z",
                 "randomization_seed": "00000000000000000000000000000001", "bootstrap_seed": 42, "bootstrap_resamples": 10000,
@@ -234,12 +246,38 @@ esac
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False, timeout=90,
             )
             calls = docker_log.read_text(encoding="utf-8")
+
+            def assert_retry_rejected(expected_status: str) -> None:
+                claim_file = claim_dir / "claim.json"
+                self.assertTrue(claim_file.is_file())
+                claim = json.loads(claim_file.read_text(encoding="utf-8"))
+                self.assertEqual(claim["status"], expected_status)
+                before = docker_log.read_text(encoding="utf-8")
+                retry_env = env.copy()
+                retry_env["T02_EVIDENCE_DIR"] = str(root / "evidence-retry")
+                retry = subprocess.run(
+                    ["bash", str(LAUNCHER), IMAGE_REF], env=retry_env, text=True,
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False, timeout=90,
+                )
+                self.assertNotEqual(retry.returncode, 0, retry.stdout)
+                self.assertIn("already been consumed", retry.stdout)
+                after = docker_log.read_text(encoding="utf-8")
+                self.assertEqual(
+                    after.count("run --detach --name"),
+                    before.count("run --detach --name"),
+                    "retry must be rejected before another candidate container is dispatched",
+                )
+
             if fail_on_health:
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn("did not become healthy", result.stdout)
                 self.assertIn("stop --time 10 t02-pair-01-rust", calls)
                 self.assertIn("rm t02-pair-01-rust", calls)
                 self.assertFalse((evidence / "pair-01" / "rust" / "run_manifest.json").exists())
+                if retry_same_prereg:
+                    assert_retry_rejected("failed")
+                else:
+                    self.assertEqual(json.loads((claim_dir / "claim.json").read_text())["status"], "failed")
                 return
             if fail_on_measured:
                 self.assertNotEqual(result.returncode, 0, result.stdout)
@@ -247,6 +285,10 @@ esac
                 self.assertIn("stop --time 10 t02-pair-01-rust", calls)
                 self.assertIn("rm t02-pair-01-rust", calls)
                 self.assertNotIn("t02-pair-10-go", calls)
+                if retry_same_prereg:
+                    assert_retry_rejected("failed")
+                else:
+                    self.assertEqual(json.loads((claim_dir / "claim.json").read_text())["status"], "failed")
                 return
             self.assertEqual(result.returncode, 0, result.stdout)
             self.assertIn("--cpus=1 --memory=1g --memory-swap=1g", calls)
@@ -294,6 +336,10 @@ esac
             self.assertFalse(cohort["selection_authorized"])
             self.assertEqual(cohort["pairs"][0]["runs"]["rust"]["failure_assertions_total"], 9)
             self.assertTrue((evidence / "cohort_manifest.sha256").is_file())
+            if retry_same_prereg:
+                assert_retry_rejected("completed")
+            else:
+                self.assertEqual(json.loads((claim_dir / "claim.json").read_text())["status"], "completed")
 
 
     @unittest.skipUnless(

@@ -22,6 +22,9 @@ IMAGE_LOCK_META=""
 UPLOAD_RESPONSE=""
 RELEASE_UPLOAD_URL=""
 RELEASE_ID=""
+CLAIM_DIR=""
+CLAIM_CREATED=0
+COHORT_RUN_ID=""
 T02_TEST_MODE="${T02_TEST_MODE:-0}"
 PROC_ROOT="${T02_PROC_ROOT:-/proc}"
 CGROUP_ROOT="${T02_CGROUP_ROOT:-/sys/fs/cgroup}"
@@ -62,6 +65,36 @@ cleanup() {
       printf 'ERROR: measured evidence publication failed; recovery evidence retained at %s\n' "$EVIDENCE_DIR" >&2
       if [[ "$status" -eq 0 ]]; then status=2; fi
     fi
+  fi
+  if [[ "$CLAIM_CREATED" == "1" && -n "$CLAIM_DIR" && -d "$CLAIM_DIR" ]]; then
+    local claim_status="failed"
+    if [[ "$status" -eq 0 && "$ATTEMPT_STATUS" == "completed" ]]; then claim_status="completed"; fi
+    if [[ "$status" -eq 130 || "$status" -eq 143 || "$ATTEMPT_STATUS" == "interrupted" ]]; then claim_status="interrupted"; fi
+    python3 - "$CLAIM_DIR" "$claim_status" "$status" "$DIAGNOSTIC_CODE" <<'PY' || true
+import json, os, pathlib, sys
+root=pathlib.Path(sys.argv[1])
+path=root/"claim.json"
+try:
+    claim=json.loads(path.read_text(encoding="utf-8"))
+except (OSError, ValueError):
+    claim={"schema_version":1,"status":"incomplete"}
+claim["status"]=sys.argv[2]
+claim["exit_code"]=int(sys.argv[3])
+claim["diagnostic_code"]=sys.argv[4]
+claim["finished_at"]=__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
+temporary=root/f".claim-{os.getpid()}.tmp"
+flags=os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,"O_NOFOLLOW",0)
+fd=os.open(temporary,flags,0o600)
+with os.fdopen(fd,"w",encoding="utf-8") as stream:
+    json.dump(claim,stream,indent=2,sort_keys=True)
+    stream.write("\n")
+    stream.flush()
+    os.fsync(stream.fileno())
+os.replace(temporary,path)
+directory_fd=os.open(root,os.O_RDONLY)
+try: os.fsync(directory_fd)
+finally: os.close(directory_fd)
+PY
   fi
   unset GHCR_TOKEN GH_TOKEN AGENT_NATIVE_E002_POSTGRES_DSN
   exit "$status"
@@ -516,6 +549,80 @@ PY
   ACTIVE_CONTAINER=""
   printf 'PASS: %s %s warmup, measured workload and candidate cgroup evidence completed\n' "$pair_id" "$candidate"
 }
+# Atomically consume this preregistration before the first candidate is dispatched.
+# The directory itself is the durable claim: even a crash before claim.json is
+# written leaves the preregistration consumed and prevents an accidental replay.
+CLAIM_ROOT="$(cd "$(dirname "$T02_PREREGISTRATION")" && pwd)"
+CLAIM_DIR="$CLAIM_ROOT/cohort-claim"
+COHORT_RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$(python3 -c 'import secrets; print(secrets.token_hex(6))')"
+if ! mkdir -m 700 -- "$CLAIM_DIR" 2>/dev/null; then
+  fail "this frozen preregistration has already been consumed by a measured attempt; create a fresh host preflight and preregistration"
+fi
+CLAIM_CREATED=1
+python3 - "$CLAIM_DIR" "$PREREG_SHA256" "$SOURCE_SHA" "$IMAGE_REF" "$COHORT_RUN_ID" <<'PY'
+import json, os, pathlib, stat, sys
+root=pathlib.Path(sys.argv[1])
+info=root.lstat()
+if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+    raise SystemExit("cohort_claim_directory_ownership_or_mode_invalid")
+claim={
+    "schema_version":1,
+    "status":"running",
+    "preregistration_sha256":sys.argv[2],
+    "source_sha":sys.argv[3],
+    "image_ref":sys.argv[4],
+    "cohort_run_id":sys.argv[5],
+    "started_at":__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+}
+path=root/"claim.json"
+flags=os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,"O_NOFOLLOW",0)
+fd=os.open(path,flags,0o600)
+with os.fdopen(fd,"w",encoding="utf-8") as stream:
+    json.dump(claim,stream,indent=2,sort_keys=True)
+    stream.write("\n")
+    stream.flush()
+    os.fsync(stream.fileno())
+directory_fd=os.open(root,os.O_RDONLY)
+try: os.fsync(directory_fd)
+finally: os.close(directory_fd)
+PY
+printf 'Consumed preregistration %s for one measured cohort attempt (%s).\\n' "$PREREG_SHA256" "$COHORT_RUN_ID"
+if [[ "$T02_TEST_MODE" != "1" ]]; then
+  CLAIM_RECEIPT="$(python3 "$SCRIPT_DIR/publish-measured-evidence.py" --claim-preregistration --preregistration "$T02_PREREGISTRATION" --source-sha "$SOURCE_SHA" --image-ref "$IMAGE_REF" --prereg-sha256 "$PREREG_SHA256" --cohort-run-id "$COHORT_RUN_ID")"
+  python3 - "$CLAIM_DIR/claim.json" "$CLAIM_RECEIPT" <<'PY'
+import json, os, pathlib, re, sys
+path=pathlib.Path(sys.argv[1])
+claim=json.loads(path.read_text(encoding="utf-8"))
+receipt=json.loads(sys.argv[2])
+if receipt.get("status") != "claimed" or receipt.get("readback_verified") is not True:
+    raise SystemExit("global_preregistration_claim_readback_not_verified")
+if receipt.get("cohort_run_id") != claim.get("cohort_run_id"):
+    raise SystemExit("global_preregistration_claim_id_mismatch")
+if receipt.get("preregistration_sha256") != claim.get("preregistration_sha256"):
+    raise SystemExit("global_preregistration_claim_preregistration_mismatch")
+if not re.fullmatch(r"[0-9a-f]{64}", str(receipt.get("asset_sha256", ""))):
+    raise SystemExit("global_preregistration_claim_asset_digest_invalid")
+release_url=receipt.get("release_url")
+if not isinstance(release_url,str) or not release_url.startswith("https://github.com/mojtaba-arvin/agent-native/releases/tag/t02-cohort-claim-"):
+    raise SystemExit("global_preregistration_claim_release_url_invalid")
+claim["global_claim_release_url"]=release_url
+claim["global_claim_asset_sha256"]=receipt["asset_sha256"]
+claim["global_claim_readback_verified"]=True
+temporary=path.parent/f".claim-{os.getpid()}.tmp"
+flags=os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,"O_NOFOLLOW",0)
+fd=os.open(temporary,flags,0o600)
+with os.fdopen(fd,"w",encoding="utf-8") as stream:
+    json.dump(claim,stream,indent=2,sort_keys=True)
+    stream.write("\n")
+    stream.flush()
+    os.fsync(stream.fileno())
+os.replace(temporary,path)
+directory_fd=os.open(path.parent,os.O_RDONLY)
+try: os.fsync(directory_fd)
+finally: os.close(directory_fd)
+PY
+fi
+
 while read -r pair_id seed first_candidate second_candidate; do
   for candidate in "$first_candidate" "$second_candidate"; do
     case "$candidate" in

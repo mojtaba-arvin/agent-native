@@ -8,8 +8,8 @@ IMAGE_REF="${1:-}"
 GH_TOKEN="${GH_TOKEN:-}"
 GITHUB_CURL_CONFIG=""
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-SOURCE_SHA="cb899f3e1ceb6371141cedfa6b5848c1af62fb04"
-LOCK_SHA256="14fe76130b6e8fb06f36756ce1927bec743f7c97290e5c6c84501c6e4e5de648"
+SOURCE_SHA=""
+LOCK_SHA256=""
 
 PREFLIGHT_OK=0
 TMP_DIR=""
@@ -111,6 +111,23 @@ export T02_EVIDENCE_DIR="$EVIDENCE_DIR"
 FREE_EVIDENCE_DISK_KB="$(df -Pk "$EVIDENCE_DIR" | awk 'NR==2 {print $4}')"
 (( FREE_EVIDENCE_DISK_KB >= 1048576 )) || fail "at least 1 GiB free in evidence filesystem required"
 
+github_curl -fsSL "https://api.github.com/repos/mojtaba-arvin/agent-native/releases?per_page=100" -o "$TMP_DIR/releases.json"
+SOURCE_SHA="$(python3 - "$TMP_DIR/releases.json" <<'PY'
+import json, re, sys
+releases=json.load(open(sys.argv[1],encoding="utf-8"))
+candidates=[
+    release for release in releases
+    if re.fullmatch(r"t02-image-[0-9a-f]{40}", str(release.get("tag_name","")))
+    and not release.get("draft") and not release.get("prerelease")
+    and isinstance(release.get("published_at"),str)
+]
+if not candidates:
+    raise SystemExit("no published immutable T02 image Release is available")
+candidates.sort(key=lambda release:(release["published_at"],release["tag_name"]))
+print(candidates[-1]["tag_name"][len("t02-image-"):])
+PY
+)"
+[[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "latest T02 image Release source SHA is invalid"
 github_curl -fsSL "https://api.github.com/repos/mojtaba-arvin/agent-native/releases/tags/t02-image-$SOURCE_SHA" -o "$TMP_DIR/release.json"
 LOCK_URL="$(python3 - "$TMP_DIR/release.json" "$SOURCE_SHA" <<'PY'
 import json,sys
@@ -118,8 +135,15 @@ release=json.load(open(sys.argv[1],encoding="utf-8"))
 expected="t02-image-"+sys.argv[2]
 assert release.get("tag_name")==expected and not release.get("draft") and not release.get("prerelease")
 assets={asset["name"]:asset["browser_download_url"] for asset in release.get("assets",[])}
-assert "t02-image-lock.json" in assets and "t02-sbom.spdx.json" in assets
+required={"t02-image-lock.json","t02-image-lock.json.sha256","t02-sbom.spdx.json"}
+assert required.issubset(assets)
 print(assets["t02-image-lock.json"])
+PY
+)"
+LOCK_SHA_URL="$(python3 - "$TMP_DIR/release.json" <<'PY'
+import json,sys
+release=json.load(open(sys.argv[1],encoding="utf-8"))
+print(next(asset["browser_download_url"] for asset in release["assets"] if asset["name"]=="t02-image-lock.json.sha256"))
 PY
 )"
 SBOM_URL="$(python3 - "$TMP_DIR/release.json" <<'PY'
@@ -129,7 +153,16 @@ print(next(asset["browser_download_url"] for asset in release["assets"] if asset
 PY
 )"
 github_curl -fsSL "$LOCK_URL" -o "$TMP_DIR/t02-image-lock.json"
+github_curl -fsSL "$LOCK_SHA_URL" -o "$TMP_DIR/t02-image-lock.json.sha256"
 github_curl -fsSL "$SBOM_URL" -o "$TMP_DIR/t02-sbom.spdx.json"
+LOCK_SHA256="$(python3 - "$TMP_DIR/t02-image-lock.json.sha256" <<'PY'
+import re,sys
+parts=open(sys.argv[1],encoding="ascii").read().split()
+if len(parts)!=2 or parts[1]!="t02-image-lock.json" or not re.fullmatch(r"[0-9a-f]{64}",parts[0]):
+    raise SystemExit("published T02 image lock checksum sidecar is invalid")
+print(parts[0])
+PY
+)"
 SBOM_SHA256="$(python3 - "$TMP_DIR/t02-image-lock.json" <<'PY'
 import json,sys
 value=json.load(open(sys.argv[1],encoding="utf-8")).get("sbom_sha256","")

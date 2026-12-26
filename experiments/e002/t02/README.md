@@ -1,8 +1,8 @@
 # T02 Rust/Go cohort analysis
 
-The T02 measured cohort is complete and its immutable evidence is published. This directory contains the D-0015 analysis stage for Issue #484; it does **not** dispatch a benchmark, start containers, generate candidate traffic, or modify D-0016.
+The historical 2026-12-19 T02 measured cohort is complete and immutable; it is not decision-grade for the current runtime-selection decision. D-0016 remains **No Selection**. This directory contains the D-0015 analysis stage and the current host-run contract for Issue #484; documentation and CI rehearsal do **not** dispatch a real dedicated-host benchmark or modify D-0016.
 
-## Current measured cohort — 20 December 2026
+## Historical measured cohort — 20 December 2026
 
 - Attempt: `20261219T190520Z-f1be6c850209`; source SHA: `c29572fc6e9588feed6fb6085d39a548a88e5938`.
 - Immutable image: `ghcr.io/mojtaba-arvin/agent-native-t02@sha256:f7ebf3a20221f53cc931a38dd243b7a8d4be52482d740b8e6bc12fdb451b0a45`.
@@ -24,7 +24,9 @@ Historical source references, not execution instructions; they are provided for 
 
 ## Frozen protocol and future-cohort boundary
 
-The accepted Rust/Go candidate sources and immutable image are frozen for this completed cohort. Do not dispatch another cohort to fill missing fields; no benchmark rerun is authorized. Any future cohort requires a new preregistration and a separate explicit authorization. The actual runner/load-generator must remain bound to the exact accepted Rust/Go workload, trusted token fixtures, and immutable candidate image digests. Do not use the legacy E-002 toy HTTP matrix or the T16 product load generator as a substitute.
+The accepted Rust/Go candidate sources and immutable image are frozen for this completed cohort. Do not dispatch another cohort to fill missing fields; no benchmark rerun is authorized. Any future cohort requires a fresh preregistration and an operator-initiated one-command run. Once the preflight and publication checks pass, the launcher continues automatically; it must not ask for a second approval. A frozen preregistration is globally single-use and may never be replayed after a measured attempt starts. The actual runner/load-generator must remain bound to the exact accepted Rust/Go workload, trusted token fixtures, and immutable candidate image digests. Do not use the legacy E-002 toy HTTP matrix or the T16 product load generator as a substitute.
+
+The complete launcher resolves the latest published, non-draft `t02-image-<source-sha>` Release and verifies its image-lock checksum sidecar and SBOM digest. It may reuse only a protected, unconsumed preflight state bound to that exact image source and digest; stale-image or already-claimed states are rejected. If no compatible state exists, it creates a fresh preflight and preregistration. The launcher then reserves the preregistration globally before dispatching the first candidate.
 
 Before an operator starts a cohort, commit a separate preregistration artifact
 that records:
@@ -43,7 +45,7 @@ The source-level executor readiness gate is now **true on `main`**. PR [#1113](h
 
 The currently published immutable image and the host launcher remain pinned to the historical source `c29572fc6e9588feed6fb6085d39a548a88e5938` and image digest `sha256:f7ebf3a20221f53cc931a38dd243b7a8d4be52482d740b8e6bc12fdb451b0a45`. The exact-image run's OCI publication/release-lock step was skipped, so no updated image or release containing the new executor has been published. Do not run a new preflight against the historical image or infer that source readiness alone makes a new cohort executable.
 
-The executor implementation and source-level gate are complete, but any future cohort still requires a separately reviewed image build/release, a new immutable preregistration, and separate explicit authorization. The historical measured cohort remains unchanged and D-0016 remains `no_selection`. No new host preflight, measured cohort, or product release was dispatched by PRs #1113/#1116.
+The executor implementation and source-level gate are complete, but any future cohort still requires a separately reviewed image build/release, a fresh immutable preregistration, and an operator-initiated one-command run. The historical measured cohort remains unchanged and D-0016 remains `no_selection`. No new host preflight, measured cohort, or product release was dispatched by PRs #1113/#1116.
 - the frozen 10 repetitions × 5,000 measured requests, 250 warm-up requests,
   100 completed requests/s, concurrency 32, and all T02 hard gates.
 
@@ -139,7 +141,7 @@ The two protected PostgreSQL containers use Docker bridge networking and publish
 
 ## Evidence publication and visibility
 
-The single-command host acceptance run publishes two authenticated, read-back-verified evidence records as internal steps of the same invocation: a redacted host/preregistration receipt before measured execution, and the complete measured-run evidence after the cohort. Neither record is a standalone acceptance result, and no operator has to return later to start a second command.
+The single-command host acceptance run publishes three authenticated, read-back-verified records as internal steps of the same invocation: a redacted host/preregistration receipt, a global one-time preregistration claim, and the measured-run evidence. The claim is reserved under the unique Release tag `t02-cohort-claim-<preregistration-sha256>` before any candidate is dispatched; its metadata asset is downloaded again and byte/SHA-256 verified. A claim belonging to another attempt rejects the run. Neither the claim nor the CI rehearsal is capacity evidence, and no operator has to return later to start a second command.
 
 This repository is public; every GitHub Release and attached asset is public, not private storage. The host/preregistration publisher allows only:
 - `image-source.json`
@@ -148,11 +150,11 @@ This repository is public; every GitHub Release and attached asset is public, no
 - `preregistration.json`
 - `preregistration.sha256`
 
-It rejects unknown files and credential-like fields, builds a checksum-manifested archive, uploads it to a unique per-run Release, downloads it again, and verifies exact byte size and SHA-256. The public preregistration is a redacted projection: host/database identifiers, instance addresses, stable host fingerprints, and token-key fingerprints are removed. The receipt binds the private frozen preregistration digest and separately records the redacted projection digest. The raw preregistration, raw host probe, DSNs, PostgreSQL credentials, Docker auth, private keys, and raw host inventory remain only in protected local runtime state and are never uploaded.
+It rejects unknown files and credential-like fields, builds a checksum-manifested archive, uploads it to a unique per-run Release, downloads it again, and verifies exact byte size and SHA-256. The separate claim Release contains only the attempt ID, source SHA, immutable image reference, preregistration SHA-256, and non-authorization flags; it does not contain host fingerprints, database identifiers, credentials, or raw host inventory. The public preregistration is a redacted projection: host/database identifiers, instance addresses, stable host fingerprints, and token-key fingerprints are removed. The receipt binds the private frozen preregistration digest and separately records the redacted projection digest. The raw preregistration, raw host probe, DSNs, PostgreSQL credentials, Docker auth, private keys, and raw host inventory remain only in protected local runtime state and are never uploaded.
 
 A GitHub token with repository Contents: write permission is required for Release creation and asset upload. The launcher uses an existing `gh auth` session when available; otherwise it prompts for `GH_TOKEN` without echoing it. Never put the token in command arguments, shell history, logs, or chat.
 
-After successful measured-evidence read-back, the publisher removes the evidence workspace, private preregistration/host evidence, the two T02 PostgreSQL containers and their dedicated volumes, and protected credential/state files. If exact ownership checks fail or publication/read-back/cleanup fails, the command exits nonzero and preserves the minimum recovery material needed for a safe retry. No raw or secret-bearing evidence is published.
+After successful measured-evidence read-back, the publisher verifies the one-time claim receipt and removes the evidence workspace, private preregistration/host evidence, the two T02 PostgreSQL containers and their dedicated volumes, and protected credential/state files. If exact ownership checks fail or publication/read-back/cleanup fails, the command exits nonzero and preserves the minimum recovery material. Once the global claim is reserved, that preregistration is consumed even if the attempt fails or is interrupted; recovery requires a fresh host preflight and a new preregistration, never replay. No raw or secret-bearing evidence is published.
 
 ## Controlled-host execution record (completed)
 
