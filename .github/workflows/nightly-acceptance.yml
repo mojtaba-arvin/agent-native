@@ -20,11 +20,16 @@ jobs:
   acceptance-and-process-health:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout main
+      - name: Checkout requested ref
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref }}
           fetch-depth: 0
+
+      - name: Ensure default-branch history ref
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          git branch -f main refs/remotes/origin/main
 
       - name: Run every acceptance script
         id: acceptance
@@ -101,8 +106,9 @@ jobs:
           echo "total_file_changes=$total" >> "$GITHUB_OUTPUT"
           echo "ratio=$ratio" >> "$GITHUB_OUTPUT"
           echo "Docs/state file changes: $marked / $total ($percent%) across the complete first-parent history ($commit_count commits)."
-          echo "## Process health (informational)" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Process health" >> "$GITHUB_STEP_SUMMARY"
           echo "- Docs/state file changes: $marked / $total ($percent%) across the complete first-parent history ($commit_count commits)." >> "$GITHUB_STEP_SUMMARY"
+          echo "- This metric is informational only." >> "$GITHUB_STEP_SUMMARY"
           echo "- This metric does not pause work or affect task/PR eligibility." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Fail if any acceptance script failed
