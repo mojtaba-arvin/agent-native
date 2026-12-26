@@ -48,10 +48,25 @@ export GH_TOKEN
 
 TMP_DIR="$(mktemp -d)"
 chmod 700 "$TMP_DIR"
+GITHUB_CURL_CONFIG="$TMP_DIR/github-curl.conf"
+printf 'header = "Authorization: Bearer %s"\nheader = "Accept: application/vnd.github+json"\n' "$GH_TOKEN" > "$GITHUB_CURL_CONFIG"
+chmod 600 "$GITHUB_CURL_CONFIG"
+github_curl() { curl --config "$GITHUB_CURL_CONFIG" "$@"; }
+
+LATEST_SOURCE_SHA="$(github_curl --fail --silent --show-error --retry 3 \
+  "https://api.github.com/repos/mojtaba-arvin/agent-native/releases?per_page=100" | \
+  python3 -c 'import json,re,sys; releases=json.load(sys.stdin); matches=[r for r in releases if re.fullmatch(r"t02-image-[0-9a-f]{40}",str(r.get("tag_name",""))) and not r.get("draft") and not r.get("prerelease") and isinstance(r.get("published_at"),str)]; matches.sort(key=lambda r:(r["published_at"],r["tag_name"])); print(matches[-1]["tag_name"][len("t02-image-"):] if matches else "")')" || fail "could not resolve the latest published immutable T02 image Release"
+[[ "$LATEST_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "latest published T02 image source SHA is invalid"
+LATEST_LOCK_SHA256="$(github_curl --fail --silent --show-error --retry 3 \
+  "https://api.github.com/repos/mojtaba-arvin/agent-native/releases/tags/t02-image-$LATEST_SOURCE_SHA" | \
+  python3 -c 'import json,re,sys; r=json.load(sys.stdin); assets={a["name"] for a in r.get("assets",[])}; required={"t02-image-lock.json","t02-image-lock.json.sha256","t02-sbom.spdx.json"}; m=re.search(r"Image lock SHA-256: ([0-9a-f]{64})",r.get("body","")); assert r.get("tag_name")=="t02-image-"+sys.argv[1] and not r.get("draft") and not r.get("prerelease") and required.issubset(assets) and m; print(m.group(1))' "$LATEST_SOURCE_SHA")" || fail "latest T02 image Release lacks a verifiable lock checksum sidecar or SBOM"
+[[ "$LATEST_LOCK_SHA256" =~ ^[0-9a-f]{64}$ ]] || fail "latest T02 image lock SHA-256 is invalid"
+
 PREFLIGHT_LOG="$TMP_DIR/host-validation.log"
 STATE_ROOT="$HOME/.local/state/agent-native/t02"
 
-EXISTING_STATE="$(python3 - "$STATE_ROOT" "$REQUESTED_STATE" <<'PY'
+EXISTING_STATE="$(python3 - "$STATE_ROOT" "$REQUESTED_STATE" "$LATEST_SOURCE_SHA" "$LATEST_LOCK_SHA256" <<'PY'
+import hashlib
 import json
 import os
 import re
@@ -65,6 +80,10 @@ from urllib.parse import urlsplit
 
 root = Path(sys.argv[1])
 requested = sys.argv[2]
+expected_source_sha = sys.argv[3]
+expected_lock_sha = sys.argv[4]
+if not re.fullmatch(r"[0-9a-f]{40}", expected_source_sha) or not re.fullmatch(r"[0-9a-f]{64}", expected_lock_sha):
+    raise SystemExit("latest published T02 image source SHA is invalid")
 run_id = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$")
 uid = os.getuid()
 
@@ -104,7 +123,95 @@ def inspect_value(container, template):
         raise ValueError(f"protected PostgreSQL container is unavailable: {container}")
     return result.stdout.strip()
 
-def state_is_reusable(candidate, prereg):
+def state_is_reusable(candidate, prereg, expected_source_sha, expected_lock_sha):
+    claim_dir = candidate / "cohort-claim"
+    if claim_dir.exists() or claim_dir.is_symlink():
+        raise ValueError("preregistration has already been consumed by a measured attempt")
+    if prereg.get("source_sha") != expected_source_sha:
+        raise ValueError("preregistration source SHA is not the latest published T02 image source SHA")
+    protected_paths = (
+        candidate / "preregistration.json",
+        candidate / "preregistration.sha256",
+        candidate / "preflight-publication-receipt.json",
+        candidate / "image-lock.json",
+        candidate / "image-source.json",
+        candidate / "host-fingerprint.txt",
+        candidate / "host-fingerprint.sha256",
+        candidate / "postgres-storage-profile.txt",
+        candidate / "host-probe" / "host-probe.json",
+        candidate / "host-probe" / "loadgen-calibration" / "calibration.json",
+    )
+    for protected_path in protected_paths:
+        item = protected_path.lstat()
+        if not stat.S_ISREG(item.st_mode) or item.st_uid != uid or stat.S_IMODE(item.st_mode) != 0o600:
+            raise ValueError(f"protected preflight file ownership, type, or permissions are invalid: {protected_path.name}")
+    host_probe_dir = candidate / "host-probe"
+    host_probe_info = host_probe_dir.lstat()
+    if not stat.S_ISDIR(host_probe_info.st_mode) or host_probe_info.st_uid != uid or stat.S_IMODE(host_probe_info.st_mode) != 0o700:
+        raise ValueError("protected host-probe directory ownership or permissions are invalid")
+    calibration_dir = host_probe_dir / "loadgen-calibration"
+    calibration_dir_info = calibration_dir.lstat()
+    if not stat.S_ISDIR(calibration_dir_info.st_mode) or calibration_dir_info.st_uid != uid or stat.S_IMODE(calibration_dir_info.st_mode) != 0o700:
+        raise ValueError("protected load-generator calibration directory ownership or permissions are invalid")
+    image_lock_path = candidate / "image-lock.json"
+    image_lock = json.loads(image_lock_path.read_text(encoding="utf-8"))
+    if hashlib.sha256(image_lock_path.read_bytes()).hexdigest() != expected_lock_sha:
+        raise ValueError("image lock does not match the latest published Release checksum")
+    image_source = json.loads((candidate / "image-source.json").read_text(encoding="utf-8"))
+    host_probe_path = candidate / "host-probe" / "host-probe.json"
+    host_probe = json.loads(host_probe_path.read_text(encoding="utf-8"))
+    image_ref = prereg.get("image_ref")
+    if prereg.get("status") != "frozen" or prereg.get("schema_version") != 2:
+        raise ValueError("preregistration is not a frozen schema-v2 document")
+    if not isinstance(image_ref, str) or not image_ref.startswith("ghcr.io/mojtaba-arvin/agent-native-t02@sha256:") or len(image_ref.rsplit(":", 1)[-1]) != 64:
+        raise ValueError("preregistration does not pin an immutable T02 image digest")
+    prereg_sha = hashlib.sha256((candidate / "preregistration.json").read_bytes()).hexdigest()
+    prereg_sidecar = (candidate / "preregistration.sha256").read_text(encoding="ascii").strip().split()
+    if prereg_sidecar != [prereg_sha, "preregistration.json"]:
+        raise ValueError("preregistration checksum sidecar is invalid")
+    fingerprint_sha = hashlib.sha256((candidate / "host-fingerprint.txt").read_bytes()).hexdigest()
+    fingerprint_sidecar = (candidate / "host-fingerprint.sha256").read_text(encoding="ascii").strip().split()
+    if fingerprint_sidecar != [fingerprint_sha, "host-fingerprint.txt"]:
+        raise ValueError("host fingerprint checksum sidecar is invalid")
+    if image_lock.get("source_sha") != expected_source_sha or image_lock.get("image_ref") != image_ref:
+        raise ValueError("immutable image lock does not match the latest published image source and preregistration")
+    if image_source.get("source_sha") != expected_source_sha:
+        raise ValueError("image source manifest is not bound to the latest published T02 image")
+    if host_probe.get("source_sha") != expected_source_sha or host_probe.get("image_ref") != image_ref or host_probe.get("status") != "pass":
+        raise ValueError("host probe is not bound to the latest published image source and immutable image")
+    if host_probe.get("candidate_benchmark_dispatched") is not False or host_probe.get("preregistration_frozen") is not False:
+        raise ValueError("host probe must remain a preflight-only record")
+    if prereg.get("token_hmac_key_sha256") != host_probe.get("token_hmac_key_sha256"):
+        raise ValueError("token-key fingerprint does not match preregistration")
+    if prereg.get("candidate_source_shas") != host_probe.get("candidate_source_shas"):
+        raise ValueError("candidate source pins do not match host probe")
+    if host_probe.get("postgres", {}).get("distinct_clusters") is not True or host_probe.get("postgres", {}).get("equivalent_build_and_settings") is not True:
+        raise ValueError("PostgreSQL preflight is not equivalent and isolated")
+    if hashlib.sha256(host_probe_path.read_bytes()).hexdigest() != prereg.get("host_probe_sha256"):
+        raise ValueError("host probe digest does not match preregistration")
+    if hashlib.sha256((candidate / "host-fingerprint.txt").read_bytes()).hexdigest() != prereg.get("host_fingerprint_sha256"):
+        raise ValueError("host fingerprint digest does not match preregistration")
+    if image_lock.get("platform") != "linux/amd64" or image_lock.get("provenance") != "GitHub artifact attestation":
+        raise ValueError("immutable image lock lacks the required platform/provenance")
+    if not re.fullmatch(r"[0-9a-f]{64}", str(image_lock.get("sbom_sha256", ""))):
+        raise ValueError("immutable image lock SBOM digest is invalid")
+    calibration_path = candidate / "host-probe" / "loadgen-calibration" / "calibration.json"
+    calibration = json.loads(calibration_path.read_text(encoding="utf-8"))
+    if calibration.get("status") != "pass" or hashlib.sha256(calibration_path.read_bytes()).hexdigest() != prereg.get("load_generator_calibration_sha256"):
+        raise ValueError("load-generator calibration does not match preregistration")
+    if hashlib.sha256((candidate / "postgres-storage-profile.txt").read_bytes()).hexdigest() != prereg.get("postgres_storage_profile_sha256"):
+        raise ValueError("PostgreSQL storage profile does not match preregistration")
+    receipt = json.loads((candidate / "preflight-publication-receipt.json").read_text(encoding="utf-8"))
+    if receipt.get("schema_version") != 1 or receipt.get("task") != "T02-preflight" or receipt.get("status") != "verified":
+        raise ValueError("authenticated preflight publication receipt is missing or unverified")
+    if receipt.get("source_sha") != expected_source_sha or receipt.get("image_ref") != image_ref or receipt.get("preregistration_sha256") != prereg_sha:
+        raise ValueError("preflight publication receipt is not bound to the latest image and preregistration")
+    if not re.fullmatch(r"[0-9a-f]{64}", str(receipt.get("asset_sha256", ""))) or not re.fullmatch(r"[0-9a-f]{64}", str(receipt.get("receipt_sha256", ""))) or int(receipt.get("asset_size", 0)) <= 0:
+        raise ValueError("preflight publication receipt digest or size is invalid")
+    for field in ("release_url", "asset_url", "receipt_url"):
+        parsed_url = urlsplit(str(receipt.get(field, "")))
+        if parsed_url.scheme != "https" or parsed_url.hostname != "github.com":
+            raise ValueError(f"preflight publication receipt {field} is not a GitHub HTTPS URL")
     containers = read_env_file(candidate / "postgres-containers.env")
     credentials = read_env_file(candidate / "pg-credentials.env")
     expected_names = {
@@ -177,7 +284,7 @@ if requested:
         raise SystemExit("Requested T02 runtime state is not a real directory")
     try:
         prereg = __import__("json").loads((path / "preregistration.json").read_text(encoding="utf-8"))
-        state_is_reusable(path, prereg)
+        state_is_reusable(path, prereg, expected_source_sha, expected_lock_sha)
     except (OSError, ValueError, KeyError, TypeError, __import__("json").JSONDecodeError) as error:
         raise SystemExit(f"Requested T02 state is not a compatible protected bridge-network state: {error}")
     print(path.resolve(strict=True))
@@ -216,9 +323,11 @@ for candidate in candidates:
             raise ValueError("preregistration checksum mismatch")
         if prereg.get("status") != "frozen" or not image_re.fullmatch(str(prereg.get("image_ref", ""))):
             raise ValueError("preregistration is not a frozen immutable-image record")
-        if receipt.get("status") != "verified" or receipt.get("preregistration_sha256") != prereg_sha:
+        if receipt.get("schema_version") != 1 or receipt.get("task") != "T02-preflight" or receipt.get("status") != "verified" or receipt.get("preregistration_sha256") != prereg_sha:
             raise ValueError("publication receipt does not verify this preregistration")
-        state_is_reusable(candidate, prereg)
+        if receipt.get("source_sha") != expected_source_sha or receipt.get("image_ref") != prereg.get("image_ref"):
+            raise ValueError("publication receipt is not bound to the latest published image")
+        state_is_reusable(candidate, prereg, expected_source_sha, expected_lock_sha)
         verified.append(candidate)
     except (OSError, ValueError, KeyError, TypeError, __import__("json").JSONDecodeError):
         continue
@@ -233,6 +342,21 @@ PY
 )" || fail "could not select one safe T02 host-state record"
 
 if [[ -n "$EXISTING_STATE" ]]; then
+  EXISTING_PREREG_SHA="$(sha256sum "$EXISTING_STATE/preregistration.json" | awk '{print $1}')"
+  CLAIM_HTTP_CODE="$(github_curl --silent --show-error --retry 3 \
+    -o /dev/null -w '%{http_code}' \
+    "https://api.github.com/repos/mojtaba-arvin/agent-native/releases/tags/t02-cohort-claim-$EXISTING_PREREG_SHA")" || fail "could not verify global T02 preregistration claim status"
+  case "$CLAIM_HTTP_CODE" in
+    404) ;;
+    200)
+      printf 'The selected preregistration is already globally claimed; preparing a fresh preflight instead.\n'
+      EXISTING_STATE=""
+      ;;
+    *) fail "unexpected GitHub response while checking global T02 claim: HTTP $CLAIM_HTTP_CODE" ;;
+  esac
+fi
+
+if [[ -n "$EXISTING_STATE" ]]; then
   printf 'Reusing the existing protected T02 host-state record in this complete run.\n'
   printf 'export T02_RUNTIME_STATE_DIR=%q\n' "$EXISTING_STATE" > "$PREFLIGHT_LOG"
   EXISTING_PREREG_SHA="$(sha256sum "$EXISTING_STATE/preregistration.json" | awk '{print $1}')"
@@ -242,7 +366,7 @@ else
   bash "$SCRIPT_DIR/run-t02-local-preflight.sh" 2>&1 | tee "$PREFLIGHT_LOG"
 fi
 
-PARSED="$(python3 - "$PREFLIGHT_LOG" "$HOME/.local/state/agent-native/t02" <<'PY'
+PARSED="$(python3 - "$PREFLIGHT_LOG" "$HOME/.local/state/agent-native/t02" "$LATEST_SOURCE_SHA" "$LATEST_LOCK_SHA256" <<'PY'
 import hashlib
 import json
 import os
@@ -254,6 +378,8 @@ from pathlib import Path
 
 log = Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
 root = Path(sys.argv[2]).resolve(strict=True)
+expected_source_sha = sys.argv[3]
+expected_lock_sha = sys.argv[4]
 state_lines = [line for line in log if line.startswith("export T02_RUNTIME_STATE_DIR=")]
 sha_lines = [line for line in log if line.startswith("PREREGISTRATION_SHA256=")]
 if len(state_lines) != 1 or len(sha_lines) != 1:
@@ -275,7 +401,7 @@ if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(
 
 prereg_path = state / "preregistration.json"
 receipt_path = state / "preflight-publication-receipt.json"
-for path in (prereg_path, receipt_path):
+for path in (prereg_path, receipt_path, state / "image-lock.json", state / "image-source.json"):
     if path.is_symlink():
         raise SystemExit(f"preflight state contains an unexpected symlink: {path.name}")
     item = path.lstat()
@@ -291,6 +417,16 @@ checksum = (state / "preregistration.sha256").read_text(encoding="utf-8").strip(
 if checksum != f"{prereg_sha}  preregistration.json":
     raise SystemExit("protected preregistration checksum file does not match")
 prereg = json.loads(prereg_bytes)
+image_lock = json.loads((state / "image-lock.json").read_text(encoding="utf-8"))
+image_source = json.loads((state / "image-source.json").read_text(encoding="utf-8"))
+if hashlib.sha256((state / "image-lock.json").read_bytes()).hexdigest() != expected_lock_sha:
+    raise SystemExit("preflight image lock does not match the latest published Release checksum")
+if prereg.get("source_sha") != image_lock.get("source_sha") or prereg.get("source_sha") != image_source.get("source_sha") or prereg.get("source_sha") != expected_source_sha:
+    raise SystemExit("preflight preregistration is not bound to the latest exact published image source")
+if prereg.get("image_ref") != image_lock.get("image_ref"):
+    raise SystemExit("preflight preregistration image reference does not match the immutable image lock")
+if prereg.get("source_sha") != expected_source_sha:
+    raise SystemExit("preflight preregistration does not bind the latest published T02 image source SHA")
 if prereg.get("status") != "frozen":
     raise SystemExit("preflight did not create a frozen preregistration")
 image_ref = prereg.get("image_ref")
@@ -299,7 +435,7 @@ if not isinstance(image_ref, str) or not re.fullmatch(
 ):
     raise SystemExit("frozen preregistration does not pin an immutable T02 image digest")
 receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
-if receipt.get("status") != "verified" or receipt.get("preregistration_sha256") != prereg_sha:
+if receipt.get("schema_version") != 1 or receipt.get("task") != "T02-preflight" or receipt.get("status") != "verified" or receipt.get("preregistration_sha256") != prereg_sha or receipt.get("source_sha") != expected_source_sha or receipt.get("image_ref") != image_ref:
     raise SystemExit("preflight publication receipt does not verify this frozen preregistration")
 print(state)
 print(prereg_sha)

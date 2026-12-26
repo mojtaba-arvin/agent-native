@@ -349,6 +349,102 @@ def upload_release_asset(release: dict, asset_name: str, data: bytes, token: str
     raise RuntimeError(f"Release asset upload retries exhausted: {asset_name}")
 
 
+
+def claim_preregistration(preregistration: Path, source_sha: str, image_ref: str,
+                          prereg_sha: str, cohort_run_id: str) -> dict:
+    token = os.environ.get("GH_TOKEN", "")
+    if not token:
+        raise RuntimeError("GH_TOKEN is required to reserve a T02 preregistration")
+    if not SOURCE_RE.fullmatch(source_sha) or not IMAGE_RE.fullmatch(image_ref):
+        raise ValueError("invalid immutable source/image identity")
+    if not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}", cohort_run_id):
+        raise ValueError("invalid T02 cohort claim ID")
+    if preregistration.is_symlink() or not preregistration.is_file():
+        raise ValueError("frozen preregistration is missing or is not a regular file")
+    if sha256_file(preregistration) != prereg_sha:
+        raise ValueError("frozen preregistration SHA-256 mismatch")
+    prereg = json.loads(preregistration.read_text(encoding="utf-8"))
+    if prereg.get("status") != "frozen" or prereg.get("source_sha") != source_sha or prereg.get("image_ref") != image_ref:
+        raise ValueError("frozen preregistration source/image identity mismatch")
+
+    claim = {
+        "schema_version": 1,
+        "status": "claimed",
+        "cohort_run_id": cohort_run_id,
+        "source_sha": source_sha,
+        "image_ref": image_ref,
+        "preregistration_sha256": prereg_sha,
+        "capacity_evidence_authorized": False,
+        "selection_authorized": False,
+        "decision": "not_selected",
+    }
+    claim_bytes = canonical_json(claim)
+    tag = "t02-cohort-claim-" + prereg_sha
+    marker = "t02-cohort-claim:v1\n"
+    body = (
+        "Global one-time T02 cohort preregistration claim.\n\n"
+        + marker
+        + claim_bytes.decode("utf-8")
+    )
+
+    try:
+        release = api_json("GET", f"/repos/{REPO}/releases/tags/{tag}", token)
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+        try:
+            release = api_json("POST", f"/repos/{REPO}/releases", token, {
+                "tag_name": tag,
+                "target_commitish": source_sha,
+                "name": "T02 cohort claim " + prereg_sha[:12],
+                "body": body,
+                "draft": False,
+                "prerelease": False,
+            })
+        except urllib.error.HTTPError as create_error:
+            # A concurrent host may have won the unique tag. Read it back and
+            # accept only if the immutable claim metadata belongs to this run.
+            if create_error.code not in {409, 422}:
+                raise
+            release = api_json("GET", f"/repos/{REPO}/releases/tags/{tag}", token)
+
+    if release.get("tag_name") != tag or release.get("draft") or release.get("prerelease"):
+        raise RuntimeError("T02 preregistration claim Release metadata is invalid")
+    existing_body = release.get("body", "")
+    if marker not in existing_body:
+        raise RuntimeError("T02 preregistration already has a claim without verifiable metadata")
+    existing_claim_text = existing_body.split(marker, 1)[1].split("\\n\\nAsset:", 1)[0].strip()
+    try:
+        existing_claim = json.loads(existing_claim_text)
+    except json.JSONDecodeError as error:
+        raise RuntimeError("T02 preregistration claim metadata is malformed") from error
+    if existing_claim != claim:
+        raise RuntimeError("preregistration_already_consumed: the global claim belongs to another cohort attempt")
+
+    asset, release = upload_release_asset(release, "t02-cohort-claim.json", claim_bytes, token)
+    asset_sha = sha256_bytes(claim_bytes)
+    asset_size = len(claim_bytes)
+    verified_body = (
+        body
+        + "\\n\\nAsset: t02-cohort-claim.json"
+        + "\\nAsset size: " + str(asset_size)
+        + "\\nAsset SHA-256: " + asset_sha
+        + "\\nRead-back: verified"
+    )
+    release = api_json("PATCH", f"/repos/{REPO}/releases/{int(release['id'])}", token, {"body": verified_body})
+    return {
+        "status": "claimed",
+        "cohort_run_id": cohort_run_id,
+        "preregistration_sha256": prereg_sha,
+        "release_url": release.get("html_url"),
+        "asset_url": asset.get("browser_download_url"),
+        "asset_size": asset_size,
+        "asset_sha256": asset_sha,
+        "readback_verified": True,
+    }
+
+
+
 def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
             status: str, diagnostic_code: str = "none") -> dict:
     token = os.environ.get("GH_TOKEN", "")
@@ -436,6 +532,7 @@ HOST_STATE_FILES = {
     "cgroup-candidate-go.txt", "cgroup-postgres-rust.txt", "cgroup-postgres-go.txt",
     "postgres-storage-profile.txt", "preregistration.json", "preregistration.sha256",
     "host-probe/host-probe.json", "host-probe/loadgen-calibration/calibration.json",
+    "cohort-claim/claim.json",
 }
 HOST_STATE_RUN_ID_RE = re.compile(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}\Z")
 
@@ -546,13 +643,16 @@ def cleanup_host_state(runtime_dir: Path, preregistration: Path, host_probe_dir:
         raise ValueError("runtime_state_directory_permissions_mismatch")
     host_probe = runtime_dir / "host-probe"
     calibration_dir = host_probe / "loadgen-calibration"
+    claim_dir = runtime_dir / "cohort-claim"
     if not host_probe.is_dir() or host_probe.is_symlink() or stat.S_IMODE(host_probe.stat().st_mode) != 0o700:
         raise ValueError("host_probe_directory_permissions_mismatch")
+    if not claim_dir.is_dir() or claim_dir.is_symlink() or stat.S_IMODE(claim_dir.stat().st_mode) != 0o700:
+        raise ValueError("cohort_claim_directory_permissions_mismatch")
     if not calibration_dir.is_dir() or calibration_dir.is_symlink() or stat.S_IMODE(calibration_dir.stat().st_mode) != 0o700:
         raise ValueError("loadgen_calibration_directory_permissions_mismatch")
     actual = {p.relative_to(runtime_dir).as_posix() for p in runtime_dir.rglob("*") if p.is_file()}
     directories = {p.relative_to(runtime_dir).as_posix() for p in runtime_dir.rglob("*") if p.is_dir()}
-    if directories != {"host-probe", "host-probe/loadgen-calibration"}:
+    if directories != {"host-probe", "host-probe/loadgen-calibration", "cohort-claim"}:
         raise ValueError("runtime_state_directory_allow_list_mismatch")
     if actual != HOST_STATE_FILES:
         raise ValueError("runtime_state_allow_list_mismatch")
@@ -562,9 +662,23 @@ def cleanup_host_state(runtime_dir: Path, preregistration: Path, host_probe_dir:
             raise ValueError("runtime_state_file_permissions_or_type_mismatch")
     prereg = json.loads(preregistration.read_text(encoding="utf-8"))
     probe = json.loads((host_probe / "host-probe.json").read_text(encoding="utf-8"))
+    claim_path = claim_dir / "claim.json"
+    claim = json.loads(claim_path.read_text(encoding="utf-8"))
     prereg_sidecar = (runtime_dir / "preregistration.sha256").read_text(encoding="ascii").strip().split()
     if len(prereg_sidecar) != 2 or Path(prereg_sidecar[1]).name != "preregistration.json" or sha256_file(preregistration) != prereg_sidecar[0]:
         raise ValueError("frozen_preregistration_checksum_mismatch")
+    if (
+        claim.get("schema_version") != 1
+        or claim.get("status") != "running"
+        or not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}", str(claim.get("cohort_run_id", "")))
+        or claim.get("preregistration_sha256") != prereg_sidecar[0]
+        or claim.get("source_sha") != prereg.get("source_sha")
+        or claim.get("image_ref") != image_ref
+        or claim.get("global_claim_readback_verified") is not True
+        or not re.fullmatch(r"[0-9a-f]{64}", str(claim.get("global_claim_asset_sha256", "")))
+        or claim.get("global_claim_release_url") != f"https://github.com/{REPO}/releases/tag/t02-cohort-claim-{prereg_sidecar[0]}"
+    ):
+        raise ValueError("global_one_time_preregistration_claim_is_missing_or_unverified")
     validate_completed_cohort(cohort_evidence, str(prereg.get("source_sha", "")), image_ref, prereg_sidecar[0])
     if prereg.get("status") != "frozen" or prereg.get("image_ref") != image_ref or probe.get("image_ref") != image_ref or prereg.get("source_sha") != probe.get("source_sha"):
         raise ValueError("frozen_preregistration_identity_mismatch")
@@ -632,6 +746,8 @@ def cleanup_host_state(runtime_dir: Path, preregistration: Path, host_probe_dir:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--cleanup-host-state", action="store_true")
+    parser.add_argument("--claim-preregistration", action="store_true")
+    parser.add_argument("--cohort-run-id")
     parser.add_argument("--runtime-state-dir", type=Path)
     parser.add_argument("--preregistration", type=Path)
     parser.add_argument("--host-probe-dir", type=Path)
@@ -643,6 +759,24 @@ def main():
     parser.add_argument("--status", choices=("completed", "failed", "interrupted"))
     parser.add_argument("--diagnostic-code", default="none")
     args = parser.parse_args()
+    if args.cleanup_host_state and args.claim_preregistration:
+        parser.error("--cleanup-host-state and --claim-preregistration are mutually exclusive")
+    if args.claim_preregistration:
+        if not all((args.preregistration, args.source_sha, args.image_ref, args.prereg_sha256, args.cohort_run_id)):
+            parser.error("--claim-preregistration requires preregistration, source-sha, image-ref, prereg-sha256, and cohort-run-id")
+        try:
+            receipt = claim_preregistration(
+                args.preregistration.resolve(strict=True),
+                args.source_sha,
+                args.image_ref,
+                args.prereg_sha256,
+                args.cohort_run_id,
+            )
+        except Exception as error:  # noqa: BLE001
+            print(f"T02 preregistration claim failed: {type(error).__name__}: {error}", file=sys.stderr)
+            return 1
+        print(json.dumps(receipt, sort_keys=True))
+        return 0
     if args.cleanup_host_state:
         if not all((args.runtime_state_dir, args.preregistration, args.host_probe_dir, args.image_ref, args.cohort_evidence_dir)):
             parser.error("--cleanup-host-state requires runtime-state-dir, preregistration, host-probe-dir, image-ref, and cohort-evidence-dir")
