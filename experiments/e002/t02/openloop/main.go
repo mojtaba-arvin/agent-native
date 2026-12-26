@@ -75,6 +75,8 @@ type counters struct {
 	Rejected int64 `json:"rejected"`
 	Late int64 `json:"late"`
 	Dropped int64 `json:"dropped"`
+	DroppedLate int64 `json:"dropped_late"`
+	DroppedConcurrency int64 `json:"dropped_concurrency"`
 	TimedOut int64 `json:"timed_out"`
 }
 type summary struct {
@@ -193,6 +195,18 @@ func dropReason(lateness, maxLateness time.Duration, slotAvailable bool) string 
 	return ""
 }
 
+func recordDrop(c *counters, reason string) {
+	atomic.AddInt64(&c.Dropped, 1)
+	switch reason {
+	case "dropped_late":
+		atomic.AddInt64(&c.DroppedLate, 1)
+	case "dropped_concurrency":
+		atomic.AddInt64(&c.DroppedConcurrency, 1)
+	default:
+		panic("unknown_drop_reason")
+	}
+}
+
 func main() {
 	schedulePath:=flag.String("schedule","","JSON schedule generated from the registered v0.1 spec")
 	fixturesPath:=flag.String("fixtures","","JSON fixture file containing item_ids")
@@ -224,9 +238,9 @@ func main() {
 		delay:=time.Until(planned); if delay>0 { time.Sleep(delay) }
 		atomic.AddInt64(&c.Offered,1)
 		late:=time.Since(planned)
-		if reason:=dropReason(late,*maxLate,true); reason!="" { atomic.AddInt64(&c.Late,1); atomic.AddInt64(&c.Dropped,1); rows<-result{Sequence:item.Sequence,RequestClass:item.RequestClass,DenialVariant:item.DenialVariant,TraceID:deterministicTrace(sf.Seed,item.Sequence),PlannedAt:planned.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:reason}; continue }
+		if reason:=dropReason(late,*maxLate,true); reason!="" { atomic.AddInt64(&c.Late,1); recordDrop(&c,reason); rows<-result{Sequence:item.Sequence,RequestClass:item.RequestClass,DenialVariant:item.DenialVariant,TraceID:deterministicTrace(sf.Seed,item.Sequence),PlannedAt:planned.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:reason}; continue }
 		select { case slots<-struct{}{}: atomic.AddInt64(&c.Admitted,1); go func(it scheduledRequest, at time.Time){ defer func(){<-slots}(); runOne(client,*baseURL,it,fixtures,at,ids,rows,&c,issued,sf.Seed,lateThreshold) }(item,planned)
-		default: if late>lateThreshold { atomic.AddInt64(&c.Late,1) }; atomic.AddInt64(&c.Dropped,1); rows<-result{Sequence:item.Sequence,RequestClass:item.RequestClass,PlannedAt:planned.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:"dropped_concurrency"} }
+		default: if late>lateThreshold { atomic.AddInt64(&c.Late,1) }; recordDrop(&c,"dropped_concurrency"); rows<-result{Sequence:item.Sequence,RequestClass:item.RequestClass,PlannedAt:planned.UTC().Format(time.RFC3339Nano),ArrivalLatenessMS:float64(late.Microseconds())/1000,Outcome:"dropped_concurrency"} }
 	}
 	for len(slots)>0 { time.Sleep(time.Millisecond) }
 	finished:=time.Now(); close(rows)
