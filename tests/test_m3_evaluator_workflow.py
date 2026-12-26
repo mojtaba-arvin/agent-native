@@ -371,10 +371,6 @@ class M3WorkflowContractTests(unittest.TestCase):
 
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class M3InternalNetworkWorkflowTests(unittest.TestCase):
     def test_internal_network_probe_is_part_of_protected_postgres_preflight(self):
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
@@ -434,3 +430,7 @@ class M3InternalNetworkWorkflowTests(unittest.TestCase):
         self.assertIn("m3_custody_attestation_readback_mismatch", preflight)
         self.assertIn('"qualification_eligible": False', preflight)
         self.assertIn('"model_or_cohort_dispatched": False', preflight)
+
+
+if __name__ == "__main__":
+    unittest.main()
