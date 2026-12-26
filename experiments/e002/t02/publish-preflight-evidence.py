@@ -194,7 +194,10 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str):
     if not token:
         raise RuntimeError("GH_TOKEN is required (supply it via a protected environment, not command arguments)")
     run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + uuid.uuid4().hex[:12]
-    tag = "t02-preflight-" + run_id
+    prefix = os.environ.get("T02_PREFLIGHT_RELEASE_TAG_PREFIX", "t02-preflight")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,80}", prefix):
+        raise ValueError("invalid T02 preflight Release tag prefix")
+    tag = prefix + "-" + run_id
     asset_name = "t02-preflight-evidence-" + run_id + ".tar.gz"
     with tempfile.TemporaryDirectory(prefix="t02-publish-") as temp:
         archive = Path(temp) / asset_name
