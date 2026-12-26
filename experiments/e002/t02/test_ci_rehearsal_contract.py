@@ -1,0 +1,72 @@
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[3]
+T02 = ROOT / "experiments/e002/t02"
+WORKFLOW = ROOT / ".github/workflows/t02-end-to-end-ci-rehearsal.yml"
+
+
+class CIRehearsalContractTests(unittest.TestCase):
+    def test_workflow_runs_the_real_complete_launcher_on_linux_larger_runner(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("runs-on: ubuntu-24.04", workflow)
+        self.assertIn("bash experiments/e002/t02/run-t02-complete.sh", workflow)
+        self.assertIn("contents: write", workflow)
+        self.assertIn('T02_CI_REHEARSAL: "1"', workflow)
+        self.assertNotIn('T02_TEST_MODE: "1"', workflow)
+        self.assertIn("t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-preflight", workflow)
+        self.assertIn("t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-measured", workflow)
+
+    def test_failed_noncapacity_run_must_still_publish_and_cleanup(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        publisher = (T02 / "publish-measured-evidence.py").read_text(encoding="utf-8")
+        self.assertIn("continue-on-error: true", workflow)
+        self.assertIn('candidate_outcome: (if $candidate_outcome == "success" then "passed" else "failed_non_capacity" end)', workflow)
+        self.assertIn("Clean disposable T02 resources after rehearsal attempt", workflow)
+        cleanup = workflow.split("      - name: Clean disposable T02 resources after rehearsal attempt", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("if: always()", cleanup)
+        self.assertIn("gh release list --limit 100 --json tagName", workflow)
+        self.assertNotIn("--json tagName,url,name", workflow)
+        self.assertIn("gh release download", workflow)
+        self.assertIn("verify_release_readback", workflow)
+        self.assertIn('.status == "verified"', workflow)
+        self.assertIn("FAILURE_ASSERTION_FILES", publisher)
+        self.assertIn('for suffix in FAILURE_ASSERTION_FILES:', publisher)
+
+
+    def test_release_publishers_have_isolated_overridable_prefixes(self):
+        preflight = (T02 / "publish-preflight-evidence.py").read_text(encoding="utf-8")
+        measured = (T02 / "publish-measured-evidence.py").read_text(encoding="utf-8")
+        self.assertIn('T02_PREFLIGHT_RELEASE_TAG_PREFIX', preflight)
+        self.assertIn('T02_MEASURED_RELEASE_TAG_PREFIX', measured)
+        self.assertIn('invalid T02 preflight Release tag prefix', preflight)
+        self.assertIn('invalid T02 measured Release tag prefix', measured)
+
+    def test_ci_rehearsal_is_never_marked_as_controlled_capacity_evidence(self):
+        runner = (T02 / "run-t02-external.sh").read_text(encoding="utf-8")
+        self.assertIn('os.environ.get("T02_CI_REHEARSAL") == "1"', runner)
+        self.assertIn('"ci_rehearsal_non_capacity"', runner)
+        self.assertIn('"capacity_evidence_authorized":False', runner)
+        self.assertIn('"selection_authorized":False', runner)
+
+    def test_host_preflight_pins_the_current_image_and_verifies_lock_and_sbom(self):
+        preflight = (T02 / "run-t02-local-preflight.sh").read_text(encoding="utf-8")
+        self.assertIn('SOURCE_SHA="cb899f3e1ceb6371141cedfa6b5848c1af62fb04"', preflight)
+        self.assertIn('LOCK_SHA256="14fe76130b6e8fb06f36756ce1927bec743f7c97290e5c6c84501c6e4e5de648"', preflight)
+        self.assertIn('get("sbom_sha256"', preflight)
+        self.assertIn('github_curl -fsSL', preflight)
+        self.assertIn('chmod 600 "$GITHUB_CURL_CONFIG"', preflight)
+        self.assertIn('sha256sum -c', preflight)
+        self.assertIn('MIN_HOST_CPUS=8', preflight)
+        self.assertIn('MIN_HOST_CPUS=4', preflight)
+        self.assertIn('T02_CI_REHEARSAL', preflight)
+
+    def test_host_probe_keeps_dedicated_host_floor_outside_ci_rehearsal(self):
+        probe = (T02 / "probe-t02-host.sh").read_text(encoding="utf-8")
+        self.assertIn('MIN_HOST_CPUS=8', probe)
+        self.assertIn('MIN_HOST_CPUS=4', probe)
+        self.assertIn('T02_CI_REHEARSAL', probe)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
