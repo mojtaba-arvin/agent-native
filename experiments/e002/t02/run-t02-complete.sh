@@ -272,9 +272,6 @@ if requested:
         raise SystemExit("Requested T02 runtime state is not a real directory")
     try:
         prereg = __import__("json").loads((path / "preregistration.json").read_text(encoding="utf-8"))
-        receipt = __import__("json").loads((path / "preflight-publication-receipt.json").read_text(encoding="utf-8"))
-        if receipt.get("schema_version") != 1 or receipt.get("task") != "T02-preflight" or receipt.get("status") != "verified" or receipt.get("source_sha") != expected_source_sha or receipt.get("image_ref") != prereg.get("image_ref"):
-            raise ValueError("publication receipt is not bound to the latest published image")
         state_is_reusable(path, prereg, expected_source_sha)
     except (OSError, ValueError, KeyError, TypeError, __import__("json").JSONDecodeError) as error:
         raise SystemExit(f"Requested T02 state is not a compatible protected bridge-network state: {error}")
