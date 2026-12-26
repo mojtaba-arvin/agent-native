@@ -488,7 +488,9 @@ postgres_cgroup=json.loads(postgres_cgroup_path.read_text(encoding="utf-8"))
 manifest["postgres_cgroup"]=postgres_cgroup
 manifest["postgres_cgroup_sha256"]=hashlib.sha256(postgres_cgroup_path.read_bytes()).hexdigest()
 manifest["candidate_cgroup_sha256"]=hashlib.sha256(cgroup_path.read_bytes()).hexdigest()
-manifest["controlled_host"]=(os.environ.get("T02_TEST_MODE") != "1")
+ci_rehearsal=os.environ.get("T02_CI_REHEARSAL") == "1"
+manifest["controlled_host"]=(os.environ.get("T02_TEST_MODE") != "1" and not ci_rehearsal)
+manifest["measurement_class"]=("ci_rehearsal_non_capacity" if ci_rehearsal else ("test_mock_non_capacity" if os.environ.get("T02_TEST_MODE") == "1" else "controlled_host_candidate_measurement"))
 manifest["capacity_evidence_authorized"]=False
 manifest["host_probe_sha256"]=sys.argv[3]
 manifest["host_fingerprint_sha256"]=sys.argv[4]
@@ -578,13 +580,14 @@ for pair in prereg["pairs"]:
             "postgres_metrics_delta":manifest.get("postgres_metrics_delta"),
         }
     paired.append({"pair_id":pair_id,"seed":pair["seed"],"candidate_order":pair["candidate_order"],"runs":candidates})
-controlled=(os.environ.get("T02_TEST_MODE")!="1")
+ci_rehearsal=os.environ.get("T02_CI_REHEARSAL")=="1"
+controlled=(os.environ.get("T02_TEST_MODE")!="1" and not ci_rehearsal)
 cohort={
     "schema_version":1,"status":"collected","image_ref":sys.argv[3],"source_sha":sys.argv[2],
     "preregistration_sha256":sys.argv[4],"host_probe_sha256":sys.argv[5],
     "host_fingerprint_sha256":sys.argv[6],"token_hmac_key_sha256":prereg.get("token_hmac_key_sha256"),"controlled_host":controlled,
     "pair_count":len(paired),"candidate_run_count":sum(len(item["runs"]) for item in paired),
-    "pairs":paired,"capacity_evidence_authorized":False,"selection_authorized":False,
+    "pairs":paired,"measurement_class":("ci_rehearsal_non_capacity" if ci_rehearsal else ("test_mock_non_capacity" if os.environ.get("T02_TEST_MODE")=="1" else "controlled_host_candidate_measurement")),"capacity_evidence_authorized":False,"selection_authorized":False,
     "decision":"not_selected","note":"Collection only; D-0016 selection requires separate acceptance and analysis."
 }
 if cohort["pair_count"]!=10 or cohort["candidate_run_count"]!=20:
