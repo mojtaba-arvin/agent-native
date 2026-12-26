@@ -192,6 +192,16 @@ def latency_summary(trace_path: Path) -> dict[str, float]:
     return {"p50": percentile(0.50), "p95": percentile(0.95), "p99": percentile(0.99),
             "max": values[-1], "mean": sum(values) / len(values)}
 
+ 
+def p99_gate_failures(latency_ms: dict[str, float], *, non_capacity_rehearsal: bool) -> list[str]:
+    """Apply the registered p99 threshold only to controlled-host candidate runs."""
+    if non_capacity_rehearsal:
+        return []
+    p99 = latency_ms.get("p99", float("inf"))
+    if p99 > 100:
+        return [f"p99_latency_exceeded:{p99}:100"]
+    return []
+
 
 def verify_trace(trace_path: Path, dsn: str, schema: str, fixtures: list[str], expected_count: int) -> tuple[list[str], dict[str, int]]:
     failures: list[str] = []
@@ -280,6 +290,7 @@ def main() -> int:
     parser.add_argument("--host-probe", type=Path)
     parser.add_argument("--image-ref")
     parser.add_argument("--ci-smoke", action="store_true", help="functional CI only; cannot emit controlled-host evidence")
+    parser.add_argument("--ci-rehearsal", action="store_true", help="full host-path CI rehearsal; records p99 but does not apply the controlled-host gate")
     parser.add_argument("--base-url", default="http://127.0.0.1:8080")
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--schema", required=True)
@@ -291,6 +302,15 @@ def main() -> int:
     parser.add_argument("--warmup-manifest", type=Path)
     parser.add_argument("--requests", type=int, default=5000)
     args = parser.parse_args()
+    if args.ci_smoke and args.ci_rehearsal:
+        raise RuntimeError("ci_smoke_and_full_ci_rehearsal_modes_are_mutually_exclusive")
+    ci_rehearsal = args.ci_rehearsal
+    if ci_rehearsal and (
+        os.environ.get("T02_CI_REHEARSAL") != "1"
+        or os.environ.get("GITHUB_ACTIONS") != "true"
+        or os.environ.get("GITHUB_WORKFLOW") != "T02 full host-path CI rehearsal"
+    ):
+        raise RuntimeError("ci_rehearsal_mode_is_only_available_inside_the_t02_full_host_path_workflow")
     if not SHA_RE.fullmatch(args.source_sha) or not SHA_RE.fullmatch(args.accepted_integration_sha):
         raise ValueError("full_source_shas_required")
     if not SCHEMA_RE.fullmatch(args.schema):
@@ -503,14 +523,25 @@ def main() -> int:
     trace_path = measured_dir / "load" / "raw_trace.jsonl"
     failures, mix = verify_trace(trace_path, dsn, args.schema, item_ids, args.requests)
     latency_ms = latency_summary(trace_path)
-    if latency_ms["p99"] > 100:
-        failures.append(f"p99_latency_exceeded:{latency_ms['p99']}:100")
+    non_capacity_rehearsal = args.ci_smoke or ci_rehearsal
+    p99_gate_applied = not non_capacity_rehearsal
+    p99_gate_status = (
+        "not_evaluated_non_capacity_ci"
+        if non_capacity_rehearsal
+        else "passed" if latency_ms["p99"] <= 100 else "failed"
+    )
+    failures.extend(p99_gate_failures(latency_ms, non_capacity_rehearsal=non_capacity_rehearsal))
     manifest = {
         "schema_version": 1, "suite": "T02", "candidate": args.candidate, "pair_id": args.pair_id,
-        "measurement_class": "ci-functional-smoke" if args.ci_smoke else "t02_authenticated_open_loop_candidate_run",
+        "measurement_class": "ci-functional-smoke" if args.ci_smoke else "ci_rehearsal_non_capacity" if ci_rehearsal else "t02_authenticated_open_loop_candidate_run",
         "late_threshold_ms": measured_summary.get("late_threshold_ms"),
         "max_lateness_ms": measured_summary.get("max_lateness_ms"),
         "controlled_host": False, "capacity_score": None, "capacity_evidence_authorized": False,
+        "p99_gate": {
+            "applied": p99_gate_applied,
+            "threshold_ms": 100,
+            "status": p99_gate_status,
+        },
         "evidence_boundary": "Functional authenticated workload only; separate host cgroup and PostgreSQL acceptance evidence is required before capacity claims.",
         "source_sha": args.source_sha, "candidate_source_sha": accepted_candidates[args.candidate], "accepted_integration_sha": args.accepted_integration_sha,
         "started_at": started, "finished_at": datetime.now(timezone.utc).isoformat(),

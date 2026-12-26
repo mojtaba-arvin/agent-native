@@ -49,6 +49,17 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn('"capacity_evidence_authorized":False', runner)
         self.assertIn('"selection_authorized":False', runner)
 
+    def test_full_ci_rehearsal_records_p99_without_applying_controlled_host_gate(self):
+        external = (T02 / "run-t02-external.sh").read_text(encoding="utf-8")
+        runner = (T02 / "runner.py").read_text(encoding="utf-8")
+        self.assertIn('if not ci_rehearsal and manifest.get("latency_ms",{}).get("p99",1e9)>100:', external)
+        self.assertIn('--env T02_CI_REHEARSAL', external)
+        self.assertIn('--env GITHUB_ACTIONS', external)
+        self.assertIn('--env GITHUB_WORKFLOW', external)
+        self.assertIn('CI_REHEARSAL_ARGS+=(--ci-rehearsal)', external)
+        self.assertIn('ci_rehearsal_non_capacity', runner)
+        self.assertIn('p99_gate_failures(latency_ms, non_capacity_rehearsal=non_capacity_rehearsal)', runner)
+
     def test_host_preflight_pins_the_current_image_and_verifies_lock_and_sbom(self):
         preflight = (T02 / "run-t02-local-preflight.sh").read_text(encoding="utf-8")
         self.assertIn('SOURCE_SHA=""', preflight)

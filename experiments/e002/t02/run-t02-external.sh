@@ -29,6 +29,8 @@ T02_TEST_MODE="${T02_TEST_MODE:-0}"
 PROC_ROOT="${T02_PROC_ROOT:-/proc}"
 CGROUP_ROOT="${T02_CGROUP_ROOT:-/sys/fs/cgroup}"
 T02_RUNTIME_STATE_DIR="${T02_RUNTIME_STATE_DIR:-}"
+CI_REHEARSAL_ARGS=()
+if [[ "${T02_CI_REHEARSAL:-0}" == "1" ]]; then CI_REHEARSAL_ARGS+=(--ci-rehearsal); fi
 
 cleanup() {
   local status=$?
@@ -419,25 +421,27 @@ run_candidate() {
   awk '{print}' "$pg_cgroup_dir/memory.events" > "$EVIDENCE_DIR/$pair_id/.pg-$candidate-memory-events-before"
   AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --rm --network host --user "$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 --cpus=2 --memory=2g --memory-swap=2g \
     --tmpfs /tmp:rw,noexec,nosuid,size=128m --tmpfs /var/lib/postgresql/data:rw,size=64m --env PYTHONDONTWRITEBYTECODE=1 --env AGENT_NATIVE_E002_POSTGRES_DSN \
+    --env T02_CI_REHEARSAL --env GITHUB_ACTIONS --env GITHUB_WORKFLOW \
     --volume "$EVIDENCE_DIR:/evidence" --volume "$T02_PREREGISTRATION:/preregistration.json:ro" --volume "$HOST_PROBE_JSON:/host-probe.json:ro" \
     --entrypoint python3 "$IMAGE_REF" /opt/t02/experiments/e002/t02/runner.py \
     --candidate "$candidate" --pair-id "$pair_id" --binary /opt/t02/bin/t02-openloop \
     --source-sha "$SOURCE_SHA" --base-url http://127.0.0.1:8080 \
     --output-dir "/evidence/$pair_id/$candidate-warmup" --schema "$schema" --seed "$seed" --phase warmup \
-    --preregistration /preregistration.json --host-probe /host-probe.json --image-ref "$IMAGE_REF"
+    --preregistration /preregistration.json --host-probe /host-probe.json --image-ref "$IMAGE_REF" "${CI_REHEARSAL_ARGS[@]}"
   cpu_before="$(awk '$1=="usage_usec" {print $2}' "$cgroup_dir/cpu.stat")"
   pg_cpu_before="$(awk '$1=="usage_usec" {print $2}' "$pg_cgroup_dir/cpu.stat")"
   printf '%s\n' "$pg_cpu_before" > "$EVIDENCE_DIR/$pair_id/.pg-$candidate-cpu-before"
   cp "$pg_cgroup_dir/io.stat" "$EVIDENCE_DIR/$pair_id/.pg-$candidate-io-before"
   AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --rm --network host --user "$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 --cpus=2 --memory=2g --memory-swap=2g \
     --tmpfs /tmp:rw,noexec,nosuid,size=128m --tmpfs /var/lib/postgresql/data:rw,size=64m --env PYTHONDONTWRITEBYTECODE=1 --env AGENT_NATIVE_E002_POSTGRES_DSN \
+    --env T02_CI_REHEARSAL --env GITHUB_ACTIONS --env GITHUB_WORKFLOW \
     --volume "$EVIDENCE_DIR:/evidence" --volume "$T02_PREREGISTRATION:/preregistration.json:ro" --volume "$HOST_PROBE_JSON:/host-probe.json:ro" \
     --entrypoint python3 "$IMAGE_REF" /opt/t02/experiments/e002/t02/runner.py \
     --candidate "$candidate" --pair-id "$pair_id" --binary /opt/t02/bin/t02-openloop \
     --source-sha "$SOURCE_SHA" --base-url http://127.0.0.1:8080 \
     --output-dir "/evidence/$pair_id/$candidate" --schema "$schema" --seed "$seed" --phase measured \
     --warmup-manifest "/evidence/$pair_id/$candidate-warmup/phase_manifest.json" \
-    --preregistration /preregistration.json --host-probe /host-probe.json --image-ref "$IMAGE_REF"
+    --preregistration /preregistration.json --host-probe /host-probe.json --image-ref "$IMAGE_REF" "${CI_REHEARSAL_ARGS[@]}"
   docker logs "$name" >/dev/null 2>&1 || true
   python3 - "$cgroup_dir" "$cpu_before" "$oom_before" "$oom_kill_before" "$measured_dir/candidate_cgroup.json" <<'PY'
 import json, pathlib, sys
@@ -673,7 +677,7 @@ for pair in prereg["pairs"]:
             raise SystemExit(f"candidate_cgroup_gate_failed:{pair_id}:{candidate}")
         if pg_cgroup.get("memory_peak_bytes",1e18)>4294967296 or pg_cgroup.get("oom_delta") or pg_cgroup.get("oom_kill_delta"):
             raise SystemExit(f"postgres_cgroup_gate_failed:{pair_id}:{candidate}")
-        if manifest.get("latency_ms",{}).get("p99",1e9)>100:
+        if not ci_rehearsal and manifest.get("latency_ms",{}).get("p99",1e9)>100:
             raise SystemExit(f"p99_gate_failed:{pair_id}:{candidate}")
         candidates[candidate]={
             "run_manifest_sha256":hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
