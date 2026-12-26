@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 import psycopg
 
@@ -14,7 +19,6 @@ from experiments.e007.evaluator.postgres_reference import (
 )
 
 
-ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "experiments" / "e007" / "reference-fixtures" / "m3-postgres-ci-v1.manifest.json"
 DRAFT_PATH = ROOT / "experiments" / "e007" / "m3-cohort-draft-postgres.json"
 
