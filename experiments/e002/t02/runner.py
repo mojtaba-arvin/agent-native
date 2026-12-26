@@ -153,6 +153,16 @@ def cgroup_snapshot() -> dict[str, Any]:
 def verify_generator_envelope(summary: dict[str, Any], cgroup: dict[str, Any], preregistration: dict[str, Any] | None) -> None:
     if summary.get("late_threshold_ms") != 10 or summary.get("max_lateness_ms") != 250:
         raise RuntimeError("generator_lateness_policy_mismatch")
+    counters = summary.get("counters")
+    if not isinstance(counters, dict):
+        raise RuntimeError("generator_drop_reason_counters_missing")
+    dropped = counters.get("dropped")
+    dropped_late = counters.get("dropped_late")
+    dropped_concurrency = counters.get("dropped_concurrency")
+    if any(type(value) is not int or value < 0 for value in (dropped, dropped_late, dropped_concurrency)):
+        raise RuntimeError("generator_drop_reason_counters_invalid")
+    if dropped_late + dropped_concurrency != dropped:
+        raise RuntimeError("generator_drop_reason_counters_mismatch")
     if preregistration is not None:
         expected = preregistration.get("load_generator_cgroup") or {}
         for key in ("cpu_max", "memory_max", "memory_swap_max"):
