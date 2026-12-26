@@ -1,14 +1,18 @@
 # Agent task request routing
 
-The repository-owned `.github/workflows/agent-task.yml` has two supported entry points:
+The repository-owned `.github/workflows/agent-task.yml` has exactly one supported entry point: a `workflow_dispatch` issued by the pinned central GitHub Agent Gateway.
 
-1. A newly opened GitHub issue body containing an `agent-task:v1` request.
-2. A `workflow_dispatch` issued by the pinned central GitHub Agent Gateway.
+Direct target-repository Issue-body ingress and `issue_comment` ingress are disabled. A target Issue is not a task execution channel. The human requester creates a Gateway Issue Inbox request; Gateway authenticates the Issue author and dispatches the target workflow with the exact `agent-task:v1` payload in the `task_body` input.
 
-Comments are not task ingress. GitHub's `issue_comment` event is also emitted for pull-request comments, and the repository observed repeated pre-job `startup_failure` runs on that event with zero jobs and no repository-side diagnostic. The trigger is intentionally scoped out rather than weakening actor checks or adding a direct-dispatch fallback.
+The target workflow admits the dispatch only when:
+- the event is `workflow_dispatch`;
+- `github.actor` is `mojtaba-repository-automation[bot]`;
+- the dispatch targets the protected default branch;
+- the Gateway source Issue is a `gateway-request:v1` Issue authored by the authenticated requester; and
+- the request ID, target repository, workflow/ref, exact task body, and requester ID/login match the dispatched inputs.
 
-For follow-up work, open a new task Issue or create a Gateway Issue Inbox request that references the source Issue. Do not rely on comments to start execution.
+Event admission runs inside the `validate` job as the first `id: trigger` step. There is no job-level event-admission `if:`. The validate step then loads the immutable Gateway revision from `.github/agent-gateway.json`, validates the Task-v1 payload against the canonical policy plus the ephemeral request overlay, and requires the task ref to be an ancestor of the protected default branch.
 
-Gateway dispatch remains restricted to `mojtaba-repository-automation[bot]`. The workflow verifies the source Gateway Issue, request ID, target repository, workflow/ref, exact task body, and authenticated requester ID/login before validation. Only the fixed repository-owned `inspect`, `test`, and `build` scripts can execute, with `contents: read` permissions.
+Only the fixed repository-owned `inspect`, `test`, and `build` scripts can execute, with `contents: read` permissions. The workflow does not accept a task-supplied shell command, arbitrary script, write permission, secret, or deployment action.
 
-This routing change does not enable mutation, expose secrets, or grant a task script write access.
+This routing boundary does not enable mutation, expose secrets, or grant a task script write access. Request-specific Task-v1 data is carried only by the Gateway dispatch input; it is not written into the canonical `.github/agent-policy.json`.
