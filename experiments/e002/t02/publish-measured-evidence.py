@@ -32,7 +32,7 @@ IMAGE_RE = re.compile(r"ghcr\.io/mojtaba-arvin/agent-native-t02@sha256:[0-9a-f]{
 REDACTED_LEASE_KEY = re.compile(r"(?:^|_)lease_token$", re.I)
 REJECT_KEY = re.compile(r"(?:dsn|password|passwd|secret|credential|private.?key|token(?!_hmac_key_sha256)|docker.?config|username)", re.I)
 SENSITIVE_KEY = re.compile(
-    r"(?:host.?fingerprint|host.?probe.?sha|token.?hmac.?key|system.?identifier|server.?addr|server.?port|postmaster|^host$|"
+    r"(?:host.?fingerprint|host.?probe.?sha|candidate.?binary.?path|token.?hmac.?key|system.?identifier|server.?addr|server.?port|postmaster|^host$|"
     r"data.?directory|config.?file|hba.?file|ident.?file|ssl.*file|primary.?conninfo|restore.?command|"
     r"unix.?socket|log.?directory|temp.?directory|archive.?command|hostname|machine.?id|"
     r"mac.?address|ip.?address|database$)", re.I
