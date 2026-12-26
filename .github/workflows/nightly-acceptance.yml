@@ -20,11 +20,16 @@ jobs:
   acceptance-and-process-health:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout main
+      - name: Checkout requested ref
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref }}
           fetch-depth: 0
+
+      - name: Ensure default-branch history ref
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          git branch -f main refs/remotes/origin/main
 
       - name: Run every acceptance script
         id: acceptance
