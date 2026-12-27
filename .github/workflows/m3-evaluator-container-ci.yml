@@ -147,7 +147,7 @@ jobs:
             --security-opt=no-new-privileges:true \
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,uid=10001,gid=10001,mode=1777 \
             --entrypoint python "$M3_EVALUATOR_IMAGE" \
-            -m unittest discover -s experiments/e007/evaluator -p 'test_private_evidence.py' -v
+            experiments/e007/evaluator/private_tests/test_private_evidence.py -v
           docker run --rm \
             --network none \
             --read-only \
