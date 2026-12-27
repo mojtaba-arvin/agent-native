@@ -63,7 +63,8 @@ def _json_files(directory: Path) -> dict[str, dict[str, Any]]:
                 lowered = value.lower()
                 admin_password = os.environ.get("M3_POSTGRES_ADMIN_PASSWORD", "")
                 if (
-                    "postgresql://" in lowered or "password=" in lowered
+                    "postgresql://" in lowered or "postgres://" in lowered
+                    or "password=" in lowered or "secret=" in lowered
                     or "m3_postgres_dsn" in lowered or "m3_postgres_admin_dsn" in lowered
                     or "/private-logs" in lowered or "evaluator.stdout.raw" in lowered
                     or "evaluator.stderr.raw" in lowered
