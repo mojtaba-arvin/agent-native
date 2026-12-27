@@ -21,7 +21,7 @@ This checklist tracks engineering-owned prerequisites and explicit execution gat
 - [x] Pin the active network policy to a per-job Docker internal network: subnet 172.30.0.0/28, PostgreSQL 172.30.0.2:5432, evaluator CIDR 172.30.0.2/32, no host port mapping, and agent network mode none.
 - [x] Keep the agent on a separate runner/container with no PostgreSQL service, DSN, credential, database route, or reference-fixture mount; the container remains --network none.
 - [x] Keep TLS certificate verification mandatory for any future remote PostgreSQL policy. The no-TLS exception is accepted only for the validated job-local Docker internal-network service.
-- [ ] Replace the synthetic CI-only fixture (qualification_eligible=false) with a separately reviewed, qualification-eligible M3 reference dataset before any model cohort can run. Bake it only into the private evaluator GHCR image, set `M3_REFERENCE_FIXTURE_PATH` inside that image, and require exact manifest-to-run-lock equality. The trusted runner/Docker daemon caches the image layers; this is not a boundary against a compromised host.
+- [ ] Replace the synthetic CI-only fixture (qualification_eligible=false) with a separately reviewed, qualification-eligible M3 reference dataset before any model cohort can run. Bake it only into the private evaluator GHCR image, set `M3_REFERENCE_FIXTURE_PATH` and `M3_REFERENCE_MANIFEST_PATH` inside that image, and require exact manifest-to-run-lock equality. The trusted runner/Docker daemon caches the image layers; this is not a boundary against a compromised host.
 - [ ] Verify the production evaluator consumes only the pinned manifest/reference table and that raw expected outcomes never enter agent-visible files or public artifacts.
 
 ## 3. Runner and image
