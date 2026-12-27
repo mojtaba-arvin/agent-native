@@ -188,12 +188,12 @@ class M4DevelopmentControllerTests(unittest.TestCase):
 
             client = share / "isolated-client.py"
             client.write_text(
-                "import argparse,json,socket\\n"
-                "p=argparse.ArgumentParser();p.add_argument('--socket',required=True);p.add_argument('--request-file',required=True);a=p.parse_args()\\n"
-                "r=json.load(open(a.request_file,encoding='utf-8'));s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM);s.settimeout(10);s.connect(a.socket);s.sendall(json.dumps(r,separators=(',',':')).encode()+b'\\\\n');d=b''\\n"
-                "while b'\\\\n' not in d:d+=s.recv(4096)\\n"
-                "print(json.dumps(json.loads(d.split(b'\\\\n',1)[0]),sort_keys=True));s.close()\\n"
-                "raise SystemExit(0 if json.loads(d.split(b'\\\\n',1)[0]).get('ok') else 2)\\n",
+                "import argparse,json,socket\n"
+                "p=argparse.ArgumentParser();p.add_argument('--socket',required=True);p.add_argument('--request-file',required=True);a=p.parse_args()\n"
+                "r=json.load(open(a.request_file,encoding='utf-8'));s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM);s.settimeout(10);s.connect(a.socket);s.sendall(json.dumps(r,separators=(',',':')).encode()+b'\\n');d=b''\n"
+                "while b'\\n' not in d:d+=s.recv(4096)\n"
+                "print(json.dumps(json.loads(d.split(b'\\n',1)[0]),sort_keys=True));s.close()\n"
+                "raise SystemExit(0 if json.loads(d.split(b'\\n',1)[0]).get('ok') else 2)\n",
                 encoding="utf-8",
             )
             os.chmod(client, 0o644)
