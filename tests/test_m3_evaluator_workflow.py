@@ -478,7 +478,8 @@ class M3InternalNetworkWorkflowTests(unittest.TestCase):
         broker = (ROOT / "scripts" / "run_m3_evaluator_container.py").read_text(encoding="utf-8")
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
         self.assertIn("M3_REFERENCE_FIXTURE_PATH", probe)
-        self.assertIn("expected_reference=expected_reference", probe)
+        self.assertIn("expected_reference: dict[str, Any] | None = None", probe)
+        self.assertIn("reference != expected_reference", probe)
         self.assertNotIn('"--env", "M3_REFERENCE_FIXTURE_PATH"', broker)
         self.assertNotIn("M3_REFERENCE_FIXTURE_PATH:", workflow)
 
