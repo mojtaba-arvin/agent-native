@@ -17,28 +17,16 @@ import psycopg
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
+try:
+    from .m3_postgres_role_reset import reset_evaluator_role
+except ImportError:  # pragma: no cover - direct script execution
+    from m3_postgres_role_reset import reset_evaluator_role
+
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE_PATH = ROOT / "experiments" / "e007" / "reference-fixtures" / "m3-postgres-ci-v1.json"
 MANIFEST_PATH = ROOT / "experiments" / "e007" / "reference-fixtures" / "m3-postgres-ci-v1.manifest.json"
 EVALUATOR_ROLE = "m3_evaluator"
 SERVICE_IMAGE = "amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986"
-
-
-def _reset_evaluator_role(connection: psycopg.Connection) -> None:
-    """Remove prior evaluator grants before recreating the read-only role.
-
-    Dropping the schema removes object-level grants, but PostgreSQL database
-    privileges survive and otherwise make DROP ROLE fail on a second pass.
-    """
-    existing_role = connection.execute(
-        "SELECT 1 FROM pg_roles WHERE rolname = %s",
-        (EVALUATOR_ROLE,),
-    ).fetchone()
-    if existing_role is not None:
-        connection.execute(
-            "REVOKE ALL PRIVILEGES ON DATABASE m3_reference FROM m3_evaluator"
-        )
-    connection.execute("DROP ROLE IF EXISTS m3_evaluator")
 
 
 def canonical_json(value: object) -> bytes:
@@ -88,7 +76,7 @@ def provision_reference_store(
     evaluator_password = secrets.token_urlsafe(32)
     with psycopg.connect(admin_dsn, autocommit=True) as connection:
         connection.execute("DROP SCHEMA IF EXISTS m3_reference CASCADE")
-        _reset_evaluator_role(connection)
+        reset_evaluator_role(connection)
         connection.execute(
             sql.SQL(
                 "CREATE ROLE m3_evaluator LOGIN PASSWORD {} "
