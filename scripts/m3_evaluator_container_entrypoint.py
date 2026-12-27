@@ -60,6 +60,8 @@ def _load_validated_contract(args: argparse.Namespace) -> dict[str, Any]:
         raise ContainerEntrypointError("validated_contract_invalid") from error
     if not isinstance(contract, dict) or contract.get("authorized") is not True:
         raise ContainerEntrypointError("validated_contract_not_authorized")
+    if os.environ.get("M3_EVALUATOR_IMAGE") != contract.get("evaluator_image"):
+        raise ContainerEntrypointError("evaluator_image_contract_mismatch")
     if (
         contract.get("preregistration_id") != args.preregistration_id
         or contract.get("tier") != args.tier
