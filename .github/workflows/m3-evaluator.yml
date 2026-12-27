@@ -257,7 +257,8 @@ jobs:
 
       - name: Build and verify evaluator custody image inside the internal network
         env:
-            run: bash scripts/m3_evaluator_internal_network_smoke.sh
+          M3_POSTGRES_SERVICE_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash scripts/m3_evaluator_internal_network_smoke.sh
 
       - name: Evaluate agent artifacts inside the isolated database-owning container
         env:
@@ -434,7 +435,7 @@ jobs:
           GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
           GATEWAY_REQUESTER_ID: ${{ inputs.gateway_requester_id }}
           GATEWAY_REQUESTER_LOGIN: ${{ inputs.gateway_requester_login }}
-          TARGET_ISSUE_NUMBER: ${{ inputs.target_issue_number }}
+          TARGET_ISSUE_NUMBER: "1192"
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
         run: python scripts/validate_m3_gateway_dispatch.py
@@ -645,9 +646,11 @@ jobs:
             --attestation "$RUNNER_TEMP/m3-hidden-public-output/attestation.json" \
             --readback "$RUNNER_TEMP/m3-hidden-readback-public/readback.json" \
             --summary "$RUNNER_TEMP/m3-hidden-public-output/public-summary.json"
-          echo "M3 hidden-oracle custody preflight passed. No agent, model, or controlled-host workload was dispatched." >> "$GITHUB_STEP_SUMMARY"
-          echo "Private evaluator image: $M3_EVALUATOR_IMAGE" >> "$GITHUB_STEP_SUMMARY"
-          echo "Private evidence package: $M3_EVIDENCE_IMAGE_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "M3 hidden-oracle custody preflight passed. No agent, model, or controlled-host workload was dispatched."
+            echo "Private evaluator image: $M3_EVALUATOR_IMAGE"
+            echo "Private evidence package: $M3_EVIDENCE_IMAGE_DIGEST"
+          } >> "$GITHUB_STEP_SUMMARY"
           dataset_sha="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["dataset_sha256"])' "$RUNNER_TEMP/m3-hidden-public-output/attestation.json")"
           echo "Dataset SHA-256: $dataset_sha" >> "$GITHUB_STEP_SUMMARY"
 
