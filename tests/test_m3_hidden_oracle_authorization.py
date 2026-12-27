@@ -129,18 +129,18 @@ class HiddenOracleGatewayAuthorizationTests(unittest.TestCase):
     def test_rejects_unaccepted_gateway_mutation(self):
         issue, comments, expected = hidden_gateway_fixture()
         body = comments[0]["body"]
-        result = json.loads(body.split("JSON result:\\n", 1)[1])
+        result = json.loads(body.split("JSON result:\n", 1)[1])
         result["mutation_evidence"][0]["accepted"] = False
-        comments[0]["body"] = body.split("JSON result:", 1)[0] + "JSON result:\\n" + json.dumps(result)
+        comments[0]["body"] = body.split("JSON result:", 1)[0] + "JSON result:\n" + json.dumps(result)
         with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_dispatch_result_not_confirmed"):
             validate_gateway_dispatch(issue, comments, **expected)
 
     def test_rejects_gateway_readback_without_a_confirmed_run(self):
         issue, comments, expected = hidden_gateway_fixture()
         body = comments[0]["body"]
-        result = json.loads(body.split("JSON result:\\n", 1)[1])
+        result = json.loads(body.split("JSON result:\n", 1)[1])
         result["mutation_evidence"][0]["readbacks"][0]["http_status"] = 404
-        comments[0]["body"] = body.split("JSON result:", 1)[0] + "JSON result:\\n" + json.dumps(result)
+        comments[0]["body"] = body.split("JSON result:", 1)[0] + "JSON result:\n" + json.dumps(result)
         with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_dispatch_result_not_confirmed"):
             validate_gateway_dispatch(issue, comments, **expected)
 
