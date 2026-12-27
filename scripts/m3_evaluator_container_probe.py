@@ -107,6 +107,7 @@ def provision_and_verify(*, run_tests: bool = False) -> dict[str, Any]:
             "experiments.e007.evaluator.test_postgres_reference",
             "experiments.e007.evaluator.test_postgres_preflight_entrypoint",
             "tests.test_m3_evaluator_workflow",
+            "tests.test_m3_real_cohort_authorization",
         )
         with tempfile.TemporaryFile() as private_test_log:
             for module in modules:
