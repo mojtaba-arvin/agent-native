@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -87,7 +88,11 @@ def main() -> int:
                 check=False,
             )
             if result.returncode != 0:
-                raise SystemExit("m3_container_test_suite_failed")
+                private_test_log.seek(0)
+                diagnostic = private_test_log.read().decode("utf-8", errors="replace")
+                failed = re.search(r"^(?:FAIL|ERROR): ([^\\n]+)", diagnostic, re.MULTILINE)
+                test_name = failed.group(1).split(" (", 1)[0] if failed else "unknown_test"
+                raise SystemExit(f"m3_container_test_suite_failed:{module}:{test_name}")
 
     evidence = {
         "schema_version": 1,
