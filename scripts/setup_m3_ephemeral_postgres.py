@@ -39,7 +39,10 @@ def provision_reference_store(admin_dsn: str, *, evaluator_host: str) -> tuple[s
     if str(address) not in {"127.0.0.1", "172.30.0.2"}:
         raise RuntimeError("evaluator_database_host_not_allowlisted")
 
-    fixture = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
+    selected_fixture_path = fixture_path or FIXTURE_PATH
+    if selected_fixture_path.is_symlink() or not selected_fixture_path.is_file():
+        raise RuntimeError("m3_reference_fixture_file_invalid")
+    fixture = json.loads(selected_fixture_path.read_text(encoding="utf-8"))
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     actual_digest = hashlib.sha256(canonical_json(fixture)).hexdigest()
     if actual_digest != manifest.get("dataset_sha256"):
@@ -146,8 +149,9 @@ def main() -> int:
         "postgresql://postgres:" + quote(admin_password, safe="")
         + "@172.30.0.2:5432/m3_reference?sslmode=disable"
     )
+    fixture_path = Path(os.environ["M3_REFERENCE_FIXTURE_PATH"]) if os.environ.get("M3_REFERENCE_FIXTURE_PATH") else None
     evaluator_dsn, manifest = provision_reference_store(
-        admin_dsn, evaluator_host="172.30.0.2"
+        admin_dsn, evaluator_host="172.30.0.2", fixture_path=fixture_path
     )
     os.environ.pop("M3_POSTGRES_ADMIN_PASSWORD", None)
     os.environ["M3_POSTGRES_DSN"] = evaluator_dsn
