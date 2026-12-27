@@ -7,5 +7,8 @@ RUN python -m pip install --no-cache-dir "psycopg[binary]==3.2.13"
 
 WORKDIR /opt/m3-evaluator
 COPY . /opt/m3-evaluator
+RUN python -c "from pathlib import Path; import secrets; key = Path('/opt/m3-evaluator/.private-evidence.key'); key.write_bytes(secrets.token_bytes(32)); key.chmod(0o400)" \\
+    && chown 10001:10001 /opt/m3-evaluator/.private-evidence.key
+ENV M3_PRIVATE_EVIDENCE_KEY_PATH=/opt/m3-evaluator/.private-evidence.key
 
 USER 10001:10001
