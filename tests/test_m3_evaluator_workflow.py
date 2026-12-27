@@ -223,6 +223,12 @@ class HiddenOracleWorkflowContractTests(unittest.TestCase):
         self.assertIn("model_or_cohort_dispatched", workflow)
         self.assertIn("no_apply", workflow)
 
+    def test_model_tier_is_optional_with_a_strong_default(self):
+        workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
+        tier_block = workflow.split("      tier:", 1)[1].split("      cell_id:", 1)[0]
+        self.assertIn("required: false", tier_block)
+        self.assertIn("default: strong", tier_block)
+
     def test_dispatch_input_count_respects_github_limit(self):
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
         section = workflow.split("  workflow_dispatch:\n", 1)[1].split("\npermissions:", 1)[0]
