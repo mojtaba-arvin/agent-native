@@ -208,8 +208,8 @@ class EvaluatorAdapterTests(unittest.TestCase):
         path.chmod(0o600)
         return path
 
-    def build(self, root: Path, candidate: Path, *, environ=None, interface_exists=None):
-        lock = self.lock()
+    def build(self, root: Path, candidate: Path, *, environ=None, interface_exists=None, lock=None):
+        lock = self.lock() if lock is None else lock
         return build_evaluator_command(
             image=lock["evaluator_image"],
             workspace=root / "workspace",
@@ -260,7 +260,7 @@ class EvaluatorAdapterTests(unittest.TestCase):
             }
             command = self.build(
                 root, candidate, environ=environment,
-                interface_exists=lambda name: name == "eth0",
+                interface_exists=lambda name: name == "eth0", lock=lock,
             )
             rendered = " ".join(command)
             self.assertIn("--network=m3-evaluator-internal", command)
