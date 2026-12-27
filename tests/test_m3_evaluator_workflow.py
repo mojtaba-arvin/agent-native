@@ -377,16 +377,16 @@ class M3WorkflowContractTests(unittest.TestCase):
         sandbox_contract = (EVALUATOR_DIR / "SANDBOX_CONTRACT.md").read_text(encoding="utf-8")
         for expected in (
             "run #46981151958",
-            "can_admins_bypass=false",
-            "no required reviewers",
-            "GitHub's",
-            "Protected PostgreSQL preflight mode",
+            "m3-evaluator-internal-network-v1",
+            "qualification_eligible=false",
+            "Protected preflight and real-cohort execution",
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, readme)
-        self.assertNotIn("integrated rerun of these probes is still pending", readme)
-        self.assertNotIn("its protection rules and real oracle secret are not configured", readme)
+        self.assertNotIn("legacy real-cohort path still performs host-side DSN setup", readme)
         self.assertIn("The live Environment branch policy is already configured", owner_setup)
+        self.assertIn("can_admins_bypass=false", owner_setup)
+        self.assertIn("no required reviewers", owner_setup)
         self.assertIn("PostgreSQL reference-data custody", owner_setup)
         self.assertIn("ephemeral PostgreSQL", owner_setup)
         self.assertIn("M3_POSTGRES_DSN", owner_setup)
