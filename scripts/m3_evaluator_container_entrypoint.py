@@ -430,6 +430,9 @@ def _verify_private_evidence(args: argparse.Namespace) -> None:
         expected_run_id=os.environ.get("M3_RUN_ID", ""),
         expected_run_attempt=os.environ.get("M3_RUN_ATTEMPT", ""),
         expected_generator_git_sha=os.environ.get("M3_GENERATOR_GIT_SHA", ""),
+        expected_gateway_request_id=os.environ.get("M3_GATEWAY_REQUEST_ID", ""),
+        expected_gateway_source_issue_number=os.environ.get("M3_GATEWAY_SOURCE_ISSUE_NUMBER", ""),
+        expected_target_issue_number=os.environ.get("M3_TARGET_ISSUE_NUMBER", "1192"),
     )
     _validate_m3_schema(result, "private-evidence-readback.schema.json")
     _write_json(args.output_dir / "readback.json", result)
