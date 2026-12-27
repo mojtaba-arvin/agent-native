@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -110,6 +111,8 @@ def _load_real_contract(root: Path, tier: str) -> tuple[dict[str, Any], dict[str
     image = lock["evaluator_image"]
     if not DIGEST_IMAGE.fullmatch(image):
         raise BrokerError("evaluator_image_must_be_digest_pinned")
+    if not image.startswith("ghcr.io/"):
+        raise BrokerError("evaluator_registry_not_allowed")
     if os.environ.get("M3_POSTGRES_SERVICE_IMAGE") != lock["postgres_reference"]["service_image"]:
         raise BrokerError("postgres_service_image_contract_mismatch")
     return contract, lock, image
@@ -127,6 +130,52 @@ def _manager(command: str, env: dict[str, str]) -> None:
     )
     if result.returncode != 0:
         raise BrokerError(f"internal_network_{command}_failed")
+
+
+def _pull_digest_image(image: str, env: dict[str, str]) -> None:
+    if not image.startswith("ghcr.io/"):
+        raise BrokerError("evaluator_registry_not_allowed")
+    token = env.get("M3_EVALUATOR_REGISTRY_TOKEN", "")
+    username = env.get("M3_EVALUATOR_REGISTRY_USERNAME", "")
+    if not token or not username:
+        raise BrokerError("evaluator_registry_credentials_missing")
+    with tempfile.TemporaryDirectory(prefix="m3-evaluator-docker-config-") as config_dir:
+        auth_env = env.copy()
+        auth_env["DOCKER_CONFIG"] = config_dir
+        login = subprocess.run(
+            ["docker", "login", "ghcr.io", "--username", username, "--password-stdin"],
+            cwd=ROOT,
+            env=auth_env,
+            input=token + "\\n",
+            text=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        if login.returncode != 0:
+            raise BrokerError("evaluator_registry_auth_failed")
+        try:
+            pull = subprocess.run(
+                ["docker", "pull", image],
+                cwd=ROOT,
+                env=auth_env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+            if pull.returncode != 0:
+                raise BrokerError("digest_pinned_evaluator_image_pull_failed")
+        finally:
+            logout = subprocess.run(
+                ["docker", "logout", "ghcr.io"],
+                cwd=ROOT,
+                env=auth_env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+            if logout.returncode != 0:
+                raise BrokerError("evaluator_registry_logout_failed")
 
 
 def _run_container(
@@ -229,13 +278,7 @@ def _run_container(
             if inspect.returncode != 0:
                 raise BrokerError("local_smoke_evaluator_image_missing")
         else:
-            pull = subprocess.run(
-                ["docker", "pull", image],
-                cwd=ROOT, env=env, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, check=False,
-            )
-            if pull.returncode != 0:
-                raise BrokerError("digest_pinned_evaluator_image_pull_failed")
+            _pull_digest_image(image, env)
         result = subprocess.run(
             docker,
             cwd=ROOT,
