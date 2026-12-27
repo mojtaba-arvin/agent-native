@@ -38,27 +38,48 @@ def hidden_gateway_fixture():
         "user": {"id": 6056661, "login": "mojtaba-arvin"},
         "body": "gateway-request:v1\n" + json.dumps(request),
     }
-    evidence = [{
-        "accepted": True,
-        "outcome": "accepted",
-        "method": "POST",
-        "http_status": 204,
-        "path": "/repos/mojtaba-arvin/agent-native/actions/workflows/m3-evaluator.yml/dispatches",
-        "readbacks": [{
-            "method": "GET",
+    result = {
+        "protocol_version": 1,
+        "capability_id": "GH-001",
+        "operation": "workflow.dispatch",
+        "repository": "mojtaba-arvin/agent-native",
+        "request_id": request_id,
+        "status": "dispatched",
+        "data": {
+            "correlation_source": "workflow_dispatch_response",
+            "head_branch": "main",
+            "head_sha": "a" * 40,
+            "repository": "mojtaba-arvin/agent-native",
+            "request_id": request_id,
+            "run_id": "987654321",
+            "status": "in_progress",
+            "workflow_id": 423617021,
+            "workflow_path": ".github/workflows/m3-evaluator.yml",
+        },
+        "mutation_evidence": [{
+            "accepted": True,
+            "outcome": "accepted",
+            "method": "POST",
             "http_status": 200,
-            "observation": "found",
-            "path": "/repos/mojtaba-arvin/agent-native/actions/runs/987654321",
+            "path": "/repos/mojtaba-arvin/agent-native/actions/workflows/m3-evaluator.yml/dispatches",
+            "retry_safe": False,
+            "readbacks": [{
+                "method": "GET",
+                "http_status": 200,
+                "observation": "read",
+                "path": "/repos/mojtaba-arvin/agent-native/actions/runs/987654321",
+                "response_sha256": "b" * 64,
+            }],
         }],
-    }]
+    }
     comments = [{
         "user": {"login": "mojtaba-repository-automation[bot]"},
         "body": (
             "gateway-result:v1\n"
             f"Request: {request_id}\n"
             "Target repository: mojtaba-arvin/agent-native\n"
-            "Status: ok\n"
-            "Mutation evidence: " + json.dumps(evidence)
+            "Status: dispatched\n"
+            "JSON result:\n" + json.dumps(result)
         ),
     }]
     target_issue = {
