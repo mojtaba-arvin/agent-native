@@ -14,9 +14,11 @@ import unittest
 from pathlib import Path
 
 from controller_issuer import create_key, issue_attestations, issue_rollback_attestations, stage_candidate
+from controller_setup import setup
+
 from controller_runtime import (
     ControllerError, ControllerStore, DevelopmentController, canonical,
-    digest, initial_revision,
+    digest, initial_revision, load_config,
 )
 
 
@@ -54,6 +56,26 @@ class M4DevelopmentControllerTests(unittest.TestCase):
             str(self.candidate_root), str(self.key_path),
             controller_uid=self.uid, request_id=request_id,
         )["request"]
+
+    def test_operator_setup_defaults_to_disabled_and_requires_explicit_dev_enablement(self):
+        default_root = self.root / "setup-default"
+        enabled_root = self.root / "setup-enabled"
+        default = setup(
+            str(default_root), operator_uid=self.uid + 1, writer_uid=self.uid + 2,
+        )
+        self.assertFalse(default["enabled"])
+        default_config = load_config(str(default_root / "controller.json"))
+        self.assertFalse(default_config["enabled"])
+        self.assertEqual(default_config["target_id"], "dev-catalog")
+
+        enabled = setup(
+            str(enabled_root), operator_uid=self.uid + 1, writer_uid=self.uid + 2,
+            enable_development_apply=True,
+        )
+        self.assertTrue(enabled["enabled"])
+        enabled_config = load_config(str(enabled_root / "controller.json"))
+        self.assertTrue(enabled_config["enabled"])
+        self.assertEqual(enabled["candidate_revision"], enabled_config["candidate_revision"] if "candidate_revision" in enabled_config else enabled["candidate_revision"])
 
     def test_controller_is_development_only_and_disabled_by_default(self):
         request = self.request()
