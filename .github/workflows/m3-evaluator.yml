@@ -1,5 +1,5 @@
 name: M3 evaluator topology and PostgreSQL custody preflight
-run-name: M3 evaluator / ${{ inputs.mode || 'topology-smoke' }} / issue=${{ inputs.target_issue_number || 'none' }} / prereg=${{ inputs.preregistration_id || 'none' }} / cell=${{ inputs.cell_id || 'none' }} / seq=${{ inputs.sequence_index }} / request=${{ (github.event_name == 'workflow_dispatch' && inputs.gateway_request_id) || github.run_id }}
+run-name: M3 evaluator / ${{ inputs.mode || 'topology-smoke' }} / issue=1192 / prereg=${{ inputs.preregistration_id || 'none' }} / cell=${{ inputs.cell_id || 'none' }} / seq=${{ inputs.sequence_index }} / request=${{ (github.event_name == 'workflow_dispatch' && inputs.gateway_request_id) || github.run_id }}
 
 
 on:
@@ -88,11 +88,6 @@ on:
         description: "Gateway requester login injected by Gateway"
         required: false
         type: string
-      target_issue_number:
-        description: "Target agent-native work issue; hidden-oracle preflight is restricted to issue 1192"
-        required: false
-        type: string
-        default: "1192"
 
 permissions:
   contents: read
@@ -122,7 +117,7 @@ jobs:
           GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
           GATEWAY_REQUESTER_ID: ${{ inputs.gateway_requester_id }}
           GATEWAY_REQUESTER_LOGIN: ${{ inputs.gateway_requester_login }}
-          TARGET_ISSUE_NUMBER: ${{ inputs.target_issue_number }}
+          TARGET_ISSUE_NUMBER: "1192"
           MODEL_TIER: ${{ inputs.tier }}
           CELL_ID: ${{ inputs.cell_id }}
           SEQUENCE_INDEX: ${{ inputs.sequence_index }}
@@ -262,8 +257,7 @@ jobs:
 
       - name: Build and verify evaluator custody image inside the internal network
         env:
-          M3_POSTGRES_SERVICE_CONTAINER: ${{ job.services.postgres.id }}
-        run: bash scripts/m3_evaluator_internal_network_smoke.sh
+            run: bash scripts/m3_evaluator_internal_network_smoke.sh
 
       - name: Evaluate agent artifacts inside the isolated database-owning container
         env:
@@ -533,6 +527,8 @@ jobs:
           echo "Published private evaluator image by digest: $image_digest"
 
       - name: Generate hidden fixture and private encrypted evidence inside evaluator
+        env:
+          M3_POSTGRES_SERVICE_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
           install -d -m 0700 "$RUNNER_TEMP/m3-hidden-private-output"
