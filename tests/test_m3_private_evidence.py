@@ -9,6 +9,7 @@ from io import BytesIO
 from pathlib import Path
 
 from scripts.m3_hidden_oracle import (
+    HiddenOracleError,
     build_private_manifest,
     generate_hidden_fixture,
     verify_private_evidence_file,
@@ -97,6 +98,22 @@ class PrivateEvidenceTests(unittest.TestCase):
         self.assertNotIn("seed", readback)
         self.assertNotIn("fixture", readback)
         self.assertNotIn("expected_assertions", readback)
+
+    def test_readback_rejects_a_different_workflow_run_identity(self) -> None:
+        key, entries, _ = _archive_material()
+        encrypted = encrypt_archive(build_archive(entries), key, nonce=b"r" * 12)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "private-evidence.enc"
+            path.write_bytes(encrypted)
+            with self.assertRaises(HiddenOracleError):
+                verify_private_evidence_file(
+                    encrypted_path=str(path),
+                    key=key,
+                    expected_evaluator_image=EVALUATOR_IMAGE,
+                    expected_run_id="999999",
+                    expected_run_attempt="1",
+                    expected_generator_git_sha=GENERATOR_SHA,
+                )
 
     def test_seed_is_deterministic_and_changes_dataset_digest(self) -> None:
         args = {
