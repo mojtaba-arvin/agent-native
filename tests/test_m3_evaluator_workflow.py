@@ -382,6 +382,11 @@ class M3InternalNetworkWorkflowTests(unittest.TestCase):
     def test_internal_network_probe_uses_pinned_image_and_no_egress_network(self):
         dockerfile = (ROOT / "experiments" / "e007" / "evaluator" / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b", dockerfile)
+        self.assertIn("COPY . /opt/m3-evaluator", dockerfile)
+        dockerignore = (ROOT / ".dockerignore").read_text(encoding="utf-8")
+        self.assertIn("!experiments/e007/evaluator/**", dockerignore)
+        self.assertIn("!tests/test_m3_evaluator_workflow.py", dockerignore)
+        self.assertIn("!.github/workflows/m3-evaluator.yml", dockerignore)
         script = (ROOT / "scripts" / "m3_evaluator_internal_network_smoke.sh").read_text(encoding="utf-8")
         self.assertIn("--internal", script)
         self.assertIn("--network", script)
