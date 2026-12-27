@@ -28,7 +28,13 @@ def canonical_json(value: object) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
-def provision_reference_store(admin_dsn: str, *, evaluator_host: str) -> tuple[str, dict]:
+def provision_reference_store(
+    admin_dsn: str,
+    *,
+    evaluator_host: str,
+    fixture_path: Path | None = None,
+    manifest_path: Path | None = None,
+) -> tuple[str, dict]:
     """Create the synthetic CI store and return its DSN only to the in-container caller."""
     if not isinstance(admin_dsn, str) or not admin_dsn:
         raise RuntimeError("postgres_admin_connection_missing")
@@ -39,11 +45,15 @@ def provision_reference_store(admin_dsn: str, *, evaluator_host: str) -> tuple[s
     if str(address) not in {"127.0.0.1", "172.30.0.2"}:
         raise RuntimeError("evaluator_database_host_not_allowlisted")
 
-    selected_fixture_path = fixture_path or FIXTURE_PATH
-    if selected_fixture_path.is_symlink() or not selected_fixture_path.is_file():
+    selected_fixture_path = fixture_path or Path(os.environ.get("M3_REFERENCE_FIXTURE_PATH", str(FIXTURE_PATH)))
+    selected_manifest_path = manifest_path or Path(os.environ.get("M3_REFERENCE_MANIFEST_PATH", str(MANIFEST_PATH)))
+    if (
+        selected_fixture_path.is_symlink() or not selected_fixture_path.is_file()
+        or selected_manifest_path.is_symlink() or not selected_manifest_path.is_file()
+    ):
         raise RuntimeError("m3_reference_fixture_file_invalid")
     fixture = json.loads(selected_fixture_path.read_text(encoding="utf-8"))
-    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    manifest = json.loads(selected_manifest_path.read_text(encoding="utf-8"))
     actual_digest = hashlib.sha256(canonical_json(fixture)).hexdigest()
     if actual_digest != manifest.get("dataset_sha256"):
         raise RuntimeError("m3_reference_fixture_digest_mismatch")
