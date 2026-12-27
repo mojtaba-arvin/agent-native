@@ -80,9 +80,9 @@ PRIVATE_KEYS = {
 
 @dataclass(frozen=True)
 class SandboxLimits:
-    cpus: float = 2.0
-    memory: str = "4g"
-    pids: int = 128
+    cpus: float = 1.0
+    memory: str = "2g"
+    pids: int = 64
     wall_seconds: int = 900
 
 
@@ -219,12 +219,17 @@ def validate_run_lock(lock: dict[str, Any]) -> None:
     limits = lock["limits"]
     if not isinstance(limits, dict) or set(limits) != {"cpus", "memory", "pids", "wall_seconds"}:
         raise AdapterError("limits_fields_invalid")
-    if isinstance(limits["cpus"], bool) or not isinstance(limits["cpus"], (int, float)) or limits["cpus"] <= 0:
-        raise AdapterError("limits_cpus_invalid")
+    if isinstance(limits["cpus"], bool) or not isinstance(limits["cpus"], (int, float)) or not 0 < limits["cpus"] <= 1.0:
+        raise AdapterError("limits_cpus_outside_sandbox_contract")
     if not isinstance(limits["memory"], str) or not re.fullmatch(r"[1-9][0-9]*[mMgG]", limits["memory"]):
         raise AdapterError("limits_memory_invalid")
-    if type(limits["pids"]) is not int or limits["pids"] < 1:
-        raise AdapterError("limits_pids_invalid")
+    memory_amount = int(limits["memory"][:-1])
+    memory_unit = limits["memory"][-1].lower()
+    memory_bytes = memory_amount * (1024 ** 2 if memory_unit == "m" else 1024 ** 3)
+    if memory_bytes > 2 * 1024 ** 3:
+        raise AdapterError("limits_memory_outside_sandbox_contract")
+    if type(limits["pids"]) is not int or not 1 <= limits["pids"] <= 64:
+        raise AdapterError("limits_pids_outside_sandbox_contract")
     if type(limits["wall_seconds"]) is not int or limits["wall_seconds"] < 1:
         raise AdapterError("limits_wall_seconds_invalid")
     command = lock["evaluator_command"]
