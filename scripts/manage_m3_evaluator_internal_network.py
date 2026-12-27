@@ -84,34 +84,47 @@ def verify() -> None:
     attached = network.get("Containers", {}).get(service_id)
     if not isinstance(attached, dict) or attached.get("IPv4Address") != POSTGRES_ADDRESS:
         raise NetworkError("postgres_service_internal_address_invalid")
+    service_networks = service.get("NetworkSettings", {}).get("Networks", {})
+    if not isinstance(service_networks, dict) or set(service_networks) != {name}:
+        raise NetworkError("postgres_service_must_use_only_internal_network")
+
+
+def _disconnect_other_networks(container_id: str, internal_name: str) -> None:
+    _container_id, _image, service = _service()
+    networks = service.get("NetworkSettings", {}).get("Networks", {})
+    if not isinstance(networks, dict):
+        raise NetworkError("postgres_service_network_inspection_invalid")
+    for network_name in sorted(networks):
+        if network_name != internal_name:
+            _run(["network", "disconnect", network_name, container_id])
 
 
 def prepare() -> None:
     name = _network_name()
     container_id, _image, service = _service()
     service_id = service.get("Id", container_id)
-    existing = _run(["network", "inspect", name], allow_failure=True)
-    if existing and existing not in {"[]", "null"}:
-        network = _inspect_network(name)
-        if network.get("Internal") is not True:
-            raise NetworkError("evaluator_network_must_be_internal")
-        subnets = {
-            item.get("Subnet")
-            for item in network.get("IPAM", {}).get("Config", [])
-            if isinstance(item, dict)
-        }
-        if NETWORK_SUBNET not in subnets:
-            raise NetworkError("evaluator_network_subnet_invalid")
-        attached = network.get("Containers", {})
-        if attached and set(attached) != {service_id}:
-            raise NetworkError("evaluator_network_has_unexpected_containers")
-        if not attached:
-            _run(["network", "connect", "--ip", POSTGRES_ADDRESS.split("/")[0], name, container_id])
-        verify()
-        return
-    _run(["network", "create", "--internal", "--subnet", NETWORK_SUBNET, name])
     try:
-        _run(["network", "connect", "--ip", POSTGRES_ADDRESS.split("/")[0], name, container_id])
+        existing = _run(["network", "inspect", name], allow_failure=True)
+        if existing and existing not in {"[]", "null"}:
+            network = _inspect_network(name)
+            if network.get("Internal") is not True:
+                raise NetworkError("evaluator_network_must_be_internal")
+            subnets = {
+                item.get("Subnet")
+                for item in network.get("IPAM", {}).get("Config", [])
+                if isinstance(item, dict)
+            }
+            if NETWORK_SUBNET not in subnets:
+                raise NetworkError("evaluator_network_subnet_invalid")
+            attached = network.get("Containers", {})
+            if attached and set(attached) != {service_id}:
+                raise NetworkError("evaluator_network_has_unexpected_containers")
+            if not attached:
+                _run(["network", "connect", "--ip", POSTGRES_ADDRESS.split("/")[0], name, container_id])
+        else:
+            _run(["network", "create", "--internal", "--subnet", NETWORK_SUBNET, name])
+            _run(["network", "connect", "--ip", POSTGRES_ADDRESS.split("/")[0], name, container_id])
+        _disconnect_other_networks(container_id, name)
         verify()
     except Exception:
         _run(["network", "rm", name], allow_failure=True)

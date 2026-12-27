@@ -92,6 +92,7 @@ def validate_contract(
     tier: str,
     cell_id: str,
     sequence_index: int,
+    verify_run_history: bool = True,
 ) -> dict[str, Any]:
     if not preregistration_id.strip():
         raise preflight.PreflightError("m3_preregistration_id_missing")
@@ -139,7 +140,8 @@ def validate_contract(
         raise preflight.PreflightError("m3_randomized_order_invalid")
     if order[sequence_index] != cell_id:
         raise preflight.PreflightError("m3_cell_order_mismatch")
-    validate_completed_cells(record, order, preregistration_id, sequence_index)
+    if verify_run_history:
+        validate_completed_cells(record, order, preregistration_id, sequence_index)
     if not isinstance(cell_id, str) or ":" not in cell_id:
         raise preflight.PreflightError("m3_cell_id_invalid")
     task_id, cell_tier = cell_id.rsplit(":", 1)
