@@ -314,7 +314,12 @@ def main(argv: list[str] | None = None) -> int:
             score_files = {name for name in names if name.startswith("score-") and name.endswith(".json")}
             if "attestation.json" not in names or "evidence.json" not in names:
                 raise BrokerError("public_score_evidence_missing")
-            if "failures.json" in names or "failure.json" in names or len(score_files) != contract["repetitions"]:
+            allowed_names = {"attestation.json", "evidence.json"} | score_files
+            if (
+                "failures.json" in names or "failure.json" in names
+                or len(score_files) != contract["repetitions"]
+                or names != allowed_names
+            ):
                 raise BrokerError("public_score_files_incomplete")
             attestation = documents["attestation.json"]
             if (
