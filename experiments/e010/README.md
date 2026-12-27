@@ -60,7 +60,7 @@ The trusted issuer runs as the controller UID and emits a short-lived request bo
 python experiments/e010/controller_issuer.py attest \
   --candidate-root /var/lib/agent-native/m4-dev-enabled/candidates \
   --key-path /var/lib/agent-native/m4-dev-enabled/attestor.key \
-  --controller-uid 1001 \
+  --controller-uid "$(id -u)" \
   --request-id m4-dev-apply-20261228-0001 \
   > /tmp/m4-request.json
 
