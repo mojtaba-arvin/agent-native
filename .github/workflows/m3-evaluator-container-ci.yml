@@ -137,7 +137,7 @@ jobs:
           M3_POSTGRES_SERVICE_CONTAINER: ${{ job.services.postgres.id }}
         run: bash scripts/m3_evaluator_internal_network_smoke.sh
 
-      - name: Run hidden-oracle crypto and authorization tests inside the pinned evaluator image
+      - name: Run private-evidence crypto tests in evaluator and Gateway authorization tests on host
         run: |
           set -euo pipefail
           docker run --rm \
@@ -148,14 +148,7 @@ jobs:
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,uid=10001,gid=10001,mode=1777 \
             --entrypoint python "$M3_EVALUATOR_IMAGE" \
             experiments/e007/evaluator/private_tests/test_private_evidence.py -v
-          docker run --rm \
-            --network none \
-            --read-only \
-            --cap-drop=ALL \
-            --security-opt=no-new-privileges:true \
-            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,uid=10001,gid=10001,mode=1777 \
-            --entrypoint python "$M3_EVALUATOR_IMAGE" \
-            -m unittest discover -s tests -p 'test_m3_hidden_oracle_authorization.py' -v
+          python -m unittest discover -s tests -t . -p 'test_m3_hidden_oracle_authorization.py' -v
 
       - name: Score agent artifact inside the isolated database-owning evaluator container
         env:
