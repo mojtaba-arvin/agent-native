@@ -64,7 +64,7 @@
       "network_interface": "eth0",
       "database_cidr": "172.30.0.2/32",
       "wireguard_secret_env": null,
-      "provisioning_mode": "ephemeral_internal_container",
+      "provisioning_mode": "ephemeral_per_protected_job",
       "reference_table": "reference_cases",
       "expected_case_count": 3,
       "purpose": "synthetic CI-only M3 reference fixture; not a model-qualification dataset",

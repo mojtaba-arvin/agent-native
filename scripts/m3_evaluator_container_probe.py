@@ -65,7 +65,7 @@ def main() -> int:
         "expected_case_count": manifest["case_count"],
         "purpose": manifest["purpose"],
         "qualification_eligible": False,
-        "provisioning_mode": "ephemeral_internal_container",
+        "provisioning_mode": "ephemeral_per_protected_job",
         "service_image": os.environ["M3_POSTGRES_SERVICE_IMAGE"],
         "schema_revision": manifest["schema_revision"],
         "dataset_revision": manifest["dataset_revision"],

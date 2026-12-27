@@ -40,7 +40,9 @@ def _service() -> tuple[str, str, dict[str, Any]]:
         raise NetworkError("postgres_service_identity_missing")
     try:
         inspected = json.loads(_run(["inspect", container_id]))
-        service = inspected[0]
+        service = inspected[0] if isinstance(inspected, list) and inspected else inspected
+        if not isinstance(service, dict):
+            raise TypeError("container inspection is not an object")
     except (json.JSONDecodeError, IndexError, KeyError, TypeError) as error:
         raise NetworkError("postgres_service_inspection_invalid") from error
     if service.get("Config", {}).get("Image") != expected_image:
@@ -56,7 +58,10 @@ def _service() -> tuple[str, str, dict[str, Any]]:
 def _inspect_network(name: str) -> dict[str, Any]:
     try:
         result = json.loads(_run(["network", "inspect", name]))
-        return result[0]
+        network = result[0] if isinstance(result, list) and result else result
+        if not isinstance(network, dict):
+            raise TypeError("network inspection is not an object")
+        return network
     except (NetworkError, json.JSONDecodeError, IndexError, TypeError) as error:
         raise NetworkError("evaluator_internal_network_missing") from error
 
