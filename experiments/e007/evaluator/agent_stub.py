@@ -15,15 +15,7 @@ from typing import Any
 
 from sandbox_probe import verify_sandbox
 
-SMOKE_PAYLOAD: dict[str, Any] = {
-    "operation": "inventory.topology_smoke",
-    "resource": "/inventory/items/smoke",
-    "value": {"quantity": 1},
-}
-
-
-def canonical_json(value: object) -> bytes:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
+from agent_contract import SMOKE_PAYLOAD, canonical_json
 
 
 def build_candidate() -> dict[str, Any]:
