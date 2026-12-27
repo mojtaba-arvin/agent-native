@@ -264,7 +264,7 @@ def load_and_verify_private_evidence(
     expected_run_attempt: str,
     expected_generator_git_sha: str,
 ) -> dict[str, Any]:
-    from m3_private_evidence import load_private_key
+    from scripts.m3_private_evidence import load_private_key
 
     return verify_private_evidence_file(
         encrypted_path=encrypted_path,
