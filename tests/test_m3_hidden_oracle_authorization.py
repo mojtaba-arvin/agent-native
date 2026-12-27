@@ -311,7 +311,7 @@ class HiddenOracleGatewayAuthorizationTests(unittest.TestCase):
             validate_gateway_dispatch_event(event, **kwargs)
         event, kwargs = gateway_workflow_event_fixture()
         kwargs["execution_authorized"] = "true"
-        with self.assertRaisesRegex(GatewayAuthorizationError, "hidden_oracle_execution_must_remain_disabled"):
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_execution_authorization_mismatch"):
             validate_gateway_dispatch_event(event, **kwargs)
 
     def test_rejects_reruns_and_cohort_fields_on_hidden_preflight(self):
