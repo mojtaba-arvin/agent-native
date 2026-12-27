@@ -11,6 +11,7 @@ import os
 import secrets
 from ipaddress import ip_address
 from pathlib import Path
+from urllib.parse import quote
 
 import psycopg
 from psycopg import sql
@@ -133,45 +134,33 @@ def provision_reference_store(admin_dsn: str, *, evaluator_host: str) -> tuple[s
     return evaluator_dsn, manifest
 
 
-def mask_github_secret(value: str) -> None:
-    if os.environ.get("GITHUB_ACTIONS") == "true":
-        print(f"::add-mask::{value}")
-
-
-def write_github_env(values: dict[str, str]) -> None:
-    env_file = os.environ.get("GITHUB_ENV")
-    if not env_file:
-        raise RuntimeError("github_env_missing")
-    with open(env_file, "a", encoding="utf-8") as handle:
-        for key, value in values.items():
-            if key.endswith("_DSN"):
-                mask_github_secret(value)
-            handle.write(f"{key}={value}\n")
-
-
 def main() -> int:
-    # Legacy real-cohort workflow path; #1191 follow-up moves this path into
-    # the digest-pinned evaluator container. Synthetic custody CI never calls
-    # this CLI and never exports a DSN.
-    admin_dsn = os.environ.get("M3_POSTGRES_ADMIN_DSN")
-    if not admin_dsn:
-        raise RuntimeError("postgres_admin_dsn_missing")
-    evaluator_dsn, _manifest = provision_reference_store(
-        admin_dsn, evaluator_host="127.0.0.1"
+    if os.environ.get("M3_EVALUATOR_CONTAINER") != "true":
+        raise RuntimeError("postgres_provisioning_must_run_inside_evaluator_container")
+    if "M3_POSTGRES_DSN" in os.environ or "M3_POSTGRES_ADMIN_DSN" in os.environ:
+        raise RuntimeError("host_postgres_dsn_must_not_be_inherited")
+    admin_password = os.environ.get("M3_POSTGRES_ADMIN_PASSWORD")
+    if not admin_password:
+        raise RuntimeError("postgres_admin_credential_missing")
+    admin_dsn = (
+        "postgresql://postgres:" + quote(admin_password, safe="")
+        + "@172.30.0.2:5432/m3_reference?sslmode=disable"
     )
-    container_dsn = evaluator_dsn.replace("@127.0.0.1:", "@172.30.0.2:")
-    write_github_env(
-        {
-            "M3_POSTGRES_DSN": evaluator_dsn,
-            "M3_POSTGRES_CONTAINER_DSN": container_dsn,
-            "M3_EVALUATOR_DOCKER_NETWORK": "m3-evaluator-internal",
-            "M3_TEST_POSTGRES_DSN": admin_dsn,
-            "M3_EVALUATOR_NETWORK_POLICY": "m3-evaluator-job-local-postgres-v1",
-            "M3_EVALUATOR_NETWORK_INTERFACE": "lo",
-            "M3_EVALUATOR_DATABASE_CIDR": "127.0.0.1/32",
-        }
+    evaluator_dsn, manifest = provision_reference_store(
+        admin_dsn, evaluator_host="172.30.0.2"
     )
-    print("Legacy real-cohort setup complete; synthetic custody CI uses container-local provisioning.")
+    os.environ.pop("M3_POSTGRES_ADMIN_PASSWORD", None)
+    os.environ["M3_POSTGRES_DSN"] = evaluator_dsn
+    os.environ["M3_EVALUATOR_INTERNAL_NETWORK"] = "true"
+    os.environ["M3_EVALUATOR_NETWORK_POLICY"] = "m3-evaluator-internal-network-v1"
+    os.environ["M3_EVALUATOR_NETWORK_INTERFACE"] = "eth0"
+    os.environ["M3_EVALUATOR_DATABASE_CIDR"] = "172.30.0.2/32"
+    print(json.dumps({
+        "status": "provisioned",
+        "dataset_sha256": manifest["dataset_sha256"],
+        "qualification_eligible": False,
+        "model_or_cohort_dispatched": False,
+    }, sort_keys=True))
     return 0
 
 
