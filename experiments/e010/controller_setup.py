@@ -37,7 +37,7 @@ def setup(root: str, *, operator_uid: int, writer_uid: int, enable_development_a
         operator_uid=operator_uid,
         writer_uid=writer_uid,
     )
-    stage_candidate(str(candidates), controller_uid=controller_uid)
+    staged = stage_candidate(str(candidates), controller_uid=controller_uid)
     if enable_development_apply:
         config["enabled"] = True
         fd = os.open(config_path, os.O_WRONLY | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
@@ -54,7 +54,7 @@ def setup(root: str, *, operator_uid: int, writer_uid: int, enable_development_a
         "target_id": "dev-catalog",
         "config_path": str(config_path),
         "socket_path": config["socket_path"],
-        "candidate_revision": stage_candidate.__name__ if False else None,
+        "candidate_revision": staged["candidate_revision"],
     }
 
 
