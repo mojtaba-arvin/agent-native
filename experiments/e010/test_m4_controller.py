@@ -186,7 +186,17 @@ class M4DevelopmentControllerTests(unittest.TestCase):
                 time.sleep(0.05)
             self.assertTrue(all(path.exists() for path in socket_paths))
 
-            client = Path(__file__).with_name("controller_client.py")
+            client = share / "isolated-client.py"
+            client.write_text(
+                "import argparse,json,socket\\n"
+                "p=argparse.ArgumentParser();p.add_argument('--socket',required=True);p.add_argument('--request-file',required=True);a=p.parse_args()\\n"
+                "r=json.load(open(a.request_file,encoding='utf-8'));s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM);s.settimeout(10);s.connect(a.socket);s.sendall(json.dumps(r,separators=(',',':')).encode()+b'\\\\n');d=b''\\n"
+                "while b'\\\\n' not in d:d+=s.recv(4096)\\n"
+                "print(json.dumps(json.loads(d.split(b'\\\\n',1)[0]),sort_keys=True));s.close()\\n"
+                "raise SystemExit(0 if json.loads(d.split(b'\\\\n',1)[0]).get('ok') else 2)\\n",
+                encoding="utf-8",
+            )
+            os.chmod(client, 0o644)
             request_one = self.request("m4-os-peer-race-request-0001")
             request_two = self.request("m4-os-peer-race-request-0002")
             request_paths = [share / "request-one.json", share / "request-two.json"]
@@ -198,7 +208,7 @@ class M4DevelopmentControllerTests(unittest.TestCase):
                 "sudo", "-n", "-u", "nobody", "--", sys.executable, str(client),
                 "--socket", str(socket_paths[0]), "--request-file", str(request_paths[0]),
             ], capture_output=True, text=True, check=False)
-            self.assertEqual(writer.returncode, 2)
+            self.assertEqual(writer.returncode, 2, writer.stderr)
             self.assertEqual(json.loads(writer.stdout)["error"], "unauthorized_os_principal")
 
             operators = [
