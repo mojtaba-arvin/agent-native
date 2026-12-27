@@ -134,6 +134,14 @@ def _manager(command: str, env: dict[str, str]) -> None:
         raise BrokerError(f"internal_network_{command}_failed")
 
 
+def _docker_host_env(source: dict[str, str]) -> dict[str, str]:
+    return {
+        key: source[key]
+        for key in ("PATH", "HOME", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH")
+        if key in source
+    }
+
+
 def _pull_digest_image(image: str, env: dict[str, str]) -> None:
     if not image.startswith("ghcr.io/"):
         raise BrokerError("evaluator_registry_not_allowed")
@@ -142,7 +150,7 @@ def _pull_digest_image(image: str, env: dict[str, str]) -> None:
     if not token or not username:
         raise BrokerError("evaluator_registry_credentials_missing")
     with tempfile.TemporaryDirectory(prefix="m3-evaluator-docker-config-") as config_dir:
-        auth_env = env.copy()
+        auth_env = _docker_host_env(env)
         auth_env["DOCKER_CONFIG"] = config_dir
         login = subprocess.run(
             ["docker", "login", "ghcr.io", "--username", username, "--password-stdin"],
@@ -191,9 +199,14 @@ def _run_container(
     env: dict[str, str],
 ) -> None:
     env["M3_EVALUATOR_IMAGE"] = image
-    runtime_env = env.copy()
-    runtime_env.pop("M3_EVALUATOR_REGISTRY_TOKEN", None)
-    runtime_env.pop("M3_EVALUATOR_REGISTRY_USERNAME", None)
+    docker_host_env = _docker_host_env(env)
+    manager_env = docker_host_env.copy()
+    for key in ("M3_POSTGRES_SERVICE_CONTAINER", "M3_POSTGRES_SERVICE_IMAGE", "M3_EVALUATOR_DOCKER_NETWORK"):
+        manager_env[key] = env[key]
+    runtime_env = docker_host_env.copy()
+    for key in ("M3_POSTGRES_ADMIN_PASSWORD", "M3_POSTGRES_SERVICE_IMAGE", "M3_EVALUATOR_IMAGE", "M3_EVALUATOR_DOCKER_NETWORK", "M3_VALIDATED_CONTRACT_B64"):
+        if key in env:
+            runtime_env[key] = env[key]
     network = env.get("M3_EVALUATOR_DOCKER_NETWORK", "")
     service_container = env.get("M3_POSTGRES_SERVICE_CONTAINER", "")
     if not network or not service_container:
@@ -270,7 +283,7 @@ def _run_container(
         "--private-log-dir", "/private-logs",
     ])
 
-    _manager("prepare", runtime_env)
+    _manager("prepare", manager_env)
     try:
         if not DIGEST_IMAGE.fullmatch(image) and mode != "smoke":
             raise BrokerError("evaluator_image_must_be_digest_pinned")
@@ -303,7 +316,7 @@ def _run_container(
                     raise BrokerError(f"evaluator_container_failed:{code}")
             raise BrokerError("evaluator_container_failed")
     finally:
-        _manager("cleanup", runtime_env)
+        _manager("cleanup", manager_env)
 
 
 def main(argv: list[str] | None = None) -> int:
