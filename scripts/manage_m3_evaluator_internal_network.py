@@ -82,10 +82,27 @@ def verify() -> None:
 
 def prepare() -> None:
     name = _network_name()
-    container_id, _image, _service_info = _service()
+    container_id, _image, service = _service()
+    service_id = service.get("Id", container_id)
     existing = _run(["network", "inspect", name], allow_failure=True)
     if existing:
-        raise NetworkError("evaluator_internal_network_already_exists")
+        network = _inspect_network(name)
+        if network.get("Internal") is not True:
+            raise NetworkError("evaluator_network_must_be_internal")
+        subnets = {
+            item.get("Subnet")
+            for item in network.get("IPAM", {}).get("Config", [])
+            if isinstance(item, dict)
+        }
+        if NETWORK_SUBNET not in subnets:
+            raise NetworkError("evaluator_network_subnet_invalid")
+        attached = network.get("Containers", {})
+        if attached and set(attached) != {service_id}:
+            raise NetworkError("evaluator_network_has_unexpected_containers")
+        if not attached:
+            _run(["network", "connect", "--ip", POSTGRES_ADDRESS.split("/")[0], name, container_id])
+        verify()
+        return
     _run(["network", "create", "--internal", "--subnet", NETWORK_SUBNET, name])
     try:
         _run(["network", "connect", "--ip", POSTGRES_ADDRESS.split("/")[0], name, container_id])
