@@ -65,7 +65,7 @@ Historical runtime evidence from the earlier topology is recorded in run #469811
 
 See [OWNER_SETUP.md](OWNER_SETUP.md) for the complete checklist. Remaining M3 work is research, image publication, and preregistration—not owner-side database provisioning:
 
-- Replace the synthetic CI fixture with a separately reviewed, qualification-eligible reference dataset and pin its immutable revision/digest. Bake it only into the private evaluator GHCR image, set `M3_REFERENCE_FIXTURE_PATH` inside that image, and require an exact manifest-to-run-lock match; the trusted runner/Docker daemon caches those image layers.
+- Replace the synthetic CI fixture with a separately reviewed, qualification-eligible reference dataset and pin its immutable revision/digest. Bake it only into the private evaluator GHCR image, set `M3_REFERENCE_FIXTURE_PATH` and `M3_REFERENCE_MANIFEST_PATH` inside that image, and require an exact manifest-to-run-lock match; the trusted runner/Docker daemon caches those image layers.
 - Freeze exact strong/medium/weak model identities and revisions, provider, sampling parameters, repetitions, randomized order, and resource budgets under the zero-paid-spend ceiling.
 - Publish and pin immutable agent and evaluator images and the scoring revision.
 - Create and validate complete per-tier run locks and freeze the raw-evidence retention policy.
