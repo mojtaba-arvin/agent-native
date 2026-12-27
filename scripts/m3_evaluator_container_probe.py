@@ -20,10 +20,14 @@ sys.path.insert(0, str(ROOT / "experiments" / "e007" / "evaluator"))
 
 import psycopg  # noqa: E402
 from experiments.e007.evaluator.postgres_reference import verify_reference_store_from_environment  # noqa: E402
-from scripts.setup_m3_ephemeral_postgres import provision_reference_store  # noqa: E402
+from scripts.setup_m3_ephemeral_postgres import FIXTURE_PATH, provision_reference_store  # noqa: E402
 
 
-def provision_and_verify(*, run_tests: bool = False) -> dict[str, Any]:
+def provision_and_verify(
+    *,
+    run_tests: bool = False,
+    expected_reference: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Provision the ephemeral store and verify it without returning private data."""
     if "M3_POSTGRES_DSN" in os.environ or "M3_POSTGRES_ADMIN_DSN" in os.environ:
         raise RuntimeError("host_postgres_dsn_must_not_be_inherited")
@@ -34,8 +38,11 @@ def provision_and_verify(*, run_tests: bool = False) -> dict[str, Any]:
         "postgresql://postgres:" + quote(admin_password, safe="")
         + "@172.30.0.2:5432/m3_reference?sslmode=disable"
     )
+    fixture_path = Path(os.environ["M3_REFERENCE_FIXTURE_PATH"]) if os.environ.get("M3_REFERENCE_FIXTURE_PATH") else FIXTURE_PATH
+    if fixture_path.is_symlink() or not fixture_path.is_file():
+        raise RuntimeError("m3_reference_fixture_file_invalid")
     evaluator_dsn, manifest = provision_reference_store(
-        admin_dsn, evaluator_host="172.30.0.2"
+        admin_dsn, evaluator_host="172.30.0.2", fixture_path=fixture_path
     )
     # Do not let the admin password or admin DSN reach the scoring subprocess.
     os.environ.pop("M3_POSTGRES_ADMIN_PASSWORD", None)
@@ -74,7 +81,7 @@ def provision_and_verify(*, run_tests: bool = False) -> dict[str, Any]:
         "reference_table": "reference_cases",
         "expected_case_count": manifest["case_count"],
         "purpose": manifest["purpose"],
-        "qualification_eligible": False,
+        "qualification_eligible": manifest["qualification_eligible"],
         "provisioning_mode": "ephemeral_per_protected_job",
         "service_image": os.environ["M3_POSTGRES_SERVICE_IMAGE"],
         "schema_revision": manifest["schema_revision"],
@@ -82,6 +89,8 @@ def provision_and_verify(*, run_tests: bool = False) -> dict[str, Any]:
         "dataset_sha256": manifest["dataset_sha256"],
         "require_tls": False,
     }
+    if expected_reference is not None and reference != expected_reference:
+        raise RuntimeError("m3_reference_manifest_run_lock_mismatch")
     verification = verify_reference_store_from_environment(
         reference, environ=os.environ, connect=psycopg.connect
     )
@@ -133,7 +142,7 @@ def provision_and_verify(*, run_tests: bool = False) -> dict[str, Any]:
         "reference_digest_verified": True,
         "evaluator_role_read_only": True,
         "outbound_egress_blocked": True,
-        "qualification_eligible": False,
+        "qualification_eligible": manifest["qualification_eligible"],
         "model_or_cohort_dispatched": False,
     }
 
