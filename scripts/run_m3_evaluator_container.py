@@ -21,9 +21,11 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "experiments" / "e007" / "evaluator"))
 
 from adapter import validate_run_lock  # noqa: E402
+from scripts.m3_schema_validation import validate_document  # noqa: E402
 
 DIGEST_IMAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:@-]*@sha256:[a-f0-9]{64}$")
 FORBIDDEN_OUTPUT_KEYS = {
@@ -500,6 +502,11 @@ def main(argv: list[str] | None = None) -> int:
             private_evidence_input_file=private_input,
         )
         documents = _json_files(args.output_dir.resolve())
+        schema_dir = ROOT / "experiments" / "e007" / "evaluator"
+        if args.mode == "hidden-oracle-preflight":
+            validate_document(args.output_dir.resolve() / "attestation.json", schema_dir / "hidden-oracle-attestation.schema.json")
+        if args.mode == "verify-private-evidence":
+            validate_document(args.output_dir.resolve() / "readback.json", schema_dir / "private-evidence-readback.schema.json")
         expected = (
             {"attestation.json", "score.json"} if args.mode == "smoke"
             else {"attestation.json", "preflight.json"} if args.mode in ("preflight", "hidden-oracle-preflight")
