@@ -195,7 +195,7 @@ def _pull_digest_image(image: str, env: dict[str, str]) -> None:
 
 
 
-PRIVATE_EVIDENCE_MAGIC = b"M3PEV1\\x00"
+PRIVATE_EVIDENCE_MAGIC = b"M3PEV1\x00"
 PRIVATE_EVIDENCE_HEADER_BYTES = len(PRIVATE_EVIDENCE_MAGIC) + 32 + 12
 PRIVATE_EVIDENCE_MAX_BYTES = 12 * 1024 * 1024
 
@@ -255,6 +255,8 @@ def _run_container(
     ):
         if key in env:
             runtime_env[key] = env[key]
+    if contract is not None and "M3_VALIDATED_CONTRACT_B64" in env:
+        runtime_env["M3_VALIDATED_CONTRACT_B64"] = env["M3_VALIDATED_CONTRACT_B64"]
     if any(key in env for key in ("M3_POSTGRES_DSN", "M3_POSTGRES_ADMIN_DSN", "M3_TEST_POSTGRES_DSN")):
         raise BrokerError("host_must_not_receive_postgres_dsn")
 
@@ -493,7 +495,7 @@ def main(argv: list[str] | None = None) -> int:
             contract=contract,
             limits=limits,
             env=env,
-            allow_local_image=args.allow_local_image,
+            allow_local_image=(args.allow_local_image or args.mode == "smoke"),
             private_evidence_output_dir=private_output,
             private_evidence_input_file=private_input,
         )
