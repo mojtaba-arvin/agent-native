@@ -22,6 +22,8 @@ class M4ControllerContractTests(unittest.TestCase):
         self.assertIs(self.schema["additionalProperties"], False)
 
     def test_request_binds_target_service_and_all_immutable_evidence(self):
+        self.assertEqual(self.schema["properties"]["operation"]["enum"], ["apply", "rollback"])
+        self.assertIn("apply_request_id", self.schema["properties"])
         required = set(self.schema["required"])
         self.assertTrue({
             "request_id", "target_environment", "target_id", "service_id",
@@ -37,14 +39,21 @@ class M4ControllerContractTests(unittest.TestCase):
         for field in ("base_revision", "candidate_revision", "candidate_artifact_digest", "proposal_digest", "change_set_id"):
             self.assertEqual(self.schema["properties"][field], {"$ref": "#/$defs/sha256"})
 
-    def test_attestations_are_strict_and_time_bounded(self):
-        attestation = self.schema["$defs"]["attestation"]
-        self.assertIs(attestation["additionalProperties"], False)
+    def test_attestations_are_strict_signed_and_time_bounded(self):
+        envelope = self.schema["$defs"]["attestationEnvelope"]
+        self.assertIs(envelope["additionalProperties"], False)
+        self.assertEqual(set(envelope["required"]), {"payload", "signature"})
+        self.assertEqual(envelope["properties"]["signature"]["pattern"], "^[0-9a-f]{64}$")
+        payload = self.schema["$defs"]["attestationPayload"]
+        self.assertIs(payload["additionalProperties"], False)
         self.assertTrue({
-            "issuer", "key_id", "reference", "digest", "policy_version",
-            "issued_at", "expires_at", "signature",
-        }.issubset(set(attestation["required"])))
-        self.assertEqual(attestation["properties"]["digest"], {"$ref": "#/$defs/sha256"})
+            "issuer", "kind", "request_id", "operation", "service_id",
+            "base_revision", "candidate_revision", "candidate_artifact_digest",
+            "proposal_digest", "change_set_id", "policy_version",
+            "issued_at", "expires_at",
+        }.issubset(set(payload["required"])))
+        self.assertEqual(payload["properties"]["issuer"], {"const": "agent-native-m4-attestor"})
+        self.assertEqual(payload["properties"]["candidate_artifact_digest"], {"$ref": "#/$defs/sha256"})
 
     def test_effects_are_unique_and_unknown_authority_fields_are_not_admitted(self):
         effects = self.schema["properties"]["effects"]
