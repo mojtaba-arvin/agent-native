@@ -132,6 +132,7 @@ def _run_container(
     limits: dict[str, Any],
     env: dict[str, str],
 ) -> None:
+    env["M3_EVALUATOR_IMAGE"] = image
     network = env.get("M3_EVALUATOR_DOCKER_NETWORK", "")
     service_container = env.get("M3_POSTGRES_SERVICE_CONTAINER", "")
     if not network or not service_container:
@@ -178,6 +179,7 @@ def _run_container(
         "--env", "M3_POSTGRES_ADMIN_PASSWORD",
         "--env", "M3_POSTGRES_SERVICE_IMAGE",
         "--env", "M3_EVALUATOR_CONTAINER=true",
+        "--env", "M3_EVALUATOR_IMAGE",
         "--env", "M3_EVALUATOR_DOCKER_NETWORK",
         "--env", "M3_EVALUATOR_NETWORK_POLICY=m3-evaluator-internal-network-v1",
         "--env", "M3_EVALUATOR_NETWORK_INTERFACE=eth0",
