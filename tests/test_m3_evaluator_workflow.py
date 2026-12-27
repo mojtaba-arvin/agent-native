@@ -250,7 +250,6 @@ class HiddenOracleWorkflowContractTests(unittest.TestCase):
             'docker pull "$tag"',
             "unauthorized|denied|authentication required",
             "docker pull \"$evidence_digest\"",
-
             "docker cp \"$readback_container:/private-evidence.enc\"",
             "test \"$original_sha\" = \"$readback_sha\"",
             "validate_m3_hidden_oracle_public.py",
