@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "experiments" / "e007" / "evaluator"))
 
 import psycopg  # noqa: E402
-from postgres_reference import verify_reference_store  # noqa: E402
+from experiments.e007.evaluator.postgres_reference import verify_reference_store  # noqa: E402
 from scripts.setup_m3_ephemeral_postgres import provision_reference_store  # noqa: E402
 
 
