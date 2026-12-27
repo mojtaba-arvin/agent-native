@@ -135,7 +135,7 @@ def _preflight(args: argparse.Namespace, attestation: dict[str, Any]) -> None:
     })
 
 
-def _score(args: argparse.Namespace, attestation: dict[str, Any]) -> None:
+def _score(args: argparse.Namespace, attestation: dict[str, Any], sandbox_report: dict[str, Any]) -> None:
     contract = _load_validated_contract(args)
     if args.agent_artifact_dir is None:
         raise ContainerEntrypointError("agent_artifact_directory_required")
@@ -181,6 +181,7 @@ def _score(args: argparse.Namespace, attestation: dict[str, Any]) -> None:
         "reference_digest_verified": attestation["reference_digest_verified"],
         "evaluator_role_read_only": attestation["evaluator_role_read_only"],
         "outbound_egress_blocked": attestation["outbound_egress_blocked"],
+        "evaluator_sandbox": sandbox_report,
     })
 
 
@@ -220,9 +221,15 @@ def main(argv: list[str] | None = None) -> int:
             ):
                 raise ContainerEntrypointError("real_cohort_contract_arguments_missing")
             if args.mode == "preflight":
+                _write_json(args.output_dir / "attestation.json", {
+                    **attestation,
+                    "mode": "protected_preflight",
+                    "evaluator_sandbox": sandbox_report,
+                    "model_or_cohort_dispatched": False,
+                })
                 _preflight(args, attestation)
             else:
-                _score(args, attestation)
+                _score(args, attestation, sandbox_report)
         return 0
     except Exception as error:
         code = str(error) if isinstance(error, (ContainerEntrypointError, EvaluatorTrialError)) else type(error).__name__
