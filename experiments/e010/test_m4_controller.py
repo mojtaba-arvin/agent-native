@@ -155,6 +155,10 @@ class M4DevelopmentControllerTests(unittest.TestCase):
         self.assertTrue(result["result"]["recovered"])
         self.assertEqual(self.controller.store.active()["revision"], initial_revision())
         self.controller.store.verify_integrity()
+        reapply = self.request("m4-reapply-after-rollback-0001")
+        rejected = self.controller.handle(reapply, self.config["operator_uid"])
+        self.assertEqual(rejected["error"], "change_set_already_applied")
+        self.assertEqual(self.controller.store.active()["revision"], initial_revision())
 
     def test_stale_rollback_is_rejected(self):
         apply_request = self.request("m4-apply-before-stale-rollback")
