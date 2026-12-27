@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from controller_runtime import (
-    ControllerError, ISSUER, canonical, digest, get_initial_ir, initial_revision,
+    ControllerError, ISSUER, ControllerStore, canonical, digest, get_initial_ir,
     run_candidate_checks, sign, strict_loads,
 )
 from demo_apply import NEW_OPERATION
@@ -116,6 +116,63 @@ def issue_attestations(
         "expires_at": expiry.isoformat().replace("+00:00", "Z"),
     })
     return {"request": request, "checks": checks}
+
+
+def issue_rollback_attestations(
+    database_path: str, key_path: str, *, controller_uid: int,
+    request_id: str, apply_request_id: str, policy_version: str = "m4-dev-v1",
+) -> dict:
+    if os.geteuid() != controller_uid:
+        raise ControllerError("attestor_process_identity_mismatch")
+    key_file = Path(key_path)
+    if key_file.is_symlink() or not key_file.is_file():
+        raise ControllerError("attestor_key_invalid")
+    info = key_file.stat()
+    if info.st_uid != controller_uid or stat.S_IMODE(info.st_mode) != 0o600:
+        raise ControllerError("attestor_key_permissions_invalid")
+    key = key_file.read_bytes()
+    store = ControllerStore(database_path)
+    active = store.active()["revision"]
+    with store._db() as db:
+        applied = db.execute("SELECT base_revision,candidate_revision FROM applies WHERE request_id=?", (apply_request_id,)).fetchone()
+    if applied is None or applied["candidate_revision"] != active:
+        raise ControllerError("rollback_not_current_apply")
+    prior_payload, prior_digest = store.candidate_payload(applied["base_revision"])
+    request = {
+        "schema_version": 1,
+        "operation": "rollback",
+        "request_id": request_id,
+        "target_environment": "development",
+        "target_id": "dev-catalog",
+        "service_id": "catalog",
+        "base_revision": active,
+        "candidate_revision": applied["base_revision"],
+        "candidate_artifact_digest": prior_digest,
+        "proposal_digest": "",
+        "change_set_id": "",
+        "effects": ["service.rollback.sandbox"],
+        "policy_version": policy_version,
+        "apply_request_id": apply_request_id,
+    }
+    plan = {
+        "operation": "rollback",
+        "apply_request_id": apply_request_id,
+        "base_revision": active,
+        "candidate_revision": applied["base_revision"],
+        "candidate_artifact_digest": prior_digest,
+    }
+    request["proposal_digest"] = digest(canonical(plan))
+    request["change_set_id"] = request["proposal_digest"]
+    expected = {key: value for key, value in request.items() if key != "schema_version"}
+    issued = datetime.now(timezone.utc).replace(microsecond=0)
+    expiry = issued + timedelta(minutes=3)
+    for kind in ("validation", "plan"):
+        request[kind + "_attestation"] = sign(key, {
+            **expected, "kind": kind, "issuer": ISSUER,
+            "issued_at": issued.isoformat().replace("+00:00", "Z"),
+            "expires_at": expiry.isoformat().replace("+00:00", "Z"),
+        })
+    return {"request": request, "prior_candidate_digest": prior_digest}
 
 
 if __name__ == "__main__":
