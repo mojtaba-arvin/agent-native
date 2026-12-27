@@ -2,7 +2,7 @@
 set -euo pipefail
 
 : "${M3_POSTGRES_SERVICE_IMAGE:?missing pinned PostgreSQL service image}"
-: "${M3_POSTGRES_CONTAINER_DSN:?missing container-side evaluator DSN}"
+: "${M3_POSTGRES_ADMIN_PASSWORD:?missing admin password for in-container provisioning}"
 : "${GITHUB_WORKSPACE:?missing workspace}"
 : "${RUNNER_TEMP:?missing runner temp directory}"
 
@@ -34,7 +34,6 @@ docker build --pull=false \
   --tag m3-evaluator-ci:internal-network-smoke \
   "$GITHUB_WORKSPACE"
 
-export M3_POSTGRES_DSN="$M3_POSTGRES_CONTAINER_DSN"
 docker run --rm \
   --network "$network" \
   --read-only \
@@ -45,11 +44,11 @@ docker run --rm \
   --cpus 1 \
   --user 10001:10001 \
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,uid=10001,gid=10001 \
-  --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/workspace,readonly" \
   --mount "type=bind,src=$output_dir,dst=/out" \
-  --env M3_POSTGRES_DSN \
+  --env M3_POSTGRES_ADMIN_PASSWORD \
+  --env M3_POSTGRES_SERVICE_IMAGE \
   m3-evaluator-ci:internal-network-smoke \
-  python /workspace/scripts/m3_evaluator_container_probe.py
+  python /opt/m3-evaluator/scripts/m3_evaluator_container_probe.py >/dev/null 2>&1
 
 python - "$output_dir/attestation.json" <<'PY'
 import json

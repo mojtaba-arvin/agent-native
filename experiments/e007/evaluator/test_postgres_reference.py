@@ -501,8 +501,11 @@ class PostgreSQLReferenceDatasetIntegrationTests(unittest.TestCase):
         dsn = os.environ.get("M3_TEST_POSTGRES_DSN")
         if not dsn:
             raise unittest.SkipTest("local PostgreSQL integration DSN is not configured")
-        if urlparse(dsn).hostname not in {"localhost", "127.0.0.1", "::1"}:
-            raise RuntimeError("M3_TEST_POSTGRES_DSN must point to a local PostgreSQL service")
+        allowed_hosts = {"localhost", "127.0.0.1", "::1"}
+        if os.environ.get("M3_EVALUATOR_INTERNAL_NETWORK") == "true":
+            allowed_hosts.add("172.30.0.2")
+        if urlparse(dsn).hostname not in allowed_hosts:
+            raise RuntimeError("M3_TEST_POSTGRES_DSN must point to a local or isolated evaluator PostgreSQL service")
         try:
             import psycopg
             from psycopg.types.json import Jsonb
