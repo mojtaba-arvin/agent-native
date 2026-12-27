@@ -14,7 +14,7 @@ class M3PreflightRoadmapTests(unittest.TestCase):
             "172.30.0.2:5432",
             "no host-published port",
             "container-owned evaluator",
-            "public-score",
+            "sanitized score and custody attestations",
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, ROADMAP)
