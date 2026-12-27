@@ -231,7 +231,7 @@ class HiddenOracleWorkflowContractTests(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
         for marker in (
             "packages: write",
-            "visibility=private",
+            'test "$visibility" = "private"',
             "docker pull \"$evidence_digest\"",
             "docker cp \"$readback_container:/private-evidence.enc\"",
             "test \"$original_sha\" = \"$readback_sha\"",
