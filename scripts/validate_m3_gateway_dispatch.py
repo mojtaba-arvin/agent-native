@@ -60,35 +60,13 @@ def _parse_request(body: Any) -> dict[str, Any]:
 def _validate_result_comment(
     comments: list[dict[str, Any]], request_id: str, workflow_run_id: str
 ) -> str:
-    expected_path = (
-        f"/repos/{TARGET_REPOSITORY}/actions/workflows/m3-evaluator.yml/dispatches"
-    )
-    expected_readback = re.compile(
-        rf"/repos/{re.escape(TARGET_REPOSITORY)}/actions/runs/([0-9]+)"
-    )
-    for comment in comments:
-        if not isinstance(comment, dict):
-            continue
-        user = comment.get("user")
-        body = comment.get("body")
-        if not isinstance(user, dict) or user.get("login") != GATEWAY_BOT_LOGIN:
-            continue
-        if not isinstance(body, str) or not body.startswith(RESULT_PREFIX):
-            continue
-        if (
-            f"Request: {request_id}" not in body
-            or f"Target repository: {TARGET_REPOSITORY}" not in body
-            or "Status: ok" not in body
-            or "Mutation evidence:" not in body
-        ):
-            continue
-        try:
-            evidence_text = body.split("Mutation evidence:", 1)[1].splitlines()[0].strip()
-            evidence = json.loads(evidence_text)
-        except (IndexError, json.JSONDecodeError):
-            continue
+    """Accept the current Gateway v1 result envelope and the legacy read-back shape."""
+    expected_path = f"/repos/{TARGET_REPOSITORY}/actions/workflows/m3-evaluator.yml/dispatches"
+    expected_readback = re.compile(rf"/repos/{re.escape(TARGET_REPOSITORY)}/actions/runs/([0-9]+)")
+
+    def readback_id(evidence: Any, *, observations: set[str]) -> str | None:
         if not isinstance(evidence, list):
-            continue
+            return None
         dispatches = [
             item for item in evidence
             if isinstance(item, dict)
@@ -97,12 +75,13 @@ def _validate_result_comment(
             and item.get("accepted") is True
             and item.get("outcome") == "accepted"
             and item.get("http_status") in {200, 204}
+            and item.get("retry_safe") is False
         ]
         if len(dispatches) != 1:
-            continue
+            return None
         readbacks = dispatches[0].get("readbacks")
         if not isinstance(readbacks, list):
-            continue
+            return None
         target_ids = []
         for readback in readbacks:
             if not isinstance(readback, dict):
@@ -112,13 +91,74 @@ def _validate_result_comment(
                 match
                 and readback.get("method") == "GET"
                 and readback.get("http_status") == 200
-                and readback.get("observation") == "found"
+                and readback.get("observation") in observations
+                and re.fullmatch(r"[0-9a-f]{64}", str(readback.get("response_sha256", "")))
             ):
                 target_ids.append(match.group(1))
-        if len(target_ids) == 1:
-            if target_ids[0] != str(workflow_run_id):
+        return target_ids[0] if len(target_ids) == 1 else None
+
+    for comment in comments:
+        if not isinstance(comment, dict):
+            continue
+        user = comment.get("user")
+        body = comment.get("body")
+        if not isinstance(user, dict) or user.get("login") != GATEWAY_BOT_LOGIN:
+            continue
+        if not isinstance(body, str) or not body.startswith(RESULT_PREFIX):
+            continue
+        if f"Request: {request_id}" not in body or f"Target repository: {TARGET_REPOSITORY}" not in body:
+            continue
+
+        # Current Gateway writes a structured gateway-result:v1 JSON envelope.
+        if "JSON result:" in body:
+            if "Status: dispatched" not in body:
+                continue
+            try:
+                result = json.loads(body.split("JSON result:", 1)[1].strip())
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(result, dict):
+                continue
+            data = result.get("data")
+            if (
+                result.get("protocol_version") != 1
+                or result.get("capability_id") != "GH-001"
+                or result.get("operation") != "workflow.dispatch"
+                or result.get("status") != "dispatched"
+                or result.get("request_id") != request_id
+                or result.get("repository") != TARGET_REPOSITORY
+                or not isinstance(data, dict)
+                or data.get("request_id") != request_id
+                or data.get("repository") != TARGET_REPOSITORY
+                or data.get("head_branch") != "main"
+                or data.get("workflow_path") != ".github/workflows/m3-evaluator.yml"
+                or data.get("correlation_source") != "workflow_dispatch_response"
+                or not re.fullmatch(r"[0-9a-f]{40}", str(data.get("head_sha", "")))
+                or not str(data.get("workflow_id", "")).isdigit()
+            ):
+                continue
+            target_ids = readback_id(result.get("mutation_evidence"), observations={"read", "found"})
+            if target_ids is None:
+                continue
+            if str(data.get("run_id")) != target_ids:
                 raise GatewayAuthorizationError("gateway_target_run_id_mismatch")
-            return target_ids[0]
+            if target_ids != str(workflow_run_id):
+                raise GatewayAuthorizationError("gateway_target_run_id_mismatch")
+            return target_ids
+
+        # Backward compatibility for the earlier Status: ok / Mutation evidence envelope.
+        if "Status: ok" not in body or "Mutation evidence:" not in body:
+            continue
+        try:
+            evidence_text = body.split("Mutation evidence:", 1)[1].splitlines()[0].strip()
+            evidence = json.loads(evidence_text)
+        except (IndexError, json.JSONDecodeError):
+            continue
+        target_ids = readback_id(evidence, observations={"found"})
+        if target_ids is not None:
+            if target_ids != str(workflow_run_id):
+                raise GatewayAuthorizationError("gateway_target_run_id_mismatch")
+            return target_ids
     raise GatewayAuthorizationError("gateway_dispatch_result_not_confirmed")
 
 def validate_gateway_dispatch(
