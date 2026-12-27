@@ -64,7 +64,7 @@ def _validate_result_comment(
     expected_path = f"/repos/{TARGET_REPOSITORY}/actions/workflows/m3-evaluator.yml/dispatches"
     expected_readback = re.compile(rf"/repos/{re.escape(TARGET_REPOSITORY)}/actions/runs/([0-9]+)")
 
-    def readback_id(evidence: Any, *, observations: set[str]) -> str | None:
+    def readback_id(evidence: Any, *, observations: set[str], current_protocol: bool) -> str | None:
         if not isinstance(evidence, list):
             return None
         dispatches = [
@@ -75,7 +75,7 @@ def _validate_result_comment(
             and item.get("accepted") is True
             and item.get("outcome") == "accepted"
             and item.get("http_status") in {200, 204}
-            and item.get("retry_safe") is False
+            and (item.get("retry_safe") is False if current_protocol else item.get("retry_safe", False) is False)
         ]
         if len(dispatches) != 1:
             return None
@@ -92,7 +92,11 @@ def _validate_result_comment(
                 and readback.get("method") == "GET"
                 and readback.get("http_status") == 200
                 and readback.get("observation") in observations
-                and re.fullmatch(r"[0-9a-f]{64}", str(readback.get("response_sha256", "")))
+                and (
+                    re.fullmatch(r"[0-9a-f]{64}", str(readback.get("response_sha256", "")))
+                    if current_protocol else
+                    (readback.get("response_sha256") is None or re.fullmatch(r"[0-9a-f]{64}", str(readback.get("response_sha256", ""))))
+                )
             ):
                 target_ids.append(match.group(1))
         return target_ids[0] if len(target_ids) == 1 else None
@@ -137,7 +141,7 @@ def _validate_result_comment(
                 or not str(data.get("workflow_id", "")).isdigit()
             ):
                 continue
-            target_ids = readback_id(result.get("mutation_evidence"), observations={"read", "found"})
+            target_ids = readback_id(result.get("mutation_evidence"), observations={"read", "found"}, current_protocol=True)
             if target_ids is None:
                 continue
             if str(data.get("run_id")) != target_ids:
@@ -154,7 +158,7 @@ def _validate_result_comment(
             evidence = json.loads(evidence_text)
         except (IndexError, json.JSONDecodeError):
             continue
-        target_ids = readback_id(evidence, observations={"found"})
+        target_ids = readback_id(evidence, observations={"found"}, current_protocol=False)
         if target_ids is not None:
             if target_ids != str(workflow_run_id):
                 raise GatewayAuthorizationError("gateway_target_run_id_mismatch")
