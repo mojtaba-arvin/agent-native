@@ -149,6 +149,34 @@ def gateway_workflow_event_fixture():
     return event, kwargs
 
 
+
+def real_cohort_gateway_event_fixture():
+    event, kwargs = gateway_workflow_event_fixture()
+    request_id = "agent-native-m3-cohort-20261228-01"
+    event["inputs"].update({
+        "mode": "real-cohort",
+        "execution_authorized": "true",
+        "gateway_request_id": request_id,
+        "gateway_source_issue_number": "564",
+        "preregistration_id": "m3-postgres-qualification-v1",
+        "tier": "strong",
+        "cell_id": "task-001:strong",
+        "sequence_index": "0",
+    })
+    kwargs.update({
+        "request_id": request_id,
+        "source_issue_number": "564",
+        "mode": "real-cohort",
+        "execution_authorized": "true",
+        "target_issue_number": "564",
+        "preregistration_id": "m3-postgres-qualification-v1",
+        "tier": "strong",
+        "cell_id": "task-001:strong",
+        "sequence_index": "0",
+    })
+    return event, kwargs
+
+
 class HiddenOracleGatewayAuthorizationTests(unittest.TestCase):
     def test_owner_gateway_dispatch_authorizes_only_non_executing_hidden_preflight(self):
         issue, comments, expected = hidden_gateway_fixture()
@@ -322,6 +350,28 @@ class HiddenOracleGatewayAuthorizationTests(unittest.TestCase):
         event, kwargs = gateway_workflow_event_fixture()
         kwargs["tier"] = "strong"
         with self.assertRaisesRegex(GatewayAuthorizationError, "hidden_oracle_must_not_include_cohort_cell"):
+            validate_gateway_dispatch_event(event, **kwargs)
+
+
+
+    def test_real_cohort_requires_exact_gateway_scope_and_explicit_authorization(self):
+        event, kwargs = real_cohort_gateway_event_fixture()
+        result = validate_gateway_dispatch_event(event, **kwargs)
+        self.assertTrue(result["authorized"])
+        self.assertTrue(result["execution_allowed"])
+        self.assertEqual(result["preregistration_id"], "m3-postgres-qualification-v1")
+        self.assertEqual(result["tier"], "strong")
+        self.assertEqual(result["cell_id"], "task-001:strong")
+        self.assertEqual(result["sequence_index"], 0)
+
+    def test_real_cohort_rejects_missing_authorization_and_scope_mismatch(self):
+        event, kwargs = real_cohort_gateway_event_fixture()
+        kwargs["execution_authorized"] = "false"
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_execution_authorization_mismatch"):
+            validate_gateway_dispatch_event(event, **kwargs)
+        event, kwargs = real_cohort_gateway_event_fixture()
+        kwargs["tier"] = "unregistered"
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_execution_scope_invalid"):
             validate_gateway_dispatch_event(event, **kwargs)
 
 
