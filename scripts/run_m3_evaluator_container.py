@@ -57,6 +57,15 @@ def _json_files(directory: Path) -> dict[str, dict[str, Any]]:
             elif isinstance(value, list):
                 for nested in value:
                     inspect(nested)
+            elif isinstance(value, str):
+                lowered = value.lower()
+                if (
+                    "postgresql://" in lowered or "password=" in lowered
+                    or "m3_postgres_dsn" in lowered or "m3_postgres_admin_dsn" in lowered
+                    or "/private-logs" in lowered or "evaluator.stdout.raw" in lowered
+                    or "evaluator.stderr.raw" in lowered
+                ):
+                    raise BrokerError("private_evaluator_data_in_public_output")
         inspect(document)
         result[path.name] = document
     return result
@@ -80,7 +89,10 @@ def _load_real_contract(root: Path, tier: str) -> tuple[dict[str, Any], dict[str
         lock = json.loads(lock_raw)
     except (OSError, json.JSONDecodeError) as error:
         raise BrokerError("m3_run_lock_missing_or_invalid") from error
-    validate_run_lock(lock)
+    try:
+        validate_run_lock(lock)
+    except Exception as error:
+        raise BrokerError("m3_run_lock_invalid") from error
     lock_sha = hashlib.sha256(lock_raw).hexdigest()
     if (
         lock_sha != contract.get("run_lock_sha256")
@@ -129,16 +141,23 @@ def _run_container(
     if any(key in env for key in ("M3_POSTGRES_DSN", "M3_POSTGRES_ADMIN_DSN", "M3_TEST_POSTGRES_DSN")):
         raise BrokerError("host_must_not_receive_postgres_dsn")
 
-    output_dir = output_dir.resolve()
-    if output_dir.is_symlink() or (output_dir.exists() and any(output_dir.iterdir())):
+    raw_output_dir = Path(output_dir)
+    if raw_output_dir.is_symlink():
+        raise BrokerError("public_output_directory_not_empty_or_invalid")
+    absolute_output_dir = Path(os.path.abspath(raw_output_dir))
+    if absolute_output_dir != absolute_output_dir.resolve():
+        raise BrokerError("public_output_directory_not_empty_or_invalid")
+    output_dir = absolute_output_dir.resolve()
+    if output_dir.exists() and any(output_dir.iterdir()):
         raise BrokerError("public_output_directory_not_empty_or_invalid")
     output_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     if os.name == "posix":
         output_dir.chmod(0o700)
     if agent_dir is not None:
-        agent_dir = agent_dir.resolve(strict=True)
-        if agent_dir.is_symlink() or not agent_dir.is_dir():
+        raw_agent_dir = Path(agent_dir)
+        if raw_agent_dir.is_symlink() or not raw_agent_dir.is_dir():
             raise BrokerError("agent_artifact_directory_invalid")
+        agent_dir = raw_agent_dir.resolve(strict=True)
 
     uid = os.getuid() if hasattr(os, "getuid") else 10001
     gid = os.getgid() if hasattr(os, "getgid") else 10001
@@ -276,12 +295,28 @@ def main(argv: list[str] | None = None) -> int:
         )
         if expected is not None and set(documents) != expected:
             raise BrokerError("public_output_entries_invalid")
+        if args.mode == "preflight":
+            if documents["preflight.json"].get("execution_allowed") is not True:
+                raise BrokerError("m3_execution_not_authorized")
+        if args.mode == "smoke":
+            if documents["score.json"].get("passed") is not True:
+                raise BrokerError("synthetic_evaluator_score_failed")
+            if documents["attestation.json"].get("qualification_eligible") is not False:
+                raise BrokerError("synthetic_fixture_must_remain_non_qualifying")
         if args.mode == "score":
             names = set(documents)
+            score_files = {name for name in names if name.startswith("score-") and name.endswith(".json")}
             if "attestation.json" not in names or "evidence.json" not in names:
                 raise BrokerError("public_score_evidence_missing")
-            if not any(name.startswith("score-") and name.endswith(".json") for name in names):
-                raise BrokerError("public_score_files_missing")
+            if "failures.json" in names or "failure.json" in names or len(score_files) != contract["repetitions"]:
+                raise BrokerError("public_score_files_incomplete")
+            attestation = documents["attestation.json"]
+            if (
+                attestation.get("status") != "scoring_completed"
+                or attestation.get("completed_trials") != contract["repetitions"]
+                or attestation.get("dataset_sha256") != contract["dataset_sha256"]
+            ):
+                raise BrokerError("public_score_attestation_invalid")
         summary = {
             "status": "success",
             "mode": args.mode,
@@ -299,4 +334,11 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except BrokerError as error:
+        print(f"M3_EVALUATOR_BROKER_FAILED: {error}", file=sys.stderr)
+        raise SystemExit(2)
+    except Exception:
+        print("M3_EVALUATOR_BROKER_FAILED: broker_unhandled_error", file=sys.stderr)
+        raise SystemExit(2)
