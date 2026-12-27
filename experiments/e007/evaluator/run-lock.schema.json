@@ -335,15 +335,17 @@
       "properties": {
         "cpus": {
           "type": "number",
-          "exclusiveMinimum": 0
+          "exclusiveMinimum": 0,
+          "maximum": 1
         },
         "memory": {
           "type": "string",
-          "pattern": "^[1-9][0-9]*[mMgG]$"
+          "pattern": "^(?:[1-9][0-9]{0,2}[mM]|[12][gG])$"
         },
         "pids": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 64
         },
         "wall_seconds": {
           "type": "integer",

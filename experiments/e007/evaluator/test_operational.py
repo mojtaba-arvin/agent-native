@@ -159,7 +159,7 @@ class EvaluatorAdapterTests(unittest.TestCase):
             },
             "randomization_seed": 42,
             "repetitions": 5,
-            "limits": {"cpus": 2.0, "memory": "4g", "pids": 128, "wall_seconds": 900},
+            "limits": {"cpus": 1.0, "memory": "2g", "pids": 64, "wall_seconds": 900},
             "agent_image": "registry.example/agent@sha256:" + "b" * 64,
             "evaluator_image": "registry.example/evaluator@sha256:" + "c" * 64,
             "evaluator_command": ["python", "-m", "private_evaluator"],
@@ -208,7 +208,7 @@ class EvaluatorAdapterTests(unittest.TestCase):
         path.chmod(0o600)
         return path
 
-    def build(self, root: Path, candidate: Path, *, environ=None, interface_exists=None, lock=None):
+    def build(self, root: Path, candidate: Path, *, environ=None, interface_exists=None, lock=None, in_container=False, docker_socket_exists=None):
         lock = self.lock() if lock is None else lock
         return build_evaluator_command(
             image=lock["evaluator_image"],
@@ -219,6 +219,8 @@ class EvaluatorAdapterTests(unittest.TestCase):
             postgres_reference=lock["postgres_reference"],
             environ=self.environ() if environ is None else environ,
             network_interface_exists=(lambda name: name == "wg0") if interface_exists is None else interface_exists,
+            docker_socket_exists=docker_socket_exists,
+            in_container=in_container,
             limits=SandboxLimits(),
         )
 
@@ -268,6 +270,70 @@ class EvaluatorAdapterTests(unittest.TestCase):
             self.assertIn("M3_POSTGRES_DSN", command)
             self.assertNotIn("M3_EVALUATOR_WIREGUARD_CONFIG", command)
             self.assertNotIn(environment["M3_POSTGRES_DSN"], rendered)
+
+    def test_direct_container_mode_runs_lock_command_without_nested_docker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workspace = root / "workspace"
+            workspace.mkdir()
+            candidate = self.write_candidate(workspace)
+            lock = self.lock()
+            lock["postgres_reference"].update({
+                "wireguard_secret_env": None,
+                "network_policy_id": "m3-evaluator-internal-network-v1",
+                "network_interface": "eth0",
+                "network_mode": "bridge",
+                "database_cidr": "172.30.0.2/32",
+                "require_tls": False,
+                "provisioning_mode": "ephemeral_per_protected_job",
+                "service_image": "amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986",
+            })
+            environment = {
+                "M3_POSTGRES_DSN": "postgresql://m3_evaluator:ephemeral@172.30.0.2:5432/m3_reference?sslmode=disable",
+                "M3_EVALUATOR_NETWORK_POLICY": "m3-evaluator-internal-network-v1",
+                "M3_EVALUATOR_NETWORK_INTERFACE": "eth0",
+                "M3_EVALUATOR_DATABASE_CIDR": "172.30.0.2/32",
+                "M3_EVALUATOR_CONTAINER": "true",
+            }
+            command = self.build(
+                root, candidate, environ=environment, lock=lock,
+                interface_exists=lambda name: name == "eth0",
+                in_container=True, docker_socket_exists=lambda: False,
+            )
+            self.assertEqual(command, lock["evaluator_command"])
+            self.assertNotIn("docker", command)
+
+    def test_direct_container_mode_fails_closed_without_container_marker_or_with_socket(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workspace = root / "workspace"
+            workspace.mkdir()
+            candidate = self.write_candidate(workspace)
+            lock = self.lock()
+            lock["postgres_reference"].update({
+                "wireguard_secret_env": None,
+                "network_policy_id": "m3-evaluator-internal-network-v1",
+                "network_interface": "eth0",
+                "network_mode": "bridge",
+                "database_cidr": "172.30.0.2/32",
+                "require_tls": False,
+                "provisioning_mode": "ephemeral_per_protected_job",
+                "service_image": "amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986",
+            })
+            environment = {
+                "M3_POSTGRES_DSN": "postgresql://m3_evaluator:ephemeral@172.30.0.2:5432/m3_reference?sslmode=disable",
+                "M3_EVALUATOR_NETWORK_POLICY": "m3-evaluator-internal-network-v1",
+                "M3_EVALUATOR_NETWORK_INTERFACE": "eth0",
+                "M3_EVALUATOR_DATABASE_CIDR": "172.30.0.2/32",
+            }
+            with self.assertRaisesRegex(AdapterError, "direct_mode_requires_evaluator_container"):
+                self.build(root, candidate, environ=environment, lock=lock,
+                           interface_exists=lambda name: name == "eth0", in_container=True)
+            environment["M3_EVALUATOR_CONTAINER"] = "true"
+            with self.assertRaisesRegex(AdapterError, "docker_socket_must_not_be_mounted"):
+                self.build(root, candidate, environ=environment, lock=lock,
+                           interface_exists=lambda name: name == "eth0", in_container=True,
+                           docker_socket_exists=lambda: True)
 
     def test_command_uses_wireguard_host_network_and_passes_only_dsn_env_name(self):
         with tempfile.TemporaryDirectory() as tmp:

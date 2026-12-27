@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -49,14 +50,21 @@ def run_cell(
     output_dir: Path,
     private_log_dir: Path,
     runner: Callable[..., Any] = subprocess.run,
+    in_container: bool = False,
+    validated_contract: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
+    if in_container and validated_contract is None:
+        raise EvaluatorTrialError("validated_contract_required_for_container")
     contract = validate_contract(
         root,
         preregistration_id=preregistration_id,
         tier=tier,
         cell_id=cell_id,
         sequence_index=sequence_index,
+        verify_run_history=not in_container,
     )
+    if validated_contract is not None and contract != validated_contract:
+        raise EvaluatorTrialError("validated_contract_mismatch")
     cohort = json.loads(
         (root / "experiments/e007/m3-cohort-preregistration.json").read_text(encoding="utf-8")
     )
@@ -108,10 +116,24 @@ def run_cell(
     if set(evidence_by_repetition) != set(range(1, repetitions + 1)):
         raise EvaluatorTrialError("agent_evidence_incomplete")
 
-    workspace_artifact_dir = root / ".m3-agent-output"
-    if workspace_artifact_dir.exists() or workspace_artifact_dir.is_symlink():
-        raise EvaluatorTrialError("agent_workspace_artifact_path_already_exists")
-    workspace_artifact_dir.mkdir(mode=0o700)
+    if in_container:
+        workspace_artifact_dir = Path("/input")
+        if workspace_artifact_dir.is_symlink() or not workspace_artifact_dir.is_dir():
+            raise EvaluatorTrialError("container_input_workspace_invalid")
+        if any(workspace_artifact_dir.iterdir()):
+            raise EvaluatorTrialError("container_input_workspace_not_empty")
+    else:
+        workspace_artifact_dir = root / ".m3-agent-output"
+        if workspace_artifact_dir.exists() or workspace_artifact_dir.is_symlink():
+            raise EvaluatorTrialError("agent_workspace_artifact_path_already_exists")
+        workspace_artifact_dir.mkdir(mode=0o700)
+    workspace_resolved = workspace_artifact_dir.resolve(strict=True)
+    if (
+        workspace_resolved == root or root in workspace_resolved.parents
+        or workspace_resolved == output_resolved or output_resolved in workspace_resolved.parents
+        or workspace_resolved == private_resolved or private_resolved in workspace_resolved.parents
+    ):
+        raise EvaluatorTrialError("agent_workspace_must_be_external_to_repo_output_and_private_logs")
 
     evidence: list[dict[str, Any]] = []
     failures: list[dict[str, Any]] = []
@@ -138,33 +160,56 @@ def run_cell(
             if not trace_lines or any(not isinstance(json.loads(line), dict) for line in trace_lines):
                 raise EvaluatorTrialError("agent_trace_contract_invalid")
 
-            trial_workspace = workspace_artifact_dir / f"trial-{stem}"
-            trial_workspace.mkdir(mode=0o700)
-            candidate_path = trial_workspace / "candidate.json"
-            trace_path = trial_workspace / "trace.jsonl"
+            if in_container:
+                trial_workspace = workspace_artifact_dir
+                candidate_path = trial_workspace / "candidate"
+                trace_path = trial_workspace / "trace.jsonl"
+                for stale_path in (candidate_path, trace_path):
+                    if stale_path.is_symlink():
+                        raise EvaluatorTrialError("container_input_file_invalid")
+                    if stale_path.exists():
+                        if not stale_path.is_file():
+                            raise EvaluatorTrialError("container_input_file_invalid")
+                        stale_path.unlink()
+            else:
+                trial_workspace = workspace_artifact_dir / f"trial-{stem}"
+                trial_workspace.mkdir(mode=0o700)
+                candidate_path = trial_workspace / "candidate.json"
+                trace_path = trial_workspace / "trace.jsonl"
             candidate_path.write_bytes(candidate_raw)
             trace_path.write_bytes(trace_raw)
 
             candidate_path_resolved, candidate_digest, candidate_document = adapter._candidate_evidence(
-                root, candidate_path
+                trial_workspace, candidate_path
             )
             if candidate_document.get("task_id") != task_id:
                 raise EvaluatorTrialError("candidate_task_mismatch")
-            trial_output = output_dir / f"output-{stem}"
+            trial_output = Path("/output") if in_container else output_dir / f"output-{stem}"
+            if in_container:
+                if trial_output.is_symlink() or not trial_output.is_dir():
+                    raise EvaluatorTrialError("container_output_workspace_invalid")
+                for stale_output in trial_output.iterdir():
+                    if stale_output.is_symlink() or not stale_output.is_file():
+                        raise EvaluatorTrialError("container_output_workspace_invalid")
+                    stale_output.unlink()
             trial_private_logs = private_log_dir / f"private-{stem}"
             command = [
                 sys.executable,
                 str(adapter_path),
                 "--root", str(root),
                 "--tier", tier,
-                "--workspace", str(root),
+                "--workspace", str(trial_workspace),
                 "--candidate", str(candidate_path_resolved),
                 "--output", str(trial_output),
                 "--private-log-dir", str(trial_private_logs),
                 "--execute",
             ]
+            if in_container:
+                command.append("--in-container")
             adapter_env = os.environ.copy()
             adapter_env.pop("GITHUB_TOKEN", None)
+            if in_container:
+                adapter_env["M3_EVALUATOR_CONTAINER"] = "true"
             result = runner(
                 command,
                 check=False,
@@ -197,7 +242,13 @@ def run_cell(
             score_raw = (trial_output / "score.json").read_bytes()
             destination = output_dir / f"score-{stem}.json"
             destination.write_bytes(score_raw)
-            shutil.rmtree(trial_output)
+            if in_container:
+                for output_file in trial_output.iterdir():
+                    if output_file.is_symlink() or not output_file.is_file():
+                        raise EvaluatorTrialError("container_output_workspace_invalid")
+                    output_file.unlink()
+            else:
+                shutil.rmtree(trial_output)
             evidence.append({
                 "task_id": task_id,
                 "tier": tier,
@@ -247,7 +298,19 @@ def main() -> int:
     parser.add_argument("--agent-artifact-dir", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--private-log-dir", type=Path, required=True)
+    parser.add_argument("--in-container", action="store_true")
     args = parser.parse_args()
+    validated_contract = None
+    if args.in_container:
+        encoded = os.environ.get("M3_VALIDATED_CONTRACT_B64", "")
+        if not encoded:
+            print("EVALUATOR_CELL_FAILED: validated_contract_missing", file=sys.stderr)
+            return 2
+        try:
+            validated_contract = json.loads(base64.b64decode(encoded, validate=True))
+        except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+            print("EVALUATOR_CELL_FAILED: validated_contract_invalid", file=sys.stderr)
+            return 2
     try:
         evidence = run_cell(
             root=args.root.resolve(),
@@ -258,6 +321,8 @@ def main() -> int:
             agent_artifact_dir=args.agent_artifact_dir.resolve(),
             output_dir=args.output_dir.resolve(),
             private_log_dir=args.private_log_dir.resolve(),
+            in_container=args.in_container,
+            validated_contract=validated_contract,
         )
     except (EvaluatorTrialError, OSError, ValueError, KeyError) as error:
         print(f"EVALUATOR_CELL_FAILED: {error}", file=sys.stderr)

@@ -43,7 +43,7 @@ def build_docker_command(
     if set(limits) != required_limits:
         raise AgentTrialError("agent_resource_limits_invalid")
     return [
-        docker, "run", "--rm",
+        docker, "run", "--rm", "--pull=never",
         "--network", "none",
         "--read-only",
         "--user=65532:65532",
@@ -74,6 +74,57 @@ def build_docker_command(
     ]
 
 
+def _docker_host_env(source: dict[str, str]) -> dict[str, str]:
+    return {
+        key: source[key]
+        for key in ("PATH", "HOME", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH")
+        if key in source
+    }
+
+
+def _pull_agent_image(image: str) -> None:
+    if "@sha256:" not in image or not image.startswith("ghcr.io/"):
+        raise AgentTrialError("agent_image_registry_or_digest_invalid")
+    token = os.environ.get("GITHUB_TOKEN", "")
+    username = os.environ.get("GITHUB_ACTOR") or os.environ.get("GITHUB_REPOSITORY_OWNER", "")
+    if not token or not username:
+        raise AgentTrialError("agent_registry_credentials_missing")
+    with tempfile.TemporaryDirectory(prefix="m3-agent-docker-config-") as config_dir:
+        auth_env = _docker_host_env(os.environ)
+        auth_env["DOCKER_CONFIG"] = config_dir
+        login = subprocess.run(
+            ["docker", "login", "ghcr.io", "--username", username, "--password-stdin"],
+            check=False,
+            input=token + "\n",
+            text=True,
+            env=auth_env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if login.returncode != 0:
+            raise AgentTrialError("agent_registry_auth_failed")
+        try:
+            pull = subprocess.run(
+                ["docker", "pull", image],
+                check=False,
+                env=auth_env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            if pull.returncode != 0:
+                raise AgentTrialError("agent_image_pull_failed")
+        finally:
+            logout = subprocess.run(
+                ["docker", "logout", "ghcr.io"],
+                check=False,
+                env=auth_env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            if logout.returncode != 0:
+                raise AgentTrialError("agent_registry_logout_failed")
+
+
 def _regular_file(path: Path, *, max_bytes: int) -> bytes:
     if path.is_symlink() or not path.is_file():
         raise AgentTrialError("agent_output_file_invalid")
@@ -98,6 +149,8 @@ def run_cell(
     docker: str = "docker",
     runner: Callable[..., Any] = subprocess.run,
 ) -> list[dict[str, Any]]:
+    if any(key in os.environ for key in ("M3_POSTGRES_DSN", "M3_POSTGRES_ADMIN_DSN", "M3_TEST_POSTGRES_DSN")):
+        raise AgentTrialError("agent_host_must_not_receive_postgres_dsn")
     contract = validate_contract(
         root,
         preregistration_id=preregistration_id,
@@ -108,6 +161,8 @@ def run_cell(
     cohort_path = root / "experiments/e007/m3-cohort-preregistration.json"
     run_lock_path = root / "experiments/e007/evaluator/run-locks" / f"{tier}.json"
     task_path = root / contract["task_path"]
+    if runner is subprocess.run:
+        _pull_agent_image(contract["agent_image"])
     if not task_path.is_file() or task_path.is_symlink():
         raise AgentTrialError("agent_public_task_missing")
 
