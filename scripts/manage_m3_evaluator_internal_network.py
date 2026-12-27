@@ -56,14 +56,15 @@ def _service() -> tuple[str, str, dict[str, Any]]:
 
 
 def _inspect_network(name: str) -> dict[str, Any]:
+    raw = _run(["network", "inspect", name])
     try:
-        result = json.loads(_run(["network", "inspect", name]))
+        result = json.loads(raw)
         network = result[0] if isinstance(result, list) and result else result
         if not isinstance(network, dict):
             raise TypeError("network inspection is not an object")
         return network
-    except (NetworkError, json.JSONDecodeError, IndexError, TypeError) as error:
-        raise NetworkError("evaluator_internal_network_missing") from error
+    except (json.JSONDecodeError, IndexError, TypeError) as error:
+        raise NetworkError("evaluator_network_inspection_invalid") from error
 
 
 def verify() -> None:
@@ -90,7 +91,7 @@ def prepare() -> None:
     container_id, _image, service = _service()
     service_id = service.get("Id", container_id)
     existing = _run(["network", "inspect", name], allow_failure=True)
-    if existing:
+    if existing and existing not in {"[]", "null"}:
         network = _inspect_network(name)
         if network.get("Internal") is not True:
             raise NetworkError("evaluator_network_must_be_internal")
