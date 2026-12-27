@@ -63,6 +63,7 @@ def _json_files(directory: Path) -> dict[str, dict[str, Any]]:
             elif isinstance(value, str):
                 lowered = value.lower()
                 admin_password = os.environ.get("M3_POSTGRES_ADMIN_PASSWORD", "")
+                registry_token = os.environ.get("M3_EVALUATOR_REGISTRY_TOKEN", "")
                 if (
                     "postgresql://" in lowered or "postgres://" in lowered
                     or "password=" in lowered or "secret=" in lowered
@@ -70,6 +71,7 @@ def _json_files(directory: Path) -> dict[str, dict[str, Any]]:
                     or "/private-logs" in lowered or "evaluator.stdout.raw" in lowered
                     or "evaluator.stderr.raw" in lowered
                     or (admin_password and admin_password in value)
+                    or (registry_token and registry_token in value)
                 ):
                     raise BrokerError("private_evaluator_data_in_public_output")
         inspect(document)
