@@ -387,6 +387,7 @@ class M3InternalNetworkWorkflowTests(unittest.TestCase):
         self.assertIn("!experiments/e007/evaluator/**", dockerignore)
         self.assertIn("!experiments/__init__.py", dockerignore)
         self.assertIn("!experiments/e007/__init__.py", dockerignore)
+        self.assertIn("!experiments/e007/m3-cohort-draft.json", dockerignore)
         self.assertIn("!tests/__init__.py", dockerignore)
         self.assertIn("!tests/test_m3_evaluator_workflow.py", dockerignore)
         self.assertIn("!.github/workflows/m3-evaluator.yml", dockerignore)
