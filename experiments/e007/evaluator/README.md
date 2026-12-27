@@ -7,11 +7,12 @@ This directory contains evaluator-boundary contracts and tests. The repository c
 1. The agent job receives public task prompts and writes candidate and trace artifacts.
 2. The agent job has no PostgreSQL service, DSN, credential, database route, evaluator Environment, or reference-fixture mount. Its container remains network-disabled.
 3. A separate protected evaluator job provisions a digest-pinned PostgreSQL 16.16 service for that job only.
-4. The setup step loads the versioned fixture and manifest, creates a random per-run evaluator password, and grants the evaluator role SELECT on exactly the manifest and reference_cases tables.
-5. The evaluator job validates the loopback-only DSN, role attributes and effective privileges, schema/dataset revisions, case count, and reconstructed canonical dataset digest before scoring.
-6. Only validated score summaries and evidence hashes leave the evaluator job. Reference rows, SQL diagnostics, credentials, connection strings, and raw evaluator logs are never uploaded.
+4. The synthetic custody CI path attaches that service and a bounded evaluator-probe container to a Docker internal network. The runner passes only the ephemeral admin password; the container provisions the schema and creates the random evaluator password and DSN in-process.
+5. Inside that container, the evaluator role's effective privileges, dataset revision, case count, canonical digest, and blocked public-IP egress are verified. No evaluator DSN or database rows are exported to the runner.
+6. The legacy real-cohort path still performs host-side setup and loopback preflight; moving its preflight and per-cell scoring into the digest-pinned container is the remaining work tracked by #1191. No real cohort is authorized.
+7. Only the sanitized non-authorizing CI attestation, validated score summaries, and evidence hashes leave their respective boundaries. Reference rows, SQL diagnostics, credentials, connection strings, and raw evaluator logs are never uploaded.
 
-The service is ephemeral and destroyed with its job. No persistent database, paid managed service, manually provisioned endpoint, WireGuard peer, or stored DSN secret is required for the active job-local policy. The generated DSN exists only in the protected job environment.
+The service is ephemeral and destroyed with its job. No persistent database, paid managed service, manually provisioned endpoint, WireGuard peer, or stored DSN secret is required for the active job-local policy. In synthetic custody CI, the evaluator DSN exists only inside the probe container. The legacy real-cohort workflow still exports its DSN to the protected job environment until the remaining #1191 migration is complete.
 
 ## PostgreSQL custody and network policy
 

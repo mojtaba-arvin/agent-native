@@ -312,17 +312,19 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertIn("environment: m3-evaluator", job)
         self.assertIn("services:", job)
         self.assertIn("image: amd64/postgres:16.16@sha256:", job)
-        self.assertIn("M3_POSTGRES_ADMIN_DSN:", job)
+        self.assertIn("M3_POSTGRES_ADMIN_PASSWORD:", job)
+        self.assertNotIn("M3_POSTGRES_ADMIN_DSN:", job)
         self.assertIn("M3_POSTGRES_SERVICE_IMAGE:", job)
         self.assertNotIn("secrets.", job)
         self.assertNotIn("M3_EVALUATOR_WIREGUARD_CONFIG", job)
         self.assertNotIn("wg-quick", job)
         self.assertIn("group: m3-evaluator-postgres", job)
         self.assertIn("cancel-in-progress: false", job)
-        self.assertIn("python scripts/setup_m3_ephemeral_postgres.py", job)
-        self.assertIn("python scripts/m3_postgres_ci_preflight.py", job)
-        self.assertIn("test_postgres_reference", job)
-        self.assertIn("test_postgres_preflight_entrypoint", job)
+        self.assertIn("m3_evaluator_internal_network_smoke.sh", job)
+        self.assertNotIn("python scripts/setup_m3_ephemeral_postgres.py", job)
+        self.assertNotIn("python scripts/m3_postgres_ci_preflight.py", job)
+        self.assertNotIn("test_postgres_reference", job)
+        self.assertNotIn("test_postgres_preflight_entrypoint", job)
         self.assertNotIn("needs: agent", job)
         self.assertNotIn("ollama", job.lower())
         self.assertNotIn("OPENAI_API_KEY", job)
@@ -374,19 +376,30 @@ class M3WorkflowContractTests(unittest.TestCase):
 class M3InternalNetworkWorkflowTests(unittest.TestCase):
     def test_internal_network_probe_is_part_of_protected_postgres_preflight(self):
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
-        self.assertIn("Verify evaluator-only internal network and blocked egress", workflow)
+        self.assertIn("Run PostgreSQL custody preflight inside the isolated evaluator container", workflow)
         self.assertIn("m3-evaluator-container/attestation.json", workflow)
 
     def test_internal_network_probe_uses_pinned_image_and_no_egress_network(self):
         dockerfile = (ROOT / "experiments" / "e007" / "evaluator" / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b", dockerfile)
+        self.assertIn("COPY . /opt/m3-evaluator", dockerfile)
+        script = (ROOT / "scripts" / "m3_evaluator_internal_network_smoke.sh").read_text(encoding="utf-8")
+        self.assertIn('build_context="$RUNNER_TEMP/m3-evaluator-build-context"', script)
+        self.assertIn('touch "$build_context/experiments/__init__.py"', script)
+        self.assertIn('touch "$build_context/experiments/e007/__init__.py"', script)
+        self.assertIn('touch "$build_context/tests/__init__.py"', script)
+        self.assertIn('cp -R "$GITHUB_WORKSPACE/experiments/e007/evaluator"', script)
+        self.assertIn('cp "$GITHUB_WORKSPACE/tests/test_m3_evaluator_workflow.py"', script)
+        self.assertIn('cp -R "$GITHUB_WORKSPACE/.github/workflows"', script)
         script = (ROOT / "scripts" / "m3_evaluator_internal_network_smoke.sh").read_text(encoding="utf-8")
         self.assertIn("--internal", script)
         self.assertIn("--network", script)
         self.assertIn("--cap-drop ALL", script)
         self.assertIn("--read-only", script)
         self.assertIn("172.30.0.2", script)
-        self.assertIn("M3_POSTGRES_CONTAINER_DSN", script)
+        self.assertIn("M3_POSTGRES_ADMIN_PASSWORD", script)
+        self.assertNotIn("M3_POSTGRES_CONTAINER_DSN", script)
+        self.assertNotIn("M3_POSTGRES_DSN", script)
 
     def test_container_probe_reports_only_sanitized_non_authorizing_evidence(self):
         probe = (ROOT / "scripts" / "m3_evaluator_container_probe.py").read_text(encoding="utf-8")
@@ -405,18 +418,22 @@ class M3InternalNetworkWorkflowTests(unittest.TestCase):
         self.assertNotIn("environment: m3-evaluator", workflow)
         self.assertNotIn("M3_MODEL_", workflow)
 
-    def test_container_side_dsn_does_not_replace_host_preflight_dsn(self):
+    def test_evaluator_dsn_is_created_only_inside_the_isolated_container(self):
         setup = (ROOT / "scripts" / "setup_m3_ephemeral_postgres.py").read_text(encoding="utf-8")
-        self.assertIn('"M3_POSTGRES_DSN": evaluator_dsn', setup)
-        self.assertIn('"M3_POSTGRES_CONTAINER_DSN": evaluator_dsn.replace("@127.0.0.1:", "@172.30.0.2:")', setup)
-        self.assertIn('"M3_EVALUATOR_DOCKER_NETWORK": "m3-evaluator-internal"', setup)
+        probe = (ROOT / "scripts" / "m3_evaluator_container_probe.py").read_text(encoding="utf-8")
+        self.assertIn("def provision_reference_store", setup)
+        self.assertIn("return evaluator_dsn, manifest", setup)
+        self.assertIn("provision_reference_store(", probe)
+        self.assertIn("M3_POSTGRES_ADMIN_PASSWORD", probe)
+        smoke = (ROOT / "scripts" / "m3_evaluator_internal_network_smoke.sh").read_text(encoding="utf-8")
+        self.assertNotIn("M3_POSTGRES_DSN", smoke)
 
-    def test_ephemeral_postgres_credentials_are_masked_before_export(self):
+    def test_legacy_host_setup_masks_credentials_before_export(self):
         setup = (ROOT / "scripts" / "setup_m3_ephemeral_postgres.py").read_text(encoding="utf-8")
-        self.assertIn('print(f"::add-mask::{value}"', setup)
+        self.assertIn("def write_github_env", setup)
         self.assertIn('if key.endswith("_DSN"):', setup)
-        self.assertIn("mask_github_secret(evaluator_password)", setup)
-        self.assertIn("mask_github_secret(admin_dsn)", setup)
+        self.assertIn("mask_github_secret(value)", setup)
+        self.assertIn("secrets.token_urlsafe(32)", setup)
 
     def test_protected_postgres_preflight_uploads_and_reads_back_sanitized_attestation(self):
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")

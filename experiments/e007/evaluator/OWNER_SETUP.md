@@ -88,3 +88,9 @@ The evaluator container currently uses host networking to reach the job-local Po
 The synthetic smoke's runtime probe is implemented in `sandbox_probe.py`. The regression suite exercises fail-closed behavior for non-root UID, read-only root, noexec tmpfs, no-new-privileges, zero effective capabilities, blocked outbound networking, writable allowlisted output, and bounded memory/CPU/PID cgroups. Malformed capability masks and boolean/unbounded resource values are rejected.
 
 Changes under `.github/workflows/m3-evaluator.yml`, `experiments/e007/evaluator/**`, the M3 authorization/runner scripts, and both M3 workflow test modules trigger the integrated `m3-evaluator` synthetic topology smoke after merge to `main`. This smoke validates only the disposable two-job topology and does not provision PostgreSQL, establish a production-grade tenant boundary, or authorize model cohorts.
+
+## Containerized synthetic custody CI status
+
+The PR and protected synthetic custody-preflight workflows now build the evaluator runtime into the container image and run PostgreSQL provisioning, evaluator-DSN creation, privilege/digest checks, egress checks, and the focused integration tests inside the bounded container. The host passes only the ephemeral admin password and pinned PostgreSQL image identity; it receives only the sanitized attestation. This rehearsal is explicitly non-qualifying and cannot authorize a model or cohort.
+
+The legacy real-cohort preflight and per-cell scoring path still uses host-side DSN setup. It remains open under #1191 and must be moved to the run-lock's digest-pinned evaluator image before any real cohort is dispatched.

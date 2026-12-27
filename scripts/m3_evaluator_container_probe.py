@@ -1,38 +1,43 @@
 #!/usr/bin/env python3
-"""Verify the synthetic PostgreSQL custody contract from an isolated evaluator container."""
+"""Verify PostgreSQL custody from inside the isolated evaluator container."""
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
+import re
 import socket
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
-ROOT = Path("/workspace")
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "experiments" / "e007" / "evaluator"))
 
 import psycopg  # noqa: E402
-from postgres_reference import verify_reference_store  # noqa: E402
-
-
-def canonical_json(value: object) -> bytes:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+from experiments.e007.evaluator.postgres_reference import verify_reference_store  # noqa: E402
+from scripts.setup_m3_ephemeral_postgres import provision_reference_store  # noqa: E402
 
 
 def main() -> int:
-    fixture_path = ROOT / "experiments/e007/reference-fixtures/m3-postgres-ci-v1.json"
-    manifest_path = ROOT / "experiments/e007/reference-fixtures/m3-postgres-ci-v1.manifest.json"
-    fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    digest = hashlib.sha256(canonical_json(fixture)).hexdigest()
-    if digest != manifest.get("dataset_sha256") or manifest.get("qualification_eligible") is not False:
-        raise SystemExit("m3_container_fixture_contract_invalid")
+    admin_password = os.environ.get("M3_POSTGRES_ADMIN_PASSWORD")
+    if not admin_password:
+        raise SystemExit("m3_container_admin_credential_missing")
+    admin_dsn = (
+        "postgresql://postgres:" + admin_password
+        + "@172.30.0.2:5432/m3_reference?sslmode=disable"
+    )
+    evaluator_dsn, manifest = provision_reference_store(
+        admin_dsn, evaluator_host="172.30.0.2"
+    )
+    os.environ["M3_POSTGRES_DSN"] = evaluator_dsn
+    os.environ["M3_TEST_POSTGRES_DSN"] = admin_dsn
+    os.environ["M3_EVALUATOR_INTERNAL_NETWORK"] = "true"
 
-    dsn = os.environ.get("M3_POSTGRES_DSN", "")
-    parsed = urlsplit(dsn)
+    parsed = urlsplit(evaluator_dsn)
     if (
         parsed.scheme != "postgresql"
         or parsed.hostname != "172.30.0.2"
@@ -42,7 +47,7 @@ def main() -> int:
     ):
         raise SystemExit("m3_container_dsn_policy_invalid")
 
-    with psycopg.connect(dsn, sslmode="disable") as connection:
+    with psycopg.connect(evaluator_dsn, sslmode="disable") as connection:
         verify_reference_store(
             connection,
             expected_role="m3_evaluator",
@@ -67,6 +72,28 @@ def main() -> int:
             connection.close()
             raise SystemExit("m3_container_public_egress_available")
 
+    modules = (
+        "experiments.e007.evaluator.test_postgres_reference",
+        "experiments.e007.evaluator.test_postgres_preflight_entrypoint",
+        "tests.test_m3_evaluator_workflow",
+    )
+    with tempfile.TemporaryFile() as private_test_log:
+        for module in modules:
+            result = subprocess.run(
+                [sys.executable, "-m", "unittest", module],
+                cwd=ROOT,
+                env=os.environ.copy(),
+                stdout=private_test_log,
+                stderr=private_test_log,
+                check=False,
+            )
+            if result.returncode != 0:
+                private_test_log.seek(0)
+                diagnostic = private_test_log.read().decode("utf-8", errors="replace")
+                failed = re.search(r"^(?:FAIL|ERROR): ([^\\n]+)", diagnostic, re.MULTILINE)
+                test_name = failed.group(1).split(" (", 1)[0] if failed else "unknown_test"
+                raise SystemExit(f"m3_container_test_suite_failed:{module}:{test_name}")
+
     evidence = {
         "schema_version": 1,
         "database_connected": True,
@@ -84,4 +111,21 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except SystemExit as error:
+        code = error.code if isinstance(error.code, str) else "m3_container_failed"
+        Path("/out/failure.json").write_text(
+            json.dumps({"schema_version": 1, "error_code": code}, sort_keys=True) + "\\n",
+            encoding="utf-8",
+        )
+        raise
+    except Exception as error:
+        Path("/out/failure.json").write_text(
+            json.dumps(
+                {"schema_version": 1, "error_code": "m3_container_unhandled_error", "error_type": type(error).__name__},
+                sort_keys=True,
+            ) + "\\n",
+            encoding="utf-8",
+        )
+        raise SystemExit(1)

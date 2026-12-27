@@ -5,5 +5,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 RUN python -m pip install --no-cache-dir "psycopg[binary]==3.2.13"
 
+WORKDIR /opt/m3-evaluator
+COPY . /opt/m3-evaluator
+
 USER 10001:10001
-WORKDIR /workspace
