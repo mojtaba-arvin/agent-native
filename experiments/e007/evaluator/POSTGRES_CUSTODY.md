@@ -7,7 +7,7 @@ PostgreSQL is the evaluator-only reference store for M3. The active implementati
 The workflow pins the PostgreSQL service image by digest in run-lock schema v4. The host runner is a trusted artifact broker, not a database client. It receives the agent artifact, validated public metadata contract, ephemeral PostgreSQL admin password, pinned service-image identity, and a short-lived `packages:read` token for private GHCR image pulls. It never opens a database connection or receives query results through process environment or public outputs. If the evaluator image contains a private fixture, the Docker daemon caches those image layers on the trusted runner. This architecture does not protect the fixture from a compromised runner/host. The broker:
 
 - It starts a per-job Docker internal network and attaches the ephemeral PostgreSQL service.
-- It passes only the ephemeral PostgreSQL admin password and pinned service-image identity to the evaluator container. It does not receive or export an evaluator DSN, admin DSN, database rows, or raw evaluator logs.
+- It passes the ephemeral PostgreSQL admin password, pinned service-image identity, and validated public metadata contract to the evaluator container; the agent artifact is mounted read-only. It does not receive or export an evaluator DSN, admin DSN, database query results, or raw evaluator logs.
 - The evaluator container constructs the admin DSN in process, provisions the schema and reference tables, creates a random least-privilege evaluator role and evaluator DSN, then removes the admin password from its environment before scoring.
 - The evaluator container performs all PostgreSQL reads and real-cohort scoring. The host validates only the sanitized public output files.
 
@@ -66,7 +66,7 @@ A cohort cannot proceed unless execution is explicitly authorized and every prer
 
 The checked-in fixture at `experiments/e007/reference-fixtures/m3-postgres-ci-v1.json` is synthetic and intentionally public. Its manifest pins the canonical digest, schema revision, dataset revision, case count, purpose, qualification flag, and service image. It exists only to test ephemeral provisioning, database grants, content integrity, and the preflight boundary.
 
-The fixture is marked `qualification_eligible=false`. The guarded cohort preflight rejects it if `execution_allowed` is true. It is not a model-qualification dataset and cannot authorize an M3 cohort. A separate qualification-eligible reference dataset, exact model revisions, immutable evaluator/agent images, complete run locks, randomized order, budgets, and frozen preregistration are still required before real execution.
+The fixture is marked `qualification_eligible=false`. The guarded cohort preflight rejects it if `execution_allowed` is true. It is not a model-qualification dataset and cannot authorize an M3 cohort. A separate qualification-eligible reference dataset, exact model revisions, immutable evaluator/agent images, complete run locks, randomized order, budgets, and frozen preregistration are still required before real execution. Bake the private fixture only into the private evaluator GHCR image, set `M3_REFERENCE_FIXTURE_PATH` inside that image, and require an exact manifest-to-run-lock match; the trusted runner/Docker daemon caches the image layers.
 
 ## What this implementation does not claim
 
