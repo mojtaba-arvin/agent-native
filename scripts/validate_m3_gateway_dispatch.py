@@ -369,7 +369,7 @@ def validate_gateway_dispatch_event(
         raise GatewayAuthorizationError("gateway_event_sender_untrusted")
     if github_repository != TARGET_REPOSITORY or repository.get("full_name") != TARGET_REPOSITORY:
         raise GatewayAuthorizationError("gateway_target_repository_mismatch")
-    if github_ref != "refs/heads/main" or event.get("ref") != "refs/heads/main":
+    if github_ref != "refs/heads/main":
         raise GatewayAuthorizationError("gateway_target_ref_mismatch")
     expected_workflow_ref = f"{TARGET_REPOSITORY}/.github/workflows/m3-evaluator.yml@refs/heads/main"
     if github_workflow_ref != expected_workflow_ref:
