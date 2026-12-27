@@ -194,6 +194,7 @@ class ControllerStore:
 
     def _initialize_database(self):
         with self._db() as db:
+            db.execute("PRAGMA journal_mode=WAL")
             db.executescript("""
               CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT NOT NULL);
               CREATE TABLE IF NOT EXISTS candidates(revision TEXT PRIMARY KEY,artifact_digest TEXT NOT NULL,payload BLOB NOT NULL);
@@ -215,7 +216,6 @@ class ControllerStore:
         db = sqlite3.connect(self.path, timeout=15, isolation_level=None)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
-        db.execute("PRAGMA journal_mode=WAL")
         db.execute("PRAGMA synchronous=FULL")
         return db
 
