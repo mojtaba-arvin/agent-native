@@ -18,7 +18,7 @@ class GatewayDispatchContractDocumentTests(unittest.TestCase):
         self.assertIn("observation: read", note)
         self.assertIn("exact Actions run", note)
         self.assertIn("execution_authorized: false", note)
-        self.assertIn("No model or cohort", note)
+        self.assertIn("not evidence that a real cohort or model run was authorized", note)
 
     def test_research_note_does_not_claim_the_app_is_the_comment_author(self):
         note = NOTE.read_text(encoding="utf-8")
