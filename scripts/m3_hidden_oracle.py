@@ -21,7 +21,7 @@ SCHEMA_REVISION = "m3-reference-schema-v1"
 PURPOSE = "synthetic per-run hidden-oracle custody rehearsal; not a model-qualification dataset"
 CASE_COUNT = 9
 ASSERTIONS_PER_CASE = 3
-SHA256_IMAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*@sha256:[a-f0-9]{64}$")
+SHA256_IMAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*(?::[A-Za-z0-9._-]+)?@sha256:[a-f0-9]{64}$")
 GIT_SHA = re.compile(r"^[a-f0-9]{40}$")
 
 
