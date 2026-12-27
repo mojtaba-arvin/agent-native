@@ -246,5 +246,6 @@ class HiddenOracleWorkflowContractTests(unittest.TestCase):
         self.assertIn("hidden-oracle-preflight", workflow)
         self.assertIn("verify-private-evidence", workflow)
         self.assertIn("private-evidence.enc", workflow)
+        self.assertIn("M3_POSTGRES_SERVICE_CONTAINER: ${{ job.services.postgres.id }}", workflow)
         self.assertIn("model_or_cohort_dispatched", workflow)
         self.assertNotIn("workflow_dispatch:", workflow)
