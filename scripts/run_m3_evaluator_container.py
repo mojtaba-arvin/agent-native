@@ -104,6 +104,8 @@ def _load_real_contract(root: Path, tier: str) -> tuple[dict[str, Any], dict[str
         or lock.get("limits") != contract.get("limits")
     ):
         raise BrokerError("m3_run_lock_contract_mismatch")
+    if lock["postgres_reference"].get("network_policy_id") != "m3-evaluator-internal-network-v1":
+        raise BrokerError("run_lock_requires_internal_evaluator_network")
     image = lock["evaluator_image"]
     if not DIGEST_IMAGE.fullmatch(image):
         raise BrokerError("evaluator_image_must_be_digest_pinned")
