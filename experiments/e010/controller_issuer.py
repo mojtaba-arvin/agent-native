@@ -194,9 +194,21 @@ if __name__ == "__main__":
     attest.add_argument("--key-path", required=True)
     attest.add_argument("--controller-uid", type=int, required=True)
     attest.add_argument("--request-id", required=True)
+    rollback = sub.add_parser("rollback")
+    rollback.add_argument("--database-path", required=True)
+    rollback.add_argument("--key-path", required=True)
+    rollback.add_argument("--controller-uid", type=int, required=True)
+    rollback.add_argument("--request-id", required=True)
+    rollback.add_argument("--apply-request-id", required=True)
     args = parser.parse_args()
     if args.command == "stage":
         result = stage_candidate(args.candidate_root, controller_uid=args.controller_uid)
-    else:
+    elif args.command == "attest":
         result = issue_attestations(args.candidate_root, args.key_path, controller_uid=args.controller_uid, request_id=args.request_id)
+        result = result["request"]
+    else:
+        result = issue_rollback_attestations(
+            args.database_path, args.key_path, controller_uid=args.controller_uid,
+            request_id=args.request_id, apply_request_id=args.apply_request_id,
+        )["request"]
     print(json.dumps(result, sort_keys=True))
