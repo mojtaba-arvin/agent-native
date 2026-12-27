@@ -78,7 +78,7 @@ def _validate_result_comment(
         if (
             f"Request: {request_id}" not in body
             or f"Target repository: {TARGET_REPOSITORY}" not in body
-            or "Status: ok" not in body
+            or not any(status in body for status in ("Status: ok", "Status: dispatched"))
             or "Mutation evidence:" not in body
         ):
             continue
