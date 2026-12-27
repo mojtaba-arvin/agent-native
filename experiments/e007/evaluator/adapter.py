@@ -382,6 +382,8 @@ def build_evaluator_command(
     postgres_reference: dict[str, Any],
     environ: Mapping[str, str] | None = None,
     network_interface_exists: Callable[[str], bool] | None = None,
+    docker_socket_exists: Callable[[], bool] | None = None,
+    in_container: bool = False,
     limits: SandboxLimits = SandboxLimits(),
 ) -> list[str]:
     """Build a DB-capable evaluator command only after private-route validation."""
@@ -423,6 +425,14 @@ def build_evaluator_command(
         raise AdapterError("evaluator_output_must_be_empty")
     if os.name == "posix":
         os.chmod(output_resolved, 0o700)
+
+    if in_container:
+        if environment.get("M3_EVALUATOR_CONTAINER") != "true":
+            raise AdapterError("direct_mode_requires_evaluator_container")
+        socket_exists = docker_socket_exists or (lambda: Path("/var/run/docker.sock").exists())
+        if socket_exists():
+            raise AdapterError("docker_socket_must_not_be_mounted")
+        return command
 
     uid = os.getuid() if hasattr(os, "getuid") else 0
     gid = os.getgid() if hasattr(os, "getgid") else 0
@@ -597,7 +607,7 @@ def _private_log_digest(path: Path) -> tuple[str, int]:
     return digest.hexdigest(), size
 
 
-def run_evaluator(command: list[str], *, timeout: int, private_log_dir: Path):
+def run_evaluator(command: list[str], *, timeout: int, private_log_dir: Path, cwd: Path | None = None):
     """Run evaluator while retaining raw logs privately and never returning their contents."""
     if timeout < 1:
         raise AdapterError("timeout_must_be_positive")
@@ -631,7 +641,7 @@ def run_evaluator(command: list[str], *, timeout: int, private_log_dir: Path):
             try:
                 process = subprocess.run(
                     command, stdout=stdout_file, stderr=stderr_file,
-                    timeout=timeout, check=False,
+                    timeout=timeout, check=False, cwd=cwd,
                 )
                 code = process.returncode
                 status = classify_evaluator_exit(code)
@@ -666,6 +676,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--private-log-dir", type=Path)
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--in-container", action="store_true")
     args = parser.parse_args(argv)
 
     try:
@@ -695,6 +706,7 @@ def main(argv: list[str] | None = None) -> int:
         postgres_reference=lock["postgres_reference"],
         environ=os.environ,
         limits=SandboxLimits(**lock["limits"]),
+        in_container=args.in_container,
     )
     candidate_path, candidate_digest, candidate_document = _candidate_evidence(
         args.workspace, args.candidate
@@ -738,10 +750,31 @@ def main(argv: list[str] | None = None) -> int:
         or private_logs in output.parents
     ):
         raise AdapterError("private_log_dir_must_be_outside_workspace_and_output")
+    evaluator_cwd = None
+    if args.in_container:
+        reference = lock["postgres_reference"]
+        os.environ.update({
+            "PGSSLMODE": "verify-full" if reference["require_tls"] else "disable",
+            "M3_EVALUATOR_ROLE": reference["evaluator_role"],
+            "M3_REFERENCE_SCHEMA": reference["schema"],
+            "M3_REFERENCE_MANIFEST_TABLE": reference["manifest_table"],
+            "M3_REFERENCE_TABLE": reference["reference_table"],
+            "M3_REFERENCE_CASE_COUNT": str(reference["expected_case_count"]),
+            "M3_SCHEMA_REVISION": reference["schema_revision"],
+            "M3_DATASET_REVISION": reference["dataset_revision"],
+            "M3_DATASET_SHA256": reference["dataset_sha256"],
+            "M3_DATABASE_CIDR": reference["database_cidr"],
+            "M3_CANDIDATE_SHA256": candidate_digest,
+            "M3_TASK_ID": candidate_document["task_id"],
+            "M3_OUTPUT_DIR": str(args.output.resolve()),
+        })
+        evaluator_cwd = args.output.resolve()
+
     result = run_evaluator(
         command,
         timeout=lock["limits"]["wall_seconds"],
         private_log_dir=private_logs,
+        cwd=evaluator_cwd,
     )
     if result["status"] != "evaluator_passed":
         print(json.dumps({**prepared, **result, "status": result["status"]}, sort_keys=True))
