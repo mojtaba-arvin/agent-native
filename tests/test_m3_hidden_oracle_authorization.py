@@ -80,7 +80,6 @@ def hidden_gateway_fixture():
         "workflow_run_id": "987654321",
         "workflow_run_attempt": 1,
         "mode": "hidden-oracle-preflight",
-        "target_issue_number": "1192",
         "target_issue": target_issue,
     }
     return issue, comments, expected
@@ -95,7 +94,7 @@ class HiddenOracleGatewayAuthorizationTests(unittest.TestCase):
         self.assertFalse(result["model_or_cohort_dispatched"])
         self.assertTrue(result["no_apply"])
         self.assertEqual(result["target_issue_number"], 1192)
-        request = json.loads(issue["body"].split("\\n", 1)[1])
+        request = json.loads(issue["body"].split("\n", 1)[1])
         self.assertNotIn("target_issue_number", request["params"]["inputs"])
         self.assertEqual(result["target_workflow_run_id"], "987654321")
 
@@ -109,7 +108,7 @@ class HiddenOracleGatewayAuthorizationTests(unittest.TestCase):
 
     def test_rejects_model_tier_input(self):
         issue, comments, expected = hidden_gateway_fixture()
-        request = json.loads(issue["body"].split("\\n", 1)[1])
+        request = json.loads(issue["body"].split("\n", 1)[1])
         request["params"]["inputs"]["tier"] = "strong"
         issue["body"] = "gateway-request:v1\\n" + json.dumps(request)
         with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_hidden_oracle_model_scope_forbidden"):
