@@ -473,6 +473,24 @@ class M3InternalNetworkWorkflowTests(unittest.TestCase):
         self.assertNotIn("write_github_env", setup)
         self.assertNotIn("mask_github_secret", setup)
 
+    def test_public_output_scanner_rejects_secret_keys_and_requires_exact_score_names(self):
+        broker = (ROOT / "scripts" / "run_m3_evaluator_container.py").read_text(encoding="utf-8")
+        self.assertIn("expected_score_files", broker)
+        self.assertIn("score-{contract['task_id']}-{contract['tier']}-{repetition:02d}.json", broker)
+        self.assertIn('any(token in normalized_key for token in ("dsn", "password", "secret"))', broker)
+        from scripts.run_m3_evaluator_container import BrokerError, _json_files
+
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            (output / "attestation.json").write_text(json.dumps({"safe": {"status": "verified"}}))
+            self.assertIn("attestation.json", _json_files(output))
+            (output / "attestation.json").write_text(json.dumps({"nested": {"db_password": "must-not-escape"}}))
+            with self.assertRaises(BrokerError):
+                _json_files(output)
+            (output / "attestation.json").write_text(json.dumps({"reference_value": "hidden-answer"}))
+            with self.assertRaises(BrokerError):
+                _json_files(output)
+
     def test_private_reference_fixture_path_is_image_owned_not_host_mounted(self):
         probe = (ROOT / "scripts" / "m3_evaluator_container_probe.py").read_text(encoding="utf-8")
         broker = (ROOT / "scripts" / "run_m3_evaluator_container.py").read_text(encoding="utf-8")
