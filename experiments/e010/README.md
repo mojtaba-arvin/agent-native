@@ -20,3 +20,57 @@ The run artifact includes the provider trace, per-turn prompt-state snapshots, r
 ## Filesystem and restart boundary
 
 The coordinator rejects symlink roots and roots with group/world permissions. Its SQLite audit record binds the exact allowlisted candidate revision. After restart, it rehydrates only that one revision after a fresh audit-disabled runtime smoke; legacy, mismatched, duplicate, or failed-smoke recovery blocks startup. This is deterministic single-host recovery for one fixed demo candidate, not cross-process locking, general durable runtime publication, or an OS sandbox. The `sandbox_only` surface label is descriptive metadata.
+
+
+## Separate M4 development controller
+
+The process-separated controller is implemented in controller_runtime.py. It is independent of the earlier in-process SandboxApplyCoordinator demo above.
+
+Create a new private controller workspace while logged in as the controller service identity. Supply three distinct operating-system UIDs: controller, operator, and agent writer.
+
+The setup defaults to disabled:
+
+```bash
+python experiments/e010/controller_setup.py \
+  --root /var/lib/agent-native/m4-dev \
+  --operator-uid 0 \
+  --writer-uid 65534
+```
+
+Only an explicit development-only opt-in enables the isolated dev-catalog target:
+
+```bash
+python experiments/e010/controller_setup.py \
+  --root /var/lib/agent-native/m4-dev-enabled \
+  --operator-uid 0 \
+  --writer-uid 65534 \
+  --enable-development-apply
+```
+
+Run the controller under its configured controller UID:
+
+```bash
+python experiments/e010/controller_runtime.py serve \
+  --config /var/lib/agent-native/m4-dev-enabled/controller.json
+```
+
+The trusted issuer runs as the controller UID and emits a short-lived request bound to the exact staged candidate. The resulting request JSON is passed to the controller by the separate operator UID:
+
+```bash
+python experiments/e010/controller_issuer.py attest \
+  --candidate-root /var/lib/agent-native/m4-dev-enabled/candidates \
+  --key-path /var/lib/agent-native/m4-dev-enabled/attestor.key \
+  --controller-uid "$(id -u)" \
+  --request-id m4-dev-apply-20261228-0001 \
+  > /tmp/m4-request.json
+
+python experiments/e010/controller_client.py \
+  --socket /var/lib/agent-native/m4-dev-enabled/socket/controller.sock \
+  --request-file /tmp/m4-request.json
+```
+
+For a conditional rollback, use controller_issuer.py rollback with the database path, controller UID, a new rollback request ID, and the original apply request ID; submit that request through the same operator client.
+
+The controller accepts IPC only from the configured operator UID. Linux SO_PEERCRED rejects the agent-writer UID; the writer cannot read the controller-owned 0600 attestor key, 0400 candidate artifacts, private database, or 0600 config. The controller checks signed validation and plan attestations, exact candidate digests, fixed conformance/readiness in a credential-free subprocess, and then commits immutable bytes, audit, and active revision in one SQLite transaction. Readers use the database active-revision record, not a filesystem symlink.
+
+This path is development-only and hard-pinned to dev-catalog. It does not expose a production target, run a real model/cohort, or enable the E-007 hidden-oracle workflow. M4 remains gated by Issue #564; this implementation is not an M4 acceptance or production-readiness claim.
