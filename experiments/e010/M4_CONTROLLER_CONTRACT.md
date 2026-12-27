@@ -139,3 +139,22 @@ Tests must exercise at least two independent OS processes and the actual durable
 7. **Security review:** record the threat review, inspect actual OS/container controls, and run exact-head CI. Do not call the boundary an OS sandbox unless the OS/container isolation is independently demonstrated.
 
 M4 remains blocked for acceptance until dependency #564 is satisfied. Design and deterministic local implementation work may proceed, but no hidden-oracle cohort is dispatched by this work, no production apply is enabled, and no M4 completion claim is made.
+
+
+## 9. Implemented development boundary
+
+The current development implementation adds:
+
+- a separate controller executable using a Unix-domain socket and Linux SO_PEERCRED;
+- distinct controller, operator, and writer UIDs, with the controller accepting requests only from the configured operator UID;
+- a default-off setup utility with an explicit development-only enable flag and a fixed dev-catalog target;
+- controller-owned 0600 configuration/key files, a private 0700 candidate store, and immutable 0400 candidate artifacts;
+- short-lived HMAC validation and plan attestations bound to request, operation, service, target, base/candidate revisions, exact artifact digest, proposal/change-set digest, effects, and policy version;
+- a fixed credential-free subprocess for candidate conformance and readiness checks;
+- a SQLite WAL-backed journal in which candidate bytes, apply/rollback records, audit events, and the active revision are committed transactionally;
+- compare-and-swap apply, conditional rollback, idempotent request read-back, startup journal reconciliation, and failure-injection tests;
+- a multi-process test using two controller processes sharing the same durable database, plus a separate writer UID and operator UID.
+
+The controller is intentionally not wired as a default E-009 apply callback. The agent-writer UID cannot connect as an operator, read the attestor key, alter the controller configuration, or select a production target. A trusted operator process must submit a short-lived request that the controller verifies independently.
+
+This is implementation progress only. The test suite proves the local development boundary and the selected failure cases; it does not prove a general OS sandbox, production deployment isolation, or an end-to-end hardware/runtime environment. Issue #809 remains open, and M4 acceptance remains blocked by dependency #564. No model/cohort dispatch or production apply is authorized by this implementation.
