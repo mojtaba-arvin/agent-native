@@ -16,7 +16,8 @@ GATEWAY_REPOSITORY = "mojtaba-arvin/github-agent-gateway"
 TARGET_REPOSITORY = "mojtaba-arvin/agent-native"
 OWNER_ID = 6056661
 OWNER_LOGIN = "mojtaba-arvin"
-GATEWAY_BOT_LOGIN = "mojtaba-repository-automation[bot]"
+GATEWAY_BOT_LOGINS = {"github-actions[bot]", "mojtaba-repository-automation[bot]"}
+GATEWAY_APP_LOGIN = "mojtaba-repository-automation[bot]"
 REQUEST_PREFIX = "gateway-request:v1"
 RESULT_PREFIX = "gateway-result:v1"
 
@@ -106,9 +107,11 @@ def _validate_result_comment(
             continue
         user = comment.get("user")
         body = comment.get("body")
-        if not isinstance(user, dict) or user.get("login") != GATEWAY_BOT_LOGIN:
+        if not isinstance(user, dict) or user.get("login") not in GATEWAY_BOT_LOGINS:
             continue
         if not isinstance(body, str) or not body.startswith(RESULT_PREFIX):
+            continue
+        if user.get("login") == "github-actions[bot]" and f"Gateway App: {GATEWAY_APP_LOGIN}" not in body:
             continue
         if f"Request: {request_id}" not in body or f"Target repository: {TARGET_REPOSITORY}" not in body:
             continue
