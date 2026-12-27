@@ -160,9 +160,15 @@ if __name__ == "__main__":
     try:
         exit_code = main()
     except Exception as error:
+        message = str(error)
+        error_code = (
+            message
+            if re.fullmatch(r"[a-z0-9_.:-]{1,160}", message)
+            else "m3_container_unhandled_error"
+        )
         Path("/out/failure.json").write_text(
             json.dumps(
-                {"schema_version": 1, "error_code": "m3_container_unhandled_error", "error_type": type(error).__name__},
+                {"schema_version": 1, "error_code": error_code, "error_type": type(error).__name__},
                 sort_keys=True,
             ) + "\n",
             encoding="utf-8",
