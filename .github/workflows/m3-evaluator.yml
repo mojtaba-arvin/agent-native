@@ -651,7 +651,8 @@ jobs:
           echo "M3 hidden-oracle custody preflight passed. No agent, model, or controlled-host workload was dispatched." >> "$GITHUB_STEP_SUMMARY"
           echo "Private evaluator image: $M3_EVALUATOR_IMAGE" >> "$GITHUB_STEP_SUMMARY"
           echo "Private evidence package: $M3_EVIDENCE_IMAGE_DIGEST" >> "$GITHUB_STEP_SUMMARY"
-          echo "Dataset SHA-256: $(python -c 'import json; print(json.load(open("'"$RUNNER_TEMP/m3-hidden-public-output/attestation.json"'"))["dataset_sha256"])')" >> "$GITHUB_STEP_SUMMARY"
+          dataset_sha="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["dataset_sha256"])' "$RUNNER_TEMP/m3-hidden-public-output/attestation.json")"
+          echo "Dataset SHA-256: $dataset_sha" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload only schema-validated redacted public attestations
         uses: actions/upload-artifact@v4
