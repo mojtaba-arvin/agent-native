@@ -187,6 +187,7 @@ class M4DevelopmentControllerTests(unittest.TestCase):
         share.mkdir(mode=0o755)
         socket_paths = [share / "controller-a.sock", share / "controller-b.sock"]
         config_paths = [self.root / "controller-a.json", self.root / "controller-b.json"]
+        Path(self.config["database_path"]).parent.mkdir(mode=0o700)
         for socket_path, config_path in zip(socket_paths, config_paths):
             config = {**self.config, "socket_path": str(socket_path), "operator_uid": 0, "writer_uid": writer_uid}
             config_path.write_text(json.dumps(config, sort_keys=True), encoding="utf-8")
