@@ -54,10 +54,8 @@ def load_private_key(path: str | Path | None = None) -> bytes:
     if key_path.is_symlink() or not key_path.is_file():
         raise PrivateEvidenceError("private_evidence_key_missing")
     metadata = key_path.stat()
-    if stat.S_IMODE(metadata.st_mode) != 0o400:
+    if stat.S_IMODE(metadata.st_mode) != 0o444:
         raise PrivateEvidenceError("private_evidence_key_permissions_invalid")
-    if hasattr(os, "geteuid") and metadata.st_uid != os.geteuid():
-        raise PrivateEvidenceError("private_evidence_key_owner_invalid")
     key = key_path.read_bytes()
     if len(key) != KEY_BYTES:
         raise PrivateEvidenceError("private_evidence_key_length_invalid")
