@@ -59,7 +59,7 @@ The current PostgreSQL design is recorded in `experiments/e007/m3-cohort-draft-p
 
 The topology smoke uses separate agent and evaluator jobs. The agent artifact contains only `candidate.json` and `trace.jsonl`; the evaluator container reads them from a read-only mount and emits only `score.json` plus a sanitized custody attestation. The evaluator's internal network blocks public egress, and PostgreSQL is reachable only from the evaluator container.
 
-Historical runtime evidence is recorded in workflow [#46981151958](https://github.com/mojtaba-arvin/agent-native/actions/runs/46981151958). The current PR CI path additionally exercises the complete agent-to-evaluator artifact flow and runs the PostgreSQL/evaluator regression suite inside the container. A successful synthetic smoke is not model-qualification evidence.
+Historical runtime evidence from the earlier topology is recorded in run #46981151958 ([workflow](https://github.com/mojtaba-arvin/agent-native/actions/runs/46981151958). The current PR CI path additionally exercises the complete agent-to-evaluator artifact flow and runs the PostgreSQL/evaluator regression suite inside the container. A successful synthetic smoke is not model-qualification evidence.
 
 ## Remaining work
 
