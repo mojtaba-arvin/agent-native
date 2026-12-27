@@ -236,7 +236,7 @@ class HiddenOracleWorkflowContractTests(unittest.TestCase):
             "docker cp \"$readback_container:/private-evidence.enc\"",
             "test \"$original_sha\" = \"$readback_sha\"",
             "validate_m3_hidden_oracle_public.py",
-            "retention-days: 7",
+            "retention-days: 90",
         ):
             self.assertIn(marker, workflow)
         self.assertNotIn("private-evidence.enc\n", workflow.split("Upload only schema-validated redacted public attestations", 1)[-1])
