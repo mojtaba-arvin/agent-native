@@ -1,0 +1,143 @@
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from validate_m3_gateway_dispatch import GatewayAuthorizationError, validate_gateway_dispatch
+
+
+def hidden_gateway_fixture():
+    request_id = "m3-hidden-oracle-20261227-001"
+    request = {
+        "schema_version": 1,
+        "request_id": request_id,
+        "operation": "workflow.dispatch",
+        "target": {"repository": "mojtaba-arvin/agent-native"},
+        "params": {
+            "workflow": "m3-evaluator.yml",
+            "ref": "main",
+            "inputs": {
+                "mode": "hidden-oracle-preflight",
+                "execution_authorized": False,
+                "target_issue_number": "1192",
+            },
+            "request_id_input": "gateway_request_id",
+            "source_issue_number_input": "gateway_source_issue_number",
+            "actor_id_input": "gateway_requester_id",
+            "actor_login_input": "gateway_requester_login",
+            "idempotency_key": request_id,
+        },
+    }
+    issue = {
+        "number": 18000,
+        "state": "closed",
+        "user": {"id": 6056661, "login": "mojtaba-arvin"},
+        "body": "gateway-request:v1\n" + json.dumps(request),
+    }
+    evidence = [{
+        "accepted": True,
+        "outcome": "accepted",
+        "method": "POST",
+        "http_status": 204,
+        "path": "/repos/mojtaba-arvin/agent-native/actions/workflows/m3-evaluator.yml/dispatches",
+        "readbacks": [{
+            "method": "GET",
+            "http_status": 200,
+            "observation": "found",
+            "path": "/repos/mojtaba-arvin/agent-native/actions/runs/987654321",
+        }],
+    }]
+    comments = [{
+        "user": {"login": "mojtaba-repository-automation[bot]"},
+        "body": (
+            "gateway-result:v1\n"
+            f"Request: {request_id}\n"
+            "Target repository: mojtaba-arvin/agent-native\n"
+            "Status: ok\n"
+            "Mutation evidence: " + json.dumps(evidence)
+        ),
+    }]
+    target_issue = {
+        "number": 1192,
+        "state": "open",
+        "title": "feat(evaluator): generate per-run E-007 hidden-oracle fixtures and private evidence",
+        "user": {"id": 6056661, "login": "mojtaba-arvin"},
+        "labels": [{"name": "kind:research"}],
+    }
+    expected = {
+        "request_id": request_id,
+        "source_issue_number": 18000,
+        "requester_id": 6056661,
+        "requester_login": "mojtaba-arvin",
+        "preregistration_id": None,
+        "tier": None,
+        "cell_id": None,
+        "sequence_index": None,
+        "workflow_run_id": "987654321",
+        "workflow_run_attempt": 1,
+        "mode": "hidden-oracle-preflight",
+        "target_issue_number": "1192",
+        "target_issue": target_issue,
+    }
+    return issue, comments, expected
+
+
+class HiddenOracleGatewayAuthorizationTests(unittest.TestCase):
+    def test_owner_gateway_dispatch_authorizes_only_non_executing_hidden_preflight(self):
+        issue, comments, expected = hidden_gateway_fixture()
+        result = validate_gateway_dispatch(issue, comments, **expected)
+        self.assertTrue(result["authorized"])
+        self.assertFalse(result["execution_allowed"])
+        self.assertFalse(result["model_or_cohort_dispatched"])
+        self.assertTrue(result["no_apply"])
+        self.assertEqual(result["target_issue_number"], 1192)
+        self.assertEqual(result["target_workflow_run_id"], "987654321")
+
+    def test_rejects_execution_authorization_true(self):
+        issue, comments, expected = hidden_gateway_fixture()
+        request = json.loads(issue["body"].split("\n", 1)[1])
+        request["params"]["inputs"]["execution_authorized"] = True
+        issue["body"] = "gateway-request:v1\n" + json.dumps(request)
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_hidden_oracle_scope_mismatch"):
+            validate_gateway_dispatch(issue, comments, **expected)
+
+    def test_rejects_model_or_preregistration_inputs(self):
+        issue, comments, expected = hidden_gateway_fixture()
+        request = json.loads(issue["body"].split("\n", 1)[1])
+        request["params"]["inputs"]["model_id"] = "must-not-be-present"
+        issue["body"] = "gateway-request:v1\n" + json.dumps(request)
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_hidden_oracle_model_scope_forbidden"):
+            validate_gateway_dispatch(issue, comments, **expected)
+
+    def test_rejects_target_issue_not_owned_by_requester(self):
+        issue, comments, expected = hidden_gateway_fixture()
+        expected["target_issue"]["user"]["id"] = 7
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_target_issue_identity_invalid"):
+            validate_gateway_dispatch(issue, comments, **expected)
+
+    def test_rejects_closed_or_unlabelled_target_issue(self):
+        issue, comments, expected = hidden_gateway_fixture()
+        expected["target_issue"]["state"] = "closed"
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_target_issue_identity_invalid"):
+            validate_gateway_dispatch(issue, comments, **expected)
+
+    def test_rejects_workflow_rerun(self):
+        issue, comments, expected = hidden_gateway_fixture()
+        expected["workflow_run_attempt"] = 2
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_workflow_rerun_rejected"):
+            validate_gateway_dispatch(issue, comments, **expected)
+
+    def test_rejects_target_issue_number_mismatch(self):
+        issue, comments, expected = hidden_gateway_fixture()
+        expected["target_issue_number"] = "1193"
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_hidden_oracle_scope_mismatch"):
+            validate_gateway_dispatch(issue, comments, **expected)
+
+
+if __name__ == "__main__":
+    unittest.main()
