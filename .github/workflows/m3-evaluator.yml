@@ -251,6 +251,30 @@ jobs:
             --agent-artifact-dir "$RUNNER_TEMP/m3-evaluator-input" \
             --output-dir "$RUNNER_TEMP/m3-evaluator-output"
 
+      - name: Validate sanitized non-qualifying custody and score evidence
+        env:
+          OUTPUT_DIR: ${{ runner.temp }}/m3-evaluator-output
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          output = Path(os.environ["OUTPUT_DIR"])
+          attestation = json.loads((output / "attestation.json").read_text())
+          score = json.loads((output / "score.json").read_text())
+          if (
+              attestation.get("qualification_eligible") is not False
+              or attestation.get("model_or_cohort_dispatched") is not False
+              or attestation.get("outbound_egress_blocked") is not True
+              or score.get("passed") is not True
+              or score.get("evaluator_sandbox", {}).get("outbound_network_blocked") is not True
+              or score.get("agent_sandbox", {}).get("outbound_network_blocked") is not True
+          ):
+              raise SystemExit("m3_synthetic_topology_attestation_invalid")
+          print("Synthetic evaluator custody and both sandbox boundaries verified.")
+          PY
+
       - name: Upload only sanitized public score and custody evidence
         uses: actions/upload-artifact@v4
         with:
