@@ -543,7 +543,6 @@ jobs:
             --output-dir "$RUNNER_TEMP/m3-hidden-public-output"
 
       - name: Publish encrypted evidence as a private GHCR artifact and read it back
-        env:
         run: |
           set -euo pipefail
           context="$RUNNER_TEMP/m3-evidence-image-context"
