@@ -204,7 +204,7 @@ def main(argv: list[str] | None = None) -> int:
         if any(args.output_dir.iterdir()):
             raise ContainerEntrypointError("public_output_directory_not_empty")
         sandbox_report = verify_sandbox(args.output_dir)
-        attestation = provision_and_verify(run_tests=False)
+        attestation = provision_and_verify(run_tests=(args.mode == "smoke"))
         if args.mode == "smoke":
             _smoke(args, sandbox_report)
             _write_json(args.output_dir / "attestation.json", {
