@@ -202,3 +202,49 @@ class PublicOutputScannerTests(unittest.TestCase):
             (output / "attestation.json").write_text(json.dumps({"reference_value": "hidden-answer"}))
             with self.assertRaises(BrokerError):
                 _json_files(output)
+
+
+class HiddenOracleWorkflowContractTests(unittest.TestCase):
+    def test_protected_dispatch_is_main_only_owner_gated_and_non_executing(self):
+        workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
+        self.assertIn("hidden-oracle-preflight", workflow)
+        self.assertIn('test "$REF_NAME" = "refs/heads/main"', workflow)
+        self.assertIn('test "$EVENT_NAME" = "workflow_dispatch"', workflow)
+        self.assertIn('test "$EXECUTION_AUTHORIZED" = "false"', workflow)
+        self.assertIn('test "$GATEWAY_REQUESTER_ID" = "6056661"', workflow)
+        self.assertIn('test "$GATEWAY_REQUESTER_LOGIN" = "mojtaba-arvin"', workflow)
+        self.assertIn('test "$TARGET_ISSUE_NUMBER" = "1192"', workflow)
+        self.assertIn("hidden-oracle-authorization:", workflow)
+        self.assertIn("hidden-oracle-preflight:", workflow)
+        self.assertIn("qualification_eligible", workflow)
+        self.assertIn("model_or_cohort_dispatched", workflow)
+        self.assertIn("no_apply", workflow)
+
+    def test_dispatch_input_count_respects_github_limit(self):
+        workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
+        section = workflow.split("  workflow_dispatch:\n", 1)[1].split("\npermissions:", 1)[0]
+        inputs = re.findall(r"^      ([a-z][a-z0-9_]*):\s*$", section, flags=re.MULTILINE)
+        self.assertLessEqual(len(inputs), 10, inputs)
+        self.assertEqual(len(inputs), len(set(inputs)))
+
+    def test_private_evidence_upload_is_digest_verified_and_redacted(self):
+        workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
+        for marker in (
+            "packages: write",
+            "visibility=private",
+            "docker pull \"$evidence_digest\"",
+            "docker cp \"$readback_container:/private-evidence.enc\"",
+            "test \"$original_sha\" = \"$readback_sha\"",
+            "validate_m3_hidden_oracle_public.py",
+            "retention-days: 7",
+        ):
+            self.assertIn(marker, workflow)
+        self.assertNotIn("private-evidence.enc\n", workflow.split("Upload only schema-validated redacted public attestations", 1)[-1])
+
+    def test_pull_request_ci_exercises_hidden_oracle_without_real_cohort_dispatch(self):
+        workflow = (ROOT / ".github" / "workflows" / "m3-evaluator-container-ci.yml").read_text(encoding="utf-8")
+        self.assertIn("hidden-oracle-preflight", workflow)
+        self.assertIn("verify-private-evidence", workflow)
+        self.assertIn("private-evidence.enc", workflow)
+        self.assertIn("model_or_cohort_dispatched", workflow)
+        self.assertNotIn("workflow_dispatch:", workflow)
