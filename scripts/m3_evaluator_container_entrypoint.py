@@ -32,6 +32,21 @@ class ContainerEntrypointError(RuntimeError):
     """Stable evaluator-container failure without private diagnostics."""
 
 
+def _mount_records() -> dict[str, tuple[str, set[str]]]:
+    records: dict[str, tuple[str, set[str]]] = {}
+    for line in Path("/proc/self/mountinfo").read_text(encoding="utf-8").splitlines():
+        fields = line.split()
+        try:
+            separator = fields.index("-")
+            mountpoint = fields[4].replace("\\040", " ")
+            mount_options = set(fields[5].split(","))
+            filesystem = fields[separator + 1]
+        except (ValueError, IndexError):
+            continue
+        records[mountpoint] = (filesystem, mount_options)
+    return records
+
+
 def _require_container_boundary() -> None:
     if os.environ.get("M3_EVALUATOR_CONTAINER") != "true":
         raise ContainerEntrypointError("evaluator_container_marker_missing")
@@ -44,10 +59,21 @@ def _require_container_boundary() -> None:
     for path in (Path("/input"), Path("/output"), Path("/private-logs"), Path("/public-output")):
         if path.is_symlink() or not path.is_dir():
             raise ContainerEntrypointError("evaluator_container_mount_invalid")
+    mounts = _mount_records()
+    for mountpoint in ("/tmp", "/input", "/output", "/private-logs"):
+        filesystem, options = mounts.get(mountpoint, ("", set()))
+        if filesystem != "tmpfs" or not {"rw", "noexec", "nosuid", "nodev"}.issubset(options):
+            raise ContainerEntrypointError("evaluator_private_tmpfs_policy_invalid")
+    public_fs, public_options = mounts.get("/public-output", ("", set()))
+    if not public_fs or "rw" not in public_options:
+        raise ContainerEntrypointError("public_output_mount_not_writable")
     if Path("/agent-input").exists():
         agent_input = Path("/agent-input")
         if agent_input.is_symlink() or not agent_input.is_dir():
             raise ContainerEntrypointError("agent_artifact_mount_invalid")
+        _, agent_options = mounts.get("/agent-input", ("", set()))
+        if "ro" not in agent_options:
+            raise ContainerEntrypointError("agent_artifact_mount_must_be_read_only")
 
 
 def _load_validated_contract(args: argparse.Namespace) -> dict[str, Any]:
