@@ -200,3 +200,31 @@ def validate_local_postgres_dsn(dsn: str, *, database_cidr: str) -> None:
         if isinstance(error, WireGuardConfigError):
             raise
         raise WireGuardConfigError("postgres_dsn_invalid") from error
+
+
+def validate_internal_postgres_dsn(dsn: str, *, database_cidr: str) -> None:
+    """Allow an unencrypted DSN only to the fixed PostgreSQL IP on the internal network."""
+    if database_cidr != "172.30.0.2/32":
+        raise WireGuardConfigError("internal_postgres_cidr_invalid")
+    if not isinstance(dsn, str) or not dsn or len(dsn) > 4096:
+        raise WireGuardConfigError("postgres_dsn_invalid")
+    try:
+        parsed = urlsplit(dsn)
+        if parsed.scheme not in {"postgres", "postgresql"}:
+            raise WireGuardConfigError("postgres_dsn_must_use_internal_service")
+        if parsed.hostname != "172.30.0.2" or parsed.port != 5432:
+            raise WireGuardConfigError("postgres_dsn_must_use_internal_service")
+        if (
+            parsed.path != "/m3_reference"
+            or parsed.fragment
+            or parsed.username != "m3_evaluator"
+            or not parsed.password
+        ):
+            raise WireGuardConfigError("postgres_dsn_invalid")
+        query = parse_qs(parsed.query)
+        if set(query) != {"sslmode"} or query["sslmode"] != ["disable"]:
+            raise WireGuardConfigError("internal_postgres_tls_mode_invalid")
+    except (ValueError, TypeError) as error:
+        if isinstance(error, WireGuardConfigError):
+            raise
+        raise WireGuardConfigError("postgres_dsn_invalid") from error

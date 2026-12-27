@@ -14,11 +14,11 @@ from typing import Any, Callable, Mapping
 try:
     from .adapter import AdapterError, validate_run_lock
     from .postgres_reference import ReferenceStoreError, verify_reference_store_from_environment
-    from .wireguard_config import WireGuardConfigError, validate_local_postgres_dsn, validate_postgres_dsn_route, validate_wireguard_config
+    from .wireguard_config import WireGuardConfigError, validate_internal_postgres_dsn, validate_local_postgres_dsn, validate_postgres_dsn_route, validate_wireguard_config
 except ImportError:
     from adapter import AdapterError, validate_run_lock
     from postgres_reference import ReferenceStoreError, verify_reference_store_from_environment
-    from wireguard_config import WireGuardConfigError, validate_local_postgres_dsn, validate_postgres_dsn_route, validate_wireguard_config
+    from wireguard_config import WireGuardConfigError, validate_internal_postgres_dsn, validate_local_postgres_dsn, validate_postgres_dsn_route, validate_wireguard_config
 
 TIERS = ("strong", "medium", "weak")
 COHORT_RELATIVE_PATH = "experiments/e007/m3-cohort-preregistration.json"
@@ -186,10 +186,12 @@ def _validate_cohort(cohort: dict[str, Any], tier: str, root: Path) -> dict[str,
         raise PreflightError("m3_agent_database_route_not_denied")
     if reference_store.get("connection_secret_name") != "M3_POSTGRES_DSN":
         raise PreflightError("m3_connection_secret_scope_invalid")
-    if reference_store.get("network_mode") != "host" or reference_store.get("agent_network_mode") != "none":
+    if reference_store.get("agent_network_mode") != "none":
         raise PreflightError("m3_network_mode_invalid")
     policy = reference_store.get("network_policy_id")
     if policy == "m3-evaluator-job-local-postgres-v1":
+        if reference_store.get("network_mode") != "host":
+            raise PreflightError("m3_network_mode_invalid")
         expected_local = {
             "network_interface": "lo",
             "database_cidr": "127.0.0.1/32",
@@ -200,7 +202,21 @@ def _validate_cohort(cohort: dict[str, Any], tier: str, root: Path) -> dict[str,
         }
         if any(reference_store.get(key) != value for key, value in expected_local.items()):
             raise PreflightError("m3_local_postgres_policy_invalid")
+    elif policy == "m3-evaluator-internal-network-v1":
+        expected_internal = {
+            "network_mode": "bridge",
+            "network_interface": "eth0",
+            "database_cidr": "172.30.0.2/32",
+            "wireguard_secret_env": None,
+            "require_tls": False,
+            "provisioning_mode": "ephemeral_per_protected_job",
+            "service_image": "amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986",
+        }
+        if any(reference_store.get(key) != value for key, value in expected_internal.items()):
+            raise PreflightError("m3_internal_postgres_policy_invalid")
     elif policy == "m3-evaluator-wireguard-v1":
+        if reference_store.get("network_mode") != "host":
+            raise PreflightError("m3_network_mode_invalid")
         expected_remote = {
             "network_interface": "wg0",
             "wireguard_secret_env": "M3_EVALUATOR_WIREGUARD_CONFIG",
@@ -377,6 +393,17 @@ def run_preflight(
             raise PreflightError("local_postgres_loopback_missing")
         job_local_service_verified = True
         private_network_verified = False
+        internal_network_service_verified = False
+    elif reference["network_policy_id"] == "m3-evaluator-internal-network-v1":
+        try:
+            validate_internal_postgres_dsn(dsn, database_cidr=reference["database_cidr"])
+        except WireGuardConfigError as error:
+            raise PreflightError(str(error)) from error
+        if not interface_exists("eth0"):
+            raise PreflightError("internal_postgres_interface_missing")
+        job_local_service_verified = False
+        private_network_verified = False
+        internal_network_service_verified = True
     else:
         wireguard_config = environ.get(reference["wireguard_secret_env"])
         if not wireguard_config:
@@ -390,6 +417,7 @@ def run_preflight(
             raise PreflightError("wireguard_interface_missing")
         job_local_service_verified = False
         private_network_verified = True
+        internal_network_service_verified = False
     result = verify_reference_store_from_environment(
         reference, environ=environ, connect=connect
     )
@@ -406,6 +434,7 @@ def run_preflight(
         "network_policy_verified": True,
         "private_network_verified": private_network_verified,
         "job_local_service_verified": job_local_service_verified,
+        "internal_network_service_verified": internal_network_service_verified,
         "reference_case_count": result.get("reference_case_count"),
         "reference_dataset_content_verified": result.get("reference_dataset_content_verified"),
         "execution_allowed": cohort["execution_allowed"],

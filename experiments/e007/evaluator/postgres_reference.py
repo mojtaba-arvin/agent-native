@@ -11,9 +11,9 @@ import re
 from typing import Any
 
 try:
-    from .wireguard_config import validate_local_postgres_dsn
+    from .wireguard_config import validate_internal_postgres_dsn, validate_local_postgres_dsn
 except ImportError:
-    from wireguard_config import validate_local_postgres_dsn
+    from wireguard_config import validate_internal_postgres_dsn, validate_local_postgres_dsn
 
 
 class ReferenceStoreError(ValueError):
@@ -319,9 +319,7 @@ def verify_reference_store_from_environment(
     if require_tls:
         if network_policy not in (None, "m3-evaluator-wireguard-v1"):
             raise ReferenceStoreError("remote_postgres_network_policy_invalid")
-    else:
-        if network_policy != LOCAL_SERVICE_POLICY:
-            raise ReferenceStoreError("remote_postgres_tls_downgrade_rejected")
+    elif network_policy == LOCAL_SERVICE_POLICY:
         if (
             reference.get("network_interface") != "lo"
             or reference.get("network_mode") != "host"
@@ -334,6 +332,21 @@ def verify_reference_store_from_environment(
             )
         except ValueError as error:
             raise ReferenceStoreError("local_postgres_dsn_policy_invalid") from error
+    elif network_policy == "m3-evaluator-internal-network-v1":
+        if (
+            reference.get("network_interface") != "eth0"
+            or reference.get("network_mode") != "bridge"
+            or reference.get("agent_network_mode") != "none"
+        ):
+            raise ReferenceStoreError("internal_postgres_network_policy_invalid")
+        try:
+            validate_internal_postgres_dsn(
+                dsn, database_cidr=reference.get("database_cidr", "")
+            )
+        except ValueError as error:
+            raise ReferenceStoreError("internal_postgres_dsn_policy_invalid") from error
+    else:
+        raise ReferenceStoreError("remote_postgres_tls_downgrade_rejected")
 
     connection = None
     try:

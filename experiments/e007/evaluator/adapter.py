@@ -18,6 +18,7 @@ try:
     from .boundary import validate_candidate_continuity
     from .wireguard_config import (
         WireGuardConfigError,
+        validate_internal_postgres_dsn,
         validate_local_postgres_dsn,
         validate_postgres_dsn_route,
         validate_wireguard_config,
@@ -26,6 +27,7 @@ except ImportError:  # direct script execution
     from boundary import validate_candidate_continuity
     from wireguard_config import (
         WireGuardConfigError,
+        validate_internal_postgres_dsn,
         validate_local_postgres_dsn,
         validate_postgres_dsn_route,
         validate_wireguard_config,
@@ -89,7 +91,6 @@ def _validate_postgres_reference(reference: Any) -> None:
         raise AdapterError("postgres_reference_fields_invalid")
     common = {
         "connection_secret_env": "M3_POSTGRES_DSN",
-        "network_mode": "host",
         "agent_network_mode": "none",
         "evaluator_role": "m3_evaluator",
         "schema": "m3_reference",
@@ -105,6 +106,7 @@ def _validate_postgres_reference(reference: Any) -> None:
         local_exact = {
             "wireguard_secret_env": None,
             "network_interface": "lo",
+            "network_mode": "host",
             "database_cidr": "127.0.0.1/32",
             "require_tls": False,
             "provisioning_mode": "ephemeral_per_protected_job",
@@ -113,10 +115,24 @@ def _validate_postgres_reference(reference: Any) -> None:
         for field, expected in local_exact.items():
             if reference.get(field) != expected:
                 raise AdapterError(f"postgres_{field}_invalid")
+    elif policy == "m3-evaluator-internal-network-v1":
+        internal_exact = {
+            "wireguard_secret_env": None,
+            "network_interface": "eth0",
+            "network_mode": "bridge",
+            "database_cidr": "172.30.0.2/32",
+            "require_tls": False,
+            "provisioning_mode": "ephemeral_per_protected_job",
+            "service_image": "amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986",
+        }
+        for field, expected in internal_exact.items():
+            if reference.get(field) != expected:
+                raise AdapterError(f"postgres_{field}_invalid")
     elif policy == "m3-evaluator-wireguard-v1":
         remote_exact = {
             "wireguard_secret_env": "M3_EVALUATOR_WIREGUARD_CONFIG",
             "network_interface": "wg0",
+            "network_mode": "host",
             "require_tls": True,
             "provisioning_mode": "owner_managed_remote",
             "service_image": None,
@@ -149,6 +165,9 @@ def _validate_postgres_reference(reference: Any) -> None:
         raise AdapterError("postgres_database_cidr_invalid") from error
     if policy == "m3-evaluator-job-local-postgres-v1":
         if network != ipaddress.ip_network("127.0.0.1/32"):
+            raise AdapterError("postgres_database_cidr_invalid")
+    elif policy == "m3-evaluator-internal-network-v1":
+        if network != ipaddress.ip_network("172.30.0.2/32"):
             raise AdapterError("postgres_database_cidr_invalid")
     else:
         private_ranges = (
@@ -331,6 +350,17 @@ def _validate_private_network(
             raise AdapterError("local_postgres_loopback_missing")
         return
 
+    if reference["network_policy_id"] == "m3-evaluator-internal-network-v1":
+        try:
+            validate_internal_postgres_dsn(dsn, database_cidr=reference["database_cidr"])
+        except WireGuardConfigError as error:
+            raise AdapterError(str(error)) from error
+        if not network_interface_exists("eth0"):
+            raise AdapterError("internal_postgres_interface_missing")
+        if environ.get("M3_EVALUATOR_WIREGUARD_CONFIG"):
+            raise AdapterError("wireguard_config_forbidden_on_internal_network")
+        return
+
     wireguard_config = environ.get(reference["wireguard_secret_env"])
     if not wireguard_config:
         raise AdapterError("wireguard_config_missing")
@@ -397,9 +427,14 @@ def build_evaluator_command(
     uid = os.getuid() if hasattr(os, "getuid") else 0
     gid = os.getgid() if hasattr(os, "getgid") else 0
     reference = postgres_reference
+    network_arg = (
+        f"--network={environment.get('M3_EVALUATOR_DOCKER_NETWORK', 'm3-evaluator-internal')}"
+        if reference["network_policy_id"] == "m3-evaluator-internal-network-v1"
+        else "--network=host"
+    )
     return [
         "docker", "run", "--rm", "--pull=never",
-        "--network=host",
+        network_arg,
         "--read-only", "--cap-drop=ALL",
         "--security-opt=no-new-privileges:true",
         "--pids-limit", str(limits.pids),

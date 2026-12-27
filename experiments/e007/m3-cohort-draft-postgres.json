@@ -45,7 +45,7 @@
     "required": true,
     "agent_reference_data_separation_required": true,
     "scaffolded": true,
-    "architecture": "protected evaluator job provisions an ephemeral PostgreSQL service on loopback; a generated read-only evaluator role can access only the manifest and reference_cases tables; agent execution is a separate job/container with --network none and no database service, credential, or reference-fixture mount",
+    "architecture": "The agent runs separately with --network none and no database service, credential, or reference-fixture mount. A bounded evaluator container joins only a dedicated Docker internal network with the ephemeral PostgreSQL service at 172.30.0.2; it creates and uses the evaluator DSN inside the container, keeps raw logs private, and exports only sanitized score/evidence summaries.",
     "reference_store": {
       "engine": "postgresql",
       "provisioned": true,
@@ -58,11 +58,11 @@
       "connection_secret_name": "M3_POSTGRES_DSN",
       "agent_network_access": false,
       "evaluator_role": "m3_evaluator",
-      "network_mode": "host",
+      "network_mode": "bridge",
       "agent_network_mode": "none",
-      "network_policy_id": "m3-evaluator-job-local-postgres-v1",
-      "network_interface": "lo",
-      "database_cidr": "127.0.0.1/32",
+      "network_policy_id": "m3-evaluator-internal-network-v1",
+      "network_interface": "eth0",
+      "database_cidr": "172.30.0.2/32",
       "wireguard_secret_env": null,
       "provisioning_mode": "ephemeral_per_protected_job",
       "reference_table": "reference_cases",
@@ -96,7 +96,8 @@
     "Do not register this draft until all model, task, repetition, cost, runner, PostgreSQL dataset, network-isolation, and evaluator fields are fixed.",
     "The protected postgres-preflight workflow mode is preflight-only; it does not dispatch a model or execute a cohort.",
     "The CI PostgreSQL fixture is synthetic and intentionally marked qualification_eligible=false; it proves service provisioning, digest integrity, read-only grants, and agent/evaluator separation only.",
-    "The protected evaluator workflow creates its database and evaluator credential per job; no persistent database, paid service, WireGuard gateway, or manually stored DSN secret is required for this job-local policy."
+    "The protected evaluator workflow creates its database and evaluator credential per job; no persistent database, paid service, WireGuard gateway, or manually stored DSN secret is required for this job-local policy.",
+    "The real-cohort preflight and per-cell scoring path must use the same internal-network container boundary; the host runner must not receive M3_POSTGRES_DSN or access the database."
   ],
   "randomization_seed": null,
   "run_lock_sha256_by_tier": {

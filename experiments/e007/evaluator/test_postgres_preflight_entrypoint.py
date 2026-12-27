@@ -455,6 +455,81 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
             self.cohort["run_lock_sha256_by_tier"][tier] = sha256(lock_raw)
         self._rewrite_cohort()
 
+    def _internal_environ(self):
+        return {
+            "M3_POSTGRES_DSN": "postgresql://m3_evaluator:ephemeral@172.30.0.2:5432/m3_reference?sslmode=disable",
+            "M3_EVALUATOR_NETWORK_POLICY": "m3-evaluator-internal-network-v1",
+            "M3_EVALUATOR_NETWORK_INTERFACE": "eth0",
+            "M3_EVALUATOR_DATABASE_CIDR": "172.30.0.2/32",
+        }
+
+    def _set_internal_service_policy(self):
+        reference = self.cohort["evaluator_isolation"]["reference_store"]
+        policy = {
+            "network_mode": "bridge",
+            "network_policy_id": "m3-evaluator-internal-network-v1",
+            "network_interface": "eth0",
+            "wireguard_secret_env": None,
+            "database_cidr": "172.30.0.2/32",
+            "provisioning_mode": "ephemeral_per_protected_job",
+            "service_image": "amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986",
+            "require_tls": False,
+        }
+        reference.update(policy)
+        for tier in ("strong", "medium", "weak"):
+            lock_path = self.locks / f"{tier}.json"
+            lock = json.loads(lock_path.read_text(encoding="utf-8"))
+            lock["postgres_reference"].update(policy)
+            lock_raw = json.dumps(lock, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            lock_path.write_bytes(lock_raw)
+            self.cohort["run_lock_sha256_by_tier"][tier] = sha256(lock_raw)
+        self._rewrite_cohort()
+
+    def test_preflight_accepts_internal_network_postgres_service(self):
+        self._set_internal_service_policy()
+        connection = FakeConnection(tls_active=False)
+        captured = {}
+
+        def connect(dsn, **kwargs):
+            captured.update({"dsn": dsn, **kwargs})
+            return connection
+
+        result = self._run(
+            self.root,
+            tier="strong",
+            environ=self._internal_environ(),
+            connect=connect,
+            network_interface_exists=lambda name: name == "eth0",
+        )
+        self.assertEqual(result["status"], "verified")
+        self.assertTrue(result["internal_network_service_verified"])
+        self.assertFalse(result["job_local_service_verified"])
+        self.assertFalse(result["private_network_verified"])
+        self.assertFalse(result["execution_allowed"])
+        self.assertTrue(result["no_apply"])
+        self.assertEqual(captured["sslmode"], "disable")
+        self.assertNotIn("ephemeral", json.dumps(result))
+        self.assertTrue(connection.closed)
+
+    def test_internal_network_policy_rejects_other_hosts_and_missing_interface(self):
+        self._set_internal_service_policy()
+        environment = self._internal_environ()
+        environment["M3_POSTGRES_DSN"] = environment["M3_POSTGRES_DSN"].replace(
+            "172.30.0.2", "172.30.0.3"
+        )
+        with self.assertRaisesRegex(PreflightError, "postgres_dsn_must_use_internal_service"):
+            self._run(
+                self.root, tier="strong", environ=environment,
+                connect=lambda *args, **kwargs: self.fail("must not connect"),
+                network_interface_exists=lambda name: name == "eth0",
+            )
+        with self.assertRaisesRegex(PreflightError, "internal_postgres_interface_missing"):
+            self._run(
+                self.root, tier="strong", environ=self._internal_environ(),
+                connect=lambda *args, **kwargs: self.fail("must not connect"),
+                network_interface_exists=lambda name: False,
+            )
+
     def test_preflight_accepts_loopback_only_ephemeral_postgres_service(self):
         self._set_local_service_policy()
         connection = FakeConnection(tls_active=False)
