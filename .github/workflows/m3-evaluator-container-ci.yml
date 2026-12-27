@@ -11,6 +11,7 @@ on:
       - "scripts/m3_postgres_ci_preflight.py"
       - "scripts/m3_evaluator_container_probe.py"
       - "scripts/m3_evaluator_internal_network_smoke.sh"
+      - "scripts/manage_m3_evaluator_internal_network.py"
       - "tests/test_m3_evaluator_workflow.py"
   push:
     branches: [main]
@@ -45,8 +46,6 @@ jobs:
           POSTGRES_DB: m3_reference
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: m3-ci-only-admin
-        ports:
-          - 5432:5432
         options: >-
           --health-cmd "pg_isready -U postgres -d m3_reference"
           --health-interval 5s
@@ -61,6 +60,9 @@ jobs:
           persist-credentials: false
 
       - name: Run evaluator container on internal-only network
+        env:
+          M3_POSTGRES_SERVICE_CONTAINER: ${{ job.services.postgres.id }}
+          M3_EVALUATOR_DOCKER_NETWORK: m3-evaluator-internal-${{ github.run_id }}
         run: bash scripts/m3_evaluator_internal_network_smoke.sh
 
       - name: Read back sanitized non-authorizing attestation

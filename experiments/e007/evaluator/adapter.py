@@ -427,7 +427,7 @@ def build_evaluator_command(
     gid = os.getgid() if hasattr(os, "getgid") else 0
     reference = postgres_reference
     network_arg = (
-        "--network=m3-evaluator-internal"
+        f"--network={environment.get('M3_EVALUATOR_DOCKER_NETWORK', 'm3-evaluator-internal')}"
         if reference["network_policy_id"] == "m3-evaluator-internal-network-v1"
         else "--network=host"
     )

@@ -6,29 +6,17 @@ set -euo pipefail
 : "${GITHUB_WORKSPACE:?missing workspace}"
 : "${RUNNER_TEMP:?missing runner temp directory}"
 
-network="m3-evaluator-internal"
+network="${M3_EVALUATOR_DOCKER_NETWORK:-m3-evaluator-internal}"
 output_dir="$RUNNER_TEMP/m3-evaluator-container"
 mkdir -p "$output_dir"
 rm -f "$output_dir/attestation.json" "$output_dir/failure.json"
 chmod 0777 "$output_dir"
 
-docker network create --internal --subnet=172.30.0.0/28 "$network" >/dev/null
+python "$GITHUB_WORKSPACE/scripts/manage_m3_evaluator_internal_network.py" prepare
 cleanup() {
-  docker network rm "$network" >/dev/null 2>&1 || true
+  python "$GITHUB_WORKSPACE/scripts/manage_m3_evaluator_internal_network.py" cleanup >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-
-mapfile -t postgres_ids < <(docker ps -q --filter "name=postgres")
-if [[ "${#postgres_ids[@]}" -ne 1 ]]; then
-  echo "expected exactly one PostgreSQL service container" >&2
-  exit 1
-fi
-actual_image="$(docker inspect --format '{{.Config.Image}}' "${postgres_ids[0]}")"
-if [[ "$actual_image" != "$M3_POSTGRES_SERVICE_IMAGE" ]]; then
-  echo "PostgreSQL service image does not match the pinned image" >&2
-  exit 1
-fi
-docker network connect --ip 172.30.0.2 "$network" "${postgres_ids[0]}"
 
 build_context="$RUNNER_TEMP/m3-evaluator-build-context"
 rm -rf "$build_context"
