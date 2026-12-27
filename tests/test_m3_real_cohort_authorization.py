@@ -121,6 +121,16 @@ class GatewayDispatchAuthorizationTests(unittest.TestCase):
         with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_execution_scope_mismatch"):
             validate_gateway_dispatch(issue, comments, **expected)
 
+    def test_accepts_gateway_dispatched_result_with_exact_run_readback(self):
+        issue, comments, expected = gateway_fixture()
+        comments[0]["body"] = comments[0]["body"].replace(
+            "Status: ok",
+            "Status: dispatched",
+        )
+        result = validate_gateway_dispatch(issue, comments, **expected)
+        self.assertTrue(result["authorized"])
+        self.assertEqual(result["target_workflow_run_id"], "987654321")
+
     def test_rejects_gateway_dispatch_without_success_result_comment(self):
         issue, _, expected = gateway_fixture()
         with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_dispatch_result_not_confirmed"):
