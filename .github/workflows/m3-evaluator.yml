@@ -471,7 +471,7 @@ jobs:
       M3_GENERATOR_GIT_SHA: ${{ github.sha }}
       M3_GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
       M3_GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
-      M3_TARGET_ISSUE_NUMBER: ${{ inputs.target_issue_number }}
+      M3_TARGET_ISSUE_NUMBER: "1192"
       M3_EVALUATOR_REGISTRY_TOKEN: ${{ github.token }}
       M3_EVALUATOR_REGISTRY_USERNAME: ${{ github.actor }}
     steps:
@@ -568,9 +568,11 @@ jobs:
           original_sha="$(sha256sum "$RUNNER_TEMP/m3-hidden-private-output/private-evidence.enc" | cut -d' ' -f1)"
           readback_sha="$(sha256sum "$RUNNER_TEMP/m3-evidence-readback/private-evidence.enc" | cut -d' ' -f1)"
           test "$original_sha" = "$readback_sha"
-          printf 'M3_EVIDENCE_IMAGE_DIGEST=%s\n' "$evidence_digest" >> "$GITHUB_ENV"
-          printf 'M3_EVIDENCE_IMAGE_TAG=%s\n' "$evidence_tag" >> "$GITHUB_ENV"
-          printf 'M3_EVIDENCE_SHA256=%s\n' "$original_sha" >> "$GITHUB_ENV"
+          {
+            printf 'M3_EVIDENCE_IMAGE_DIGEST=%s\n' "$evidence_digest"
+            printf 'M3_EVIDENCE_IMAGE_TAG=%s\n' "$evidence_tag"
+            printf 'M3_EVIDENCE_SHA256=%s\n' "$original_sha"
+          } >> "$GITHUB_ENV"
           echo "Private evidence package read-back verified: $evidence_digest"
 
       - name: Decrypt and reproduce evidence only inside the same private evaluator image
