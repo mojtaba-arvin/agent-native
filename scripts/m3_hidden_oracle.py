@@ -8,7 +8,7 @@ import random
 import re
 from typing import Any
 
-from m3_private_evidence import (
+from scripts.m3_private_evidence import (
     PrivateEvidenceError,
     decrypt_archive,
     key_identifier,
