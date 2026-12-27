@@ -8,7 +8,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from validate_m3_gateway_dispatch import GatewayAuthorizationError, validate_gateway_dispatch
+from validate_m3_gateway_dispatch import (
+    GatewayAuthorizationError,
+    validate_gateway_dispatch,
+    validate_gateway_dispatch_event,
+)
 
 
 def hidden_gateway_fixture():
@@ -106,6 +110,43 @@ def hidden_gateway_fixture():
         "target_issue": target_issue,
     }
     return issue, comments, expected
+
+
+
+def gateway_workflow_event_fixture():
+    event = {
+        "ref": "refs/heads/main",
+        "repository": {"full_name": "mojtaba-arvin/agent-native"},
+        "sender": {"login": "mojtaba-repository-automation[bot]", "id": 365439602},
+        "inputs": {
+            "mode": "hidden-oracle-preflight",
+            "execution_authorized": "false",
+            "gateway_request_id": "agent-native-e007-hidden-preflight-20261228-03",
+            "gateway_source_issue_number": "18231",
+            "gateway_requester_id": "6056661",
+            "gateway_requester_login": "mojtaba-arvin",
+        },
+    }
+    kwargs = {
+        "github_actor": "mojtaba-repository-automation[bot]",
+        "github_event_name": "workflow_dispatch",
+        "github_repository": "mojtaba-arvin/agent-native",
+        "github_ref": "refs/heads/main",
+        "github_workflow_ref": (
+            "mojtaba-arvin/agent-native/.github/workflows/"
+            "m3-evaluator.yml@refs/heads/main"
+        ),
+        "workflow_run_id": "52176885786",
+        "workflow_run_attempt": "1",
+        "request_id": "agent-native-e007-hidden-preflight-20261228-03",
+        "source_issue_number": "18231",
+        "requester_id": "6056661",
+        "requester_login": "mojtaba-arvin",
+        "mode": "hidden-oracle-preflight",
+        "execution_authorized": "false",
+        "target_issue_number": "1192",
+    }
+    return event, kwargs
 
 
 class HiddenOracleGatewayAuthorizationTests(unittest.TestCase):
@@ -215,6 +256,74 @@ class HiddenOracleGatewayAuthorizationTests(unittest.TestCase):
         expected["target_issue_number"] = "1193"
         with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_hidden_oracle_scope_mismatch"):
             validate_gateway_dispatch(issue, comments, **expected)
+
+
+    def test_authorizes_same_run_gateway_app_dispatch_without_cross_repo_reads(self):
+        event, kwargs = gateway_workflow_event_fixture()
+        result = validate_gateway_dispatch_event(event, **kwargs)
+        self.assertTrue(result["authorized"])
+        self.assertFalse(result["execution_allowed"])
+        self.assertFalse(result["model_or_cohort_dispatched"])
+        self.assertTrue(result["no_apply"])
+        self.assertEqual(result["target_workflow_run_id"], "52176885786")
+        self.assertEqual(result["publisher"], "mojtaba-repository-automation[bot]")
+
+    def test_rejects_non_gateway_workflow_actor(self):
+        event, kwargs = gateway_workflow_event_fixture()
+        kwargs["github_actor"] = "mojtaba-arvin"
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_actor_untrusted"):
+            validate_gateway_dispatch_event(event, **kwargs)
+
+    def test_rejects_event_sender_mismatch(self):
+        event, kwargs = gateway_workflow_event_fixture()
+        event["sender"]["id"] = 6056661
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_event_sender_untrusted"):
+            validate_gateway_dispatch_event(event, **kwargs)
+
+    def test_rejects_non_workflow_dispatch_event(self):
+        event, kwargs = gateway_workflow_event_fixture()
+        kwargs["github_event_name"] = "push"
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_event_name_invalid"):
+            validate_gateway_dispatch_event(event, **kwargs)
+
+    def test_rejects_wrong_repository_ref_or_workflow(self):
+        for key, value, code in (
+            ("github_repository", "other/repo", "gateway_target_repository_mismatch"),
+            ("github_ref", "refs/heads/feature", "gateway_target_ref_mismatch"),
+            ("github_workflow_ref", "mojtaba-arvin/agent-native/.github/workflows/other.yml@refs/heads/main", "gateway_target_workflow_mismatch"),
+        ):
+            event, kwargs = gateway_workflow_event_fixture()
+            kwargs[key] = value
+            with self.subTest(key=key):
+                with self.assertRaisesRegex(GatewayAuthorizationError, code):
+                    validate_gateway_dispatch_event(event, **kwargs)
+
+    def test_rejects_mismatched_correlation_inputs(self):
+        event, kwargs = gateway_workflow_event_fixture()
+        event["inputs"]["gateway_request_id"] = "other-request"
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_request_id_mismatch"):
+            validate_gateway_dispatch_event(event, **kwargs)
+
+    def test_rejects_untrusted_requester_and_execution_authorization(self):
+        event, kwargs = gateway_workflow_event_fixture()
+        kwargs["requester_id"] = "123"
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_requester_untrusted"):
+            validate_gateway_dispatch_event(event, **kwargs)
+        event, kwargs = gateway_workflow_event_fixture()
+        kwargs["execution_authorized"] = "true"
+        with self.assertRaisesRegex(GatewayAuthorizationError, "hidden_oracle_execution_must_remain_disabled"):
+            validate_gateway_dispatch_event(event, **kwargs)
+
+    def test_rejects_reruns_and_cohort_fields_on_hidden_preflight(self):
+        event, kwargs = gateway_workflow_event_fixture()
+        kwargs["workflow_run_attempt"] = "2"
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_workflow_rerun_rejected"):
+            validate_gateway_dispatch_event(event, **kwargs)
+        event, kwargs = gateway_workflow_event_fixture()
+        kwargs["tier"] = "strong"
+        with self.assertRaisesRegex(GatewayAuthorizationError, "hidden_oracle_must_not_include_cohort_cell"):
+            validate_gateway_dispatch_event(event, **kwargs)
+
 
 
 if __name__ == "__main__":
