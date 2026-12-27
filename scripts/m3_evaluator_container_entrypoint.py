@@ -291,6 +291,8 @@ def main(argv: list[str] | None = None) -> int:
                 run_tests=False,
                 expected_reference=expected_reference,
             )
+            if attestation.get("qualification_eligible") is not True:
+                raise ContainerEntrypointError("qualification_eligible_reference_dataset_required")
             if args.mode == "preflight":
                 _write_json(args.output_dir / "attestation.json", {
                     **attestation,
