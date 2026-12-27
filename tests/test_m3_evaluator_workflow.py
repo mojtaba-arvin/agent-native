@@ -183,3 +183,22 @@ class PrivateReferenceFixtureTests(unittest.TestCase):
         self.assertIn("M3_REFERENCE_FIXTURE_PATH", probe)
         self.assertNotIn('"--env", "M3_REFERENCE_FIXTURE_PATH"', broker)
         self.assertNotIn('"--env", "M3_REFERENCE_MANIFEST_PATH"', broker)
+
+class PublicOutputScannerTests(unittest.TestCase):
+    def test_public_output_scanner_rejects_secret_keys_and_requires_exact_score_names(self):
+        broker = (ROOT / "scripts" / "run_m3_evaluator_container.py").read_text(encoding="utf-8")
+        self.assertIn("expected_score_files", broker)
+        self.assertIn("score-{contract['task_id']}-{contract['tier']}-{repetition:02d}.json", broker)
+        self.assertIn('any(token in normalized_key for token in ("dsn", "password", "secret"))', broker)
+        from scripts.run_m3_evaluator_container import BrokerError, _json_files
+
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            (output / "attestation.json").write_text(json.dumps({"safe": {"status": "verified"}}))
+            self.assertIn("attestation.json", _json_files(output))
+            (output / "attestation.json").write_text(json.dumps({"nested": {"db_password": "must-not-escape"}}))
+            with self.assertRaises(BrokerError):
+                _json_files(output)
+            (output / "attestation.json").write_text(json.dumps({"reference_value": "hidden-answer"}))
+            with self.assertRaises(BrokerError):
+                _json_files(output)
