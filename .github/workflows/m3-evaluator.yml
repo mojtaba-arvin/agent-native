@@ -403,6 +403,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      issues: read
     outputs:
       authorized: ${{ steps.authorize.outputs.authorized }}
       contract_b64: ${{ steps.authorize.outputs.contract_b64 }}
