@@ -487,6 +487,8 @@ jobs:
           printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Create and anonymously verify private GHCR packages before storing evaluator key or evidence
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           bootstrap="$RUNNER_TEMP/ghcr-visibility-bootstrap"
