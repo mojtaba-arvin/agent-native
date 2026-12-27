@@ -13,6 +13,9 @@ on:
       - "scripts/m3_evaluator_container_probe.py"
       - "scripts/m3_evaluator_container_entrypoint.py"
       - "scripts/run_m3_evaluator_container.py"
+      - "scripts/m3_private_evidence.py"
+      - "scripts/m3_hidden_oracle.py"
+      - "tests/test_m3_private_evidence.py"
       - "scripts/run_m3_evaluator_cell.py"
       - "scripts/run_m3_agent_cell.py"
       - "scripts/validate_m3_real_cohort_contract.py"
@@ -74,6 +77,12 @@ jobs:
       M3_POSTGRES_SERVICE_IMAGE: amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986
       M3_EVALUATOR_DOCKER_NETWORK: m3-evaluator-pr-${{ github.run_id }}
       M3_EVALUATOR_IMAGE: m3-evaluator-ci:internal-network-smoke
+      M3_RUN_ID: ${{ github.run_id }}
+      M3_RUN_ATTEMPT: ${{ github.run_attempt }}
+      M3_GENERATOR_GIT_SHA: ${{ github.sha }}
+      M3_GATEWAY_REQUEST_ID: local-ci-${{ github.run_id }}
+      M3_GATEWAY_SOURCE_ISSUE_NUMBER: "1"
+      M3_TARGET_ISSUE_NUMBER: "1192"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -166,6 +175,87 @@ jobs:
           print("Agent/evaluator artifact boundary, PostgreSQL custody, and egress isolation verified.")
           PY
 
+      - name: Compute content-addressed local evaluator image identity
+        run: |
+          set -euo pipefail
+          image_id="$(docker image inspect "$M3_EVALUATOR_IMAGE" --format '{{.Id}}')"
+          case "$image_id" in
+            sha256:????????????????????????????????????????????????????????????????) ;;
+            *) echo "local evaluator image id is not sha256" >&2; exit 1 ;;
+          esac
+          printf 'M3_EVALUATOR_IMAGE_DIGEST=local/m3-evaluator@%s\n' "$image_id" >> "$GITHUB_ENV"
+
+      - name: Generate per-run synthetic hidden oracle and encrypt evaluator-only evidence
+        run: |
+          set -euo pipefail
+          install -d -m 0700 "$RUNNER_TEMP/m3-hidden-private-output"
+          python scripts/run_m3_evaluator_container.py \
+            --mode hidden-oracle-preflight \
+            --image "$M3_EVALUATOR_IMAGE" \
+            --image-digest "$M3_EVALUATOR_IMAGE_DIGEST" \
+            --allow-local-image \
+            --private-evidence-output-dir "$RUNNER_TEMP/m3-hidden-private-output" \
+            --output-dir "$RUNNER_TEMP/m3-hidden-public-output"
+
+      - name: Read back and verify encrypted private evidence in the same evaluator image
+        run: |
+          set -euo pipefail
+          python scripts/run_m3_evaluator_container.py \
+            --mode verify-private-evidence \
+            --image "$M3_EVALUATOR_IMAGE" \
+            --image-digest "$M3_EVALUATOR_IMAGE_DIGEST" \
+            --allow-local-image \
+            --private-evidence-input-file "$RUNNER_TEMP/m3-hidden-private-output/private-evidence.enc" \
+            --output-dir "$RUNNER_TEMP/m3-hidden-readback-public"
+
+      - name: Validate redacted hidden-oracle preflight and private-evidence read-back
+        env:
+          HIDDEN_OUTPUT: ${{ runner.temp }}
+          READBACK_OUTPUT: ${{ runner.temp }}
+          PRIVATE_OUTPUT: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          hidden = Path(os.environ["HIDDEN_OUTPUT"]) / "m3-hidden-public-output"
+          readback = Path(os.environ["READBACK_OUTPUT"]) / "m3-hidden-readback-public"
+          private = Path(os.environ["PRIVATE_OUTPUT"]) / "m3-hidden-private-output"
+          attestation = json.loads((hidden / "attestation.json").read_text())
+          preflight = json.loads((hidden / "preflight.json").read_text())
+          verified = json.loads((readback / "readback.json").read_text())
+          expected_false = {
+              "qualification_eligible": False,
+              "execution_allowed": False,
+              "model_or_cohort_dispatched": False,
+          }
+          for document in (attestation, preflight, verified):
+              for key, value in expected_false.items():
+                  if document.get(key) is not value:
+                      raise SystemExit(f"hidden_oracle_safety_flag_invalid:{key}")
+              if document.get("no_apply") is not True:
+                  raise SystemExit("hidden_oracle_no_apply_flag_invalid")
+          if attestation.get("mode") != "hidden_oracle_preflight" or attestation.get("status") != "hidden_oracle_preflight_passed":
+              raise SystemExit("hidden_oracle_attestation_status_invalid")
+          if attestation.get("private_evidence_encrypted") is not True:
+              raise SystemExit("hidden_oracle_evidence_not_encrypted")
+          if verified.get("private_evidence_verified") is not True or verified.get("seed_reproduction_verified") is not True:
+              raise SystemExit("hidden_oracle_private_readback_failed")
+          if verified.get("dataset_sha256") != attestation.get("dataset_sha256"):
+              raise SystemExit("hidden_oracle_dataset_digest_mismatch")
+          if not (private / "private-evidence.enc").is_file():
+              raise SystemExit("hidden_oracle_ciphertext_missing")
+          if (hidden / "private-evidence.enc").exists() or (readback / "private-evidence.enc").exists():
+              raise SystemExit("private_ciphertext_leaked_to_public_output")
+          forbidden = {"seed", "fixture", "expected_assertions", "raw_trace", "dsn", "password"}
+          for document in (attestation, preflight, verified):
+              if forbidden.intersection(document):
+                  raise SystemExit("private_fields_leaked_to_public_attestation")
+          print("Per-run hidden oracle generation, PostgreSQL custody, AES-GCM encryption, and read-back verified.")
+          PY
+
       - name: Upload only sanitized public score and custody evidence
         uses: actions/upload-artifact@v4
         with:
@@ -173,5 +263,8 @@ jobs:
           path: |
             ${{ runner.temp }}/m3-evaluator-output/attestation.json
             ${{ runner.temp }}/m3-evaluator-output/score.json
+            ${{ runner.temp }}/m3-hidden-public-output/attestation.json
+            ${{ runner.temp }}/m3-hidden-public-output/preflight.json
+            ${{ runner.temp }}/m3-hidden-readback-public/readback.json
           if-no-files-found: error
           retention-days: 7
