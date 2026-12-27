@@ -416,16 +416,15 @@ class M3InternalNetworkWorkflowTests(unittest.TestCase):
         self.assertIn("return evaluator_dsn, manifest", setup)
         self.assertIn("provision_reference_store(", probe)
         self.assertIn("M3_POSTGRES_ADMIN_PASSWORD", probe)
-        self.assertNotIn("GITHUB_ENV", setup)
         smoke = (ROOT / "scripts" / "m3_evaluator_internal_network_smoke.sh").read_text(encoding="utf-8")
         self.assertNotIn("M3_POSTGRES_DSN", smoke)
 
-    def test_ephemeral_postgres_credentials_are_masked_before_export(self):
+    def test_legacy_host_setup_masks_credentials_before_export(self):
         setup = (ROOT / "scripts" / "setup_m3_ephemeral_postgres.py").read_text(encoding="utf-8")
-        self.assertIn('print(f"::add-mask::{value}"', setup)
+        self.assertIn("def write_github_env", setup)
+        self.assertIn('if key.endswith("_DSN"):', setup)
+        self.assertIn("mask_github_secret(value)", setup)
         self.assertIn("secrets.token_urlsafe(32)", setup)
-        self.assertIn("evaluator_password", setup)
-        self.assertNotIn("GITHUB_ENV", setup)
 
     def test_protected_postgres_preflight_uploads_and_reads_back_sanitized_attestation(self):
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
