@@ -6,13 +6,19 @@ on:
       - ".github/workflows/m3-evaluator-container-ci.yml"
       - ".github/workflows/m3-evaluator.yml"
       - "experiments/e007/evaluator/**"
+      - "experiments/e007/agent_smoke/**"
       - "experiments/e007/reference-fixtures/m3-postgres-ci-v1*"
       - "scripts/setup_m3_ephemeral_postgres.py"
       - "scripts/m3_postgres_ci_preflight.py"
       - "scripts/m3_evaluator_container_probe.py"
+      - "scripts/m3_evaluator_container_entrypoint.py"
+      - "scripts/run_m3_evaluator_container.py"
+      - "scripts/run_m3_evaluator_cell.py"
+      - "scripts/validate_m3_real_cohort_contract.py"
       - "scripts/m3_evaluator_internal_network_smoke.sh"
       - "scripts/manage_m3_evaluator_internal_network.py"
       - "tests/test_m3_evaluator_workflow.py"
+      - "tests/test_m3_real_cohort_authorization.py"
   push:
     branches: [main]
     paths:
