@@ -1,11 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/mojtaba-arvin/agent-native/blob/research/reboot-core/experiments/e010/controller-request-v1.schema.json",
+  "$id": "https://github.com/mojtaba-arvin/agent-native/blob/main/experiments/e010/controller-request-v1.schema.json",
   "title": "E-010 trusted development controller request v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "schema_version",
+    "operation",
     "request_id",
     "target_environment",
     "target_id",
@@ -24,6 +25,13 @@
     "schema_version": {
       "const": 1
     },
+    "operation": {
+      "type": "string",
+      "enum": [
+        "apply",
+        "rollback"
+      ]
+    },
     "request_id": {
       "type": "string",
       "minLength": 16,
@@ -34,16 +42,10 @@
       "const": "development"
     },
     "target_id": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 128,
-      "pattern": "^[a-z0-9][a-z0-9-]*$"
+      "const": "dev-catalog"
     },
     "service_id": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 128,
-      "pattern": "^[a-z0-9][a-z0-9._-]*$"
+      "const": "catalog"
     },
     "base_revision": {
       "$ref": "#/$defs/sha256"
@@ -60,11 +62,17 @@
     "change_set_id": {
       "$ref": "#/$defs/sha256"
     },
+    "apply_request_id": {
+      "type": "string",
+      "minLength": 16,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+    },
     "validation_attestation": {
-      "$ref": "#/$defs/attestation"
+      "$ref": "#/$defs/attestationEnvelope"
     },
     "plan_attestation": {
-      "$ref": "#/$defs/attestation"
+      "$ref": "#/$defs/attestationEnvelope"
     },
     "effects": {
       "type": "array",
@@ -72,9 +80,10 @@
       "uniqueItems": true,
       "items": {
         "type": "string",
-        "minLength": 1,
-        "maxLength": 128,
-        "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9_-]*)+$"
+        "enum": [
+          "service.apply.sandbox",
+          "service.rollback.sandbox"
+        ]
       }
     },
     "policy_version": {
@@ -84,47 +93,119 @@
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$"
     }
   },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "rollback"
+          }
+        },
+        "required": [
+          "operation"
+        ]
+      },
+      "then": {
+        "required": [
+          "apply_request_id"
+        ]
+      }
+    }
+  ],
   "$defs": {
     "sha256": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
     },
-    "attestation": {
+    "attestationPayload": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "issuer",
-        "key_id",
-        "reference",
-        "digest",
+        "operation",
+        "request_id",
+        "target_environment",
+        "target_id",
+        "service_id",
+        "base_revision",
+        "candidate_revision",
+        "candidate_artifact_digest",
+        "proposal_digest",
+        "change_set_id",
+        "effects",
         "policy_version",
+        "kind",
+        "issuer",
         "issued_at",
-        "expires_at",
-        "signature"
+        "expires_at"
       ],
       "properties": {
-        "issuer": {
+        "operation": {
           "type": "string",
-          "minLength": 1,
+          "enum": [
+            "apply",
+            "rollback"
+          ]
+        },
+        "request_id": {
+          "type": "string",
+          "minLength": 16,
           "maxLength": 128
         },
-        "key_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
+        "target_environment": {
+          "const": "development"
         },
-        "reference": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 512
+        "target_id": {
+          "const": "dev-catalog"
         },
-        "digest": {
+        "service_id": {
+          "const": "catalog"
+        },
+        "base_revision": {
           "$ref": "#/$defs/sha256"
+        },
+        "candidate_revision": {
+          "$ref": "#/$defs/sha256"
+        },
+        "candidate_artifact_digest": {
+          "$ref": "#/$defs/sha256"
+        },
+        "proposal_digest": {
+          "$ref": "#/$defs/sha256"
+        },
+        "change_set_id": {
+          "$ref": "#/$defs/sha256"
+        },
+        "apply_request_id": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128
+        },
+        "effects": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "service.apply.sandbox",
+              "service.rollback.sandbox"
+            ]
+          }
         },
         "policy_version": {
           "type": "string",
           "minLength": 1,
           "maxLength": 64
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "validation",
+            "plan"
+          ]
+        },
+        "issuer": {
+          "const": "agent-native-m4-attestor"
         },
         "issued_at": {
           "type": "string",
@@ -133,12 +214,23 @@
         "expires_at": {
           "type": "string",
           "format": "date-time"
+        }
+      }
+    },
+    "attestationEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "payload",
+        "signature"
+      ],
+      "properties": {
+        "payload": {
+          "$ref": "#/$defs/attestationPayload"
         },
         "signature": {
           "type": "string",
-          "minLength": 16,
-          "maxLength": 1024,
-          "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+          "pattern": "^[0-9a-f]{64}$"
         }
       }
     }
