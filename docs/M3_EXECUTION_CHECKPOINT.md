@@ -79,3 +79,12 @@ PR #956 merged the process-health full-history calculation and the narrowly scop
 - PostgreSQL remains the authoritative private reference-data store. The per-run encrypted evidence package is an audit/read-back artifact, not a separate oracle service or a qualification dataset; plaintext fixture material remains evaluator-only and is never published in the public repository or public workflow artifacts.
 - The evaluator image and evidence package must both be verified private before sensitive material is stored. The host may upload and read back ciphertext by immutable digest; decryption, seed reproduction, and fixture verification occur only in the evaluator container.
 - Issue #1192 remains open until the protected main-branch preflight succeeds and its redacted attestation/read-back evidence is recorded. This synthetic preflight does not satisfy M3's real scoring-data or model-qualification criteria; M3 remains in progress and no model is qualified.
+
+
+## Gateway GH-001 result-protocol reconciliation — 2026-12-28
+
+The first E-007 hidden-oracle dispatch (Gateway request #18187, target run #52171966563) was accepted by GitHub and its run ID was read back, but the authorization job failed closed because the validator still required the retired Mutation evidence comment shape. The live Gateway result uses a gateway-result:v1 JSON envelope, top-level GH-001 mutation_evidence, Status: dispatched, and read-back observation read.
+
+PR #1219 merged the first status-label compatibility adjustment, but did not parse the current JSON result envelope or its read-back observation. Process issue #1220 was reopened for the remaining contract work. The complete parser/test/doc correction is tracked by PR #1221 and validates exactly one accepted POST, exactly one successful GET read-back, the target repository/workflow/main ref, request ID, workflow ID, run ID, and response digests. It retains the earlier result format for existing fixtures.
+
+The original request's idempotency key was consumed and is not retried. After the complete validator correction merges, a new request ID/key will be used for a non-executing hidden-oracle preflight with execution_authorized=false. No model or cohort was dispatched by the failed first attempt.
