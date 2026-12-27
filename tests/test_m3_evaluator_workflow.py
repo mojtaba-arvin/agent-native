@@ -316,12 +316,16 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertIn("no required reviewers", owner_setup)
         self.assertIn("Keep `execution_allowed=false`", owner_setup)
 
-    def test_topology_agent_and_synthetic_evaluator_have_no_database_or_provider_secrets(self):
+    def test_agent_has_no_database_credentials_and_evaluator_gets_only_ephemeral_postgres_password(self):
         agent_job = self._job_block("agent")
         evaluator_job = self._job_block("evaluator")
-        for secret_name in ("M3_ORACLE_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "M3_POSTGRES_DSN", "M3_EVALUATOR_WIREGUARD_CONFIG", "secrets."):
+        for secret_name in ("M3_ORACLE_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "M3_POSTGRES_DSN", "M3_POSTGRES_ADMIN_DSN", "M3_EVALUATOR_WIREGUARD_CONFIG", "secrets."):
             self.assertNotIn(secret_name, agent_job)
             self.assertNotIn(secret_name, evaluator_job)
+        self.assertNotIn("M3_POSTGRES_ADMIN_PASSWORD", agent_job)
+        self.assertIn("M3_POSTGRES_ADMIN_PASSWORD", evaluator_job)
+        self.assertIn("M3_POSTGRES_SERVICE_IMAGE", evaluator_job)
+        self.assertIn("M3_EVALUATOR_DOCKER_NETWORK", evaluator_job)
         self.assertNotIn("environment:", agent_job)
         self.assertNotIn("environment:", evaluator_job)
         self.assertEqual(self.workflow.count("environment:"), 3)
