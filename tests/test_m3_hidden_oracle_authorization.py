@@ -73,11 +73,12 @@ def hidden_gateway_fixture():
         }],
     }
     comments = [{
-        "user": {"login": "mojtaba-repository-automation[bot]"},
+        "user": {"login": "github-actions[bot]"},
         "body": (
             "gateway-result:v1\n"
             f"Request: {request_id}\n"
             "Target repository: mojtaba-arvin/agent-native\n"
+            "Gateway App: mojtaba-repository-automation[bot]\n"
             "Status: dispatched\n"
             "JSON result:\n" + json.dumps(result)
         ),
@@ -119,6 +120,29 @@ class HiddenOracleGatewayAuthorizationTests(unittest.TestCase):
         request = json.loads(issue["body"].split("\n", 1)[1])
         self.assertNotIn("target_issue_number", request["params"]["inputs"])
         self.assertEqual(result["target_workflow_run_id"], "987654321")
+
+    def test_accepts_legacy_direct_gateway_app_comment(self):
+        issue, comments, expected = hidden_gateway_fixture()
+        comments[0]["user"]["login"] = "mojtaba-repository-automation[bot]"
+        comments[0]["body"] = comments[0]["body"].replace(
+            "Gateway App: mojtaba-repository-automation[bot]\\n", ""
+        )
+        result = validate_gateway_dispatch(issue, comments, **expected)
+        self.assertTrue(result["authorized"])
+
+    def test_rejects_untrusted_result_comment_author(self):
+        issue, comments, expected = hidden_gateway_fixture()
+        comments[0]["user"]["login"] = "untrusted-bot[bot]"
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_dispatch_result_not_confirmed"):
+            validate_gateway_dispatch(issue, comments, **expected)
+
+    def test_rejects_workflow_bot_without_declared_gateway_app(self):
+        issue, comments, expected = hidden_gateway_fixture()
+        comments[0]["body"] = comments[0]["body"].replace(
+            "Gateway App: mojtaba-repository-automation[bot]\\n", ""
+        )
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_dispatch_result_not_confirmed"):
+            validate_gateway_dispatch(issue, comments, **expected)
 
     def test_rejects_gateway_run_id_mismatch(self):
         issue, comments, expected = hidden_gateway_fixture()
