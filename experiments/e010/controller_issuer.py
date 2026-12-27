@@ -83,7 +83,13 @@ def issue_attestations(
     if len(key) < 32:
         raise ControllerError("attestor_key_too_short")
     candidate = build_candidate()
-    raw = (Path(candidate_root) / (candidate["revision"] + ".json")).read_bytes()
+    staged_path = Path(candidate_root) / (candidate["revision"] + ".json")
+    if staged_path.is_symlink() or not staged_path.is_file():
+        raise ControllerError("staged_candidate_missing")
+    staged_info = staged_path.stat()
+    if staged_info.st_uid != controller_uid or stat.S_IMODE(staged_info.st_mode) != 0o400:
+        raise ControllerError("staged_candidate_permissions_invalid")
+    raw = staged_path.read_bytes()
     if strict_loads(raw) != candidate or digest(raw) != digest(canonical(candidate)):
         raise ControllerError("staged_candidate_mismatch")
     checks = run_candidate_checks(raw)
