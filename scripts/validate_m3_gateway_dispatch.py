@@ -324,6 +324,148 @@ def validate_gateway_dispatch(
     }
 
 
+
+def validate_gateway_dispatch_event(
+    event: Any,
+    *,
+    github_actor: str,
+    github_event_name: str,
+    github_repository: str,
+    github_ref: str,
+    github_workflow_ref: str,
+    workflow_run_id: str,
+    workflow_run_attempt: str,
+    request_id: str,
+    source_issue_number: str,
+    requester_id: str,
+    requester_login: str,
+    mode: str,
+    execution_authorized: Any,
+    target_issue_number: str = "",
+    preregistration_id: str = "",
+    tier: str = "",
+    cell_id: str = "",
+    sequence_index: str = "",
+) -> dict[str, Any]:
+    """Authorize a same-repository workflow_dispatch from the installed Gateway App.
+
+    The Gateway App validates the private source request before dispatch. The
+    target repository cannot read that private source repository with its
+    repository-scoped GITHUB_TOKEN, so the trusted installation actor plus the
+    exact event inputs are the cross-repository dispatch proof.
+    """
+    if github_event_name != "workflow_dispatch":
+        raise GatewayAuthorizationError("gateway_event_name_invalid")
+    if github_actor != GATEWAY_APP_LOGIN:
+        raise GatewayAuthorizationError("gateway_actor_untrusted")
+    if not isinstance(event, dict):
+        raise GatewayAuthorizationError("gateway_event_invalid")
+    sender = event.get("sender")
+    repository = event.get("repository")
+    inputs = event.get("inputs")
+    if not isinstance(sender, dict) or not isinstance(repository, dict) or not isinstance(inputs, dict):
+        raise GatewayAuthorizationError("gateway_event_envelope_invalid")
+    if sender.get("login") != GATEWAY_APP_LOGIN or sender.get("id") != 365439602:
+        raise GatewayAuthorizationError("gateway_event_sender_untrusted")
+    if github_repository != TARGET_REPOSITORY or repository.get("full_name") != TARGET_REPOSITORY:
+        raise GatewayAuthorizationError("gateway_target_repository_mismatch")
+    if github_ref != "refs/heads/main" or event.get("ref") != "refs/heads/main":
+        raise GatewayAuthorizationError("gateway_target_ref_mismatch")
+    expected_workflow_ref = f"{TARGET_REPOSITORY}/.github/workflows/m3-evaluator.yml@refs/heads/main"
+    if github_workflow_ref != expected_workflow_ref:
+        raise GatewayAuthorizationError("gateway_target_workflow_mismatch")
+    try:
+        run_id = str(_positive_int(workflow_run_id))
+        attempt = int(workflow_run_attempt)
+        source_number = _positive_int(source_issue_number)
+        actor_id = _positive_int(requester_id)
+    except (GatewayAuthorizationError, TypeError, ValueError) as error:
+        raise GatewayAuthorizationError("gateway_workflow_identity_invalid") from error
+    if attempt != 1:
+        raise GatewayAuthorizationError("gateway_workflow_rerun_rejected")
+    if not request_id or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{7,127}", request_id):
+        raise GatewayAuthorizationError("gateway_request_id_invalid")
+    if actor_id != OWNER_ID or requester_login != OWNER_LOGIN:
+        raise GatewayAuthorizationError("gateway_requester_untrusted")
+    if str(inputs.get("gateway_request_id", "")) != request_id:
+        raise GatewayAuthorizationError("gateway_request_id_mismatch")
+    if str(inputs.get("gateway_source_issue_number", "")) != str(source_number):
+        raise GatewayAuthorizationError("gateway_source_issue_number_mismatch")
+    if str(inputs.get("gateway_requester_id", "")) != str(actor_id):
+        raise GatewayAuthorizationError("gateway_requester_id_mismatch")
+    if str(inputs.get("gateway_requester_login", "")) != requester_login:
+        raise GatewayAuthorizationError("gateway_requester_login_mismatch")
+    if str(inputs.get("mode", "")) != mode:
+        raise GatewayAuthorizationError("gateway_mode_mismatch")
+    if _is_true(inputs.get("execution_authorized")) != _is_true(execution_authorized):
+        raise GatewayAuthorizationError("gateway_execution_authorization_mismatch")
+
+    if mode == "hidden-oracle-preflight":
+        if _is_true(execution_authorized) or target_issue_number != "1192":
+            raise GatewayAuthorizationError("hidden_oracle_execution_must_remain_disabled")
+        if not request_id.startswith("agent-native-e007-hidden-preflight-"):
+            raise GatewayAuthorizationError("hidden_oracle_request_scope_invalid")
+        if any((preregistration_id, tier, cell_id, sequence_index)):
+            raise GatewayAuthorizationError("hidden_oracle_must_not_include_cohort_cell")
+        return {
+            "authorized": True,
+            "execution_allowed": False,
+            "model_or_cohort_dispatched": False,
+            "no_apply": True,
+            "request_id": request_id,
+            "source_issue_number": source_number,
+            "target_issue_number": 1192,
+            "target_workflow_run_id": run_id,
+            "publisher": GATEWAY_APP_LOGIN,
+        }
+
+    if mode != "real-cohort" or not _is_true(execution_authorized):
+        raise GatewayAuthorizationError("gateway_mode_or_execution_scope_invalid")
+    if not preregistration_id or tier not in {"strong", "medium", "weak"}:
+        raise GatewayAuthorizationError("gateway_execution_scope_invalid")
+    if not isinstance(cell_id, str) or not cell_id or ":" not in cell_id:
+        raise GatewayAuthorizationError("gateway_cell_id_invalid")
+    try:
+        index = int(sequence_index)
+    except (TypeError, ValueError) as error:
+        raise GatewayAuthorizationError("gateway_sequence_index_invalid") from error
+    if index < 0 or index > 8:
+        raise GatewayAuthorizationError("gateway_sequence_index_invalid")
+    if (
+        str(inputs.get("preregistration_id", "")) != preregistration_id
+        or str(inputs.get("tier", "")) != tier
+        or str(inputs.get("cell_id", "")) != cell_id
+        or str(inputs.get("sequence_index", "")) != str(index)
+    ):
+        raise GatewayAuthorizationError("gateway_execution_scope_mismatch")
+    return {
+        "authorized": True,
+        "execution_allowed": True,
+        "request_id": request_id,
+        "source_issue_number": source_number,
+        "preregistration_id": preregistration_id,
+        "tier": tier,
+        "cell_id": cell_id,
+        "sequence_index": index,
+        "target_workflow_run_id": run_id,
+        "publisher": GATEWAY_APP_LOGIN,
+    }
+
+
+def _validate_hidden_oracle_target_issue(target_issue: Any) -> None:
+    if not isinstance(target_issue, dict) or target_issue.get("state") != "open":
+        raise GatewayAuthorizationError("target_issue_state_invalid")
+    title = str(target_issue.get("title", "")).lower()
+    if "hidden-oracle" not in title:
+        raise GatewayAuthorizationError("target_issue_scope_invalid")
+    labels = target_issue.get("labels", [])
+    label_names = {
+        label.get("name") for label in labels if isinstance(label, dict)
+    } if isinstance(labels, list) else set()
+    if "kind:research" not in label_names:
+        raise GatewayAuthorizationError("target_issue_label_invalid")
+
+
 def _fetch_json(url: str, token: str = "") -> Any:
     # The Gateway source Issue is public and belongs to a different repository;
     # the target-repository GITHUB_TOKEN is intentionally not sent cross-repo.
@@ -344,6 +486,15 @@ def _fetch_json(url: str, token: str = "") -> Any:
 
 def main() -> int:
     try:
+        event_path = os.environ.get("GITHUB_EVENT_PATH", "")
+        if not event_path:
+            raise GatewayAuthorizationError("gateway_event_path_missing")
+        try:
+            with open(event_path, "r", encoding="utf-8") as event_file:
+                event = json.load(event_file)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise GatewayAuthorizationError("gateway_event_unavailable") from error
+
         request_id = os.environ.get("GATEWAY_REQUEST_ID", "")
         source_issue_number = os.environ.get("GATEWAY_SOURCE_ISSUE_NUMBER", "")
         requester_id = os.environ.get("GATEWAY_REQUESTER_ID", "")
@@ -356,18 +507,30 @@ def main() -> int:
         workflow_run_attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")
         mode = os.environ.get("MODE", "real-cohort")
         target_issue_number = os.environ.get("TARGET_ISSUE_NUMBER", "")
-        if mode == "real-cohort" and not _is_true(os.environ.get("EXECUTION_AUTHORIZED", "")):
-            raise GatewayAuthorizationError("owner_execution_authorization_missing")
-        if mode == "hidden-oracle-preflight" and (
-            _is_true(os.environ.get("EXECUTION_AUTHORIZED", ""))
-            or target_issue_number != "1192"
-        ):
-            raise GatewayAuthorizationError("hidden_oracle_execution_must_remain_disabled")
-        if mode not in {"real-cohort", "hidden-oracle-preflight"}:
-            raise GatewayAuthorizationError("gateway_mode_invalid")
-        number = _positive_int(source_issue_number)
-        base = f"https://api.github.com/repos/{GATEWAY_REPOSITORY}/issues/{number}"
-        target_issue = None
+        execution_authorized = os.environ.get("EXECUTION_AUTHORIZED", "")
+
+        result = validate_gateway_dispatch_event(
+            event,
+            github_actor=os.environ.get("GITHUB_ACTOR", ""),
+            github_event_name=os.environ.get("GITHUB_EVENT_NAME", ""),
+            github_repository=os.environ.get("GITHUB_REPOSITORY", ""),
+            github_ref=os.environ.get("GITHUB_REF", ""),
+            github_workflow_ref=os.environ.get("GITHUB_WORKFLOW_REF", ""),
+            workflow_run_id=workflow_run_id,
+            workflow_run_attempt=workflow_run_attempt,
+            request_id=request_id,
+            source_issue_number=source_issue_number,
+            requester_id=requester_id,
+            requester_login=requester_login,
+            mode=mode,
+            execution_authorized=execution_authorized,
+            target_issue_number=target_issue_number,
+            preregistration_id=preregistration_id,
+            tier=tier,
+            cell_id=cell_id,
+            sequence_index=sequence_index,
+        )
+
         if mode == "hidden-oracle-preflight":
             token = os.environ.get("GITHUB_TOKEN", "")
             if not token:
@@ -376,48 +539,17 @@ def main() -> int:
                 f"https://api.github.com/repos/{TARGET_REPOSITORY}/issues/{target_issue_number}",
                 token=token,
             )
-        deadline = time.monotonic() + 60
-        last_error: GatewayAuthorizationError | None = None
-        while True:
-            issue = _fetch_json(base)
-            comments = _fetch_json(base + "/comments?per_page=100")
-            if not isinstance(comments, list):
-                raise GatewayAuthorizationError("gateway_comments_invalid")
-            try:
-                result = validate_gateway_dispatch(
-                    issue,
-                    comments,
-                    request_id=request_id,
-                    source_issue_number=number,
-                    requester_id=requester_id,
-                    requester_login=requester_login,
-                    preregistration_id=preregistration_id,
-                    tier=tier,
-                    cell_id=cell_id,
-                    sequence_index=sequence_index,
-                    workflow_run_id=workflow_run_id,
-                    workflow_run_attempt=workflow_run_attempt,
-                    mode=mode,
-                    target_issue_number=target_issue_number,
-                    target_issue=target_issue,
-                )
-                break
-            except GatewayAuthorizationError as error:
-                if str(error) not in {
-                    "gateway_source_issue_state_invalid",
-                    "gateway_dispatch_result_not_confirmed",
-                }:
-                    raise
-                last_error = error
-                if time.monotonic() >= deadline:
-                    raise last_error
-                time.sleep(5)
-        print(f"AUTHORIZED: {result['request_id']} target_run={result['target_workflow_run_id']} mode={mode}")
+            _validate_hidden_oracle_target_issue(target_issue)
+
+        print(
+            f"AUTHORIZED: {result['request_id']} "
+            f"target_run={result['target_workflow_run_id']} mode={mode} "
+            f"publisher={result['publisher']}"
+        )
         return 0
     except GatewayAuthorizationError as error:
         print(f"DENIED: {error}", file=sys.stderr)
         return 2
-
 
 if __name__ == "__main__":
     raise SystemExit(main())
