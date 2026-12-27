@@ -115,8 +115,8 @@ jobs:
           test -z "$(find "$INPUT_DIR" -type l -print -quit)"
           test -z "$(find "$INPUT_DIR" -type f -links +1 -print -quit)"
 
-      - name: Build the digest-base evaluator image
-        run: docker build --file experiments/e007/evaluator/Dockerfile --tag "$M3_EVALUATOR_IMAGE" .
+      - name: Build and verify evaluator custody image inside the internal network
+        run: bash scripts/m3_evaluator_internal_network_smoke.sh
 
       - name: Score agent artifact inside the isolated database-owning evaluator container
         run: |
