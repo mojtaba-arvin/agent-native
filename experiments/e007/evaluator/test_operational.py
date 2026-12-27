@@ -159,7 +159,7 @@ class EvaluatorAdapterTests(unittest.TestCase):
             },
             "randomization_seed": 42,
             "repetitions": 5,
-            "limits": {"cpus": 2.0, "memory": "4g", "pids": 128, "wall_seconds": 900},
+            "limits": {"cpus": 1.0, "memory": "2g", "pids": 64, "wall_seconds": 900},
             "agent_image": "registry.example/agent@sha256:" + "b" * 64,
             "evaluator_image": "registry.example/evaluator@sha256:" + "c" * 64,
             "evaluator_command": ["python", "-m", "private_evaluator"],
