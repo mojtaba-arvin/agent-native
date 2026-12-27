@@ -6,6 +6,7 @@ import hashlib
 import json
 import random
 import re
+from pathlib import Path
 from typing import Any
 
 from scripts.m3_private_evidence import (
@@ -166,6 +167,9 @@ def verify_private_evidence_file(
     expected_run_id: str,
     expected_run_attempt: str,
     expected_generator_git_sha: str,
+    expected_gateway_request_id: str = "",
+    expected_gateway_source_issue_number: str = "",
+    expected_target_issue_number: str = "1192",
 ) -> dict[str, Any]:
     encrypted = read_encrypted_file(encrypted_path)
     entries = decrypt_archive(encrypted, key)
@@ -180,12 +184,22 @@ def verify_private_evidence_file(
 
     if not isinstance(private_manifest, dict) or not isinstance(fixture, dict) or not isinstance(fixture_manifest, dict):
         raise HiddenOracleError("hidden_oracle_private_archive_invalid")
+    from scripts.m3_schema_validation import validate_schema
+    schema_path = Path(__file__).resolve().parents[1] / "experiments" / "e007" / "evaluator" / "private-evidence-manifest.schema.json"
+    try:
+        private_schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        validate_schema(private_manifest, private_schema)
+    except (OSError, json.JSONDecodeError, ValueError) as error:
+        raise HiddenOracleError("hidden_oracle_private_manifest_schema_invalid") from error
     if (
         private_manifest.get("schema_version") != 1
         or private_manifest.get("run_id") != str(expected_run_id)
         or private_manifest.get("run_attempt") != str(expected_run_attempt)
         or private_manifest.get("generator_git_sha") != expected_generator_git_sha
         or private_manifest.get("evaluator_image_digest") != expected_evaluator_image
+        or (expected_gateway_request_id and private_manifest.get("gateway_request_id") != expected_gateway_request_id)
+        or (expected_gateway_source_issue_number and private_manifest.get("gateway_source_issue_number") != str(expected_gateway_source_issue_number))
+        or private_manifest.get("target_issue_number") != str(expected_target_issue_number)
         or private_manifest.get("private_evidence_key_id") != key_identifier(key)
         or private_manifest.get("qualification_eligible") is not False
         or private_manifest.get("execution_allowed") is not False
