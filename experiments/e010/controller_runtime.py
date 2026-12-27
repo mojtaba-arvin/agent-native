@@ -207,7 +207,7 @@ class ControllerStore:
             if row is None:
                 db.execute("INSERT INTO meta VALUES('initial_revision',?)", (rev,))
                 db.execute("INSERT INTO candidates VALUES(?,?,?)", (rev, digest(payload), payload))
-                db.execute("INSERT INTO active VALUES(?,?)", (service_id, rev))
+                db.execute("INSERT INTO active VALUES(?,?)", (self.service_id, rev))
             elif row["v"] != rev:
                 raise ControllerError("initial_revision_changed")
 
