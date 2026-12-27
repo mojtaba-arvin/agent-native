@@ -146,7 +146,7 @@ def _pull_digest_image(image: str, env: dict[str, str]) -> None:
             ["docker", "login", "ghcr.io", "--username", username, "--password-stdin"],
             cwd=ROOT,
             env=auth_env,
-            input=token + "\\n",
+            input=token + "\n",
             text=True,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -189,6 +189,9 @@ def _run_container(
     env: dict[str, str],
 ) -> None:
     env["M3_EVALUATOR_IMAGE"] = image
+    runtime_env = env.copy()
+    runtime_env.pop("M3_EVALUATOR_REGISTRY_TOKEN", None)
+    runtime_env.pop("M3_EVALUATOR_REGISTRY_USERNAME", None)
     network = env.get("M3_EVALUATOR_DOCKER_NETWORK", "")
     service_container = env.get("M3_POSTGRES_SERVICE_CONTAINER", "")
     if not network or not service_container:
@@ -265,14 +268,14 @@ def _run_container(
         "--private-log-dir", "/private-logs",
     ])
 
-    _manager("prepare", env)
+    _manager("prepare", runtime_env)
     try:
         if not DIGEST_IMAGE.fullmatch(image) and mode != "smoke":
             raise BrokerError("evaluator_image_must_be_digest_pinned")
         if mode == "smoke":
             inspect = subprocess.run(
                 ["docker", "image", "inspect", image],
-                cwd=ROOT, env=env, stdout=subprocess.DEVNULL,
+                cwd=ROOT, env=runtime_env, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, check=False,
             )
             if inspect.returncode != 0:
@@ -282,7 +285,7 @@ def _run_container(
         result = subprocess.run(
             docker,
             cwd=ROOT,
-            env=env,
+            env=runtime_env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             check=False,
@@ -298,7 +301,7 @@ def _run_container(
                     raise BrokerError(f"evaluator_container_failed:{code}")
             raise BrokerError("evaluator_container_failed")
     finally:
-        _manager("cleanup", env)
+        _manager("cleanup", runtime_env)
 
 
 def main(argv: list[str] | None = None) -> int:
