@@ -7,25 +7,25 @@ NOTE = ROOT / "research" / "m3-gateway-dispatch-result-contract.md"
 
 
 class GatewayDispatchContractDocumentTests(unittest.TestCase):
-    def test_research_note_tracks_the_live_workflow_publisher(self):
+    def test_research_note_tracks_same_run_gateway_app_identity(self):
         note = NOTE.read_text(encoding="utf-8")
-        self.assertIn("github-actions[bot]", note)
-        self.assertIn("Gateway App: mojtaba-repository-automation[bot]", note)
-        self.assertIn("legacy direct-App comments", note)
+        self.assertIn("GITHUB_ACTOR", note)
+        self.assertIn("workflow_dispatch", note)
+        self.assertIn("mojtaba-repository-automation[bot]", note)
+        self.assertIn("App bot ID 365439602", note)
 
-    def test_research_note_records_exact_readback_and_non_execution_boundary(self):
+    def test_research_note_records_readback_and_non_execution_boundary(self):
         note = NOTE.read_text(encoding="utf-8")
         self.assertIn("observation: read", note)
-        self.assertIn("exact Actions run", note)
-        self.assertIn("execution_authorized: false", note)
-        self.assertIn("not evidence that a real cohort or model run was authorized", note)
+        self.assertIn("GET read-back of the exact Actions run", note)
+        self.assertIn("execution_authorized=false", note)
+        self.assertIn("No model or cohort execution has occurred", note)
 
-    def test_research_note_does_not_claim_the_app_is_the_comment_author(self):
+    def test_research_note_avoids_cross_repository_source_issue_reads(self):
         note = NOTE.read_text(encoding="utf-8")
-        self.assertNotIn(
-            "result comment is authored by mojtaba-repository-automation[bot]",
-            note,
-        )
+        self.assertIn("source issue repository is private", note)
+        self.assertIn("does not fetch Gateway issues or comments", note)
+        self.assertIn("same-run GitHub event", note)
 
 
 if __name__ == "__main__":
