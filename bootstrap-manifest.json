@@ -679,7 +679,7 @@
         "contracts": {
           "request_protocol": "gateway-request:v1",
           "task_contract": "task-v1",
-          "task_workflow_normalized_sha1": "f43fa7e388ffabb3bacd8ffb7e8bb642666169e9"
+          "task_workflow_normalized_sha1": "03421cb206eea0c854923e23e4771fd8f984ca4f"
         }
       }
     },

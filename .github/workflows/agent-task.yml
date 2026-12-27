@@ -64,7 +64,7 @@ jobs:
           if os.environ["REF_NAME"] != "refs/heads/" + os.environ["DEFAULT_BRANCH"]:
               raise SystemExit("task dispatch must target the protected default branch")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("authorized=true\\n")
+              output.write("authorized=true\n")
           PY
 
       - name: Read protected policy and full default-branch history
@@ -79,6 +79,7 @@ jobs:
 
       - name: Resolve immutable gateway revision from Gateway component config
         id: gateway
+        if: steps.trigger.outputs.authorized == 'true'
         shell: bash
         run: |
           set -euo pipefail
