@@ -206,6 +206,8 @@ jobs:
           printf 'M3_EVALUATOR_IMAGE_DIGEST=local/m3-evaluator@%s\n' "$image_id" >> "$GITHUB_ENV"
 
       - name: Generate per-run synthetic hidden oracle and encrypt evaluator-only evidence
+        env:
+          M3_POSTGRES_SERVICE_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
           install -d -m 0700 "$RUNNER_TEMP/m3-hidden-private-output"
