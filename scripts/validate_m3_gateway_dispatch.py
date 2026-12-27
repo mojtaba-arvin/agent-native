@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail-closed validation of owner-authorized Gateway dispatch for M3 real-cohort mode."""
+"""Fail-closed validation of owner-authorized M3 evaluator Gateway dispatches."""
 
 from __future__ import annotations
 
@@ -27,6 +27,10 @@ class GatewayAuthorizationError(ValueError):
 
 def _is_true(value: Any) -> bool:
     return value is True or (isinstance(value, str) and value.strip().lower() == "true")
+
+
+def _is_false(value: Any) -> bool:
+    return value is False or (isinstance(value, str) and value.strip().lower() == "false")
 
 
 def _positive_int(value: Any) -> int:
@@ -131,6 +135,9 @@ def validate_gateway_dispatch(
     sequence_index: Any,
     workflow_run_id: Any,
     workflow_run_attempt: Any,
+    mode: str = "real-cohort",
+    target_issue_number: Any = None,
+    target_issue: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Validate the exact owner-authored, successfully applied Gateway request."""
     number = _positive_int(source_issue_number)
@@ -173,6 +180,61 @@ def validate_gateway_dispatch(
     inputs = params.get("inputs")
     if not isinstance(inputs, dict):
         raise GatewayAuthorizationError("gateway_inputs_invalid")
+    if mode == "hidden-oracle-preflight":
+        if (
+            inputs.get("mode") != "hidden-oracle-preflight"
+            or not _is_false(inputs.get("execution_authorized"))
+            or str(inputs.get("target_issue_number")) != "1192"
+            or str(target_issue_number) != "1192"
+        ):
+            raise GatewayAuthorizationError("gateway_hidden_oracle_scope_mismatch")
+        forbidden_inputs = {
+            "tier", "cell_id", "sequence_index", "preregistration_id",
+            "model_id", "model_name", "api_key", "agent_image",
+        }
+        if forbidden_inputs.intersection(inputs):
+            raise GatewayAuthorizationError("gateway_hidden_oracle_model_scope_forbidden")
+        if not isinstance(target_issue, dict):
+            raise GatewayAuthorizationError("gateway_target_issue_missing")
+        target_user = target_issue.get("user")
+        target_labels = target_issue.get("labels")
+        label_names = {
+            item.get("name") for item in target_labels
+            if isinstance(item, dict) and isinstance(item.get("name"), str)
+        } if isinstance(target_labels, list) else set()
+        if (
+            target_issue.get("number") != 1192
+            or target_issue.get("state") != "open"
+            or not isinstance(target_user, dict)
+            or target_user.get("login") != OWNER_LOGIN
+            or target_user.get("id") != OWNER_ID
+            or "kind:research" not in label_names
+            or "hidden-oracle" not in str(target_issue.get("title", "")).lower()
+        ):
+            raise GatewayAuthorizationError("gateway_target_issue_identity_invalid")
+        if not request_id:
+            raise GatewayAuthorizationError("gateway_hidden_oracle_request_id_missing")
+        try:
+            run_attempt = int(workflow_run_attempt)
+            run_id = str(_positive_int(workflow_run_id))
+        except (GatewayAuthorizationError, TypeError, ValueError):
+            raise GatewayAuthorizationError("gateway_workflow_run_identity_invalid")
+        if run_attempt != 1:
+            raise GatewayAuthorizationError("gateway_workflow_rerun_rejected")
+        target_run_id = _validate_result_comment(comments, request_id, run_id)
+        return {
+            "authorized": True,
+            "execution_allowed": False,
+            "model_or_cohort_dispatched": False,
+            "no_apply": True,
+            "request_id": request_id,
+            "source_issue_number": number,
+            "target_issue_number": 1192,
+            "target_workflow_run_id": target_run_id,
+        }
+
+    if mode != "real-cohort":
+        raise GatewayAuthorizationError("gateway_mode_invalid")
     if (
         inputs.get("mode") != "real-cohort"
         or inputs.get("tier") != tier
@@ -216,15 +278,16 @@ def validate_gateway_dispatch(
     }
 
 
-def _fetch_json(url: str) -> Any:
+def _fetch_json(url: str, token: str = "") -> Any:
     # The Gateway source Issue is public and belongs to a different repository;
     # the target-repository GITHUB_TOKEN is intentionally not sent cross-repo.
     request = urllib.request.Request(
         url,
         headers={
             "Accept": "application/vnd.github+json",
-            "User-Agent": "agent-native-m3-cohort-authorization",
+            "User-Agent": "agent-native-m3-gateway-authorization",
             "X-GitHub-Api-Version": "2022-11-28",
+            **({"Authorization": f"Bearer {token}"} if token else {}),
         },
     )
     try:
@@ -245,10 +308,28 @@ def main() -> int:
         sequence_index = os.environ.get("M3_SEQUENCE_INDEX", "")
         workflow_run_id = os.environ.get("GITHUB_RUN_ID", "")
         workflow_run_attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")
-        if not _is_true(os.environ.get("EXECUTION_AUTHORIZED", "")):
+        mode = os.environ.get("MODE", "real-cohort")
+        target_issue_number = os.environ.get("TARGET_ISSUE_NUMBER", "")
+        if mode == "real-cohort" and not _is_true(os.environ.get("EXECUTION_AUTHORIZED", "")):
             raise GatewayAuthorizationError("owner_execution_authorization_missing")
+        if mode == "hidden-oracle-preflight" and (
+            _is_true(os.environ.get("EXECUTION_AUTHORIZED", ""))
+            or target_issue_number != "1192"
+        ):
+            raise GatewayAuthorizationError("hidden_oracle_execution_must_remain_disabled")
+        if mode not in {"real-cohort", "hidden-oracle-preflight"}:
+            raise GatewayAuthorizationError("gateway_mode_invalid")
         number = _positive_int(source_issue_number)
         base = f"https://api.github.com/repos/{GATEWAY_REPOSITORY}/issues/{number}"
+        target_issue = None
+        if mode == "hidden-oracle-preflight":
+            token = os.environ.get("GITHUB_TOKEN", "")
+            if not token:
+                raise GatewayAuthorizationError("target_issue_read_token_missing")
+            target_issue = _fetch_json(
+                f"https://api.github.com/repos/{TARGET_REPOSITORY}/issues/{target_issue_number}",
+                token=token,
+            )
         deadline = time.monotonic() + 60
         last_error: GatewayAuthorizationError | None = None
         while True:
@@ -270,6 +351,9 @@ def main() -> int:
                     sequence_index=sequence_index,
                     workflow_run_id=workflow_run_id,
                     workflow_run_attempt=workflow_run_attempt,
+                    mode=mode,
+                    target_issue_number=target_issue_number,
+                    target_issue=target_issue,
                 )
                 break
             except GatewayAuthorizationError as error:
@@ -282,7 +366,7 @@ def main() -> int:
                 if time.monotonic() >= deadline:
                     raise last_error
                 time.sleep(5)
-        print(f"AUTHORIZED: {result['request_id']} target_run={result['target_workflow_run_id']} cell={result['cell_id']} sequence={result['sequence_index']}")
+        print(f"AUTHORIZED: {result['request_id']} target_run={result['target_workflow_run_id']} mode={mode}")
         return 0
     except GatewayAuthorizationError as error:
         print(f"DENIED: {error}", file=sys.stderr)

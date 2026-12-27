@@ -21,9 +21,11 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "experiments" / "e007" / "evaluator"))
 
 from adapter import validate_run_lock  # noqa: E402
+from scripts.m3_schema_validation import validate_document  # noqa: E402
 
 DIGEST_IMAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:@-]*@sha256:[a-f0-9]{64}$")
 FORBIDDEN_OUTPUT_KEYS = {
@@ -32,6 +34,8 @@ FORBIDDEN_OUTPUT_KEYS = {
     "m3_postgres_dsn", "m3_postgres_admin_dsn", "m3_postgres_admin_password",
     "m3_test_postgres_dsn", "expected_answer", "reference_value",
     "hidden_reference", "private_reference", "answer_key", "ground_truth",
+    "seed", "seed_bytes", "fixture", "expected_assertions", "raw_trace",
+    "private_evidence_contents", "private_evidence_archive", "oracle_assertions",
 }
 
 
@@ -191,31 +195,70 @@ def _pull_digest_image(image: str, env: dict[str, str]) -> None:
                 raise BrokerError("evaluator_registry_logout_failed")
 
 
+
+
+PRIVATE_EVIDENCE_MAGIC = b"M3PEV1\x00"
+PRIVATE_EVIDENCE_HEADER_BYTES = len(PRIVATE_EVIDENCE_MAGIC) + 32 + 12
+PRIVATE_EVIDENCE_MAX_BYTES = 12 * 1024 * 1024
+
+
+def _private_evidence_metadata(path: Path) -> dict[str, Any]:
+    if path.is_symlink() or not path.is_file():
+        raise BrokerError("private_evidence_output_missing")
+    size = path.stat().st_size
+    if size <= PRIVATE_EVIDENCE_HEADER_BYTES or size > PRIVATE_EVIDENCE_MAX_BYTES:
+        raise BrokerError("private_evidence_output_size_invalid")
+    payload = path.read_bytes()
+    if not payload.startswith(PRIVATE_EVIDENCE_MAGIC):
+        raise BrokerError("private_evidence_output_format_invalid")
+    key_id_start = len(PRIVATE_EVIDENCE_MAGIC)
+    key_id = payload[key_id_start:key_id_start + 32].hex()
+    if not re.fullmatch(r"[a-f0-9]{64}", key_id):
+        raise BrokerError("private_evidence_key_id_invalid")
+    return {
+        "sha256": hashlib.sha256(payload).hexdigest(),
+        "size_bytes": size,
+        "key_id": key_id,
+    }
+
+
 def _run_container(
     *,
     mode: str,
     image: str,
+    provenance_image: str,
     output_dir: Path,
     agent_dir: Path | None,
     contract: dict[str, Any] | None,
     limits: dict[str, Any],
     env: dict[str, str],
+    allow_local_image: bool = False,
+    private_evidence_output_dir: Path | None = None,
+    private_evidence_input_file: Path | None = None,
 ) -> None:
-    env["M3_EVALUATOR_IMAGE"] = image
+    env["M3_EVALUATOR_IMAGE"] = provenance_image
     docker_host_env = _docker_host_env(env)
+    needs_postgres = mode != "verify-private-evidence"
     manager_env = docker_host_env.copy()
-    for key in ("M3_POSTGRES_SERVICE_CONTAINER", "M3_POSTGRES_SERVICE_IMAGE", "M3_EVALUATOR_DOCKER_NETWORK"):
-        manager_env[key] = env[key]
     runtime_env = docker_host_env.copy()
-    for key in ("M3_POSTGRES_ADMIN_PASSWORD", "M3_POSTGRES_SERVICE_IMAGE", "M3_EVALUATOR_IMAGE", "M3_EVALUATOR_DOCKER_NETWORK", "M3_VALIDATED_CONTRACT_B64"):
+    if needs_postgres:
+        for key in ("M3_POSTGRES_SERVICE_CONTAINER", "M3_POSTGRES_SERVICE_IMAGE", "M3_EVALUATOR_DOCKER_NETWORK"):
+            if key not in env:
+                raise BrokerError("internal_network_service_identity_missing")
+            manager_env[key] = env[key]
+        if not env.get("M3_POSTGRES_ADMIN_PASSWORD"):
+            raise BrokerError("postgres_admin_password_missing")
+        for key in ("M3_POSTGRES_ADMIN_PASSWORD", "M3_POSTGRES_SERVICE_IMAGE", "M3_EVALUATOR_DOCKER_NETWORK"):
+            runtime_env[key] = env[key]
+    for key in (
+        "M3_EVALUATOR_IMAGE", "M3_RUN_ID", "M3_RUN_ATTEMPT",
+        "M3_GENERATOR_GIT_SHA", "M3_GATEWAY_REQUEST_ID",
+        "M3_GATEWAY_SOURCE_ISSUE_NUMBER", "M3_TARGET_ISSUE_NUMBER",
+    ):
         if key in env:
             runtime_env[key] = env[key]
-    network = env.get("M3_EVALUATOR_DOCKER_NETWORK", "")
-    service_container = env.get("M3_POSTGRES_SERVICE_CONTAINER", "")
-    if not network or not service_container:
-        raise BrokerError("internal_network_service_identity_missing")
-    if not env.get("M3_POSTGRES_ADMIN_PASSWORD"):
-        raise BrokerError("postgres_admin_password_missing")
+    if contract is not None and "M3_VALIDATED_CONTRACT_B64" in env:
+        runtime_env["M3_VALIDATED_CONTRACT_B64"] = env["M3_VALIDATED_CONTRACT_B64"]
     if any(key in env for key in ("M3_POSTGRES_DSN", "M3_POSTGRES_ADMIN_DSN", "M3_TEST_POSTGRES_DSN")):
         raise BrokerError("host_must_not_receive_postgres_dsn")
 
@@ -237,8 +280,38 @@ def _run_container(
             raise BrokerError("agent_artifact_directory_invalid")
         agent_dir = raw_agent_dir.resolve(strict=True)
 
+    private_output = None
+    if private_evidence_output_dir is not None:
+        raw_private_output = Path(private_evidence_output_dir)
+        if raw_private_output.is_symlink():
+            raise BrokerError("private_evidence_output_directory_invalid")
+        private_output = raw_private_output.resolve()
+        if private_output.exists() and any(private_output.iterdir()):
+            raise BrokerError("private_evidence_output_directory_not_empty")
+        private_output.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if os.name == "posix":
+            private_output.chmod(0o700)
+
+    private_input_tmp = None
+    private_input_dir = None
+    if private_evidence_input_file is not None:
+        raw_input = Path(private_evidence_input_file)
+        if raw_input.is_symlink() or not raw_input.is_file():
+            raise BrokerError("private_evidence_input_file_invalid")
+        metadata = _private_evidence_metadata(raw_input)
+        if metadata["size_bytes"] > PRIVATE_EVIDENCE_MAX_BYTES:
+            raise BrokerError("private_evidence_input_file_invalid")
+        private_input_tmp = tempfile.TemporaryDirectory(prefix="m3-private-evidence-input-")
+        private_input_dir = Path(private_input_tmp.name)
+        copied_input = private_input_dir / "private-evidence.enc"
+        shutil.copyfile(raw_input, copied_input)
+        copied_input.chmod(0o400)
+
     uid = os.getuid() if hasattr(os, "getuid") else 10001
     gid = os.getgid() if hasattr(os, "getgid") else 10001
+    network = env.get("M3_EVALUATOR_DOCKER_NETWORK", "") if needs_postgres else "none"
+    if needs_postgres and not network:
+        raise BrokerError("internal_network_service_identity_missing")
     docker = [
         "docker", "run", "--rm", "--pull=never",
         f"--network={network}",
@@ -253,19 +326,39 @@ def _run_container(
         "--tmpfs", f"/output:rw,noexec,nosuid,nodev,size=128m,uid={uid},gid={gid},mode=0700",
         "--tmpfs", f"/private-logs:rw,noexec,nosuid,nodev,size=256m,uid={uid},gid={gid},mode=0700",
         "--mount", f"type=bind,src={output_dir},dst=/public-output",
-        "--env", "M3_POSTGRES_ADMIN_PASSWORD",
-        "--env", "M3_POSTGRES_SERVICE_IMAGE",
         "--env", "M3_EVALUATOR_CONTAINER=true",
         "--env", "M3_EVALUATOR_IMAGE",
-        "--env", "M3_EVALUATOR_DOCKER_NETWORK",
-        "--env", "M3_EVALUATOR_NETWORK_POLICY=m3-evaluator-internal-network-v1",
-        "--env", "M3_EVALUATOR_NETWORK_INTERFACE=eth0",
-        "--env", "M3_EVALUATOR_DATABASE_CIDR=172.30.0.2/32",
     ]
+    if needs_postgres:
+        docker.extend([
+            "--env", "M3_POSTGRES_ADMIN_PASSWORD",
+            "--env", "M3_POSTGRES_SERVICE_IMAGE",
+            "--env", "M3_EVALUATOR_DOCKER_NETWORK",
+            "--env", "M3_EVALUATOR_NETWORK_POLICY=m3-evaluator-internal-network-v1",
+            "--env", "M3_EVALUATOR_NETWORK_INTERFACE=eth0",
+            "--env", "M3_EVALUATOR_DATABASE_CIDR=172.30.0.2/32",
+        ])
+    else:
+        docker.extend(["--env", "M3_EVALUATOR_NETWORK_POLICY=none"])
+    for key in (
+        "M3_RUN_ID", "M3_RUN_ATTEMPT", "M3_GENERATOR_GIT_SHA",
+        "M3_GATEWAY_REQUEST_ID", "M3_GATEWAY_SOURCE_ISSUE_NUMBER",
+        "M3_TARGET_ISSUE_NUMBER",
+    ):
+        if key in env:
+            docker.extend(["--env", key])
     if agent_dir is not None:
         docker.extend(["--mount", f"type=bind,src={agent_dir},dst=/agent-input,readonly"])
     if contract is not None:
         docker.extend(["--env", "M3_VALIDATED_CONTRACT_B64"])
+    if private_output is not None:
+        docker.extend([
+            "--mount", f"type=bind,src={private_output},dst=/private-evidence-output",
+        ])
+    if private_input_dir is not None:
+        docker.extend([
+            "--mount", f"type=bind,src={private_input_dir},dst=/private-evidence-input,readonly",
+        ])
     docker.extend([
         "--workdir", "/opt/m3-evaluator",
         image,
@@ -281,25 +374,27 @@ def _run_container(
         ])
     if agent_dir is not None:
         docker.extend(["--agent-artifact-dir", "/agent-input"])
-    docker.extend([
-        "--output-dir", "/public-output",
-        "--private-log-dir", "/private-logs",
-    ])
+    docker.extend(["--output-dir", "/public-output", "--private-log-dir", "/private-logs"])
+    if private_output is not None:
+        docker.extend(["--private-evidence-output-dir", "/private-evidence-output"])
+    if private_input_dir is not None:
+        docker.extend(["--private-evidence-input-file", "/private-evidence-input/private-evidence.enc"])
 
-    _manager("prepare", manager_env)
     try:
-        if not DIGEST_IMAGE.fullmatch(image) and mode != "smoke":
-            raise BrokerError("evaluator_image_must_be_digest_pinned")
-        if mode == "smoke":
+        if allow_local_image:
             inspect = subprocess.run(
                 ["docker", "image", "inspect", image],
                 cwd=ROOT, env=runtime_env, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, check=False,
             )
             if inspect.returncode != 0:
-                raise BrokerError("local_smoke_evaluator_image_missing")
+                raise BrokerError("local_evaluator_image_missing")
         else:
+            if not DIGEST_IMAGE.fullmatch(image) or not image.startswith("ghcr.io/"):
+                raise BrokerError("evaluator_image_must_be_digest_pinned")
             _pull_digest_image(image, env)
+        if needs_postgres:
+            _manager("prepare", manager_env)
         result = subprocess.run(
             docker,
             cwd=ROOT,
@@ -319,55 +414,155 @@ def _run_container(
                     raise BrokerError(f"evaluator_container_failed:{code}")
             raise BrokerError("evaluator_container_failed")
     finally:
-        _manager("cleanup", manager_env)
+        if needs_postgres:
+            _manager("cleanup", manager_env)
+        if private_input_tmp is not None:
+            private_input_tmp.cleanup()
+
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("smoke", "preflight", "score"), required=True)
+    parser.add_argument("--mode", choices=("smoke", "preflight", "score", "hidden-oracle-preflight", "verify-private-evidence"), required=True)
     parser.add_argument("--tier", choices=("strong", "medium", "weak"))
     parser.add_argument("--agent-artifact-dir", type=Path)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--image")
+    parser.add_argument("--image-digest")
+    parser.add_argument("--allow-local-image", action="store_true")
+    parser.add_argument("--private-evidence-output-dir", type=Path)
+    parser.add_argument("--private-evidence-input-file", type=Path)
     args = parser.parse_args(argv)
     env = os.environ.copy()
     if any(key in env for key in ("M3_POSTGRES_DSN", "M3_POSTGRES_ADMIN_DSN", "M3_TEST_POSTGRES_DSN")):
         raise BrokerError("host_must_not_receive_postgres_dsn")
 
     contract = lock = None
+    private_output = args.private_evidence_output_dir
+    private_input = args.private_evidence_input_file
     if args.mode == "smoke":
         image = args.image or env.get("M3_EVALUATOR_IMAGE", "")
         if not image:
             raise BrokerError("smoke_evaluator_image_missing")
-        limits = {"cpus": "1.0", "memory": "1g", "pids": 64}
         if args.agent_artifact_dir is None:
             raise BrokerError("agent_artifact_directory_required")
-    else:
+        if args.allow_local_image is False and args.image_digest:
+            raise BrokerError("image_digest_not_supported_for_smoke")
+        provenance_image = image
+        limits = {"cpus": "1.0", "memory": "1g", "pids": 64}
+    elif args.mode in ("preflight", "score"):
+        if args.allow_local_image or args.image or args.image_digest or private_output or private_input:
+            raise BrokerError("real_cohort_image_or_private_evidence_override_not_allowed")
         if not args.tier:
             raise BrokerError("m3_tier_required")
         contract, lock, image = _load_real_contract(ROOT, args.tier)
+        provenance_image = image
         limits = lock["limits"]
         if args.agent_artifact_dir is None and args.mode == "score":
             raise BrokerError("agent_artifact_directory_required")
+    elif args.mode == "hidden-oracle-preflight":
+        image = args.image or env.get("M3_EVALUATOR_IMAGE", "")
+        if not image or private_output is None or private_input is not None or args.agent_artifact_dir is not None:
+            raise BrokerError("hidden_oracle_preflight_arguments_invalid")
+        provenance_image = args.image_digest or image
+        if not DIGEST_IMAGE.fullmatch(provenance_image):
+            raise BrokerError("evaluator_image_provenance_digest_required")
+        if args.allow_local_image:
+            if not args.image_digest:
+                raise BrokerError("local_evaluator_image_digest_required")
+        elif not image.startswith("ghcr.io/") or image != provenance_image:
+            raise BrokerError("evaluator_image_must_be_digest_pinned")
+        limits = {"cpus": "1.0", "memory": "1g", "pids": 64}
+    else:
+        image = args.image or env.get("M3_EVALUATOR_IMAGE", "")
+        if not image or private_input is None or private_output is not None or args.agent_artifact_dir is not None:
+            raise BrokerError("private_evidence_readback_arguments_invalid")
+        provenance_image = args.image_digest or image
+        if not DIGEST_IMAGE.fullmatch(provenance_image):
+            raise BrokerError("evaluator_image_provenance_digest_required")
+        if args.allow_local_image:
+            if not args.image_digest:
+                raise BrokerError("local_evaluator_image_digest_required")
+        elif not image.startswith("ghcr.io/") or image != provenance_image:
+            raise BrokerError("evaluator_image_must_be_digest_pinned")
+        limits = {"cpus": "1.0", "memory": "1g", "pids": 64}
 
     try:
         _run_container(
             mode=args.mode,
             image=image,
+            provenance_image=provenance_image,
             output_dir=args.output_dir,
             agent_dir=args.agent_artifact_dir,
             contract=contract,
             limits=limits,
             env=env,
+            allow_local_image=(args.allow_local_image or args.mode == "smoke"),
+            private_evidence_output_dir=private_output,
+            private_evidence_input_file=private_input,
         )
         documents = _json_files(args.output_dir.resolve())
+        schema_dir = ROOT / "experiments" / "e007" / "evaluator"
+        if args.mode == "hidden-oracle-preflight":
+            validate_document(args.output_dir.resolve() / "attestation.json", schema_dir / "hidden-oracle-attestation.schema.json")
+        if args.mode == "verify-private-evidence":
+            validate_document(args.output_dir.resolve() / "readback.json", schema_dir / "private-evidence-readback.schema.json")
         expected = (
             {"attestation.json", "score.json"} if args.mode == "smoke"
-            else {"attestation.json", "preflight.json"} if args.mode == "preflight"
+            else {"attestation.json", "preflight.json"} if args.mode in ("preflight", "hidden-oracle-preflight")
+            else {"readback.json"} if args.mode == "verify-private-evidence"
             else None
         )
         if expected is not None and set(documents) != expected:
             raise BrokerError("public_output_entries_invalid")
+        private_metadata = None
+        if args.mode == "hidden-oracle-preflight":
+            private_metadata = _private_evidence_metadata(private_output / "private-evidence.enc")
+            attestation = documents["attestation.json"]
+            preflight = documents["preflight.json"]
+            if (
+                attestation.get("mode") != "hidden_oracle_preflight"
+                or attestation.get("status") != "hidden_oracle_preflight_passed"
+                or attestation.get("evaluator_image_digest") != provenance_image
+                or attestation.get("postgres_service_image") != env.get("M3_POSTGRES_SERVICE_IMAGE")
+                or attestation.get("gateway_request_id") != env.get("M3_GATEWAY_REQUEST_ID")
+                or attestation.get("gateway_source_issue_number") != env.get("M3_GATEWAY_SOURCE_ISSUE_NUMBER")
+                or attestation.get("target_issue_number") != "1192"
+                or attestation.get("private_evidence_sha256") != private_metadata["sha256"]
+                or attestation.get("private_evidence_size_bytes") != private_metadata["size_bytes"]
+                or attestation.get("private_evidence_key_id") != private_metadata["key_id"]
+                or attestation.get("private_evidence_encrypted") is not True
+                or attestation.get("database_connected") is not True
+                or attestation.get("reference_digest_verified") is not True
+                or attestation.get("evaluator_role_read_only") is not True
+                or attestation.get("outbound_egress_blocked") is not True
+                or attestation.get("qualification_eligible") is not False
+                or attestation.get("execution_allowed") is not False
+                or attestation.get("model_or_cohort_dispatched") is not False
+                or attestation.get("no_apply") is not True
+                or preflight.get("database_connected") is not True
+                or preflight.get("reference_digest_verified") is not True
+                or preflight.get("qualification_eligible") is not False
+                or preflight.get("execution_allowed") is not False
+                or preflight.get("model_or_cohort_dispatched") is not False
+                or preflight.get("no_apply") is not True
+            ):
+                raise BrokerError("hidden_oracle_public_attestation_invalid")
+        if args.mode == "verify-private-evidence":
+            readback = documents["readback.json"]
+            if (
+                readback.get("status") != "private_evidence_readback_verified"
+                or readback.get("private_evidence_verified") is not True
+                or readback.get("seed_reproduction_verified") is not True
+                or readback.get("dataset_digest_verified") is not True
+                or readback.get("raw_trace_digest_verified") is not True
+                or readback.get("evaluator_image_digest") != provenance_image
+                or readback.get("qualification_eligible") is not False
+                or readback.get("execution_allowed") is not False
+                or readback.get("model_or_cohort_dispatched") is not False
+                or readback.get("no_apply") is not True
+            ):
+                raise BrokerError("private_evidence_readback_invalid")
         if args.mode == "preflight":
             preflight = documents["preflight.json"]
             attestation = documents["attestation.json"]
@@ -433,12 +628,13 @@ def main(argv: list[str] | None = None) -> int:
                 for name in sorted(documents)
             },
         }
+        if private_metadata is not None:
+            summary["private_evidence"] = private_metadata
         print(json.dumps(summary, sort_keys=True))
         return 0
     except BrokerError as error:
         print(f"M3_EVALUATOR_BROKER_FAILED: {error}", file=sys.stderr)
         return 2
-
 
 if __name__ == "__main__":
     try:
