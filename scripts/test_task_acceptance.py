@@ -323,6 +323,9 @@ class NightlyWorkflowContractTests(unittest.TestCase):
         self.assertNotIn("\\n    if:", validate_job)
         self.assertIn("Determine whether this event carries an authorized task", validate_job)
         self.assertIn("id: trigger", validate_job)
+        self.assertIn('output.write("authorized=true\\n")', validate_job)
+        gateway_resolution = validate_job.split("Resolve immutable gateway revision from Gateway component config", 1)[1].split("Checkout the pinned public gateway", 1)[0]
+        self.assertIn("if: steps.trigger.outputs.authorized == 'true'", gateway_resolution)
         self.assertIn("if: steps.trigger.outputs.authorized == 'true'", validate_job)
         self.assertNotIn("issues:", trigger_block)
         self.assertNotIn("issue_comment:", trigger_block)
