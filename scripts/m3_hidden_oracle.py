@@ -119,6 +119,7 @@ def build_private_manifest(
     gateway_request_id: str,
     gateway_source_issue_number: str,
     target_issue_number: str,
+    private_evidence_key_id: str,
 ) -> dict[str, Any]:
     if not SHA256_IMAGE.fullmatch(evaluator_image):
         raise HiddenOracleError("hidden_oracle_evaluator_image_not_digest_pinned")
@@ -128,6 +129,8 @@ def build_private_manifest(
         raise HiddenOracleError("hidden_oracle_gateway_source_issue_invalid")
     if str(target_issue_number) != "1192":
         raise HiddenOracleError("hidden_oracle_target_issue_invalid")
+    if not re.fullmatch(r"[a-f0-9]{64}", private_evidence_key_id):
+        raise HiddenOracleError("hidden_oracle_key_id_invalid")
     return {
         "schema_version": 1,
         "run_id": manifest["run_id"],
@@ -138,6 +141,7 @@ def build_private_manifest(
         "gateway_source_issue_number": str(gateway_source_issue_number),
         "target_issue_number": str(target_issue_number),
         "evaluator_image_digest": evaluator_image,
+        "private_evidence_key_id": private_evidence_key_id,
         "postgres_service_image": manifest["service_image"],
         "postgres_schema_revision": manifest["schema_revision"],
         "fixture_schema_revision": manifest["schema_revision"],
@@ -182,6 +186,7 @@ def verify_private_evidence_file(
         or private_manifest.get("run_attempt") != str(expected_run_attempt)
         or private_manifest.get("generator_git_sha") != expected_generator_git_sha
         or private_manifest.get("evaluator_image_digest") != expected_evaluator_image
+        or private_manifest.get("private_evidence_key_id") != key_identifier(key)
         or private_manifest.get("qualification_eligible") is not False
         or private_manifest.get("execution_allowed") is not False
         or private_manifest.get("model_or_cohort_dispatched") is not False
