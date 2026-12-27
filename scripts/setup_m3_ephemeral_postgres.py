@@ -17,6 +17,11 @@ import psycopg
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
+try:
+    from .m3_postgres_role_reset import reset_evaluator_role
+except ImportError:  # pragma: no cover - direct script execution
+    from m3_postgres_role_reset import reset_evaluator_role
+
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE_PATH = ROOT / "experiments" / "e007" / "reference-fixtures" / "m3-postgres-ci-v1.json"
 MANIFEST_PATH = ROOT / "experiments" / "e007" / "reference-fixtures" / "m3-postgres-ci-v1.manifest.json"
@@ -71,7 +76,7 @@ def provision_reference_store(
     evaluator_password = secrets.token_urlsafe(32)
     with psycopg.connect(admin_dsn, autocommit=True) as connection:
         connection.execute("DROP SCHEMA IF EXISTS m3_reference CASCADE")
-        connection.execute("DROP ROLE IF EXISTS m3_evaluator")
+        reset_evaluator_role(connection)
         connection.execute(
             sql.SQL(
                 "CREATE ROLE m3_evaluator LOGIN PASSWORD {} "
