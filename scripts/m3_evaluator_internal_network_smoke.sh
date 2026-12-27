@@ -30,10 +30,28 @@ if [[ "$actual_image" != "$M3_POSTGRES_SERVICE_IMAGE" ]]; then
 fi
 docker network connect --ip 172.30.0.2 "$network" "${postgres_ids[0]}"
 
+build_context="$RUNNER_TEMP/m3-evaluator-build-context"
+rm -rf "$build_context"
+mkdir -p "$build_context/experiments/e007" "$build_context/tests" "$build_context/.github" "$build_context/research"
+
+cp "$GITHUB_WORKSPACE/experiments/e007/evaluator/Dockerfile" "$build_context/Dockerfile"
+cp -R "$GITHUB_WORKSPACE/scripts" "$build_context/scripts"
+cp "$GITHUB_WORKSPACE/experiments/__init__.py" "$build_context/experiments/"
+cp "$GITHUB_WORKSPACE/experiments/e007/__init__.py" "$build_context/experiments/e007/"
+cp -R "$GITHUB_WORKSPACE/experiments/e007/evaluator" "$build_context/experiments/e007/"
+cp -R "$GITHUB_WORKSPACE/experiments/e007/reference-fixtures" "$build_context/experiments/e007/"
+cp -R "$GITHUB_WORKSPACE/experiments/e007/tasks" "$build_context/experiments/e007/"
+cp "$GITHUB_WORKSPACE/experiments/e007/m3-cohort-draft.json" "$build_context/experiments/e007/"
+cp "$GITHUB_WORKSPACE/experiments/e007/m3-cohort-draft-postgres.json" "$build_context/experiments/e007/"
+cp "$GITHUB_WORKSPACE/tests/__init__.py" "$build_context/tests/"
+cp "$GITHUB_WORKSPACE/tests/test_m3_evaluator_workflow.py" "$build_context/tests/"
+cp -R "$GITHUB_WORKSPACE/.github/workflows" "$build_context/.github/"
+cp -R "$GITHUB_WORKSPACE/research/registry" "$build_context/research/"
+
 docker build --pull=false \
-  --file "$GITHUB_WORKSPACE/experiments/e007/evaluator/Dockerfile" \
+  --file "$build_context/Dockerfile" \
   --tag m3-evaluator-ci:internal-network-smoke \
-  "$GITHUB_WORKSPACE"
+  "$build_context"
 
 if ! docker run --rm \
   --network "$network" \
