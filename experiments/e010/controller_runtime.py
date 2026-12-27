@@ -176,8 +176,23 @@ class ControllerStore:
     """Single SQLite transaction authority for immutable bytes, journal, and active revision."""
     def __init__(self, path: str, service_id: str = "catalog"):
         self.path, self.service_id = path, service_id
-        Path(path).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        os.chmod(Path(path).parent, 0o700)
+        database = Path(path)
+        if database.is_symlink():
+            raise ControllerError("database_path_symlink")
+        database.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(database.parent, 0o700)
+        previous_umask = os.umask(0o077)
+        try:
+            self._initialize_database()
+        finally:
+            os.umask(previous_umask)
+        if database.exists():
+            os.chmod(database, 0o600)
+            if database.stat().st_uid != os.geteuid() or stat.S_IMODE(database.stat().st_mode) != 0o600:
+                raise ControllerError("database_permissions_invalid")
+        self.verify_integrity()
+
+    def _initialize_database(self):
         with self._db() as db:
             db.executescript("""
               CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT NOT NULL);
@@ -195,7 +210,6 @@ class ControllerStore:
                 db.execute("INSERT INTO active VALUES(?,?)", (service_id, rev))
             elif row["v"] != rev:
                 raise ControllerError("initial_revision_changed")
-        self.verify_integrity()
 
     def _db(self):
         db = sqlite3.connect(self.path, timeout=15, isolation_level=None)
@@ -236,7 +250,10 @@ class ControllerStore:
             db.execute("BEGIN IMMEDIATE")
             old = db.execute("SELECT * FROM applies WHERE request_id=?", (req["request_id"],)).fetchone()
             if old:
-                if old["candidate_revision"] != req["candidate_revision"] or old["artifact_digest"] != artifact:
+                if (old["base_revision"] != req["base_revision"]
+                    or old["candidate_revision"] != req["candidate_revision"]
+                    or old["proposal_digest"] != req["proposal_digest"]
+                    or old["artifact_digest"] != artifact):
                     raise ControllerError("request_id_reuse_mismatch")
                 db.execute("COMMIT")
                 return {"applied": True, "replayed": True, "revision": old["candidate_revision"]}
@@ -292,7 +309,9 @@ class ControllerStore:
             db.execute("BEGIN IMMEDIATE")
             old = db.execute("SELECT * FROM rollbacks WHERE request_id=?", (req["request_id"],)).fetchone()
             if old:
-                if old["apply_request_id"] != req["apply_request_id"]:
+                if (old["apply_request_id"] != req["apply_request_id"]
+                    or old["from_revision"] != req["base_revision"]
+                    or old["to_revision"] != req["candidate_revision"]):
                     raise ControllerError("rollback_request_reuse_mismatch")
                 db.execute("COMMIT")
                 return {"rolled_back": True, "replayed": True, "revision": old["to_revision"]}
