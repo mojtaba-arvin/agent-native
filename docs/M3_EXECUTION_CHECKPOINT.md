@@ -97,3 +97,12 @@ The second fresh Gateway request (#18222) passed the generic guard and was dispa
 The follow-up to Process issue #1220 accepts the actual current publisher github-actions[bot] only when the comment also declares the expected Gateway App identity, while retaining compatibility with legacy direct-App comments. Unrelated bot authors and workflow-bot comments missing the declared App identity are rejected. The request's idempotency key is consumed and will not be reused; after this correction merges, the next preflight uses a new request ID/key.
 
 The target run remains non-executing. No hidden evidence, model, cohort, agent, or apply action has been executed by this attempt.
+
+
+## Same-run Gateway App actor validation — 2026-12-28
+
+The third preflight dispatch (#18231, target run #52176885786) confirmed the target run's \`actor\` and \`triggering_actor\` are both \`mojtaba-repository-automation[bot]\` (App bot ID 365439602) and the event is \`workflow_dispatch\` on \`main\`. The authorization job then failed because the target repository's \`GITHUB_TOKEN\` cannot read the private Gateway source repository; the Gateway source issue is not public to that token.
+
+The authorization path now validates the same-run GitHub event instead of making a cross-repository API request. It requires the exact Gateway App actor and event sender, workflow-dispatch event, target repository, workflow ref/path, main ref, maintainer ID/login, source issue number, request ID, mode, execution flag, and run attempt. The hidden-oracle path also checks the target issue locally with the target repository's read-only token. It remains non-executing: \`execution_authorized=false\`, no model/cohort fields, \`execution_allowed=false\`, \`model_or_cohort_dispatched=false\`, and \`no_apply=true\`.
+
+This uses the Gateway App installation identity as the cross-repository trust proof: the Gateway validates the owner-authored private request before dispatch, and the target workflow verifies that the current run was actually dispatched by that App. It requires no PAT, shared secret, or owner setup. A fourth request must use a new request ID/idempotency key after this validator change.
