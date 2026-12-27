@@ -335,7 +335,7 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertNotIn("owner-provisioned PostgreSQL", owner_setup)
         self.assertIn("public-score.schema.json", readme)
         self.assertIn("WireGuard", postgres_custody)
-        self.assertIn("public-score.schema.json", sandbox_contract)
+        self.assertIn("no Docker socket", sandbox_contract)
 
 
 
