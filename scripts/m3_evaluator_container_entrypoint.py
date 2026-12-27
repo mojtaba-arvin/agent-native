@@ -21,7 +21,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "experiments" / "e007" / "evaluator"))
 
 from experiments.e007.evaluator import evaluator_job  # noqa: E402
-from experiments.e007.evaluator.postgres_preflight_entrypoint import run_preflight  # noqa: E402
+from experiments.e007.evaluator.adapter import validate_run_lock  # noqa: E402
+from experiments.e007.evaluator.postgres_preflight_entrypoint import LOCK_RELATIVE_TEMPLATE, run_preflight  # noqa: E402
 from experiments.e007.evaluator.sandbox_probe import verify_sandbox  # noqa: E402
 from scripts.m3_evaluator_container_probe import provision_and_verify  # noqa: E402
 from scripts.run_m3_evaluator_cell import EvaluatorTrialError, run_cell  # noqa: E402
@@ -74,6 +75,23 @@ def _require_container_boundary() -> None:
         _, agent_options = mounts.get("/agent-input", ("", set()))
         if "ro" not in agent_options:
             raise ContainerEntrypointError("agent_artifact_mount_must_be_read_only")
+
+
+def _load_run_lock(tier: str) -> dict[str, Any]:
+    lock_path = ROOT / LOCK_RELATIVE_TEMPLATE.format(tier=tier)
+    if lock_path.is_symlink() or not lock_path.is_file():
+        raise ContainerEntrypointError("m3_run_lock_missing")
+    try:
+        lock = json.loads(lock_path.read_text(encoding="utf-8"))
+        validate_run_lock(lock)
+    except Exception as error:
+        raise ContainerEntrypointError("m3_run_lock_invalid") from error
+    if (
+        lock.get("postgres_reference", {}).get("network_policy_id") != "m3-evaluator-internal-network-v1"
+        or lock.get("evaluator_image") != os.environ.get("M3_EVALUATOR_IMAGE")
+    ):
+        raise ContainerEntrypointError("m3_run_lock_runtime_mismatch")
+    return lock
 
 
 def _load_validated_contract(args: argparse.Namespace) -> dict[str, Any]:
@@ -132,8 +150,11 @@ def _smoke(args: argparse.Namespace, sandbox_report: dict[str, Any]) -> None:
     )
 
 
-def _preflight(args: argparse.Namespace, attestation: dict[str, Any]) -> None:
-    contract = _load_validated_contract(args)
+def _preflight(
+    args: argparse.Namespace,
+    attestation: dict[str, Any],
+    contract: dict[str, Any],
+) -> None:
     import psycopg
 
     result = run_preflight(
@@ -163,8 +184,12 @@ def _preflight(args: argparse.Namespace, attestation: dict[str, Any]) -> None:
     })
 
 
-def _score(args: argparse.Namespace, attestation: dict[str, Any], sandbox_report: dict[str, Any]) -> None:
-    contract = _load_validated_contract(args)
+def _score(
+    args: argparse.Namespace,
+    attestation: dict[str, Any],
+    sandbox_report: dict[str, Any],
+    contract: dict[str, Any],
+) -> None:
     if args.agent_artifact_dir is None:
         raise ContainerEntrypointError("agent_artifact_directory_required")
     score_dir = args.output_dir / "scores"
@@ -232,8 +257,8 @@ def main(argv: list[str] | None = None) -> int:
         if any(args.output_dir.iterdir()):
             raise ContainerEntrypointError("public_output_directory_not_empty")
         sandbox_report = verify_sandbox(args.output_dir)
-        attestation = provision_and_verify(run_tests=False)
         if args.mode == "smoke":
+            attestation = provision_and_verify(run_tests=False)
             _smoke(args, sandbox_report)
             _write_json(args.output_dir / "attestation.json", {
                 **attestation,
@@ -248,6 +273,15 @@ def main(argv: list[str] | None = None) -> int:
                 or args.sequence_index is None
             ):
                 raise ContainerEntrypointError("real_cohort_contract_arguments_missing")
+            contract = _load_validated_contract(args)
+            lock = _load_run_lock(args.tier)
+            expected_reference = lock.get("postgres_reference")
+            if not isinstance(expected_reference, dict):
+                raise ContainerEntrypointError("m3_run_lock_reference_contract_missing")
+            attestation = provision_and_verify(
+                run_tests=False,
+                expected_reference=expected_reference,
+            )
             if args.mode == "preflight":
                 _write_json(args.output_dir / "attestation.json", {
                     **attestation,
@@ -255,9 +289,9 @@ def main(argv: list[str] | None = None) -> int:
                     "evaluator_sandbox": sandbox_report,
                     "model_or_cohort_dispatched": False,
                 })
-                _preflight(args, attestation)
+                _preflight(args, attestation, contract)
             else:
-                _score(args, attestation, sandbox_report)
+                _score(args, attestation, sandbox_report, contract)
         return 0
     except Exception as error:
         code = str(error) if isinstance(error, (ContainerEntrypointError, EvaluatorTrialError)) else type(error).__name__
