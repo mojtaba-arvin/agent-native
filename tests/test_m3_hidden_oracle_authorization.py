@@ -111,7 +111,7 @@ class HiddenOracleGatewayAuthorizationTests(unittest.TestCase):
         issue, comments, expected = hidden_gateway_fixture()
         request = json.loads(issue["body"].split("\n", 1)[1])
         request["params"]["inputs"]["tier"] = "strong"
-        issue["body"] = "gateway-request:v1\\n" + json.dumps(request)
+        issue["body"] = "gateway-request:v1\n" + json.dumps(request)
         with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_hidden_oracle_model_scope_forbidden"):
             validate_gateway_dispatch(issue, comments, **expected)
 
