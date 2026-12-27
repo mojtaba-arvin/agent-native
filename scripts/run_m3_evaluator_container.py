@@ -304,7 +304,18 @@ def main(argv: list[str] | None = None) -> int:
         if expected is not None and set(documents) != expected:
             raise BrokerError("public_output_entries_invalid")
         if args.mode == "preflight":
-            if documents["preflight.json"].get("execution_allowed") is not True:
+            preflight = documents["preflight.json"]
+            attestation = documents["attestation.json"]
+            if (
+                preflight.get("execution_allowed") is not True
+                or preflight.get("qualification_eligible") is not True
+                or preflight.get("dataset_sha256") != contract["dataset_sha256"]
+                or preflight.get("model_or_cohort_dispatched") is not False
+                or attestation.get("qualification_eligible") is not True
+                or attestation.get("dataset_sha256") != contract["dataset_sha256"]
+                or attestation.get("model_or_cohort_dispatched") is not False
+                or attestation.get("outbound_egress_blocked") is not True
+            ):
                 raise BrokerError("m3_execution_not_authorized")
         if args.mode == "smoke":
             if documents["score.json"].get("passed") is not True:
@@ -328,6 +339,9 @@ def main(argv: list[str] | None = None) -> int:
                 attestation.get("status") != "scoring_completed"
                 or attestation.get("completed_trials") != contract["repetitions"]
                 or attestation.get("dataset_sha256") != contract["dataset_sha256"]
+                or attestation.get("qualification_eligible") is not True
+                or attestation.get("model_or_cohort_dispatched") is not True
+                or attestation.get("outbound_egress_blocked") is not True
             ):
                 raise BrokerError("public_score_attestation_invalid")
         summary = {
