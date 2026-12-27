@@ -75,7 +75,7 @@ class M4DevelopmentControllerTests(unittest.TestCase):
         self.assertTrue(enabled["enabled"])
         enabled_config = load_config(str(enabled_root / "controller.json"))
         self.assertTrue(enabled_config["enabled"])
-        self.assertEqual(enabled["candidate_revision"], enabled_config["candidate_revision"] if "candidate_revision" in enabled_config else enabled["candidate_revision"])
+        self.assertTrue((enabled_root / "candidates" / (enabled["candidate_revision"] + ".json")).is_file())
 
     def test_controller_is_development_only_and_disabled_by_default(self):
         request = self.request()
