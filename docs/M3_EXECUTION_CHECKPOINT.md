@@ -88,3 +88,12 @@ The first E-007 hidden-oracle dispatch (Gateway request #18187, target run #5217
 PR #1219 merged the first status-label compatibility adjustment, but did not parse the current JSON result envelope or its read-back observation. Process issue #1220 was reopened for the remaining contract work. The complete parser/test/doc correction is tracked by PR #1221 and validates exactly one accepted POST, exactly one successful GET read-back, the target repository/workflow/main ref, request ID, workflow ID, run ID, and response digests. It retains the earlier result format for existing fixtures.
 
 The original request's idempotency key was consumed and is not retried. After the complete validator correction merges, a new request ID/key will be used for a non-executing hidden-oracle preflight with execution_authorized=false. No model or cohort was dispatched by the failed first attempt.
+
+
+## Gateway result publisher identity correction — 2026-12-28
+
+The second fresh Gateway request (#18222) passed the generic guard and was dispatched with a successful HTTP 200 POST and GET read-back (target run #52174876160). Its result comment is published by github-actions[bot] using the repository workflow token; the comment envelope separately declares Gateway App: mojtaba-repository-automation[bot]. The validator still required the App login to be the GitHub comment author, so the protected authorization job remained in its result-comment poll.
+
+The follow-up to Process issue #1220 accepts the actual current publisher github-actions[bot] only when the comment also declares the expected Gateway App identity, while retaining compatibility with legacy direct-App comments. Unrelated bot authors and workflow-bot comments missing the declared App identity are rejected. The request's idempotency key is consumed and will not be reused; after this correction merges, the next preflight uses a new request ID/key.
+
+The target run remains non-executing. No hidden evidence, model, cohort, agent, or apply action has been executed by this attempt.
