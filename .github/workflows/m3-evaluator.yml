@@ -213,7 +213,6 @@ jobs:
     env:
       M3_POSTGRES_ADMIN_PASSWORD: ${{ format('m3-ci-{0}-{1}', github.run_id, github.run_attempt) }}
       M3_POSTGRES_SERVICE_IMAGE: amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986
-      M3_POSTGRES_SERVICE_CONTAINER: ${{ job.services.postgres.id }}
       M3_EVALUATOR_DOCKER_NETWORK: m3-evaluator-topology-${{ github.run_id }}
       M3_EVALUATOR_IMAGE: m3-evaluator-ci:internal-network-smoke
     steps:
@@ -240,9 +239,13 @@ jobs:
           test -z "$(find "$INPUT_DIR" -type f -links +1 -print -quit)"
 
       - name: Build and verify evaluator custody image inside the internal network
+        env:
+          M3_POSTGRES_SERVICE_CONTAINER: ${{ job.services.postgres.id }}
         run: bash scripts/m3_evaluator_internal_network_smoke.sh
 
       - name: Evaluate agent artifacts inside the isolated database-owning container
+        env:
+          M3_POSTGRES_SERVICE_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
           python scripts/run_m3_evaluator_container.py \
@@ -311,7 +314,6 @@ jobs:
     env:
       M3_POSTGRES_ADMIN_PASSWORD: m3-ci-only-admin
       M3_POSTGRES_SERVICE_IMAGE: amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986
-      M3_POSTGRES_SERVICE_CONTAINER: ${{ job.services.postgres.id }}
       M3_EVALUATOR_DOCKER_NETWORK: m3-evaluator-custody-${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
@@ -319,6 +321,8 @@ jobs:
           persist-credentials: false
 
       - name: Run PostgreSQL custody preflight inside the isolated evaluator container
+        env:
+          M3_POSTGRES_SERVICE_CONTAINER: ${{ job.services.postgres.id }}
         run: bash scripts/m3_evaluator_internal_network_smoke.sh
 
       - name: Validate sanitized custody attestation and publish summary
@@ -467,7 +471,6 @@ jobs:
     env:
       M3_POSTGRES_ADMIN_PASSWORD: ${{ format('m3-preflight-{0}-{1}', github.run_id, github.run_attempt) }}
       M3_POSTGRES_SERVICE_IMAGE: amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986
-      M3_POSTGRES_SERVICE_CONTAINER: ${{ job.services.postgres.id }}
       M3_EVALUATOR_DOCKER_NETWORK: m3-evaluator-real-preflight-${{ github.run_id }}
       M3_VALIDATED_CONTRACT_B64: ${{ needs.real-cohort-authorization.outputs.contract_b64 }}
       M3_EVALUATOR_REGISTRY_TOKEN: ${{ github.token }}
@@ -481,6 +484,7 @@ jobs:
         id: preflight
         env:
           MODEL_TIER: ${{ inputs.tier }}
+          M3_POSTGRES_SERVICE_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
           output_dir="$RUNNER_TEMP/m3-real-cohort-preflight"
@@ -573,7 +577,6 @@ jobs:
     env:
       M3_POSTGRES_ADMIN_PASSWORD: ${{ format('m3-score-{0}-{1}', github.run_id, github.run_attempt) }}
       M3_POSTGRES_SERVICE_IMAGE: amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986
-      M3_POSTGRES_SERVICE_CONTAINER: ${{ job.services.postgres.id }}
       M3_EVALUATOR_DOCKER_NETWORK: m3-evaluator-real-score-${{ github.run_id }}
       M3_VALIDATED_CONTRACT_B64: ${{ needs.real-cohort-authorization.outputs.contract_b64 }}
       M3_EVALUATOR_REGISTRY_TOKEN: ${{ github.token }}
@@ -591,6 +594,7 @@ jobs:
       - name: Evaluate candidates only inside the digest-pinned evaluator container
         env:
           MODEL_TIER: ${{ inputs.tier }}
+          M3_POSTGRES_SERVICE_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
           python scripts/run_m3_evaluator_container.py \
