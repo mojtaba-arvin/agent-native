@@ -223,6 +223,12 @@ class HiddenOracleWorkflowContractTests(unittest.TestCase):
         self.assertIn("model_or_cohort_dispatched", workflow)
         self.assertIn("no_apply", workflow)
 
+    def test_evaluator_probe_exposes_only_bounded_failure_codes(self):
+        probe = (ROOT / "scripts" / "m3_evaluator_container_probe.py").read_text(encoding="utf-8")
+        self.assertIn('re.fullmatch(r"[a-z0-9_.:-]{1,160}", message)', probe)
+        self.assertIn('"m3_container_unhandled_error"', probe)
+        self.assertIn('"error_type": type(error).__name__', probe)
+
     def test_model_tier_is_optional_with_a_strong_default(self):
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
         tier_block = workflow.split("      tier:", 1)[1].split("      cell_id:", 1)[0]
