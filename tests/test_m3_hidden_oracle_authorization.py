@@ -125,7 +125,7 @@ class HiddenOracleGatewayAuthorizationTests(unittest.TestCase):
         issue, comments, expected = hidden_gateway_fixture()
         comments[0]["user"]["login"] = "mojtaba-repository-automation[bot]"
         comments[0]["body"] = comments[0]["body"].replace(
-            "Gateway App: mojtaba-repository-automation[bot]\\n", ""
+            "Gateway App: mojtaba-repository-automation[bot]\n", ""
         )
         result = validate_gateway_dispatch(issue, comments, **expected)
         self.assertTrue(result["authorized"])
@@ -139,7 +139,7 @@ class HiddenOracleGatewayAuthorizationTests(unittest.TestCase):
     def test_rejects_workflow_bot_without_declared_gateway_app(self):
         issue, comments, expected = hidden_gateway_fixture()
         comments[0]["body"] = comments[0]["body"].replace(
-            "Gateway App: mojtaba-repository-automation[bot]\\n", ""
+            "Gateway App: mojtaba-repository-automation[bot]\n", ""
         )
         with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_dispatch_result_not_confirmed"):
             validate_gateway_dispatch(issue, comments, **expected)
