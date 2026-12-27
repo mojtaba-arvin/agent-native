@@ -471,6 +471,19 @@ class M3InternalNetworkWorkflowTests(unittest.TestCase):
         self.assertNotIn("write_github_env", setup)
         self.assertNotIn("mask_github_secret", setup)
 
+    def test_agent_image_pull_uses_ephemeral_host_auth_and_agent_gets_no_token(self):
+        agent_runner = (ROOT / "scripts" / "run_m3_agent_cell.py").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
+        real_agent = workflow.split("real-agent:", 1)[1].split("real-evaluator:", 1)[0]
+        self.assertIn("packages: read", real_agent)
+        self.assertIn("GITHUB_TOKEN: ${{ github.token }}", real_agent)
+        self.assertIn('"docker", "login", "ghcr.io"', agent_runner)
+        self.assertIn('"docker", "logout", "ghcr.io"', agent_runner)
+        self.assertIn('TemporaryDirectory(prefix="m3-agent-docker-config-")', agent_runner)
+        self.assertIn('"--pull=never"', agent_runner)
+        self.assertIn('env={"PATH": os.environ.get("PATH", ""), "HOME": str(docker_home), "DOCKER_CONFIG": str(docker_home)}', agent_runner)
+        self.assertNotIn('"--env", "GITHUB_TOKEN"', agent_runner)
+
     def test_private_ghcr_pull_uses_ephemeral_host_auth_not_container_environment(self):
         broker = (ROOT / "scripts" / "run_m3_evaluator_container.py").read_text(encoding="utf-8")
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
