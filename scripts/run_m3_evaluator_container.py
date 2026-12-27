@@ -28,6 +28,8 @@ DIGEST_IMAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:@-]*@sha256:[a-f0-9]{64}$"
 FORBIDDEN_OUTPUT_KEYS = {
     "dsn", "admin_dsn", "password", "reference_rows", "oracle_path",
     "oracle_contents", "raw_stdout", "raw_stderr", "private_logs",
+    "m3_postgres_dsn", "m3_postgres_admin_dsn", "m3_postgres_admin_password",
+    "m3_test_postgres_dsn",
 }
 
 
@@ -59,11 +61,13 @@ def _json_files(directory: Path) -> dict[str, dict[str, Any]]:
                     inspect(nested)
             elif isinstance(value, str):
                 lowered = value.lower()
+                admin_password = os.environ.get("M3_POSTGRES_ADMIN_PASSWORD", "")
                 if (
                     "postgresql://" in lowered or "password=" in lowered
                     or "m3_postgres_dsn" in lowered or "m3_postgres_admin_dsn" in lowered
                     or "/private-logs" in lowered or "evaluator.stdout.raw" in lowered
                     or "evaluator.stderr.raw" in lowered
+                    or (admin_password and admin_password in value)
                 ):
                     raise BrokerError("private_evaluator_data_in_public_output")
         inspect(document)
