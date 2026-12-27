@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
 from scripts.m3_schema_validation import SchemaValidationError, validate_document
 
-ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_DIR = ROOT / "experiments" / "e007" / "evaluator"
 FORBIDDEN_KEYS = {
     "seed", "seed_bytes", "fixture", "expected_assertions", "raw_trace",
@@ -75,6 +78,8 @@ def validate_public_outputs(
             ("postgres_service_image", "postgres_service_image"),
             ("private_evidence_sha256", "private_evidence_sha256"),
             ("private_evidence_key_id", "private_evidence_key_id"),
+            ("private_evidence_size_bytes", "private_evidence_size_bytes"),
+            ("target_issue_number", "target_issue_number"),
             ("dataset_sha256", "dataset_sha256"),
             ("seed_sha256", "seed_sha256"),
             ("case_count", "case_count"),
