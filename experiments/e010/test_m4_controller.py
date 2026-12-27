@@ -187,6 +187,7 @@ class M4DevelopmentControllerTests(unittest.TestCase):
             self.assertTrue(all(path.exists() for path in socket_paths))
 
             client = share / "isolated-client.py"
+            client_python = shutil.which("python3") or "/usr/bin/python3"
             client.write_text(
                 "import argparse,json,socket\n"
                 "p=argparse.ArgumentParser();p.add_argument('--socket',required=True);p.add_argument('--request-file',required=True);a=p.parse_args()\n"
@@ -205,7 +206,7 @@ class M4DevelopmentControllerTests(unittest.TestCase):
                 os.chmod(path, 0o644)
 
             writer = subprocess.run([
-                "sudo", "-n", "-u", "nobody", "--", sys.executable, str(client),
+                "sudo", "-n", "-u", "nobody", "--", client_python, str(client),
                 "--socket", str(socket_paths[0]), "--request-file", str(request_paths[0]),
             ], capture_output=True, text=True, check=False)
             self.assertEqual(writer.returncode, 2, writer.stderr)
@@ -213,7 +214,7 @@ class M4DevelopmentControllerTests(unittest.TestCase):
 
             operators = [
                 subprocess.Popen([
-                    "sudo", "-n", "-u", "root", "--", sys.executable, str(client),
+                    "sudo", "-n", "-u", "root", "--", client_python, str(client),
                     "--socket", str(socket_path), "--request-file", str(request_path),
                 ], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                 for socket_path, request_path in zip(socket_paths, request_paths)
