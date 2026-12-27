@@ -54,8 +54,10 @@ def _json_files(directory: Path) -> dict[str, dict[str, Any]]:
             raise BrokerError("public_output_document_invalid")
         def inspect(value: Any) -> None:
             if isinstance(value, dict):
-                if any(str(key).lower() in FORBIDDEN_OUTPUT_KEYS for key in value):
-                    raise BrokerError("private_evaluator_data_in_public_output")
+                for key in value:
+                    normalized_key = str(key).lower()
+                    if normalized_key in FORBIDDEN_OUTPUT_KEYS or any(token in normalized_key for token in ("dsn", "password", "secret")):
+                        raise BrokerError("private_evaluator_data_in_public_output")
                 for nested in value.values():
                     inspect(nested)
             elif isinstance(value, list):
@@ -381,19 +383,30 @@ def main(argv: list[str] | None = None) -> int:
             ):
                 raise BrokerError("m3_execution_not_authorized")
         if args.mode == "smoke":
-            if documents["score.json"].get("passed") is not True:
-                raise BrokerError("synthetic_evaluator_score_failed")
-            if documents["attestation.json"].get("qualification_eligible") is not False:
-                raise BrokerError("synthetic_fixture_must_remain_non_qualifying")
+            score = documents["score.json"]
+            attestation = documents["attestation.json"]
+            if (
+                score.get("passed") is not True
+                or score.get("evaluator_sandbox", {}).get("outbound_network_blocked") is not True
+                or score.get("agent_sandbox", {}).get("outbound_network_blocked") is not True
+                or attestation.get("qualification_eligible") is not False
+                or attestation.get("model_or_cohort_dispatched") is not False
+                or attestation.get("outbound_egress_blocked") is not True
+            ):
+                raise BrokerError("synthetic_evaluator_attestation_invalid")
         if args.mode == "score":
             names = set(documents)
             score_files = {name for name in names if name.startswith("score-") and name.endswith(".json")}
             if "attestation.json" not in names or "evidence.json" not in names:
                 raise BrokerError("public_score_evidence_missing")
-            allowed_names = {"attestation.json", "evidence.json"} | score_files
+            expected_score_files = {
+                f"score-{contract['task_id']}-{contract['tier']}-{repetition:02d}.json"
+                for repetition in range(1, contract["repetitions"] + 1)
+            }
+            allowed_names = {"attestation.json", "evidence.json"} | expected_score_files
             if (
                 "failures.json" in names or "failure.json" in names
-                or len(score_files) != contract["repetitions"]
+                or score_files != expected_score_files
                 or names != allowed_names
             ):
                 raise BrokerError("public_score_files_incomplete")
@@ -405,8 +418,12 @@ def main(argv: list[str] | None = None) -> int:
                 or attestation.get("qualification_eligible") is not True
                 or attestation.get("model_or_cohort_dispatched") is not True
                 or attestation.get("outbound_egress_blocked") is not True
+                or attestation.get("evaluator_sandbox", {}).get("outbound_network_blocked") is not True
             ):
                 raise BrokerError("public_score_attestation_invalid")
+            for name in sorted(expected_score_files):
+                if documents[name].get("agent_sandbox", {}).get("outbound_network_blocked") is not True:
+                    raise BrokerError("agent_sandbox_attestation_invalid")
         summary = {
             "status": "success",
             "mode": args.mode,
