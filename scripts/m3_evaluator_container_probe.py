@@ -11,7 +11,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from urllib.parse import urlsplit
+from typing import Any
+from urllib.parse import quote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -22,19 +23,28 @@ from experiments.e007.evaluator.postgres_reference import verify_reference_store
 from scripts.setup_m3_ephemeral_postgres import provision_reference_store  # noqa: E402
 
 
-def main() -> int:
+def provision_and_verify(*, run_tests: bool = False) -> dict[str, Any]:
+    """Provision the ephemeral store and verify it without returning private data."""
+    if "M3_POSTGRES_DSN" in os.environ or "M3_POSTGRES_ADMIN_DSN" in os.environ:
+        raise RuntimeError("host_postgres_dsn_must_not_be_inherited")
     admin_password = os.environ.get("M3_POSTGRES_ADMIN_PASSWORD")
     if not admin_password:
-        raise SystemExit("m3_container_admin_credential_missing")
+        raise RuntimeError("m3_container_admin_credential_missing")
     admin_dsn = (
-        "postgresql://postgres:" + admin_password
+        "postgresql://postgres:" + quote(admin_password, safe="")
         + "@172.30.0.2:5432/m3_reference?sslmode=disable"
     )
     evaluator_dsn, manifest = provision_reference_store(
         admin_dsn, evaluator_host="172.30.0.2"
     )
+    # Do not let the admin password or admin DSN reach the scoring subprocess.
+    os.environ.pop("M3_POSTGRES_ADMIN_PASSWORD", None)
     os.environ["M3_POSTGRES_DSN"] = evaluator_dsn
-    os.environ["M3_TEST_POSTGRES_DSN"] = admin_dsn
+    if run_tests:
+        os.environ["M3_TEST_POSTGRES_DSN"] = admin_dsn
+    else:
+        os.environ.pop("M3_TEST_POSTGRES_DSN", None)
+    os.environ["M3_EVALUATOR_CONTAINER"] = "true"
     os.environ["M3_EVALUATOR_INTERNAL_NETWORK"] = "true"
     os.environ["M3_EVALUATOR_NETWORK_POLICY"] = "m3-evaluator-internal-network-v1"
     os.environ["M3_EVALUATOR_NETWORK_INTERFACE"] = "eth0"
@@ -48,7 +58,7 @@ def main() -> int:
         or parsed.path != "/m3_reference"
         or parsed.query != "sslmode=disable"
     ):
-        raise SystemExit("m3_container_dsn_policy_invalid")
+        raise RuntimeError("m3_container_dsn_policy_invalid")
 
     reference = {
         "connection_secret_env": "M3_POSTGRES_DSN",
@@ -81,7 +91,7 @@ def main() -> int:
         or verification.get("reference_case_count") != manifest["case_count"]
         or verification.get("tls_verified") is not False
     ):
-        raise SystemExit("m3_container_reference_verification_incomplete")
+        raise RuntimeError("m3_container_reference_verification_incomplete")
 
     for address in (("1.1.1.1", 443), ("8.8.8.8", 53)):
         try:
@@ -90,31 +100,33 @@ def main() -> int:
             continue
         else:
             connection.close()
-            raise SystemExit("m3_container_public_egress_available")
+            raise RuntimeError("m3_container_public_egress_available")
 
-    modules = (
-        "experiments.e007.evaluator.test_postgres_reference",
-        "experiments.e007.evaluator.test_postgres_preflight_entrypoint",
-        "tests.test_m3_evaluator_workflow",
-    )
-    with tempfile.TemporaryFile() as private_test_log:
-        for module in modules:
-            result = subprocess.run(
-                [sys.executable, "-m", "unittest", module],
-                cwd=ROOT,
-                env=os.environ.copy(),
-                stdout=private_test_log,
-                stderr=private_test_log,
-                check=False,
-            )
-            if result.returncode != 0:
-                private_test_log.seek(0)
-                diagnostic = private_test_log.read().decode("utf-8", errors="replace")
-                failed = re.search(r"^(?:FAIL|ERROR): ([^\n]+)", diagnostic, re.MULTILINE)
-                test_name = failed.group(1).split(" (", 1)[0] if failed else "unknown_test"
-                raise SystemExit(f"m3_container_test_suite_failed:{module}:{test_name}")
+    if run_tests:
+        modules = (
+            "experiments.e007.evaluator.test_postgres_reference",
+            "experiments.e007.evaluator.test_postgres_preflight_entrypoint",
+            "tests.test_m3_evaluator_workflow",
+        )
+        with tempfile.TemporaryFile() as private_test_log:
+            for module in modules:
+                result = subprocess.run(
+                    [sys.executable, "-m", "unittest", module],
+                    cwd=ROOT,
+                    env=os.environ.copy(),
+                    stdout=private_test_log,
+                    stderr=private_test_log,
+                    check=False,
+                )
+                if result.returncode != 0:
+                    private_test_log.seek(0)
+                    diagnostic = private_test_log.read().decode("utf-8", errors="replace")
+                    failed = re.search(r"^(?:FAIL|ERROR): ([^\n]+)", diagnostic, re.MULTILINE)
+                    test_name = failed.group(1).split(" (", 1)[0] if failed else "unknown_test"
+                    raise RuntimeError(f"m3_container_test_suite_failed:{module}:{test_name}")
+        os.environ.pop("M3_TEST_POSTGRES_DSN", None)
 
-    evidence = {
+    return {
         "schema_version": 1,
         "database_connected": True,
         "reference_digest_verified": True,
@@ -123,6 +135,10 @@ def main() -> int:
         "qualification_eligible": False,
         "model_or_cohort_dispatched": False,
     }
+
+
+def main() -> int:
+    evidence = provision_and_verify(run_tests=True)
     Path("/out/attestation.json").write_text(
         json.dumps(evidence, sort_keys=True, indent=2) + "\n",
         encoding="utf-8",
@@ -145,7 +161,7 @@ if __name__ == "__main__":
             json.dumps(
                 {"schema_version": 1, "error_code": "m3_container_unhandled_error", "error_type": type(error).__name__},
                 sort_keys=True,
-            ) + "\\n",
+            ) + "\n",
             encoding="utf-8",
         )
         raise SystemExit(1)
