@@ -4,7 +4,7 @@
 
 PostgreSQL is the evaluator-only reference store for M3. The active implementation is a zero-managed-cost PostgreSQL 16.16 service created and destroyed with each protected GitHub Actions evaluator job. No persistent database, paid managed service, manually provisioned endpoint, WireGuard peer, or stored DSN secret is required for the active job-local policy.
 
-The workflow pins the PostgreSQL service image by digest in run-lock schema v4. The host runner is an artifact broker, not a database client:
+The workflow pins the PostgreSQL service image by digest in run-lock schema v4. The host runner is a trusted artifact broker, not a database client. It never opens a database connection or receives query results through process environment or public outputs. It does pull the digest-pinned evaluator image; if that image contains a private fixture, the Docker daemon caches those image layers on the trusted runner. This architecture does not protect the fixture from a compromised runner/host. The broker:
 
 - It starts a per-job Docker internal network and attaches the ephemeral PostgreSQL service.
 - It passes only the ephemeral PostgreSQL admin password and pinned service-image identity to the evaluator container. It does not receive or export an evaluator DSN, admin DSN, database rows, or raw evaluator logs.
@@ -19,7 +19,7 @@ The workflow pins the PostgreSQL service image by digest in run-lock schema v4. 
 4. Only the PostgreSQL service and evaluator container join the per-job Docker internal network. The subnet is `172.30.0.0/28`; PostgreSQL is fixed at `172.30.0.2:5432`; the evaluator's permitted database CIDR is `172.30.0.2/32`. The network has no public egress.
 5. The evaluator role can SELECT only the manifest and explicitly pinned `reference_cases` table. It cannot write, create objects, create roles/databases, or grant privileges.
 6. The evaluator validates the role, effective privileges, schema/dataset revisions, case count, and reconstructed canonical fixture digest before scoring.
-7. Only allowlisted public score summaries, evidence hashes, and sanitized attestations leave the evaluator container. Reference rows, SQL diagnostics, credentials, connection strings, and raw evaluator logs are never uploaded.
+7. Only allowlisted public score summaries, evidence hashes, and sanitized attestations leave the evaluator container. Reference rows, SQL diagnostics, credentials, connection strings, and raw evaluator logs are never emitted as host process output or uploaded. The evaluator image layers remain inside the trusted runner's Docker storage and are not accessible to the agent.
 
 For a private GHCR evaluator image, the host broker uses a short-lived `GITHUB_TOKEN` with `packages:read` only to pull the digest-pinned image. Login uses `--password-stdin` and an isolated temporary Docker config; the broker logs out and removes that config before starting the container. The token is not passed to the container. The host broker does not mount `/var/run/docker.sock` or capture container stdout/stderr. The evaluator container has a read-only root, non-root UID, dropped capabilities, no-new-privileges, bounded CPU/RAM/PIDs, and dedicated tmpfs mounts for `/input`, `/output`, and `/private-logs`. The private log tmpfs is not mounted into the host. Protected scoring runs the run-lock evaluator command directly inside the current digest-pinned evaluator container; nested Docker is not used.
 
