@@ -262,8 +262,22 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertNotIn("reference-fixtures", agent_job)
         self.assertIn("candidate.json", agent_job)
         self.assertIn("trace.jsonl", agent_job)
-        self.assertIn("dst=/evaluator,readonly", agent_job)
-        self.assertIn("python /evaluator/agent_stub.py", agent_job)
+        self.assertIn("experiments/e007/agent_smoke", agent_job)
+        self.assertIn("dst=/agent,readonly", agent_job)
+        self.assertNotIn("experiments/e007/evaluator,dst=/evaluator", agent_job)
+        self.assertIn("python /agent/agent_stub.py", agent_job)
+
+    def test_agent_smoke_mount_contains_no_evaluator_code_or_oracle_logic(self):
+        agent_job = self._job_block("agent")
+        agent_stub = (ROOT / "experiments" / "e007" / "agent_smoke" / "agent_stub.py").read_text(encoding="utf-8")
+        for forbidden_import in ("evaluator_job", "boundary", "postgres_reference", "reference_fixtures"):
+            self.assertNotRegex(agent_stub, rf"(?m)^\\s*(?:from|import)\\s+{forbidden_import}\\b")
+        agent_contract = (ROOT / "experiments" / "e007" / "agent_smoke" / "agent_contract.py").read_text(encoding="utf-8")
+        evaluator_contract = (EVALUATOR_DIR / "agent_contract.py").read_text(encoding="utf-8")
+        self.assertEqual(agent_contract, evaluator_contract)
+        self.assertNotIn("dst=/evaluator,readonly", agent_job)
+        self.assertNotIn("evaluator_job.py", agent_job)
+        self.assertNotIn("postgres_reference.py", agent_job)
 
     def test_synthetic_evaluator_is_separate_but_has_no_oracle_environment_access(self):
         evaluator_job = self._job_block("evaluator")
