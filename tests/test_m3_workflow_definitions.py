@@ -533,6 +533,7 @@ class RealCohortWorkflowBoundaryTests(unittest.TestCase):
         self.assertNotIn("environment:", job)
         self.assertNotIn("secrets.", job)
         self.assertIn("GITHUB_TOKEN: ${{ github.token }}", job)
+        self.assertIn("issues: read", job)
         self.assertIn("validate_m3_gateway_dispatch.py", job)
         self.assertIn("validate_m3_real_cohort_contract.py", job)
         self.assertIn("authorized=true", job)
