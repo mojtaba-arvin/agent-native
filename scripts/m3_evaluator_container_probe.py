@@ -106,4 +106,21 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except SystemExit as error:
+        code = error.code if isinstance(error.code, str) else "m3_container_failed"
+        Path("/out/failure.json").write_text(
+            json.dumps({"schema_version": 1, "error_code": code}, sort_keys=True) + "\\n",
+            encoding="utf-8",
+        )
+        raise
+    except Exception as error:
+        Path("/out/failure.json").write_text(
+            json.dumps(
+                {"schema_version": 1, "error_code": "m3_container_unhandled_error", "error_type": type(error).__name__},
+                sort_keys=True,
+            ) + "\\n",
+            encoding="utf-8",
+        )
+        raise SystemExit(1)

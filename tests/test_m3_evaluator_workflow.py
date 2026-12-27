@@ -376,7 +376,7 @@ class M3WorkflowContractTests(unittest.TestCase):
 class M3InternalNetworkWorkflowTests(unittest.TestCase):
     def test_internal_network_probe_is_part_of_protected_postgres_preflight(self):
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
-        self.assertIn("Verify evaluator-only internal network and blocked egress", workflow)
+        self.assertIn("Run PostgreSQL custody preflight inside the isolated evaluator container", workflow)
         self.assertIn("m3-evaluator-container/attestation.json", workflow)
 
     def test_internal_network_probe_uses_pinned_image_and_no_egress_network(self):

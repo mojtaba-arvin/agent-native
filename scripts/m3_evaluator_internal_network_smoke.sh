@@ -9,6 +9,7 @@ set -euo pipefail
 network="m3-evaluator-internal"
 output_dir="$RUNNER_TEMP/m3-evaluator-container"
 mkdir -p "$output_dir"
+rm -f "$output_dir/attestation.json" "$output_dir/failure.json"
 chmod 0777 "$output_dir"
 
 docker network create --internal --subnet=172.30.0.0/28 "$network" >/dev/null
@@ -34,7 +35,7 @@ docker build --pull=false \
   --tag m3-evaluator-ci:internal-network-smoke \
   "$GITHUB_WORKSPACE"
 
-docker run --rm \
+if ! docker run --rm \
   --network "$network" \
   --read-only \
   --cap-drop ALL \
@@ -48,7 +49,10 @@ docker run --rm \
   --env M3_POSTGRES_ADMIN_PASSWORD \
   --env M3_POSTGRES_SERVICE_IMAGE \
   m3-evaluator-ci:internal-network-smoke \
-  python /opt/m3-evaluator/scripts/m3_evaluator_container_probe.py >/dev/null 2>&1
+  python /opt/m3-evaluator/scripts/m3_evaluator_container_probe.py >/dev/null 2>&1; then
+  if [[ -f "$output_dir/failure.json" ]]; then cat "$output_dir/failure.json"; fi
+  exit 1
+fi
 
 python - "$output_dir/attestation.json" <<'PY'
 import json
