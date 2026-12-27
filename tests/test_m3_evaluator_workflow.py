@@ -497,7 +497,8 @@ class M3InternalNetworkWorkflowTests(unittest.TestCase):
         self.assertIn('"docker", "login", "ghcr.io"', broker)
         self.assertIn('"--password-stdin"', broker)
         self.assertIn('"docker", "logout", "ghcr.io"', broker)
-        self.assertIn('runtime_env.pop("M3_EVALUATOR_REGISTRY_TOKEN", None)', broker)
+        self.assertIn("runtime_env = docker_host_env.copy()", broker)
+        self.assertIn("manager_env = docker_host_env.copy()", broker)
         self.assertNotIn('"--env", "M3_EVALUATOR_REGISTRY_TOKEN"', broker)
         self.assertNotIn('"--env", "M3_EVALUATOR_REGISTRY_USERNAME"', broker)
 
