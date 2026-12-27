@@ -233,6 +233,42 @@ class EvaluatorAdapterTests(unittest.TestCase):
         with self.assertRaises(AdapterError):
             validate_run_lock(bad_network)
 
+    def test_internal_network_policy_uses_fixed_service_and_no_wireguard(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workspace = root / "workspace"
+            workspace.mkdir()
+            candidate = self.write_candidate(workspace)
+            lock = self.lock()
+            reference = lock["postgres_reference"]
+            reference.update({
+                "wireguard_secret_env": None,
+                "network_policy_id": "m3-evaluator-internal-network-v1",
+                "network_interface": "eth0",
+                "network_mode": "bridge",
+                "database_cidr": "172.30.0.2/32",
+                "require_tls": False,
+                "provisioning_mode": "ephemeral_internal_container",
+                "service_image": "amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986",
+            })
+            validate_run_lock(lock)
+            environment = {
+                "M3_POSTGRES_DSN": "postgresql://m3_evaluator:ephemeral@172.30.0.2:5432/m3_reference?sslmode=disable",
+                "M3_EVALUATOR_NETWORK_POLICY": "m3-evaluator-internal-network-v1",
+                "M3_EVALUATOR_NETWORK_INTERFACE": "eth0",
+                "M3_EVALUATOR_DATABASE_CIDR": "172.30.0.2/32",
+            }
+            command = self.build(
+                root, candidate, environ=environment,
+                interface_exists=lambda name: name == "eth0",
+            )
+            rendered = " ".join(command)
+            self.assertIn("--network=m3-evaluator-internal", command)
+            self.assertNotIn("--network=host", command)
+            self.assertIn("M3_POSTGRES_DSN", command)
+            self.assertNotIn("M3_EVALUATOR_WIREGUARD_CONFIG", command)
+            self.assertNotIn(environment["M3_POSTGRES_DSN"], rendered)
+
     def test_command_uses_wireguard_host_network_and_passes_only_dsn_env_name(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

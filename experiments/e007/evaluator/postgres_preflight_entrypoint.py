@@ -14,11 +14,11 @@ from typing import Any, Callable, Mapping
 try:
     from .adapter import AdapterError, validate_run_lock
     from .postgres_reference import ReferenceStoreError, verify_reference_store_from_environment
-    from .wireguard_config import WireGuardConfigError, validate_local_postgres_dsn, validate_postgres_dsn_route, validate_wireguard_config
+    from .wireguard_config import WireGuardConfigError, validate_internal_postgres_dsn, validate_local_postgres_dsn, validate_postgres_dsn_route, validate_wireguard_config
 except ImportError:
     from adapter import AdapterError, validate_run_lock
     from postgres_reference import ReferenceStoreError, verify_reference_store_from_environment
-    from wireguard_config import WireGuardConfigError, validate_local_postgres_dsn, validate_postgres_dsn_route, validate_wireguard_config
+    from wireguard_config import WireGuardConfigError, validate_internal_postgres_dsn, validate_local_postgres_dsn, validate_postgres_dsn_route, validate_wireguard_config
 
 TIERS = ("strong", "medium", "weak")
 COHORT_RELATIVE_PATH = "experiments/e007/m3-cohort-preregistration.json"
@@ -377,6 +377,17 @@ def run_preflight(
             raise PreflightError("local_postgres_loopback_missing")
         job_local_service_verified = True
         private_network_verified = False
+        internal_network_service_verified = False
+    elif reference["network_policy_id"] == "m3-evaluator-internal-network-v1":
+        try:
+            validate_internal_postgres_dsn(dsn, database_cidr=reference["database_cidr"])
+        except WireGuardConfigError as error:
+            raise PreflightError(str(error)) from error
+        if not interface_exists("eth0"):
+            raise PreflightError("internal_postgres_interface_missing")
+        job_local_service_verified = False
+        private_network_verified = False
+        internal_network_service_verified = True
     else:
         wireguard_config = environ.get(reference["wireguard_secret_env"])
         if not wireguard_config:
@@ -390,6 +401,7 @@ def run_preflight(
             raise PreflightError("wireguard_interface_missing")
         job_local_service_verified = False
         private_network_verified = True
+        internal_network_service_verified = False
     result = verify_reference_store_from_environment(
         reference, environ=environ, connect=connect
     )
@@ -406,6 +418,7 @@ def run_preflight(
         "network_policy_verified": True,
         "private_network_verified": private_network_verified,
         "job_local_service_verified": job_local_service_verified,
+        "internal_network_service_verified": internal_network_service_verified,
         "reference_case_count": result.get("reference_case_count"),
         "reference_dataset_content_verified": result.get("reference_dataset_content_verified"),
         "execution_allowed": cohort["execution_allowed"],

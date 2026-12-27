@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "experiments" / "e007" / "evaluator"))
 
 import psycopg  # noqa: E402
-from experiments.e007.evaluator.postgres_reference import verify_reference_store  # noqa: E402
+from experiments.e007.evaluator.postgres_reference import verify_reference_store_from_environment  # noqa: E402
 from scripts.setup_m3_ephemeral_postgres import provision_reference_store  # noqa: E402
 
 
@@ -36,6 +36,9 @@ def main() -> int:
     os.environ["M3_POSTGRES_DSN"] = evaluator_dsn
     os.environ["M3_TEST_POSTGRES_DSN"] = admin_dsn
     os.environ["M3_EVALUATOR_INTERNAL_NETWORK"] = "true"
+    os.environ["M3_EVALUATOR_NETWORK_POLICY"] = "m3-evaluator-internal-network-v1"
+    os.environ["M3_EVALUATOR_NETWORK_INTERFACE"] = "eth0"
+    os.environ["M3_EVALUATOR_DATABASE_CIDR"] = "172.30.0.2/32"
 
     parsed = urlsplit(evaluator_dsn)
     if (
@@ -47,21 +50,38 @@ def main() -> int:
     ):
         raise SystemExit("m3_container_dsn_policy_invalid")
 
-    with psycopg.connect(evaluator_dsn, sslmode="disable") as connection:
-        verify_reference_store(
-            connection,
-            expected_role="m3_evaluator",
-            schema="m3_reference",
-            manifest_table="dataset_manifest",
-            schema_revision=manifest["schema_revision"],
-            dataset_revision=manifest["dataset_revision"],
-            dataset_sha256=manifest["dataset_sha256"],
-            reference_table="reference_cases",
-            expected_case_count=manifest["case_count"],
-            expected_purpose=manifest["purpose"],
-            qualification_eligible=False,
-            require_tls=False,
-        )
+    reference = {
+        "connection_secret_env": "M3_POSTGRES_DSN",
+        "wireguard_secret_env": None,
+        "network_policy_id": "m3-evaluator-internal-network-v1",
+        "network_interface": "eth0",
+        "network_mode": "bridge",
+        "agent_network_mode": "none",
+        "database_cidr": "172.30.0.2/32",
+        "evaluator_role": "m3_evaluator",
+        "schema": "m3_reference",
+        "manifest_table": "dataset_manifest",
+        "reference_table": "reference_cases",
+        "expected_case_count": manifest["case_count"],
+        "purpose": manifest["purpose"],
+        "qualification_eligible": False,
+        "provisioning_mode": "ephemeral_internal_container",
+        "service_image": os.environ["M3_POSTGRES_SERVICE_IMAGE"],
+        "schema_revision": manifest["schema_revision"],
+        "dataset_revision": manifest["dataset_revision"],
+        "dataset_sha256": manifest["dataset_sha256"],
+        "require_tls": False,
+    }
+    verification = verify_reference_store_from_environment(
+        reference, environ=os.environ, connect=psycopg.connect
+    )
+    if (
+        verification.get("read_only_privileges_verified") is not True
+        or verification.get("reference_dataset_content_verified") is not True
+        or verification.get("reference_case_count") != manifest["case_count"]
+        or verification.get("tls_verified") is not False
+    ):
+        raise SystemExit("m3_container_reference_verification_incomplete")
 
     for address in (("1.1.1.1", 443), ("8.8.8.8", 53)):
         try:
@@ -90,7 +110,7 @@ def main() -> int:
             if result.returncode != 0:
                 private_test_log.seek(0)
                 diagnostic = private_test_log.read().decode("utf-8", errors="replace")
-                failed = re.search(r"^(?:FAIL|ERROR): ([^\\n]+)", diagnostic, re.MULTILINE)
+                failed = re.search(r"^(?:FAIL|ERROR): ([^\n]+)", diagnostic, re.MULTILINE)
                 test_name = failed.group(1).split(" (", 1)[0] if failed else "unknown_test"
                 raise SystemExit(f"m3_container_test_suite_failed:{module}:{test_name}")
 
@@ -116,7 +136,7 @@ if __name__ == "__main__":
     except SystemExit as error:
         code = error.code if isinstance(error.code, str) else "m3_container_failed"
         Path("/out/failure.json").write_text(
-            json.dumps({"schema_version": 1, "error_code": code}, sort_keys=True) + "\\n",
+            json.dumps({"schema_version": 1, "error_code": code}, sort_keys=True) + "\n",
             encoding="utf-8",
         )
         raise

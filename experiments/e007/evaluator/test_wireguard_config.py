@@ -5,6 +5,7 @@ import unittest
 try:
     from .wireguard_config import (
         WireGuardConfigError,
+        validate_internal_postgres_dsn,
         validate_postgres_dsn_route,
         validate_wireguard_config,
     )
@@ -96,6 +97,22 @@ class WireGuardConfigTests(unittest.TestCase):
                 validate_postgres_dsn_route(
                     dsn, database_cidr="10.77.0.10/32"
                 )
+
+    def test_internal_postgres_dsn_is_bound_to_fixed_service_ip(self):
+        valid = "postgresql://m3_evaluator:ephemeral@172.30.0.2:5432/m3_reference?sslmode=disable"
+        validate_internal_postgres_dsn(valid, database_cidr="172.30.0.2/32")
+        with self.assertRaisesRegex(WireGuardConfigError, "postgres_dsn_must_use_internal_service"):
+            validate_internal_postgres_dsn(
+                valid.replace("172.30.0.2", "172.30.0.3"),
+                database_cidr="172.30.0.2/32",
+            )
+        with self.assertRaisesRegex(WireGuardConfigError, "internal_postgres_tls_mode_invalid"):
+            validate_internal_postgres_dsn(
+                valid.replace("sslmode=disable", "sslmode=require"),
+                database_cidr="172.30.0.2/32",
+            )
+        with self.assertRaisesRegex(WireGuardConfigError, "internal_postgres_cidr_invalid"):
+            validate_internal_postgres_dsn(valid, database_cidr="172.30.0.0/28")
 
     def test_rejects_invalid_or_missing_config(self):
         for config in ("", None, "not a wireguard config"):
