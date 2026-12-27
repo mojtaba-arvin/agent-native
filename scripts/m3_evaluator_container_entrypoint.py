@@ -226,6 +226,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     except Exception as error:
         code = str(error) if isinstance(error, (ContainerEntrypointError, EvaluatorTrialError)) else type(error).__name__
+        if args.output_dir.exists() and args.output_dir.is_dir() and not args.output_dir.is_symlink():
+            for partial in args.output_dir.iterdir():
+                if partial.is_symlink():
+                    continue
+                if partial.is_dir():
+                    shutil.rmtree(partial)
+                elif partial.is_file():
+                    partial.unlink()
         _write_json(args.output_dir / "failure.json", {
             "schema_version": 1,
             "status": "failed",
