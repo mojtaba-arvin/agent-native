@@ -505,9 +505,11 @@ jobs:
               docker build -t "$tag" "$bootstrap"
               docker push "$tag"
             fi
-            gh api --method PATCH "/user/packages/container/$package/visibility" -f visibility=private >/dev/null
             visibility="$(gh api "/user/packages/container/$package" --jq .visibility)"
-            test "$visibility" = "private"
+            test "$visibility" = "private" || {
+              echo "Refusing to store evaluator key or evidence in a non-private package: $package" >&2
+              exit 1
+            }
           done
 
       - name: Build and publish digest-pinned private evaluator image
