@@ -45,7 +45,7 @@ A passing synthetic run demonstrates infrastructure custody only. Its fixture is
 
 ## Protected workflow and authorization
 
-The `m3-evaluator` GitHub Environment is restricted to `main`; no required reviewer or wait timer is configured, and administrator bypass is disabled. The job-local internal-network design requires no owner-provisioned database, WireGuard peer, persistent DSN secret, or paid managed service.
+The `m3-evaluator` GitHub Environment is restricted to `main`; no required reviewer or wait timer is configured, and administrator bypass is disabled. Its branch policy accepts only `main`. The job-local internal-network design requires no owner-provisioned database, WireGuard peer, persistent DSN secret, or paid managed service.
 
 The host authorization job validates the frozen preregistration, append-only registry, exact run-lock hashes, and prior completed-cell history. It passes a metadata-only contract to the protected container jobs. The evaluator container repeats local contract/run-lock validation without a GitHub token, performs database preflight, and scores the agent artifact directly. The host runner process receives only sanitized output and does not open a database connection. Its Docker daemon necessarily caches the digest-pinned evaluator image layers, including any private fixture baked into the image; the runner/daemon is therefore part of the trusted computing base and this design does not protect data from a compromised host.
 
