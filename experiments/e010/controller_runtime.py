@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import socket
 import sqlite3
 import stat
@@ -203,6 +204,8 @@ class ControllerStore:
               CREATE TABLE IF NOT EXISTS rollbacks(request_id TEXT PRIMARY KEY,apply_request_id TEXT NOT NULL,from_revision TEXT NOT NULL,to_revision TEXT NOT NULL);
               CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY AUTOINCREMENT,request_id TEXT NOT NULL,event_type TEXT NOT NULL,from_revision TEXT NOT NULL,to_revision TEXT NOT NULL,details TEXT NOT NULL,UNIQUE(request_id,event_type));
             """)
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS unique_apply_change_set ON applies(proposal_digest,candidate_revision)")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS unique_rollback_apply ON rollbacks(apply_request_id)")
             row = db.execute("SELECT v FROM meta WHERE k='initial_revision'").fetchone()
             rev, payload = initial_revision(), initial_payload()
             if row is None:
@@ -265,7 +268,10 @@ class ControllerStore:
                 raise ControllerError("candidate_revision_conflict")
             if not existing:
                 db.execute("INSERT INTO candidates VALUES(?,?,?)", (req["candidate_revision"], artifact, payload))
-            db.execute("INSERT INTO applies VALUES(?,?,?,?,?)", (req["request_id"], req["base_revision"], req["candidate_revision"], req["proposal_digest"], artifact))
+            try:
+                db.execute("INSERT INTO applies VALUES(?,?,?,?,?)", (req["request_id"], req["base_revision"], req["candidate_revision"], req["proposal_digest"], artifact))
+            except sqlite3.IntegrityError as error:
+                raise ControllerError("change_set_already_applied") from error
             if failpoint == "audit_insert":
                 raise ControllerError("injected_audit_failure")
             details = json.dumps({"proposal_digest": req["proposal_digest"], "artifact_digest": artifact, "policy_version": req["policy_version"]}, sort_keys=True)
@@ -326,7 +332,10 @@ class ControllerStore:
             prior = db.execute("SELECT payload,artifact_digest FROM candidates WHERE revision=?", (applied["base_revision"],)).fetchone()
             if prior is None or digest(bytes(prior["payload"])) != prior["artifact_digest"]:
                 raise ControllerError("rollback_candidate_integrity_failed")
-            db.execute("INSERT INTO rollbacks VALUES(?,?,?,?)", (req["request_id"], req["apply_request_id"], active["revision"], applied["base_revision"]))
+            try:
+                db.execute("INSERT INTO rollbacks VALUES(?,?,?,?)", (req["request_id"], req["apply_request_id"], active["revision"], applied["base_revision"]))
+            except sqlite3.IntegrityError as error:
+                raise ControllerError("rollback_already_applied") from error
             if failpoint == "audit_insert":
                 raise ControllerError("injected_audit_failure")
             details = json.dumps({"apply_request_id": req["apply_request_id"], "policy_version": req["policy_version"]}, sort_keys=True)
@@ -377,7 +386,17 @@ class DevelopmentController:
                 raise ControllerError("unauthorized_os_principal")
             if not isinstance(req, dict) or not set(req).issubset(FIELDS) or not (FIELDS - {"apply_request_id"}).issubset(req):
                 raise ControllerError("request_schema_invalid")
-            if req["schema_version"] != 1 or req["operation"] not in {"apply", "rollback"}:
+            if type(req["schema_version"]) is not int or req["schema_version"] != 1 or not isinstance(req["operation"], str) or req["operation"] not in {"apply", "rollback"}:
+                raise ControllerError("request_schema_invalid")
+            if not isinstance(req["request_id"], str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{15,127}", req["request_id"]):
+                raise ControllerError("request_id_invalid")
+            for field in ("base_revision", "candidate_revision", "candidate_artifact_digest", "proposal_digest", "change_set_id"):
+                if not isinstance(req[field], str) or not re.fullmatch(r"[0-9a-f]{64}", req[field]):
+                    raise ControllerError("request_digest_invalid")
+            if req["operation"] == "rollback" and (
+                not isinstance(req.get("apply_request_id"), str)
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{15,127}", req["apply_request_id"])
+            ):
                 raise ControllerError("request_schema_invalid")
             if req["operation"] == "rollback" and "apply_request_id" not in req:
                 raise ControllerError("request_schema_invalid")
@@ -398,6 +417,8 @@ class DevelopmentController:
                 if digest(payload) != req["candidate_artifact_digest"]:
                     raise ControllerError("candidate_artifact_digest_mismatch")
                 candidate = strict_loads(payload)
+                if not isinstance(candidate, dict):
+                    raise ControllerError("candidate_binding_mismatch")
                 if (candidate.get("revision") != req["candidate_revision"]
                     or candidate.get("base_revision") != req["base_revision"]
                     or candidate.get("proposal_digest") != req["proposal_digest"]
