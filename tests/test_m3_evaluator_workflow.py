@@ -170,3 +170,16 @@ class M3EvaluatorTopologyTests(unittest.TestCase):
             candidate_path.write_text(json.dumps(candidate), encoding="utf-8")
             with self.assertRaises(EvaluatorBoundaryError):
                 evaluate_candidate(workspace, candidate_path, root / "score.json")
+
+class PrivateReferenceFixtureTests(unittest.TestCase):
+    def test_fixture_and_manifest_paths_are_selected_inside_evaluator_container(self):
+        setup = (ROOT / "scripts" / "setup_m3_ephemeral_postgres.py").read_text(encoding="utf-8")
+        probe = (ROOT / "scripts" / "m3_evaluator_container_probe.py").read_text(encoding="utf-8")
+        broker = (ROOT / "scripts" / "run_m3_evaluator_container.py").read_text(encoding="utf-8")
+        self.assertIn("fixture_path: Path | None = None", setup)
+        self.assertIn("manifest_path: Path | None = None", setup)
+        self.assertIn("M3_REFERENCE_FIXTURE_PATH", setup)
+        self.assertIn("M3_REFERENCE_MANIFEST_PATH", setup)
+        self.assertIn("M3_REFERENCE_FIXTURE_PATH", probe)
+        self.assertNotIn('"--env", "M3_REFERENCE_FIXTURE_PATH"', broker)
+        self.assertNotIn('"--env", "M3_REFERENCE_MANIFEST_PATH"', broker)
