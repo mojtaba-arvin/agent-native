@@ -18,7 +18,6 @@ on:
       - "scripts/validate_m3_hidden_oracle_public.py"
       - "tests/test_m3_hidden_oracle_authorization.py"
       - "scripts/m3_hidden_oracle.py"
-      - "tests/test_m3_private_evidence.py"
       - "scripts/run_m3_evaluator_cell.py"
       - "scripts/run_m3_agent_cell.py"
       - "scripts/validate_m3_real_cohort_contract.py"
@@ -43,7 +42,6 @@ on:
       - "scripts/m3_hidden_oracle.py"
       - "scripts/m3_schema_validation.py"
       - "scripts/validate_m3_hidden_oracle_public.py"
-      - "tests/test_m3_private_evidence.py"
       - "tests/test_m3_hidden_oracle_authorization.py"
       - "scripts/run_m3_evaluator_cell.py"
       - "scripts/run_m3_agent_cell.py"
@@ -149,7 +147,7 @@ jobs:
             --security-opt=no-new-privileges:true \
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,uid=10001,gid=10001,mode=1777 \
             --entrypoint python "$M3_EVALUATOR_IMAGE" \
-            -m unittest discover -s tests -p 'test_m3_private_evidence.py' -v
+            -m unittest discover -s experiments/e007/evaluator -p 'test_private_evidence.py' -v
           docker run --rm \
             --network none \
             --read-only \
