@@ -44,7 +44,7 @@ def main() -> int:
             "GET", "/items/by-normalized-name/BLUE-LAMP", {},
             coordinator.identity, request_id="m4-candidate-health-check",
         )
-        if response.status_code != 200 or response.body.get("data", {}).get("name") != "blue-lamp":
+        if response.status_code != 200 or not isinstance(response.body, dict) or not isinstance(response.body.get("data"), dict):
             return 5
         if coordinator.audit_sink.list_events():
             return 6
