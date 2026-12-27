@@ -34,6 +34,7 @@ cp "$GITHUB_WORKSPACE/experiments/e007/m3-cohort-draft.json" "$build_context/exp
 cp "$GITHUB_WORKSPACE/experiments/e007/m3-cohort-draft-postgres.json" "$build_context/experiments/e007/"
 touch "$build_context/tests/__init__.py"
 cp "$GITHUB_WORKSPACE/tests/test_m3_evaluator_workflow.py" "$build_context/tests/"
+cp "$GITHUB_WORKSPACE/tests/test_m3_real_cohort_authorization.py" "$build_context/tests/"
 cp -R "$GITHUB_WORKSPACE/.github/workflows" "$build_context/.github/"
 cp -R "$GITHUB_WORKSPACE/research/registry" "$build_context/research/"
 
