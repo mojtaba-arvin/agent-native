@@ -259,12 +259,14 @@ def main(argv: list[str] | None = None) -> int:
         sandbox_report = verify_sandbox(args.output_dir)
         if args.mode == "smoke":
             attestation = provision_and_verify(run_tests=False)
+            if attestation.get("qualification_eligible") is not False:
+                raise ContainerEntrypointError("synthetic_fixture_must_remain_non_qualifying")
             _smoke(args, sandbox_report)
             _write_json(args.output_dir / "attestation.json", {
                 **attestation,
                 "mode": "synthetic_topology_smoke",
                 "evaluator_sandbox": sandbox_report,
-                "qualification_eligible": False,
+                "qualification_eligible": attestation["qualification_eligible"],
                 "model_or_cohort_dispatched": False,
             })
         else:
