@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from scripts.setup_m3_ephemeral_postgres import _reset_evaluator_role
+from scripts.m3_postgres_role_reset import reset_evaluator_role
 
 
 class FakeCursor:
@@ -29,7 +29,7 @@ class M3PostgresProvisioningTests(unittest.TestCase):
     def test_existing_role_database_grants_are_revoked_before_drop(self) -> None:
         connection = FakeConnection(role_exists=True)
 
-        _reset_evaluator_role(connection)
+        reset_evaluator_role(connection)
 
         revoke = "REVOKE ALL PRIVILEGES ON DATABASE m3_reference FROM m3_evaluator"
         drop = "DROP ROLE IF EXISTS m3_evaluator"
@@ -40,7 +40,7 @@ class M3PostgresProvisioningTests(unittest.TestCase):
     def test_missing_role_is_dropped_idempotently_without_revoke(self) -> None:
         connection = FakeConnection(role_exists=False)
 
-        _reset_evaluator_role(connection)
+        reset_evaluator_role(connection)
 
         self.assertNotIn(
             "REVOKE ALL PRIVILEGES ON DATABASE m3_reference FROM m3_evaluator",
