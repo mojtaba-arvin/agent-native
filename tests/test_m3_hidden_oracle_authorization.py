@@ -120,6 +120,30 @@ class HiddenOracleGatewayAuthorizationTests(unittest.TestCase):
         self.assertNotIn("target_issue_number", request["params"]["inputs"])
         self.assertEqual(result["target_workflow_run_id"], "987654321")
 
+    def test_rejects_gateway_run_id_mismatch(self):
+        issue, comments, expected = hidden_gateway_fixture()
+        expected["workflow_run_id"] = "987654322"
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_target_run_id_mismatch"):
+            validate_gateway_dispatch(issue, comments, **expected)
+
+    def test_rejects_unaccepted_gateway_mutation(self):
+        issue, comments, expected = hidden_gateway_fixture()
+        body = comments[0]["body"]
+        result = json.loads(body.split("JSON result:\\n", 1)[1])
+        result["mutation_evidence"][0]["accepted"] = False
+        comments[0]["body"] = body.split("JSON result:", 1)[0] + "JSON result:\\n" + json.dumps(result)
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_dispatch_result_not_confirmed"):
+            validate_gateway_dispatch(issue, comments, **expected)
+
+    def test_rejects_gateway_readback_without_a_confirmed_run(self):
+        issue, comments, expected = hidden_gateway_fixture()
+        body = comments[0]["body"]
+        result = json.loads(body.split("JSON result:\\n", 1)[1])
+        result["mutation_evidence"][0]["readbacks"][0]["http_status"] = 404
+        comments[0]["body"] = body.split("JSON result:", 1)[0] + "JSON result:\\n" + json.dumps(result)
+        with self.assertRaisesRegex(GatewayAuthorizationError, "gateway_dispatch_result_not_confirmed"):
+            validate_gateway_dispatch(issue, comments, **expected)
+
     def test_rejects_execution_authorization_true(self):
         issue, comments, expected = hidden_gateway_fixture()
         request = json.loads(issue["body"].split("\n", 1)[1])
