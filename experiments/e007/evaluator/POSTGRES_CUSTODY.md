@@ -4,13 +4,16 @@
 
 PostgreSQL is the evaluator-only reference store for M3. The active implementation is a zero-managed-cost PostgreSQL 16.16 service created and destroyed with each protected GitHub Actions evaluator job. No persistent database, paid managed service, manually provisioned endpoint, WireGuard peer, or stored DSN secret is required for the active job-local policy.
 
-The workflow pins the PostgreSQL service image by digest in run-lock schema v4. A protected setup step validates the versioned fixture and manifest, creates the schema and reference tables, generates a random per-run evaluator-role password, and writes the DSN only to that job's environment. The admin DSN is a test-only credential for the ephemeral service and is never passed into the evaluator container.
+The workflow pins the PostgreSQL service image by digest in run-lock schema v4. Two execution paths must be distinguished:
+
+- **Synthetic custody CI:** the host creates a Docker internal network and attaches the ephemeral PostgreSQL service and bounded probe container. It passes only the ephemeral admin password and pinned service-image identity. The container validates the fixture, creates the schema and reference tables, generates the random evaluator-role password, and constructs the evaluator DSN in-process. The host receives no evaluator DSN, database rows, or raw test logs.
+- **Legacy real-cohort path:** the protected workflow still uses the host-side setup helper and exports the evaluator DSN into the protected job environment before the loopback preflight. This is not the final trust boundary; moving real-cohort preflight and per-cell scoring into the digest-pinned container remains open under #1191. No real cohort is authorized.
 
 ## Trust topology
 
 1. The agent job receives only the public task, frozen cohort metadata, run lock, and its disposable workspace. It receives no PostgreSQL service, DSN, credential, database route, or reference-fixture mount.
 2. The agent runs in a separate GitHub-hosted job/container with network disabled. Its Docker invocation mounts only the cohort manifest, selected run lock, public task, and output directory. It does not mount experiments/e007/reference-fixtures.
-3. The protected evaluator job starts its own ephemeral PostgreSQL service and receives the candidate artifact as untrusted, read-only input.
+3. The protected evaluator job starts its own ephemeral PostgreSQL service and receives the candidate artifact as untrusted, read-only input. In the synthetic custody rehearsal, the probe container is attached to the service on the dedicated internal network; the runner does not receive an evaluator DSN.
 4. The evaluator role can SELECT only the manifest and explicitly pinned reference_cases table. It cannot write, create objects, create roles/databases, or grant privileges.
 5. The evaluator validates the role, effective privileges, schema/dataset revisions, case count, and reconstructed canonical fixture digest before scoring.
 6. Only allowlisted public score summaries and evidence hashes leave the evaluator job. Reference rows, SQL diagnostics, credentials, connection strings, and raw evaluator logs are never uploaded.
@@ -26,7 +29,8 @@ The active policy is m3-evaluator-job-local-postgres-v1:
 - Database CIDR: 127.0.0.1/32.
 - DSN host and port: literal 127.0.0.1:5432.
 - Database: m3_reference.
-- Evaluator container network mode: host, only after the DSN and loopback route are validated. This currently shares the runner network namespace, so evaluator-specific outbound egress denial is not claimed; a dedicated Docker internal network and container-side DSN remain follow-up work.
+- Legacy real-cohort evaluator container network mode: host, only after the DSN and loopback route are validated. This currently shares the runner network namespace, so evaluator-specific outbound egress denial is not claimed; moving this path to the internal network remains open under #1191.
+- Synthetic custody CI probe: dedicated Docker internal network `m3-evaluator-internal` with subnet `172.30.0.0/28`; PostgreSQL is fixed at `172.30.0.2:5432`; only the PostgreSQL service and the bounded probe container join it. The probe constructs its DSNs internally, and the runner receives only a sanitized attestation.
 - Agent container network mode: none, on a separate runner with no service or credential.
 - TLS: sslmode=disable is accepted only for the validated loopback-only service. The validator rejects hostnames, remote IPs, other CIDRs, and any non-disabled TLS mode for this policy.
 
@@ -47,9 +51,9 @@ The preflight checks effective privileges, including inherited PUBLIC privileges
 
 ## Protected preflight
 
-The manual postgres-preflight mode runs only on main and binds the m3-evaluator Environment. It starts the ephemeral service, provisions the evaluator role, verifies the live database custody boundary, runs the guarded preflight tests, and emits a sanitized attestation. It does not dispatch a model or cohort.
+The manual postgres-preflight mode runs only on main and binds the m3-evaluator Environment. Its synthetic custody rehearsal builds the evaluator runtime image from the pinned Python base, provisions the evaluator role inside the isolated container, verifies the live database custody boundary and blocked egress, runs the relevant database/preflight tests inside that container, and emits a sanitized attestation. The runner only validates and uploads/read-backs that attestation; it does not receive the evaluator DSN or raw test logs. It does not dispatch a model or cohort.
 
-The real-cohort workflow provisions a separate ephemeral service in its protected preflight and evaluator jobs. The cohort preflight also validates the frozen cohort manifest, append-only registry entry, per-tier run-lock hashes, and selected network policy. A cohort cannot proceed unless execution is explicitly authorized and every preregistration gate passes.
+The real-cohort workflow still provisions a separate ephemeral service in its protected preflight and evaluator jobs using the legacy host-side setup path. The cohort preflight validates the frozen cohort manifest, append-only registry entry, per-tier run-lock hashes, and selected network policy, but its database connection and per-cell scoring have not yet moved inside the digest-pinned evaluator container. That remaining migration is part of #1191. A cohort cannot proceed unless execution is explicitly authorized and every preregistration gate passes.
 
 ## CI fixture and authorization boundary
 
