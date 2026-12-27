@@ -18,7 +18,8 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 E009 = ROOT / "experiments" / "e009"
 E004 = ROOT / "experiments" / "e004"
-for path in (E004, E009):
+E005 = ROOT / "experiments" / "e005"
+for path in (E004, E009, E005):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 from kernel import load_service_ir  # noqa: E402
@@ -270,6 +271,16 @@ class ControllerStore:
         finally:
             db.close()
 
+    def candidate_payload(self, revision: str) -> tuple[bytes, str]:
+        with self._db() as db:
+            row = db.execute("SELECT payload,artifact_digest FROM candidates WHERE revision=?", (revision,)).fetchone()
+            if row is None:
+                raise ControllerError("candidate_revision_not_found")
+            payload = bytes(row["payload"])
+            if digest(payload) != row["artifact_digest"]:
+                raise ControllerError("candidate_store_corrupt")
+            return payload, row["artifact_digest"]
+
     def get_apply(self, request_id: str):
         with self._db() as db:
             row = db.execute("SELECT candidate_revision FROM applies WHERE request_id=?", (request_id,)).fetchone()
@@ -355,7 +366,8 @@ class DevelopmentController:
                 raise ControllerError("development_apply_disabled")
             if (req["target_environment"], req["target_id"], req["service_id"]) != ("development", "dev-catalog", "catalog"):
                 raise ControllerError("development_target_only")
-            if req["policy_version"] != self.config["policy_version"] or req["effects"] != ["repository.read"]:
+            expected_effects = ["service.apply.sandbox"] if req["operation"] == "apply" else ["service.rollback.sandbox"]
+            if req["policy_version"] != self.config["policy_version"] or req["effects"] != expected_effects:
                 raise ControllerError("controller_policy_binding_mismatch")
             if req["change_set_id"] != req["proposal_digest"]:
                 raise ControllerError("change_set_binding_mismatch")
@@ -383,6 +395,18 @@ class DevelopmentController:
                 self.store.verify_integrity()
                 result["checks"] = checks
                 return {"ok": True, "result": result}
+            active = self.store.active()
+            _, prior_digest = self.store.candidate_payload(req["candidate_revision"])
+            rollback_plan = {
+                "operation": "rollback",
+                "apply_request_id": req["apply_request_id"],
+                "base_revision": req["base_revision"],
+                "candidate_revision": req["candidate_revision"],
+                "candidate_artifact_digest": req["candidate_artifact_digest"],
+            }
+            if (active["revision"] != req["base_revision"] or prior_digest != req["candidate_artifact_digest"]
+                or digest(canonical(rollback_plan)) != req["proposal_digest"]):
+                raise ControllerError("rollback_attestation_binding_mismatch")
             try:
                 result = self.store.rollback(req, self.failpoint)
             except CommitAckLost:
@@ -480,6 +504,15 @@ def write_default_config(path: str, *, socket_path: str, database_path: str, can
         stream.flush()
         os.fsync(stream.fileno())
     return config
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=["serve"])
+    parser.add_argument("--config", required=True)
+    args = parser.parse_args()
+    serve(args.config)
 
 
 if __name__ == "__main__":
