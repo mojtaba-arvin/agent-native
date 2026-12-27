@@ -30,7 +30,8 @@ FORBIDDEN_OUTPUT_KEYS = {
     "dsn", "admin_dsn", "password", "reference_rows", "oracle_path",
     "oracle_contents", "raw_stdout", "raw_stderr", "private_logs",
     "m3_postgres_dsn", "m3_postgres_admin_dsn", "m3_postgres_admin_password",
-    "m3_test_postgres_dsn",
+    "m3_test_postgres_dsn", "expected_answer", "reference_value",
+    "hidden_reference", "private_reference", "answer_key", "ground_truth",
 }
 
 
