@@ -42,7 +42,8 @@ This request only authorizes the hidden-oracle preflight. It must report `execut
 - Gateway request #18187 / target run #52171966563: failed closed on the retired result-comment format.
 - Gateway request #18222 / target run #52174876160: passed the generic guard and exact POST/GET read-back, then failed closed because the validator expected the App login as the comment author rather than the current workflow-token publisher.
 - Gateway request #18231 / target run #52176885786: the target run's actor and triggering actor were confirmed as `mojtaba-repository-automation[bot]` (ID 365439602), but authorization failed because the validator attempted to read the private Gateway source issue with the target repository token.
-- PR #1221 fixed the v1 JSON result parsing; PR #1224 corrected source-comment publisher identity; PR #1226 replaces the cross-repository lookup with same-run App-event validation.
+- Gateway request #18235 / target run #52179064158: same-run App authorization passed and the run reached hidden-oracle-preflight, but the job failed at GHCR private-package bootstrap before storing an evaluator key or encrypted evidence. No model/cohort execution occurred.
+- PR #1221 fixed v1 JSON result parsing; PR #1224 corrected source-comment publisher identity; PR #1226 replaces the cross-repository lookup with same-run App-event validation; PR #1230 corrects private package bootstrap using dedicated names and anonymous-pull verification.
 - `tests/test_m3_hidden_oracle_authorization.py` covers the result-envelope compatibility parser and the same-run App event, wrong actor/sender, wrong repository/ref/workflow, mismatched correlation inputs, reruns, non-executing hidden preflight, and explicit real-cohort authorization.
 
-The fresh preflight after PR #1226 must use a new request ID and idempotency key. No model or cohort execution has occurred in the attempts recorded here.
+The fresh preflight after PR #1230 must use a new request ID and idempotency key. No model or cohort execution has occurred in the attempts recorded here.
