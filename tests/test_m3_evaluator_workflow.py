@@ -435,7 +435,9 @@ class M3InternalNetworkWorkflowTests(unittest.TestCase):
 
     def test_container_probe_reports_only_sanitized_non_authorizing_evidence(self):
         probe = (ROOT / "scripts" / "m3_evaluator_container_probe.py").read_text(encoding="utf-8")
-        self.assertIn('"qualification_eligible": False', probe)
+        self.assertIn('"qualification_eligible": manifest["qualification_eligible"]', probe)
+        fixture = json.loads((ROOT / "experiments" / "e007" / "reference-fixtures" / "m3-postgres-ci-v1.json").read_text(encoding="utf-8"))
+        self.assertIs(fixture["qualification_eligible"], False)
         self.assertIn('"outbound_egress_blocked": True', probe)
         self.assertNotIn("print(dsn", probe)
 
