@@ -80,6 +80,7 @@ def hidden_gateway_fixture():
         "workflow_run_id": "987654321",
         "workflow_run_attempt": 1,
         "mode": "hidden-oracle-preflight",
+        "target_issue_number": "1192",
         "target_issue": target_issue,
     }
     return issue, comments, expected
