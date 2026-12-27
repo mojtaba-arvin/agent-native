@@ -277,6 +277,13 @@ def main(argv: list[str] | None = None) -> int:
                 raise ContainerEntrypointError("real_cohort_contract_arguments_missing")
             contract = _load_validated_contract(args)
             lock = _load_run_lock(args.tier)
+            if (
+                lock.get("agent_image") != contract.get("agent_image")
+                or lock.get("limits") != contract.get("limits")
+                or lock.get("repetitions") != contract.get("repetitions")
+                or lock.get("postgres_reference", {}).get("dataset_sha256") != contract.get("dataset_sha256")
+            ):
+                raise ContainerEntrypointError("m3_run_lock_contract_mismatch")
             expected_reference = lock.get("postgres_reference")
             if not isinstance(expected_reference, dict):
                 raise ContainerEntrypointError("m3_run_lock_reference_contract_missing")
