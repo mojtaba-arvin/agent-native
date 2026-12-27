@@ -37,6 +37,8 @@ experiments
 !experiments/
 experiments/*
 !experiments/e007/
+!experiments/__init__.py
+!experiments/e007/__init__.py
 experiments/e007/*
 !experiments/e007/evaluator/
 !experiments/e007/reference-fixtures/
@@ -50,6 +52,7 @@ experiments/e007/reference-fixtures/*
 tests
 !tests/
 tests/*
+!tests/__init__.py
 !tests/test_m3_evaluator_workflow.py
 
 research
