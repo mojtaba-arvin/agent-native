@@ -65,7 +65,7 @@ class M4DevelopmentControllerTests(unittest.TestCase):
         request["target_environment"] = "production"
         self.assertEqual(
             self.controller.handle(request, self.config["operator_uid"])["error"],
-            "attestation_binding_mismatch",
+            "development_target_only",
         )
 
     def test_exact_attested_candidate_is_published_and_replay_is_idempotent(self):
@@ -142,7 +142,10 @@ class M4DevelopmentControllerTests(unittest.TestCase):
             request_id="m4-stale-rollback", apply_request_id=apply_request["request_id"],
         )["request"]
         with self.controller.store._db() as db:
-            db.execute("UPDATE active SET revision=? WHERE service_id='catalog'", ("f" * 64,))
+            fake_revision = "f" * 64
+            fake_payload = b"later immutable candidate"
+            db.execute("INSERT INTO candidates VALUES(?,?,?)", (fake_revision, digest(fake_payload), fake_payload))
+            db.execute("UPDATE active SET revision=? WHERE service_id='catalog'", (fake_revision,))
         result = self.controller.handle(rollback, self.config["operator_uid"])
         self.assertEqual(result["error"], "rollback_attestation_binding_mismatch")
 
@@ -157,6 +160,7 @@ class M4DevelopmentControllerTests(unittest.TestCase):
         if writer_uid == self.uid:
             self.skipTest("writer and controller identities must differ")
 
+        os.chmod(self.root, 0o755)
         share = self.root / "share"
         share.mkdir(mode=0o755)
         socket_path = share / "controller.sock"
