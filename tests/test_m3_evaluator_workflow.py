@@ -473,6 +473,15 @@ class M3InternalNetworkWorkflowTests(unittest.TestCase):
         self.assertNotIn("write_github_env", setup)
         self.assertNotIn("mask_github_secret", setup)
 
+    def test_private_reference_fixture_path_is_image_owned_not_host_mounted(self):
+        probe = (ROOT / "scripts" / "m3_evaluator_container_probe.py").read_text(encoding="utf-8")
+        broker = (ROOT / "scripts" / "run_m3_evaluator_container.py").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
+        self.assertIn("M3_REFERENCE_FIXTURE_PATH", probe)
+        self.assertIn("expected_reference=expected_reference", probe)
+        self.assertNotIn('"--env", "M3_REFERENCE_FIXTURE_PATH"', broker)
+        self.assertNotIn("M3_REFERENCE_FIXTURE_PATH:", workflow)
+
     def test_agent_image_pull_uses_ephemeral_host_auth_and_agent_gets_no_token(self):
         agent_runner = (ROOT / "scripts" / "run_m3_agent_cell.py").read_text(encoding="utf-8")
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
