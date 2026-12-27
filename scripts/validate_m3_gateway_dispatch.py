@@ -184,7 +184,6 @@ def validate_gateway_dispatch(
         if (
             inputs.get("mode") != "hidden-oracle-preflight"
             or not _is_false(inputs.get("execution_authorized"))
-            or str(inputs.get("target_issue_number")) != "1192"
             or str(target_issue_number) != "1192"
         ):
             raise GatewayAuthorizationError("gateway_hidden_oracle_scope_mismatch")
