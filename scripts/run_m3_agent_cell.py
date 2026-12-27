@@ -74,6 +74,14 @@ def build_docker_command(
     ]
 
 
+def _docker_host_env(source: dict[str, str]) -> dict[str, str]:
+    return {
+        key: source[key]
+        for key in ("PATH", "HOME", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH")
+        if key in source
+    }
+
+
 def _pull_agent_image(image: str) -> None:
     if "@sha256:" not in image or not image.startswith("ghcr.io/"):
         raise AgentTrialError("agent_image_registry_or_digest_invalid")
@@ -82,7 +90,7 @@ def _pull_agent_image(image: str) -> None:
     if not token or not username:
         raise AgentTrialError("agent_registry_credentials_missing")
     with tempfile.TemporaryDirectory(prefix="m3-agent-docker-config-") as config_dir:
-        auth_env = os.environ.copy()
+        auth_env = _docker_host_env(os.environ)
         auth_env["DOCKER_CONFIG"] = config_dir
         login = subprocess.run(
             ["docker", "login", "ghcr.io", "--username", username, "--password-stdin"],
