@@ -153,7 +153,8 @@ def run_cell(
     cohort_path = root / "experiments/e007/m3-cohort-preregistration.json"
     run_lock_path = root / "experiments/e007/evaluator/run-locks" / f"{tier}.json"
     task_path = root / contract["task_path"]
-    _pull_agent_image(contract["agent_image"])
+    if runner is subprocess.run:
+        _pull_agent_image(contract["agent_image"])
     if not task_path.is_file() or task_path.is_symlink():
         raise AgentTrialError("agent_public_task_missing")
 
