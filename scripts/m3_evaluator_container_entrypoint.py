@@ -34,6 +34,7 @@ from scripts.m3_hidden_oracle import (  # noqa: E402
     generate_hidden_fixture,
     verify_private_evidence_file,
 )
+from scripts.m3_schema_validation import validate_schema  # noqa: E402
 from scripts.m3_private_evidence import (  # noqa: E402
     build_archive,
     key_identifier,
@@ -154,6 +155,15 @@ def _load_validated_contract(args: argparse.Namespace) -> dict[str, Any]:
     if local != contract:
         raise ContainerEntrypointError("validated_contract_mismatch")
     return contract
+
+
+def _validate_m3_schema(payload: dict[str, Any], schema_name: str) -> None:
+    schema_path = ROOT / "experiments" / "e007" / "evaluator" / schema_name
+    try:
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ContainerEntrypointError("m3_evidence_schema_unavailable") from error
+    validate_schema(payload, schema)
 
 
 def _write_json(path: Path, value: dict[str, Any]) -> None:
@@ -350,6 +360,7 @@ def _hidden_oracle_preflight(args: argparse.Namespace) -> None:
         target_issue_number=target_issue_number,
         private_evidence_key_id=key_identifier(key),
     )
+    _validate_m3_schema(private_manifest, "private-evidence-manifest.schema.json")
     archive = build_archive({
         "private-evidence-manifest.json": canonical_json_bytes(private_manifest) + b"\n",
         "seed.bin": seed,
@@ -393,6 +404,7 @@ def _hidden_oracle_preflight(args: argparse.Namespace) -> None:
         "model_or_cohort_dispatched": False,
         "no_apply": True,
     }
+    _validate_m3_schema(public_attestation, "hidden-oracle-attestation.schema.json")
     _write_json(args.output_dir / "attestation.json", public_attestation)
     _write_json(args.output_dir / "preflight.json", {
         "schema_version": 1,
@@ -419,6 +431,7 @@ def _verify_private_evidence(args: argparse.Namespace) -> None:
         expected_run_attempt=os.environ.get("M3_RUN_ATTEMPT", ""),
         expected_generator_git_sha=os.environ.get("M3_GENERATOR_GIT_SHA", ""),
     )
+    _validate_m3_schema(result, "private-evidence-readback.schema.json")
     _write_json(args.output_dir / "readback.json", result)
 
 
