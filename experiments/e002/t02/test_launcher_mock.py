@@ -314,6 +314,8 @@ esac
                     manifest = json.loads((run_dir / "run_manifest.json").read_text())
                     self.assertFalse(manifest["controlled_host"])
                     self.assertFalse(manifest["capacity_evidence_authorized"])
+                    self.assertFalse(manifest["selection_authorized"])
+                    self.assertFalse(manifest["runtime_selection_authorized"])
                     self.assertEqual(manifest["failure_assertions_passed"], 0)
                     self.assertEqual(manifest["failure_assertions_total"], 9)
                     self.assertEqual(manifest["failure_assertions_unmeasured"], 9)

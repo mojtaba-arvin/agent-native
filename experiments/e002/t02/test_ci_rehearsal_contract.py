@@ -7,10 +7,19 @@ WORKFLOW = ROOT / ".github/workflows/t02-end-to-end-ci-rehearsal.yml"
 
 
 class CIRehearsalContractTests(unittest.TestCase):
-    def test_workflow_runs_the_real_complete_launcher_on_linux_larger_runner(self):
+    def test_workflow_runs_the_pinned_curl_installer_on_linux_runner(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("runs-on: ubuntu-24.04", workflow)
-        self.assertIn("bash experiments/e002/t02/run-t02-complete.sh", workflow)
+        self.assertIn('"https://raw.githubusercontent.com/mojtaba-arvin/agent-native/$SOURCE_SHA/experiments/e002/t02/install-t02-host.sh"', workflow)
+        self.assertIn('| bash 2>&1 | tee "$RUNNER_TEMP/t02-full-rehearsal.log"', workflow)
+        self.assertNotIn("bash experiments/e002/t02/run-t02-complete.sh", workflow)
+        self.assertIn("workflow_run:", workflow)
+        self.assertIn("github.event.workflow_run.head_branch == 'main'", workflow)
+        self.assertIn("github.event.workflow_run.name == 'T02 self-contained image acceptance'", workflow)
+        self.assertIn("github.event.workflow_run.event == 'workflow_dispatch'", workflow)
+        self.assertIn("github.ref == 'refs/heads/main'", workflow)
+        self.assertIn("refusing to skip the full rehearsal", workflow)
+        self.assertIn("T02_EXPECTED_SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}", workflow)
         self.assertIn("contents: write", workflow)
         self.assertIn('T02_CI_REHEARSAL: "1"', workflow)
         self.assertNotIn('T02_TEST_MODE: "1"', workflow)
@@ -21,6 +30,7 @@ class CIRehearsalContractTests(unittest.TestCase):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         publisher = (T02 / "publish-measured-evidence.py").read_text(encoding="utf-8")
         self.assertIn("continue-on-error: true", workflow)
+        self.assertIn('if candidate_outcome != "success":', workflow)
         self.assertIn('candidate_outcome: (if $candidate_outcome == "success" then "passed" else "failed_non_capacity" end)', workflow)
         self.assertIn("Clean disposable T02 resources after rehearsal attempt", workflow)
         cleanup = workflow.split("      - name: Clean disposable T02 resources after rehearsal attempt", 1)[1].split("      - name:", 1)[0]
@@ -46,8 +56,11 @@ class CIRehearsalContractTests(unittest.TestCase):
         runner = (T02 / "run-t02-external.sh").read_text(encoding="utf-8")
         self.assertIn('os.environ.get("T02_CI_REHEARSAL") == "1"', runner)
         self.assertIn('"ci_rehearsal_non_capacity"', runner)
-        self.assertIn('"capacity_evidence_authorized":False', runner)
-        self.assertIn('"selection_authorized":False', runner)
+        self.assertIn('manifest["capacity_evidence_authorized"]=False', runner)
+        self.assertIn('manifest["selection_authorized"]=False', runner)
+        self.assertIn('manifest["runtime_selection_authorized"]=False', runner)
+        self.assertIn('"measurement_class":("ci_rehearsal_non_capacity" if ci_rehearsal', runner)
+        self.assertIn('"runtime_selection_authorized":False', runner)
 
     def test_full_ci_rehearsal_records_p99_without_applying_controlled_host_gate(self):
         external = (T02 / "run-t02-external.sh").read_text(encoding="utf-8")
@@ -71,8 +84,9 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn('t02-image-lock.json.sha256', preflight)
         self.assertIn('LOCK_SHA_URL=', preflight)
         self.assertIn('required={"t02-image-lock.json","t02-image-lock.json.sha256","t02-sbom.spdx.json"}', preflight)
-        self.assertIn('no published immutable T02 image Release is available', preflight)
-        self.assertIn('latest T02 image Release lacks a verifiable lock checksum sidecar or SBOM', preflight)
+        self.assertIn('no published immutable T02 image Release is available for source SHA', preflight)
+        self.assertIn('T02_EXPECTED_SOURCE_SHA is required', preflight)
+        self.assertIn('target_commitish', preflight)
         self.assertNotIn('SOURCE_SHA="cb899f3e1ceb6371141cedfa6b5848c1af62fb04"', preflight)
         self.assertNotIn('LOCK_SHA256="14fe76130b6e8fb06f36756ce1927bec743f7c97290e5c6c84501c6e4e5de648"', preflight)
         self.assertIn('get("sbom_sha256"', preflight)

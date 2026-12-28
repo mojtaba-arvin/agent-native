@@ -323,7 +323,7 @@ class M3WorkflowContractTests(unittest.TestCase):
             with self.subTest(expected=expected):
                 self.assertIn(expected, readme)
         self.assertNotIn("legacy real-cohort path still performs host-side DSN setup", readme)
-        self.assertIn("The live Environment branch policy is already configured", owner_setup)
+        self.assertIn("Configure and verify the Environment branch restriction: exactly `main`, no required reviewers, and no admin bypass.", owner_setup)
         self.assertIn("can_admins_bypass=false", owner_setup)
         self.assertIn("no required reviewers", owner_setup)
         self.assertIn("PostgreSQL reference-data custody", owner_setup)

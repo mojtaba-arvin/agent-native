@@ -577,15 +577,25 @@ def validate_completed_cohort(evidence_dir: Path, source_sha: str, image_ref: st
     cohort = json.loads(manifest_path.read_text(encoding="utf-8"))
     if cohort.get("schema_version") != 1 or cohort.get("status") != "collected":
         raise ValueError("completed_cohort_status_mismatch")
-    if cohort.get("controlled_host") is not True:
-        raise ValueError("completed_cohort_is_not_controlled_host")
+    ci_rehearsal = os.environ.get("T02_CI_REHEARSAL") == "1"
+    test_mode = os.environ.get("T02_TEST_MODE") == "1"
+    expected_controlled_host = not (ci_rehearsal or test_mode)
+    expected_measurement_class = (
+        "ci_rehearsal_non_capacity" if ci_rehearsal
+        else "test_mock_non_capacity" if test_mode
+        else "controlled_host_candidate_measurement"
+    )
+    if cohort.get("controlled_host") is not expected_controlled_host:
+        raise ValueError("completed_cohort_controlled_host_classification_mismatch")
+    if cohort.get("measurement_class") != expected_measurement_class:
+        raise ValueError("completed_cohort_measurement_class_mismatch")
     if cohort.get("source_sha") != source_sha or cohort.get("image_ref") != image_ref:
         raise ValueError("completed_cohort_source_or_image_mismatch")
     if cohort.get("preregistration_sha256") != prereg_sha256:
         raise ValueError("completed_cohort_preregistration_mismatch")
     if cohort.get("pair_count") != 10 or cohort.get("candidate_run_count") != 20:
         raise ValueError("completed_cohort_pair_or_run_count_mismatch")
-    if cohort.get("capacity_evidence_authorized") is not False or cohort.get("selection_authorized") is not False:
+    if cohort.get("capacity_evidence_authorized") is not False or cohort.get("selection_authorized") is not False or cohort.get("runtime_selection_authorized") is not False:
         raise ValueError("completed_cohort_authorization_flags_invalid")
     pairs = cohort.get("pairs")
     if not isinstance(pairs, list) or len(pairs) != 10:

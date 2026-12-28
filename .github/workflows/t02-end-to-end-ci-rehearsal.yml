@@ -2,8 +2,12 @@ name: T02 full host-path CI rehearsal
 run-name: T02 full host-path CI rehearsal ${{ inputs.gateway_request_id || github.run_id }}
 
 on:
-  # The full rehearsal requires the immutable image Release for current main.
-  # Dispatch only after the image workflow has published that exact source SHA.
+  # Rehearse after the explicit image-publish dispatch. The host-launcher
+  # publisher must already have produced the matching source-SHA Release.
+  workflow_run:
+    workflows:
+      - "T02 self-contained image acceptance"
+    types: [completed]
   workflow_dispatch:
     inputs:
       gateway_request_id:
@@ -35,17 +39,56 @@ jobs:
   full-host-path:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.name == 'T02 self-contained image acceptance' && github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.conclusion == 'success')
     env:
       GH_TOKEN: ${{ github.token }}
+      SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      T02_EXPECTED_SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
       T02_CI_REHEARSAL: "1"
       T02_PREFLIGHT_RELEASE_TAG_PREFIX: t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-preflight
       T02_MEASURED_RELEASE_TAG_PREFIX: t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-measured
     steps:
       - name: Checkout the exact candidate source
         uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+
+      - name: Wait for exact-source image and launcher Releases
+        id: release_pair
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          curl -fsSL --retry 3 --connect-timeout 15 --max-time 120 \
+            -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/mojtaba-arvin/agent-native/releases?per_page=100" \
+            -o "$RUNNER_TEMP/t02-releases-before.json"
+          python3 - "$RUNNER_TEMP/t02-releases-before.json" "$SOURCE_SHA" <<'PY'
+          import json, sys
+          releases = json.load(open(sys.argv[1], encoding="utf-8"))
+          sha = sys.argv[2]
+          expected = {
+              f"t02-image-{sha}": {"t02-image-lock.json", "t02-image-lock.json.sha256", "t02-sbom.spdx.json"},
+              f"t02-host-launcher-{sha}": {f"t02-host-launcher-{sha}.tar.gz", f"t02-host-launcher-{sha}.tar.gz.sha256"},
+          }
+          found = {}
+          for release in releases:
+              tag = release.get("tag_name")
+              if tag not in expected or release.get("target_commitish") != sha:
+                  continue
+              if release.get("draft") or release.get("prerelease") or not release.get("published_at"):
+                  continue
+              names = {asset.get("name") for asset in release.get("assets", [])}
+              if expected[tag].issubset(names):
+                  found[tag] = True
+          if len(found) != 2:
+              raise SystemExit("exact-source image and host-launcher Releases are not both published; refusing to skip the full rehearsal")
+          with open(__import__("os").environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("ready=true\n")
+          PY
 
       - name: Verify runner capabilities before touching T02 resources
+        if: steps.release_pair.outputs.ready == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -60,10 +103,12 @@ jobs:
           command -v bash curl sha256sum python3 tee ss gh
 
       - name: Run existing contract, publisher, and orchestration regression tests
+        if: steps.release_pair.outputs.ready == 'true'
         shell: bash
         run: |
           set -euo pipefail
           cd experiments/e002/t02
+          bash -n install-t02-host.sh
           bash -n run-t02-local-preflight.sh
           bash -n probe-t02-host.sh
           bash -n run-t02-measured.sh
@@ -76,20 +121,26 @@ jobs:
           python3 test_run_t02_complete.py -v
           python3 test_launcher_mock.py -v
           python3 test_ci_rehearsal_contract.py -v
+          python3 test_install_host_preflight.py -v
+          python3 test_no_checkout_host_launcher.py -v
+          python3 ../../../tests/test_t02_installer_release_order.py -v
 
-      - name: Execute the complete production host launcher on disposable CI infrastructure
+      - name: Execute the exact one-curl installer and complete host path on disposable CI infrastructure
+        if: steps.release_pair.outputs.ready == 'true'
         id: rehearsal
         shell: bash
         continue-on-error: true
         run: |
           set -Eeuo pipefail
-          # Same entry point as the dedicated host. A candidate-side rejection
-          # on a small shared CI runner is recorded as non-capacity evidence;
-          # the EXIT handler must still publish/read back the failed-run bundle.
-          bash experiments/e002/t02/run-t02-complete.sh 2>&1 | tee "$RUNNER_TEMP/t02-full-rehearsal.log"
+          # Execute the same pinned one-curl entry point provided to the owner.
+          # The installer resolves and verifies the exact source-matched image
+          # and launcher Releases, then runs the complete orchestrator.
+          curl -fsSL --retry 3 --retry-delay 1 --connect-timeout 15 --max-time 120 \
+            "https://raw.githubusercontent.com/mojtaba-arvin/agent-native/$SOURCE_SHA/experiments/e002/t02/install-t02-host.sh" \
+            | bash 2>&1 | tee "$RUNNER_TEMP/t02-full-rehearsal.log"
 
       - name: Verify isolated rehearsal Releases and record non-capacity result
-        if: success()
+        if: success() && steps.release_pair.outputs.ready == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -120,10 +171,93 @@ jobs:
           }
           verify_release_readback "$preflight_tag" t02-preflight-readback
           verify_release_readback "$measured_tag" t02-measured-readback
+          preflight_archive="$(find "$RUNNER_TEMP/t02-preflight-readback" -maxdepth 1 -type f -name '*.tar.gz' -print -quit)"
+          measured_archive="$(find "$RUNNER_TEMP/t02-measured-readback" -maxdepth 1 -type f -name '*.tar.gz' -print -quit)"
+          test -s "$preflight_archive"
+          test -s "$measured_archive"
           preflight_receipt="$(find "$RUNNER_TEMP/t02-preflight-readback" -maxdepth 1 -type f -iname '*receipt*.json' -print -quit)"
+          measured_receipt="$(find "$RUNNER_TEMP/t02-measured-readback" -maxdepth 1 -type f -iname '*receipt*.json' -print -quit)"
+          [[ -s "$preflight_receipt" && -s "$measured_receipt" ]]
           prereg_sha="$(jq -r '.preregistration_sha256' "$preflight_receipt")"
-          source_sha="$(jq -r '.source_sha' "$preflight_receipt")"
           image_ref="$(jq -r '.image_ref' "$preflight_receipt")"
+          jq -e --arg prereg "$prereg_sha" --arg source "$SOURCE_SHA" --arg image "$image_ref" '
+            .status == "verified" and .source_sha == $source and .image_ref == $image
+            and .preregistration_sha256 == $prereg
+          ' "$measured_receipt" >/dev/null
+          python3 - "$preflight_archive" "$measured_archive" "$SOURCE_SHA" "$prereg_sha" "$image_ref" "$measured_receipt" "$candidate_outcome" <<'PY'
+          import json, math, re, sys, tarfile
+          preflight_archive, measured_archive, source_sha, prereg_sha, image_ref, measured_receipt_path, candidate_outcome = sys.argv[1:]
+          if candidate_outcome != "success":
+              raise SystemExit("complete one-curl host orchestrator did not exit successfully")
+          measured_receipt = json.load(open(measured_receipt_path, encoding="utf-8"))
+          if measured_receipt.get("preregistration_sha256") != prereg_sha:
+              raise SystemExit("measured receipt is not bound to the preflight preregistration")
+          with tarfile.open(preflight_archive, "r:gz") as archive:
+              prereg_members = [m for m in archive.getmembers() if m.isfile() and m.name.endswith("/preregistration.json")]
+              if len(prereg_members) != 1:
+                  raise SystemExit("preflight archive must contain exactly one redacted preregistration")
+              prereg = json.load(archive.extractfile(prereg_members[0]))
+          seed = prereg.get("bootstrap_seed")
+          randomization_seed = prereg.get("randomization_seed")
+          if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= 2**64 - 1:
+              raise SystemExit("preregistration does not contain a valid unsigned 64-bit bootstrap_seed")
+          if not isinstance(randomization_seed, str) or not re.fullmatch(r"[0-9a-f]{32}", randomization_seed):
+              raise SystemExit("preregistration randomization_seed is invalid")
+          if seed == int(randomization_seed, 16):
+              raise SystemExit("bootstrap_seed must be distinct from randomization_seed")
+          if prereg.get("schema_version") != 2 or prereg.get("status") != "frozen" or prereg.get("source_sha") != source_sha:
+              raise SystemExit("preflight preregistration schema/status/source binding is invalid")
+          if prereg.get("capacity_evidence_authorized") is not False or prereg.get("selection_authorized") is not False:
+              raise SystemExit("CI preregistration must explicitly prohibit capacity evidence and runtime selection")
+          suite_sha = prereg.get("failure_assertion_set_sha256")
+          if not isinstance(suite_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", suite_sha):
+              raise SystemExit("preregistration failure assertion registry digest is invalid")
+          with tarfile.open(measured_archive, "r:gz") as archive:
+              cohort_members = [m for m in archive.getmembers() if m.isfile() and m.name.endswith("/cohort_manifest.json")]
+              if len(cohort_members) != 1:
+                  raise SystemExit("measured evidence must contain exactly one cohort_manifest.json")
+              cohort = json.load(archive.extractfile(cohort_members[0]))
+              if (
+                  cohort.get("status") != "collected"
+                  or cohort.get("source_sha") != source_sha
+                  or cohort.get("image_ref") != image_ref
+                  or cohort.get("preregistration_sha256") != prereg_sha
+                  or cohort.get("measurement_class") != "ci_rehearsal_non_capacity"
+                  or cohort.get("controlled_host") is not False
+                  or cohort.get("capacity_evidence_authorized") is not False
+                  or cohort.get("selection_authorized") is not False
+                  or cohort.get("runtime_selection_authorized") is not False
+                  or cohort.get("decision") != "not_selected"
+                  or cohort.get("pair_count") != 10
+                  or cohort.get("candidate_run_count") != 20
+                  or len(cohort.get("pairs", [])) != 10
+              ):
+                  raise SystemExit("measured cohort manifest is not bound to the non-capacity preregistered CI rehearsal")
+              manifests = [m for m in archive.getmembers() if m.isfile() and m.name.endswith("/run_manifest.json")]
+              if len(manifests) != 20:
+                  raise SystemExit(f"measured evidence must contain all 20 candidate run manifests; found {len(manifests)}")
+              for member in manifests:
+                  run = json.load(archive.extractfile(member))
+                  startup = run.get("startup_ms")
+                  if isinstance(startup, bool) or not isinstance(startup, (int, float)) or not math.isfinite(startup) or startup <= 0:
+                      raise SystemExit(f"{member.name}: startup_ms missing or invalid")
+                  counts = [run.get(k) for k in (
+                      "failure_assertions_passed", "failure_assertions_failed",
+                      "failure_assertions_unmeasured", "failure_assertions_total")]
+                  if any(isinstance(v, bool) or not isinstance(v, int) or v < 0 for v in counts):
+                      raise SystemExit(f"{member.name}: per-run failure assertion counts are missing or invalid")
+                  if counts != [9, 0, 0, 9] or run.get("failure_assertion_status") != "pass":
+                      raise SystemExit(f"{member.name}: all nine failure assertions must be measured and pass")
+                  if run.get("failure_assertion_set_sha256") != suite_sha:
+                      raise SystemExit(f"{member.name}: per-run assertion registry digest differs from preregistration")
+                  if run.get("measurement_class") != "ci_rehearsal_non_capacity" or run.get("controlled_host") is not False:
+                      raise SystemExit(f"{member.name}: CI run is not explicitly classified as non-capacity")
+                  if run.get("capacity_evidence_authorized") is not False or run.get("selection_authorized") is not False or run.get("runtime_selection_authorized") is not False:
+                      raise SystemExit(f"{member.name}: CI run must not authorize capacity evidence or runtime selection")
+          print("Verified: preregistered bootstrap_seed plus startup_ms and nine assertion counts/digest in all 20 run manifests.")
+          PY
+          source_sha="$(jq -r '.source_sha' "$preflight_receipt")"
+          [[ "$source_sha" == "$SOURCE_SHA" ]]
           [[ "$prereg_sha" =~ ^[0-9a-f]{64}$ && "$source_sha" =~ ^[0-9a-f]{40}$ && "$image_ref" == *@sha256:* ]]
           claim_tag="t02-cohort-claim-${prereg_sha}"
           claim_dir="$RUNNER_TEMP/t02-claim-readback"
@@ -214,7 +348,7 @@ jobs:
           test -z "$(docker volume ls -q --filter name=t02-pg-)"
 
       - name: Upload redacted CI rehearsal receipt
-        if: success() && steps.rehearsal.conclusion == 'success'
+        if: success() && steps.release_pair.outputs.ready == 'true' && steps.rehearsal.conclusion == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: t02-ci-rehearsal-${{ github.run_id }}-${{ github.run_attempt }}

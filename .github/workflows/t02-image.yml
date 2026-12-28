@@ -21,6 +21,24 @@ on:
       - "experiments/e002/t02/test_preregistration.py"
       - "experiments/e002/t02/test_failure_assertions.py"
       - "experiments/e002/t02/test_launcher_mock.py"
+      - "experiments/e002/t02/install-t02-host.sh"
+      - "experiments/e002/t02/run-t02-local-preflight.sh"
+      - "experiments/e002/t02/probe-t02-host.sh"
+      - "experiments/e002/t02/compare_volume_mounts.py"
+      - "experiments/e002/t02/publish-preflight-evidence.py"
+      - "experiments/e002/t02/run-t02-external.sh"
+      - "experiments/e002/t02/run-t02-measured.sh"
+      - "experiments/e002/t02/run-t02-complete.sh"
+      - "experiments/e002/t02/publish-measured-evidence.py"
+      - "experiments/e002/t02/test_install_host_preflight.py"
+      - "experiments/e002/t02/test_no_checkout_host_launcher.py"
+      - "experiments/e002/t02/test_run_t02_measured.py"
+      - "experiments/e002/t02/test_run_t02_complete.py"
+      - "experiments/e002/t02/test_publish_preflight_evidence.py"
+      - "experiments/e002/t02/test_publish_measured_evidence.py"
+      - "tests/test_t02_installer_release_order.py"
+      - ".github/workflows/t02-host-launcher.yml"
+      - ".github/workflows/t02-end-to-end-ci-rehearsal.yml"
       - "experiments/e002/t02/openloop/**"
       - "experiments/e002/t02/t02-entrypoint.sh"
       - "experiments/e002/go/**"
@@ -49,6 +67,24 @@ on:
       - "experiments/e002/t02/test_preregistration.py"
       - "experiments/e002/t02/test_failure_assertions.py"
       - "experiments/e002/t02/test_launcher_mock.py"
+      - "experiments/e002/t02/install-t02-host.sh"
+      - "experiments/e002/t02/run-t02-local-preflight.sh"
+      - "experiments/e002/t02/probe-t02-host.sh"
+      - "experiments/e002/t02/compare_volume_mounts.py"
+      - "experiments/e002/t02/publish-preflight-evidence.py"
+      - "experiments/e002/t02/run-t02-external.sh"
+      - "experiments/e002/t02/run-t02-measured.sh"
+      - "experiments/e002/t02/run-t02-complete.sh"
+      - "experiments/e002/t02/publish-measured-evidence.py"
+      - "experiments/e002/t02/test_install_host_preflight.py"
+      - "experiments/e002/t02/test_no_checkout_host_launcher.py"
+      - "experiments/e002/t02/test_run_t02_measured.py"
+      - "experiments/e002/t02/test_run_t02_complete.py"
+      - "experiments/e002/t02/test_publish_preflight_evidence.py"
+      - "experiments/e002/t02/test_publish_measured_evidence.py"
+      - "tests/test_t02_installer_release_order.py"
+      - ".github/workflows/t02-host-launcher.yml"
+      - ".github/workflows/t02-end-to-end-ci-rehearsal.yml"
       - "experiments/e002/t02/openloop/**"
       - "experiments/e002/t02/t02-entrypoint.sh"
       - "experiments/e002/go/**"
@@ -86,7 +122,8 @@ permissions:
 
 concurrency:
   group: t02-image-${{ github.ref }}
-  cancel-in-progress: false
+  # Cancel superseded PR image builds; never cancel an explicitly authorized publisher run.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   exact-image:

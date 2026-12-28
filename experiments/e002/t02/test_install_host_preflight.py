@@ -24,6 +24,8 @@ FILES = (
     "run-t02-measured.sh",
     "run-t02-complete.sh",
     "publish-measured-evidence.py",
+    "failure_assertions.py",
+    "failure-assertions.json",
 )
 
 
@@ -53,17 +55,35 @@ class OneCurlInstallerTests(unittest.TestCase):
             hashlib.sha256(archive.read_bytes()).hexdigest() + "  " + ARCHIVE_NAME + "\n",
             encoding="ascii",
         )
-        tag = "t02-host-launcher-" + SHA
-        releases = [{
-            "tag_name": tag,
+        image_tag = "t02-image-" + SHA
+        image_prefix = f"https://github.com/mojtaba-arvin/agent-native/releases/download/{image_tag}/"
+        image_release = {
+            "tag_name": image_tag,
             "draft": False,
             "prerelease": False,
             "target_commitish": SHA,
+            "published_at": "2026-12-19T10:00:00Z",
             "assets": [
-                {"name": ARCHIVE_NAME, "browser_download_url": f"https://github.com/mojtaba-arvin/agent-native/releases/download/{tag}/{ARCHIVE_NAME}"},
-                {"name": ARCHIVE_NAME + ".sha256", "browser_download_url": f"https://github.com/mojtaba-arvin/agent-native/releases/download/{tag}/{ARCHIVE_NAME}.sha256"},
+                {"name": "t02-image-lock.json", "browser_download_url": image_prefix + "t02-image-lock.json"},
+                {"name": "t02-image-lock.json.sha256", "browser_download_url": image_prefix + "t02-image-lock.json.sha256"},
+                {"name": "t02-sbom.spdx.json", "browser_download_url": image_prefix + "t02-sbom.spdx.json"},
             ],
-        }]
+        }
+        tag = "t02-host-launcher-" + SHA
+        releases = [
+            image_release,
+            {
+                "tag_name": tag,
+                "draft": False,
+                "prerelease": False,
+                "target_commitish": SHA,
+                "published_at": "2026-12-19T10:01:00Z",
+                "assets": [
+                    {"name": ARCHIVE_NAME, "browser_download_url": f"https://github.com/mojtaba-arvin/agent-native/releases/download/{tag}/{ARCHIVE_NAME}"},
+                    {"name": ARCHIVE_NAME + ".sha256", "browser_download_url": f"https://github.com/mojtaba-arvin/agent-native/releases/download/{tag}/{ARCHIVE_NAME}.sha256"},
+                ],
+            },
+        ]
         releases_file = fixtures / "releases.json"
         releases_file.write_text(json.dumps(releases), encoding="utf-8")
         fakebin = root / "bin"
@@ -96,6 +116,7 @@ printf '%s\\n' "$@" > "$T02_LAUNCHER_CALLED"
             "T02_FIXTURE_ARCHIVE": str(archive),
             "T02_FIXTURE_CHECKSUM": str(checksum),
             "T02_LAUNCHER_CALLED": str(called),
+            "T02_EXPECTED_SOURCE_SHA": SHA,
         })
         result = subprocess.run(
             ["/bin/bash", str(INSTALLER)], env=env, text=True,

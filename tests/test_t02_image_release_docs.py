@@ -31,10 +31,13 @@ class T02ImageReleaseDocumentationTests(unittest.TestCase):
         self.assertIn("authorize a new controlled-host run", CONTENT)
         self.assertIn("separate explicit authorization", CONTENT)
 
-    def test_measured_launcher_remains_an_explicit_separate_action(self):
-        self.assertIn("./run-t02-complete.sh", CONTENT)
-        self.assertIn("Running this command is the explicit start of a new cohort", CONTENT)
-        self.assertIn("separately authorized", CONTENT)
+    def test_owner_entrypoint_is_one_pinned_curl_pipeline_and_full_ci_rehearsal(self):
+        self.assertIn("install-t02-host.sh", CONTENT)
+        self.assertIn("T02_EXPECTED_SOURCE_SHA=", CONTENT)
+        self.assertIn("one command", CONTENT)
+        self.assertIn("full-path GitHub Actions rehearsal must also have succeeded", CONTENT)
+        self.assertIn("no repository clone or checkout", CONTENT)
+        self.assertNotIn("./run-t02-complete.sh", CONTENT)
 
 
 if __name__ == "__main__":
