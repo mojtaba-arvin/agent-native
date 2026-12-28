@@ -10,7 +10,7 @@ from scripts import m3_evaluator_container_wrapper as wrapper
 
 
 class EvaluatorContainerWrapperTests(unittest.TestCase):
-    def test_import_failure_is_reduced_to_exception_class(self):
+    def test_import_failure_exposes_only_bounded_module_identifier(self):
         with tempfile.TemporaryDirectory() as temporary:
             stderr = Path(temporary) / "stderr.log"
             stderr.write_text(
