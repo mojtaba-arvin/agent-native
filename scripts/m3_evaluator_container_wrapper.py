@@ -47,15 +47,13 @@ def _safe_failure_code(stderr_path: Path) -> str:
         candidate = line.strip()
         if not candidate:
             continue
-        missing = re.match(
-            r"^ModuleNotFoundError: No module named '([A-Za-z_][A-Za-z0-9_.]*)'\\Z",
+        missing = re.fullmatch(
+            r"ModuleNotFoundError: No module named '([A-Za-z_][A-Za-z0-9_.]*)'",
+            candidate,
+        ) or re.fullmatch(
+            r'ModuleNotFoundError: No module named "([A-Za-z_][A-Za-z0-9_.]*)"',
             candidate,
         )
-        if missing is None:
-            missing = re.match(
-                r'^ModuleNotFoundError: No module named "([A-Za-z_][A-Za-z0-9_.]*)"\\Z',
-                candidate,
-            )
         if missing:
             return f"container_missing_dependency:{missing.group(1)}"
         match = re.match(r"^([A-Za-z][A-Za-z0-9_]{0,63}):", candidate)
@@ -83,7 +81,7 @@ def _write_failure(output_dir: Path, error_code: str) -> bool:
         "error_code": error_code,
     }
     try:
-        failure_path.write_text(json.dumps(payload, sort_keys=True) + "\\n", encoding="utf-8")
+        failure_path.write_text(json.dumps(payload, sort_keys=True) + chr(10), encoding="utf-8")
         failure_path.chmod(0o600)
     except OSError:
         return False
