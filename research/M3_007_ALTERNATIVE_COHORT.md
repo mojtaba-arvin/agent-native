@@ -1,7 +1,7 @@
 # M3-007 — Alternative CPU model cohort runbook
 
 **Cohort:** `m3-007-alternative-cpu-v1`  
-**Status:** candidate manifest and lock are frozen; governance pin #879 is merged and its append-only decision event is present; no bootstrap, offline verification, or inference trial has been run. No model is qualified.
+**Status:** candidate manifest and lock are frozen; governance pin #879 is merged; bootstrap #52235554586 and fresh-runner offline verification #52236278834 both passed and matched the pinned model digests. No inference trial has run. No model is qualified.
 
 This cohort is separate from the historical Granite 4.0 experiments. It must not modify
 `model_candidates.json`, `model-lock.json`, E-007 Qwen3 A–D manifests, or their raw
@@ -18,7 +18,7 @@ artifacts.
 
 Tier labels are size-based only; they do not assert relative task capability. The exact
 Ollama runtime and Python container images are pinned in `model_candidates_v2.json`.
-The model digests are deliberately absent until a bootstrap run observes them.
+The exact model manifest digests are frozen in the candidate manifest and lock; the 2026-12-28 bootstrap re-observed and matched all three digests.
 
 ## Required sequence
 
@@ -35,28 +35,27 @@ The model digests are deliberately absent until a bootstrap run observes them.
    - The workflow is Gateway-only; there is no direct CLI dispatch fallback.
    - Read back the exact correlated run using `gateway_request_id` and verify its terminal conclusion before consuming the artifact.
 
-   This downloads only the three public Ollama tags and uploads
-   `bootstrap-observation.json`. It performs no inference. The current locked
-   candidate file may be re-frozen: the collector accepts both
-   `bootstrap_pending` and `manifest_locked_not_qualified`. This phase remains
-   a download/manifest-observation step only.
-2. **Seal:** download the `m3-007-bootstrap-<run-id>` artifact and inspect the complete
-   observation. Generate the candidate manifest and lock only from that observation:
-   ```bash
-   SOURCE_SHA="$(jq -r .source_sha bootstrap-observation.json)"
-   python3 experiments/e007/m3_alt_model_cohort.py seal \
-     --candidates experiments/e007/model_candidates_v2.json \
-     --observation bootstrap-observation.json \
-     --source-sha "$SOURCE_SHA" \
-     --candidates-output /tmp/model_candidates_v2.json \
-     --lock-output /tmp/model-lock-v2.json \
-     --lock-sha256-output /tmp/model-lock-v2.sha256
-   ```
-   Replace the candidate manifest with the generated file and add
-   `experiments/e007/model-lock-v2.json` plus
-   `experiments/e007/model-lock-v2.sha256` in the same commit. Never type or infer digest
-   values by hand. The lock remains `locked_not_qualified`.
-3. **Offline verification:** dispatch on the exact commit containing the sealed manifest and lock through Gateway with `phase=verify`, `gateway_target_issue_number=564`, and `execution_authorized=false`. This is a fresh hosted runner and a fresh model download; the verification container has no network. Preserve the uploaded `verification-report.json`, Gateway dispatch provenance, and exact workflow run ID. There is no direct UI or CLI dispatch fallback.
+   Bootstrap run #52235554586 completed successfully on 2026-12-28; artifact
+   `m3-007-bootstrap-52235554586` records the observation and runner metadata.
+   All three observed manifest digests match the frozen candidate manifest and
+   lock. Gateway provenance records `execution_authorized=false` and
+   `inference_executed=false`. No re-freeze is needed and the preregistered
+   files were not modified.
+2. **Seal:** no re-freeze is required for the current cohort. The bootstrap
+   observation matches the existing frozen candidate manifest and lock exactly,
+   and decision event #879 pins those blobs. Do not mutate them. If a future
+   bootstrap observes a different digest or runtime, create a new append-only
+   candidate/lock revision and a new governance decision event; never rewrite
+   the existing pinned records.
+3. **Offline verification:** completed on 2026-12-28 by fresh-runner Gateway
+   dispatch `agentnative-m3-007-verify-20261228-01`, run #52236278834, artifact
+   `m3-007-verification-52236278834`. The report status is `verified`, model-lock
+   SHA256 is `231040ef8da26074654d0adfaff5b86a88ca850c010cec7fd246cd88223d0ae0`,
+   verification network was disabled, and Gateway provenance records
+   `execution_authorized=false` and `inference_executed=false`. All three
+   manifest digests match the lock. For any future lock revision, repeat the
+   Gateway dispatch with `phase=verify` on the exact new main commit and preserve
+   the report and provenance. No direct UI or CLI dispatch is permitted.
 4. **Trial:** the separate governance pin [Issue #879](https://github.com/mojtaba-arvin/agent-native/issues/879) is already merged and its decision event registers candidate record
    `M3-007-ALTERNATE-CPU-CANDIDATES-20261214-V1` and lock record
    `M3-007-ALTERNATE-CPU-LOCK-20261214-V1` against their exact Git blob hashes.

@@ -116,6 +116,18 @@ class M3007WorkflowContractTests(unittest.TestCase):
         self.assertIn("exact correlated run", runbook)
         self.assertNotIn("Manual fallback", runbook)
         self.assertNotIn("gh workflow run", runbook)
+        self.assertIn("#52235554586", runbook)
+        self.assertIn("#52236278834", runbook)
+        self.assertIn("inference_executed=false", runbook)
+        self.assertIn("No model is qualified", runbook)
+
+
+    def test_readme_keeps_m3_007_feasibility_separate_from_qwen3_factorial(self):
+        readme = (ROOT / "experiments" / "e007" / "README.md").read_text(encoding="utf-8")
+        self.assertIn("No E-007 Qwen3 v2 factorial model dispatch has occurred.", readme)
+        self.assertIn("bootstrap #52235554586", readme)
+        self.assertIn("offline verification #52236278834", readme)
+        self.assertIn("six-cell E-009 inference trial has not been dispatched", readme)
 
     def test_legacy_feasibility_does_not_watch_shared_smoke_harness(self):
         legacy = (ROOT / ".github" / "workflows" / "m3-model-feasibility.yml").read_text(encoding="utf-8")
