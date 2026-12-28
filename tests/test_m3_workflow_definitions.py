@@ -474,6 +474,19 @@ class M3InternalNetworkWorkflowTests(unittest.TestCase):
         self.assertNotIn('"--env", "M3_EVALUATOR_REGISTRY_TOKEN"', broker)
         self.assertNotIn('"--env", "M3_EVALUATOR_REGISTRY_USERNAME"', broker)
 
+    def test_hidden_oracle_package_publish_uses_optional_environment_registry_write_token(self):
+        workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
+        hidden = workflow.split("hidden-oracle-preflight:", 1)[1].split("real-cohort-authorization:", 1)[0]
+        self.assertIn("packages: write", hidden)
+        self.assertIn("M3_EVALUATOR_REGISTRY_TOKEN: ${{ secrets.M3_EVALUATOR_REGISTRY_TOKEN || github.token }}", hidden)
+        self.assertIn("M3_EVALUATOR_REGISTRY_USERNAME: ${{ secrets.M3_EVALUATOR_REGISTRY_USERNAME || github.actor }}", hidden)
+        self.assertIn("M3_EVALUATOR_REGISTRY_TOKEN_SOURCE:", hidden)
+        self.assertIn("M3_EVALUATOR_REGISTRY_USERNAME_SOURCE:", hidden)
+        self.assertIn("Validate dedicated GHCR credential pairing", hidden)
+        self.assertIn('printf \'%s\' "$M3_EVALUATOR_REGISTRY_TOKEN" | docker login ghcr.io -u "$M3_EVALUATOR_REGISTRY_USERNAME" --password-stdin', hidden)
+        self.assertNotIn("GITHUB_TOKEN: ${{ github.token }}", hidden)
+        self.assertNotIn('printf \'%s\' "$GITHUB_TOKEN" | docker login', hidden)
+
     def test_real_evaluator_container_boundary_has_no_host_dsn_or_nested_docker(self):
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
         real_preflight = workflow.split("real-cohort-preflight:", 1)[1].split("real-agent:", 1)[0]

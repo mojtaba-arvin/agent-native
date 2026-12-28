@@ -472,23 +472,38 @@ jobs:
       M3_GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
       M3_GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
       M3_TARGET_ISSUE_NUMBER: "1192"
-      M3_EVALUATOR_REGISTRY_TOKEN: ${{ github.token }}
-      M3_EVALUATOR_REGISTRY_USERNAME: ${{ github.actor }}
+      M3_EVALUATOR_REGISTRY_TOKEN: ${{ secrets.M3_EVALUATOR_REGISTRY_TOKEN || github.token }}
+      M3_EVALUATOR_REGISTRY_USERNAME: ${{ secrets.M3_EVALUATOR_REGISTRY_USERNAME || github.actor }}
+      M3_EVALUATOR_REGISTRY_TOKEN_SOURCE: ${{ secrets.M3_EVALUATOR_REGISTRY_TOKEN != '' && 'environment-secret' || 'GITHUB_TOKEN' }}
+      M3_EVALUATOR_REGISTRY_USERNAME_SOURCE: ${{ secrets.M3_EVALUATOR_REGISTRY_USERNAME != '' && 'environment-secret' || 'workflow-actor' }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
 
-      - name: Authenticate to GHCR
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+      - name: Report GHCR write-auth source without exposing credentials
+        run: |
+          echo "GHCR write authentication source: $M3_EVALUATOR_REGISTRY_TOKEN_SOURCE (username source: $M3_EVALUATOR_REGISTRY_USERNAME_SOURCE)"
+
+      - name: Validate dedicated GHCR credential pairing
+        shell: bash
         run: |
           set -euo pipefail
-          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if [[ "$M3_EVALUATOR_REGISTRY_TOKEN_SOURCE" == "environment-secret" && "$M3_EVALUATOR_REGISTRY_USERNAME_SOURCE" != "environment-secret" ]]; then
+            echo "::error::M3_EVALUATOR_REGISTRY_USERNAME must be configured when M3_EVALUATOR_REGISTRY_TOKEN is configured."
+            exit 1
+          fi
+          if [[ "$M3_EVALUATOR_REGISTRY_TOKEN_SOURCE" == "GITHUB_TOKEN" && "$M3_EVALUATOR_REGISTRY_USERNAME_SOURCE" == "environment-secret" ]]; then
+            echo "::error::M3_EVALUATOR_REGISTRY_USERNAME must not be set without M3_EVALUATOR_REGISTRY_TOKEN."
+            exit 1
+          fi
+
+      - name: Authenticate to GHCR
+        run: |
+          set -euo pipefail
+          printf '%s' "$M3_EVALUATOR_REGISTRY_TOKEN" | docker login ghcr.io -u "$M3_EVALUATOR_REGISTRY_USERNAME" --password-stdin
 
       - name: Create and anonymously verify private GHCR packages before storing evaluator key or evidence
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           bootstrap="$RUNNER_TEMP/ghcr-visibility-bootstrap"
@@ -515,7 +530,7 @@ jobs:
               exit 1
             fi
             printf '%s is private (anonymous pull denied).\\n' "$package"
-            printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+            printf '%s' "$M3_EVALUATOR_REGISTRY_TOKEN" | docker login ghcr.io -u "$M3_EVALUATOR_REGISTRY_USERNAME" --password-stdin
           done
 
       - name: Build and publish digest-pinned private evaluator image

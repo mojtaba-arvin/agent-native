@@ -73,6 +73,12 @@ This checklist tracks engineering-owned prerequisites and explicit execution gat
 - [ ] Run the updated automated checks for the workflow, Environment boundary, artifact handling, container-owned database custody, and zero-cost controls; preserve their evidence. A separate reviewer approval is not required.
 - [ ] Keep the real model cohort disabled until every required checkbox has evidence; paid execution is not authorized.
 
+## GHCR package-publish credential
+
+The hidden-oracle preflight publishes two private GHCR packages before generating or storing any private evaluator material. It prefers the `m3-evaluator` Environment secret `M3_EVALUATOR_REGISTRY_TOKEN` when configured, with the paired `M3_EVALUATOR_REGISTRY_USERNAME` Environment secret. Both secrets must be configured together; the workflow fails closed if only one is present. The username must match the account that owns the dedicated token. When neither secret is configured, the workflow actor is used with `GITHUB_TOKEN`. If no dedicated token is configured, it falls back to the job-scoped `GITHUB_TOKEN` with `packages: write`.
+
+If GHCR rejects package creation with `denied`, configure an expiring registry credential in the `m3-evaluator` Environment with minimum `write:packages` and `read:packages` access and repository access for `mojtaba-arvin/agent-native`. Do not make either package public to work around a write denial. The workflow logs only which credential source was selected; it never prints the token. Registry credentials are host-side only and are not passed to the agent or evaluator container. The real-cohort pull path remains read-only and continues to use its short-lived `GITHUB_TOKEN` with `packages: read`.
+
 ## Current status
 
 The live Environment branch policy is already configured and read back as main, no required reviewers, no wait timer, and can_admins_bypass=false. Historical run #46981151958 validated the earlier two-job topology: the agent and evaluator ran on separate ephemeral GitHub-hosted runners, and the agent artifact contained only candidate.json and trace.jsonl. That run predates the current PostgreSQL-owning evaluator-container design and is not evidence for the new internal-network boundary. The updated PR CI now exercises the networkless agent, read-only artifact handoff, internal PostgreSQL service, evaluator-owned DSNs, and sanitized score/attestation path; its result is still pending.
