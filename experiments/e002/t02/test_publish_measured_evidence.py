@@ -539,7 +539,7 @@ class RuntimeCleanupTests(unittest.TestCase):
         root.chmod(0o700)
         return root, resources
 
-    def make_complete_cohort(self, parent, runtime_root):
+    def make_complete_cohort(self, parent, runtime_root, controlled_host=True):
         evidence = Path(parent) / "complete-cohort"
         evidence.mkdir()
         prereg = json.loads((runtime_root / "preregistration.json").read_text(encoding="utf-8"))
@@ -575,7 +575,8 @@ class RuntimeCleanupTests(unittest.TestCase):
         cohort = {
             "schema_version": 1,
             "status": "collected",
-            "controlled_host": True,
+            "controlled_host": controlled_host,
+            "measurement_class": "controlled_host_candidate_measurement" if controlled_host else "ci_rehearsal_non_capacity",
             "source_sha": prereg["source_sha"],
             "image_ref": IMAGE,
             "preregistration_sha256": MODULE.sha256_file(runtime_root / "preregistration.json"),
@@ -607,6 +608,28 @@ class RuntimeCleanupTests(unittest.TestCase):
                     return subprocess.CompletedProcess(args, 0, value + "\n", "")
             return subprocess.CompletedProcess(args, 0, "", "")
         return calls, run
+
+    def test_ci_rehearsal_cleanup_accepts_only_explicit_noncapacity_cohort(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root, resources = self.make_state(temp)
+            cohort_evidence = self.make_complete_cohort(temp, root, controlled_host=False)
+            calls, fake_run = self.fake_docker(resources)
+            with patch.dict(os.environ, {"T02_CI_REHEARSAL": "1"}), patch.object(MODULE.subprocess, "run", side_effect=fake_run):
+                MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE, cohort_evidence)
+            self.assertFalse(root.exists())
+            self.assertEqual(calls[-2], ["docker", "rm", "-f", resources["PG_RUST"], resources["PG_GO"]])
+            self.assertEqual(calls[-1], ["docker", "volume", "rm", resources["VOL_RUST"], resources["VOL_GO"]])
+
+    def test_noncapacity_cohort_cannot_be_cleaned_as_a_real_host_run(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root, resources = self.make_state(temp)
+            cohort_evidence = self.make_complete_cohort(temp, root, controlled_host=False)
+            calls, fake_run = self.fake_docker(resources)
+            with patch.dict(os.environ, {}, clear=True), patch.object(MODULE.subprocess, "run", side_effect=fake_run):
+                with self.assertRaisesRegex(ValueError, "controlled_host_classification_mismatch"):
+                    MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE, cohort_evidence)
+            self.assertTrue(root.exists())
+            self.assertFalse(any(call[:3] == ["docker", "rm", "-f"] for call in calls))
 
     def test_verified_cleanup_removes_exact_state_and_only_owned_resources(self):
         with tempfile.TemporaryDirectory() as temp:
