@@ -482,7 +482,8 @@ jobs:
           persist-credentials: false
 
       - name: Report GHCR write-auth source without exposing credentials
-        run: echo "GHCR write authentication source: $M3_EVALUATOR_REGISTRY_TOKEN_SOURCE (username source: $M3_EVALUATOR_REGISTRY_USERNAME_SOURCE)"
+        run: |
+          echo "GHCR write authentication source: $M3_EVALUATOR_REGISTRY_TOKEN_SOURCE (username source: $M3_EVALUATOR_REGISTRY_USERNAME_SOURCE)"
 
       - name: Validate dedicated GHCR credential pairing
         shell: bash
