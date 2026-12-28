@@ -28,14 +28,8 @@ from experiments.e007.evaluator.adapter import validate_run_lock  # noqa: E402
 from experiments.e007.evaluator.postgres_preflight_entrypoint import LOCK_RELATIVE_TEMPLATE, run_preflight  # noqa: E402
 from experiments.e007.evaluator.sandbox_probe import verify_sandbox  # noqa: E402
 from scripts.m3_evaluator_container_probe import provision_and_verify  # noqa: E402
-from scripts.m3_hidden_oracle import (  # noqa: E402
-    build_private_manifest,
-    canonical_json_bytes,
-    generate_hidden_fixture,
-)
+from scripts.m3_hidden_oracle import canonical_json_bytes, generate_hidden_fixture  # noqa: E402
 from scripts.m3_schema_validation import validate_schema  # noqa: E402
-from scripts.m3_private_evidence import (  # noqa: E402
-)
 from scripts.run_m3_evaluator_cell import EvaluatorTrialError, run_cell  # noqa: E402
 from scripts.validate_m3_real_cohort_contract import validate_contract  # noqa: E402
 
