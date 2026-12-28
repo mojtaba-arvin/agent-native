@@ -43,13 +43,15 @@ The command is published only after the exact same reviewed source SHA has both:
 The full-path GitHub Actions rehearsal must also have succeeded for that exact SHA by executing this same curl entry point and verifying the resulting evidence. Until those three conditions are satisfied, do not hand the command to the owner.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/mojtaba-arvin/agent-native/<reviewed-40-character-merge-sha>/experiments/e002/t02/install-t02-host.sh | bash
+curl -fsSL https://raw.githubusercontent.com/mojtaba-arvin/agent-native/<reviewed-40-character-merge-sha>/experiments/e002/t02/install-t02-host.sh | T02_EXPECTED_SOURCE_SHA=<reviewed-40-character-merge-sha> bash
 ```
 
 Replace the placeholder only with the exact reviewed merge SHA recorded by the successful image publication, launcher publication, and full-path rehearsal runs. Do not use a mutable `main` URL.
 
+The installer requires the full source SHA passed by the one-curl command, then resolves the complete T02 image Release and host-launcher Release for that exact SHA. It never silently advances to a newer image or launcher.
+
 The installer automatically:
-1. resolves the latest complete T02 image Release and requires a host-launcher Release for the exact same source SHA;
+1. verifies the pinned image and matching launcher Releases and their complete assets;
 2. downloads the launcher archive and SHA-256 sidecar, verifies the checksum, and rejects unsafe paths, links, extra files, missing files, or a mismatched release;
 3. extracts only into a private temporary directory and invokes the bundled `run-t02-complete.sh`;
 4. validates the host, cgroup-v2/Docker envelope, immutable image lock, and protected state; provisions the two separately isolated/equivalent PostgreSQL instances; runs the embedded host probe and load-generator calibration; freezes schema-v2 preregistration including the distinct `bootstrap_seed`; then performs the registered ten matched Rust/Go pairs in the same invocation;
