@@ -5,12 +5,15 @@ sanitized payload emitted by m3_qualification_dataset.build_dataset().
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import urlparse
 
 import psycopg
+
+from scripts.m3_qualification_dataset import canonical_json_bytes
 
 
 FORBIDDEN_KEYS = {
@@ -58,8 +61,14 @@ def validate_qualification_payload(dataset: dict[str, Any], summary: dict[str, A
     _fail(dataset.get("schema_version") == 1, "m3_qualification_schema_version_invalid")
     _fail(isinstance(dataset.get("dataset_revision"), str) and bool(dataset["dataset_revision"]),
           "m3_qualification_revision_missing")
+    _fail(summary.get("dataset_revision") == dataset.get("dataset_revision"),
+          "m3_qualification_revision_mismatch")
     _fail(isinstance(dataset.get("dataset_sha256"), str) and bool(SHA256.fullmatch(dataset["dataset_sha256"])),
           "m3_qualification_dataset_digest_invalid")
+    canonical_payload = {key: value for key, value in dataset.items() if key != "dataset_sha256"}
+    calculated_digest = hashlib.sha256(canonical_json_bytes(canonical_payload)).hexdigest()
+    _fail(calculated_digest == dataset.get("dataset_sha256"),
+          "m3_qualification_dataset_content_digest_mismatch")
     _fail(summary.get("qualification_eligible") is True, "m3_qualification_source_not_eligible")
     _fail(summary.get("derived_dataset_sha256") == dataset.get("dataset_sha256"),
           "m3_qualification_dataset_digest_mismatch")
@@ -78,6 +87,13 @@ def validate_qualification_payload(dataset: dict[str, Any], summary: dict[str, A
     _fail(source.get("workbook_sha256") == summary.get("source_workbook_sha256")
           and bool(SHA256.fullmatch(str(source.get("workbook_sha256", "")))),
           "m3_qualification_workbook_digest_mismatch")
+    _fail(source.get("valid_source_rows") == summary.get("valid_source_rows")
+          and type(source.get("valid_source_rows")) is int and source["valid_source_rows"] > 0,
+          "m3_qualification_source_row_count_mismatch")
+    _fail(source.get("aggregated_customer_product_pairs") == summary.get("aggregated_customer_product_pairs")
+          and type(source.get("aggregated_customer_product_pairs")) is int
+          and source["aggregated_customer_product_pairs"] > 0,
+          "m3_qualification_aggregate_count_mismatch")
 
     tenants = dataset.get("tenants")
     records = dataset.get("records")
@@ -111,6 +127,8 @@ def validate_qualification_payload(dataset: dict[str, Any], summary: dict[str, A
         _fail(isinstance(record_id, str) and bool(record_id), "m3_qualification_record_id_invalid")
         _fail(isinstance(tenant_id, str) and tenant_id in tenant_map,
               "m3_qualification_record_tenant_invalid")
+        _fail(record.get("country") == tenant_map[tenant_id],
+              "m3_qualification_record_country_mismatch")
         _fail(isinstance(sku, str) and bool(sku.strip()), "m3_qualification_sku_invalid")
         for field in ("normalized_name", "description", "country"):
             _fail(isinstance(record.get(field), str) and bool(record[field].strip()),
@@ -139,9 +157,11 @@ def validate_qualification_payload(dataset: dict[str, Any], summary: dict[str, A
         for key in LEGACY_RECORD_KEYS:
             _fail(legacy.get(key) == original.get(key), "m3_qualification_legacy_record_mismatch")
 
+    _fail(all(isinstance(sku, str) and bool(sku.strip()) for sku in shared_skus),
+          "m3_qualification_shared_sku_invalid")
     _fail(len(shared_skus) == len(set(shared_skus)), "m3_qualification_duplicate_shared_sku")
     for sku in shared_skus:
-        _fail(isinstance(sku, str) and len(sku_tenants.get(sku, set())) >= 2,
+        _fail(len(sku_tenants.get(sku, set())) >= 2,
               "m3_qualification_shared_sku_not_cross_tenant")
 
     expected_counts = {
