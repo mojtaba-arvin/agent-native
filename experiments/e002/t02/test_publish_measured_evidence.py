@@ -484,9 +484,9 @@ class MeasuredEvidenceTests(unittest.TestCase):
                 "draft": False,
                 "prerelease": False,
                 "body": (
-                    "Gateway-precreated T02 evidence release.\\n\\n"
-                    "t02-gateway-precreated:v1\\nrole:measured\\n"
-                    f"tag_name:{tag}\\nsource_sha:{SOURCE}\\n"
+                    "Gateway-precreated T02 evidence release.\n\n"
+                    "t02-gateway-precreated:v1\nrole:measured\n"
+                    f"tag_name:{tag}\nsource_sha:{SOURCE}\n"
                 ),
                 "upload_url": "https://uploads.github.com/x/assets{?name,label}",
                 "html_url": "https://github.com/x/release",
@@ -547,8 +547,8 @@ class MeasuredEvidenceTests(unittest.TestCase):
             claim_bytes = MODULE.canonical_json(claim)
             tag = "t02-cohort-claim-" + prereg_sha
             body = (
-                "Global one-time T02 cohort preregistration claim.\\n\\n"
-                "t02-cohort-claim:v1\\n" + claim_bytes.decode("utf-8")
+                "Global one-time T02 cohort preregistration claim.\n\n"
+                "t02-cohort-claim:v1\n" + claim_bytes.decode("utf-8")
             )
             release = {
                 "id": 93,
