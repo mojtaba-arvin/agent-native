@@ -20,8 +20,8 @@ class EvaluatorContainerWrapperTests(unittest.TestCase):
                 encoding="utf-8",
             )
             code = wrapper._safe_failure_code(stderr)
-            self.assertEqual(code, "container_python_exception:ModuleNotFoundError")
-            self.assertNotIn("psycopg", code)
+            self.assertEqual(code, "container_missing_dependency:psycopg")
+            self.assertNotIn("No module named", code)
             self.assertNotIn("Traceback", code)
 
     def test_unknown_pre_main_failure_uses_stable_non_sensitive_code(self):
