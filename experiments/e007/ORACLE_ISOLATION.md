@@ -1,6 +1,6 @@
 # Acceptance-oracle isolation contract
 
-This document defines a security boundary for future benchmark runners. It does not claim that the current repository provides a sandbox.
+This document defines the E-007 real-agent cohort isolation boundary. The repository now has a protected M3 evaluator-container path and a successful E-007 synthetic hidden-oracle custody preflight, but that infrastructure rehearsal is not a completed E-007 agent cohort or acceptance-oracle evaluation. `prepare_workspace.py` alone remains only a workspace materializer, not a sandbox.
 
 ## Trust zones
 
@@ -33,7 +33,7 @@ This document defines a security boundary for future benchmark runners. It does 
 
 ## Current implementation status
 
-`prepare_workspace.py` implements only public-workspace materialization and tests that it exposes one task without oracle metadata. It does not execute agents, isolate processes, mount hidden oracles, or provide a sandbox. Those capabilities remain open work.
+`prepare_workspace.py` implements only public-workspace materialization and tests that it exposes one task without oracle metadata. It does not execute agents, isolate processes, mount hidden oracles, or provide a sandbox. The separate M3 evaluator-container path verified by run #52267978922 proves PostgreSQL/fixture custody for a synthetic preflight only; the agent job was skipped, so it does not close the E-007 agent execution boundary or constitute a real task result.
 
 
 ## Issue #15 operational implementation

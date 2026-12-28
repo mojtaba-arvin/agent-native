@@ -1,6 +1,6 @@
 # E-007 hidden-oracle protected dispatch contract
 
-Status: public-safe implementation contract; the protected main-branch preflight is pending the current PR. This document does not authorize a model run, cohort, apply, or production mutation.
+Status: protected public-image/hidden-oracle custody preflight verified by run #52267978922 on 2026-12-28. This contract remains non-executing: it does not authorize a model run, cohort, apply, or production mutation.
 
 ## Workflow dispatch payload
 
@@ -41,6 +41,10 @@ A Gateway dispatch request is one-shot. If the target workflow fails, inspect th
 
 Evaluator-container smoke failures may expose only bounded machine-readable error codes and test identifiers. They must not expose captured private test logs, DSNs, passwords, fixture rows, seeds, or raw traces. The detailed private test log remains inside the evaluator container.
 
-## Current guardrail
+## Earlier guardrail correction history
 
-The first protected dispatch attempt stopped at the authorization guard before package creation or private-evidence generation. Its request incorrectly included `tier` and omitted the target number from the request payload; the validator was also incorrectly requiring that undeclared input. The corrected contract pins the target number in the workflow, makes the tier optional with its existing default, and keeps tier forbidden in the hidden-preflight Gateway request. A fresh dispatch is permitted only after the regression tests and PR checks pass.
+The first protected dispatch attempt stopped at the authorization guard before package creation or private-evidence generation. Its request incorrectly included `tier` and omitted the target number from the request payload; the validator was also incorrectly requiring that undeclared input. The corrected contract pins the target number in the workflow, makes the tier optional with its existing default, and keeps tier forbidden in the hidden-preflight Gateway request.
+
+## Current verified preflight — 2026-12-28
+
+Run [#52267978922](https://github.com/mojtaba-arvin/agent-native/actions/runs/52267978922) completed successfully. It verified the package metadata reports `public`, anonymously pulled the exact evaluator digest `ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-hidden-preflight-v2@sha256:0b946409cd1d5ee6e3f238873b74169bcd511dce712422bfab998f85c1a50aeb`, generated nine synthetic cases inside the ephemeral evaluator container, and verified PostgreSQL read-only access plus blocked egress. Only redacted schema-valid evidence was uploaded. The result remains `qualification_eligible=false`, `execution_allowed=false`, `model_or_cohort_dispatched=false`, and `no_apply=true`; no agent or model ran.
