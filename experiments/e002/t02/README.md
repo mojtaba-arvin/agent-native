@@ -16,7 +16,9 @@ The historical 2026-12-19 T02 measured cohort is complete and immutable; it is n
 
 ## Historical launcher references (do not rerun this cohort)
 
-The complete `run-t02-complete.sh` launcher executes the measured ten-pair cohort in one invocation after validating the exact preregistration SHA; it is not a preflight-only script. The installer and complete launcher are pinned here for audit and provenance only:
+The URL below is historical provenance only; do not execute it. The current owner entrypoint is documented in [T02 controlled benchmark operations](../../../docs/T02_CONTROLLED_BENCHMARK.md): one full-SHA-pinned `curl | bash` pipeline, no repository clone or checkout. The installer requires `T02_EXPECTED_SOURCE_SHA` to match the SHA in the raw-GitHub URL and selects the image and launcher Releases for that exact SHA; it never silently chooses the latest release. Do not use the owner command until the exact-source image/launcher pair and full end-to-end GitHub Actions rehearsal have both passed.
+
+The historical installer and complete launcher are pinned here for audit and provenance only:
 
 - `install-t02-host.sh`: https://raw.githubusercontent.com/mojtaba-arvin/agent-native/621c22a1a552203d4505f57dbb7269aec975ee82/experiments/e002/t02/install-t02-host.sh
 
@@ -26,10 +28,9 @@ Historical source references, not execution instructions; they are provided for 
 
 The accepted Rust/Go candidate sources and immutable image are frozen for this completed cohort. Do not dispatch another cohort to fill missing fields; no benchmark rerun is authorized. Any future cohort requires a fresh preregistration and an operator-initiated one-command run. Once the preflight and publication checks pass, the launcher continues automatically; it must not ask for a second approval. A frozen preregistration is globally single-use and may never be replayed after a measured attempt starts. The actual runner/load-generator must remain bound to the exact accepted Rust/Go workload, trusted token fixtures, and immutable candidate image digests. Do not use the legacy E-002 toy HTTP matrix or the T16 product load generator as a substitute.
 
-The complete launcher resolves the latest published, non-draft `t02-image-<source-sha>` Release and verifies its image-lock checksum sidecar and SBOM digest. It may reuse only a protected, unconsumed preflight state bound to that exact image source and digest; stale-image or already-claimed states are rejected. If no compatible state exists, it creates a fresh preflight and preregistration. The launcher then reserves the preregistration globally before dispatching the first candidate.
+The one-curl installer resolves only the `t02-image-<T02_EXPECTED_SOURCE_SHA>` and `t02-host-launcher-<T02_EXPECTED_SOURCE_SHA>` Releases, verifies their source SHA, target commit, lock/checksum/SBOM, and launcher archive checksum, then runs the complete host orchestration from the standalone bundle. It may reuse only a protected, unconsumed preflight state bound to that exact image source and digest; stale-image or already-claimed states are rejected. If no compatible state exists, it creates and publishes a fresh preflight and schema-v2 preregistration, then reserves that preregistration globally before dispatching the first candidate.
 
-Before an operator starts a cohort, commit a separate preregistration artifact
-that records:
+The one-curl launcher creates and freezes the preregistration automatically before any candidate execution; no manual preregistration commit or repository checkout is required. The preregistration records:
 
 - accepted #483 source SHA and both candidate image digests;
 - exact pinned toolchains and lockfile digests;
