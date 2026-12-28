@@ -109,5 +109,18 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn('T02_CI_REHEARSAL', probe)
 
 
+    def test_gateway_precreated_release_tags_are_supported_and_bound_to_source(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        preflight = (T02 / "publish-preflight-evidence.py").read_text(encoding="utf-8")
+        measured = (T02 / "publish-measured-evidence.py").read_text(encoding="utf-8")
+        self.assertIn("preflight_release_tag:", workflow)
+        self.assertIn("measured_release_tag:", workflow)
+        self.assertIn("T02_PREFLIGHT_RELEASE_TAG:", workflow)
+        self.assertIn("T02_MEASURED_RELEASE_TAG:", workflow)
+        self.assertIn("Verify Gateway-precreated evidence tags before host execution", workflow)
+        self.assertIn('resolve_release_tag(\n        "T02_PREFLIGHT_RELEASE_TAG"', preflight)
+        self.assertIn('resolve_release_tag(\n        "T02_MEASURED_RELEASE_TAG"', measured)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
