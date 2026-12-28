@@ -595,7 +595,7 @@ def validate_completed_cohort(evidence_dir: Path, source_sha: str, image_ref: st
         raise ValueError("completed_cohort_preregistration_mismatch")
     if cohort.get("pair_count") != 10 or cohort.get("candidate_run_count") != 20:
         raise ValueError("completed_cohort_pair_or_run_count_mismatch")
-    if cohort.get("capacity_evidence_authorized") is not False or cohort.get("selection_authorized") is not False:
+    if cohort.get("capacity_evidence_authorized") is not False or cohort.get("selection_authorized") is not False or cohort.get("runtime_selection_authorized") is not False:
         raise ValueError("completed_cohort_authorization_flags_invalid")
     pairs = cohort.get("pairs")
     if not isinstance(pairs, list) or len(pairs) != 10:
