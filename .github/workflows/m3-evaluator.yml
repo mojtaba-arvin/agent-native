@@ -509,6 +509,8 @@ jobs:
           printf '%s' "$M3_EVALUATOR_REGISTRY_TOKEN" | docker login ghcr.io -u "$M3_EVALUATOR_REGISTRY_USERNAME" --password-stdin
 
       - name: Build and publish the public digest-pinned evaluator image
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag="ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-hidden-preflight-v2:preflight-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
