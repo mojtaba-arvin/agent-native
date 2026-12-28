@@ -56,6 +56,7 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn('manifest["selection_authorized"]=False', runner)
         self.assertIn('manifest["runtime_selection_authorized"]=False', runner)
         self.assertIn('"measurement_class": "ci_rehearsal_non_capacity" if ci_rehearsal', runner)
+        self.assertIn('"runtime_selection_authorized":False', runner)
 
     def test_full_ci_rehearsal_records_p99_without_applying_controlled_host_gate(self):
         external = (T02 / "run-t02-external.sh").read_text(encoding="utf-8")
