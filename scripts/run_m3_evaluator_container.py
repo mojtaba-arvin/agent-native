@@ -362,7 +362,7 @@ def _run_container(
     docker.extend([
         "--workdir", "/opt/m3-evaluator",
         image,
-        "python", "scripts/m3_evaluator_container_entrypoint.py",
+        "python", "scripts/m3_evaluator_container_wrapper.py",
         "--mode", mode,
     ])
     if contract is not None:
@@ -412,7 +412,9 @@ def _run_container(
                     code = None
                 if isinstance(code, str) and re.fullmatch(r"[a-zA-Z0-9_.:-]{1,120}", code):
                     raise BrokerError(f"evaluator_container_failed:{code}")
-            raise BrokerError("evaluator_container_failed")
+            raise BrokerError(
+                f"evaluator_container_failed:failure_attestation_missing:docker_exit_{result.returncode}"
+            )
     finally:
         if needs_postgres:
             _manager("cleanup", manager_env)
