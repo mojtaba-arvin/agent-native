@@ -7,5 +7,9 @@ RUN python -m pip install --no-cache-dir "cryptography==46.0.3" "psycopg[binary]
 
 WORKDIR /opt/m3-evaluator
 COPY . /opt/m3-evaluator
+
+# Fail the image build if the allowlisted Docker context omits any runtime module.
+RUN python -c "import scripts.m3_evaluator_container_wrapper; import scripts.m3_evaluator_container_entrypoint"
+
 USER 10001:10001
 
