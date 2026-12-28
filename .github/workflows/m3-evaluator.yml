@@ -15,6 +15,7 @@ on:
       - "experiments/e007/m3-cohort-draft-postgres.json"
       - "tests/test_m3_evaluator_workflow.py"
       - "tests/test_m3_evaluator_container_wrapper.py"
+      - "tests/test_m3_evaluator_docker_context.py"
       - "tests/test_m3_real_cohort_authorization.py"
       - "tests/test_m3_hidden_oracle_authorization.py"
       - "tests/test_m3_private_evidence.py"
