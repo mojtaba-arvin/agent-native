@@ -48,10 +48,13 @@ def _safe_failure_code(stderr_path: Path) -> str:
         if not candidate:
             continue
         missing = re.match(
-            r"^ModuleNotFoundError: No module named '([A-Za-z_][A-Za-z0-9_.]*)'$",
+            r"^ModuleNotFoundError: No module named '([A-Za-z_][A-Za-z0-9_.]*)'\\Z",
             candidate,
         ) or re.match(
-            r'^ModuleNotFoundError: No module named "([A-Za-z_][A-Za-z0-9_.]*)"        if missing:
+            r'^ModuleNotFoundError: No module named "([A-Za-z_][A-Za-z0-9_.]*)"\\Z',
+            candidate,
+        )
+        if missing:
             return f"container_missing_dependency:{missing.group(1)}"
         match = re.match(r"^([A-Za-z][A-Za-z0-9_]{0,63}):", candidate)
         if match and match.group(1).endswith(("Error", "Exception")):
