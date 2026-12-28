@@ -64,7 +64,8 @@ class M3007WorkflowContractTests(unittest.TestCase):
         block = job_block(self.source, "gateway-dispatch-auth")
         self.assertIn('GATEWAY_ACTOR" == "mojtaba-repository-automation[bot]"', block)
         self.assertIn('GATEWAY_DISPATCH_ACTOR_ID" == "365439602"', block)
-        self.assertIn('GATEWAY_SOURCE_ISSUE_NUMBER" =~ ^[1-9][0-9]*
+        self.assertIn('GATEWAY_SOURCE_ISSUE_NUMBER" =~ ^[1-9][0-9]*$', block)
+        self.assertIn('GATEWAY_TARGET_ISSUE_NUMBER" == "564"', block)
         self.assertIn('GATEWAY_REQUESTER_ID" == "6056661"', block)
         self.assertIn('GATEWAY_REQUESTER_LOGIN" == "mojtaba-arvin"', block)
         self.assertIn("agentnative-m3-007-", block)
