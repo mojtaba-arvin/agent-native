@@ -478,6 +478,8 @@ class M3InternalNetworkWorkflowTests(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
         hidden = workflow.split("hidden-oracle-preflight:", 1)[1].split("real-cohort-authorization:", 1)[0]
         self.assertIn("packages: write", hidden)
+        self.assertIn("\\n      packages: write\\n", hidden)
+        self.assertEqual(workflow.count("packages: write"), 1)
         self.assertIn("M3_EVALUATOR_REGISTRY_TOKEN: ${{ secrets.M3_EVALUATOR_REGISTRY_TOKEN || github.token }}", hidden)
         self.assertIn("M3_EVALUATOR_REGISTRY_USERNAME: ${{ secrets.M3_EVALUATOR_REGISTRY_USERNAME || github.actor }}", hidden)
         self.assertIn("M3_EVALUATOR_REGISTRY_TOKEN_SOURCE:", hidden)
