@@ -517,12 +517,12 @@ def serve(config_path: str):
                             if not chunk:
                                 break
                             data.extend(chunk)
-                            if b"\\n" in chunk:
+                            if b"\n" in chunk:
                                 break
                         if len(data) > MAX_BYTES:
                             response = {"ok": False, "error": "request_too_large"}
                         else:
-                            response = controller.handle(strict_loads(bytes(data).split(b"\\n", 1)[0]), uid)
+                            response = controller.handle(strict_loads(bytes(data).split(b"\n", 1)[0]), uid)
                 except ControllerError as error:
                     response = {"ok": False, "error": error.code}
                 except Exception:
