@@ -8,8 +8,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class EvaluatorDockerContextTests(unittest.TestCase):
-    def test_dockerignore_allowlists_only_required_evaluator_sources(self):
-        ignore = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    def test_dockerfile_specific_ignore_allowlists_only_required_sources(self):
+        ignore = (
+            ROOT / "experiments/e007/evaluator/Dockerfile.dockerignore"
+        ).read_text(encoding="utf-8").splitlines()
         required = {
             "!experiments/",
             "!experiments/__init__.py",
@@ -30,11 +32,13 @@ class EvaluatorDockerContextTests(unittest.TestCase):
             "!scripts/setup_m3_ephemeral_postgres.py",
             "!scripts/m3_postgres_role_reset.py",
         }
+        self.assertIn("*", ignore)
         self.assertTrue(required.issubset(set(ignore)))
-        self.assertIn("experiments", ignore)
-        self.assertIn("scripts", ignore)
-        self.assertNotIn("!experiments/**", ignore)
-        self.assertNotIn("!scripts/**", ignore)
+        root_ignore = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn("experiments", root_ignore)
+        self.assertIn("scripts", root_ignore)
+        self.assertNotIn("!experiments/", root_ignore)
+        self.assertNotIn("!scripts/", root_ignore)
 
     def test_dockerfile_fails_build_when_runtime_import_closure_is_missing(self):
         dockerfile = (ROOT / "experiments/e007/evaluator/Dockerfile").read_text(encoding="utf-8")
@@ -47,7 +51,7 @@ class EvaluatorDockerContextTests(unittest.TestCase):
     def test_evaluator_workflow_rebuilds_for_context_and_wrapper_changes(self):
         workflow = (ROOT / ".github/workflows/m3-evaluator.yml").read_text(encoding="utf-8")
         for path in (
-            '".dockerignore"',
+            '"experiments/e007/evaluator/Dockerfile.dockerignore"',
             '"experiments/e007/evaluator/Dockerfile"',
             '"scripts/m3_evaluator_container_wrapper.py"',
             '"tests/test_m3_evaluator_container_wrapper.py"',
