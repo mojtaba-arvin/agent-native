@@ -34,7 +34,7 @@ The host broker validates the authorization metadata and digest-pinned run lock,
 - noexec/nosuid/nodev tmpfs mounts for `/tmp`, `/input`, `/output`, and `/private-logs`;
 - read-only agent artifact mount at `/agent-input`;
 - writable public output mount at `/public-output`;
-- no Docker socket, no GitHub token, and no host DSN. The host broker may use a short-lived `packages:read` token to pull private GHCR agent/evaluator images, but it logs out and deletes its temporary Docker config before container start. The token is never passed to either container.
+- no Docker socket, no GitHub token, and no host DSN. The host broker may use a short-lived `packages:read` token only for a private agent image if one is configured. The public evaluator image is pulled by digest and verified anonymously. Any agent-image token is logged out and its temporary Docker config is deleted before container start; the token is never passed to either container.
 
 The evaluator container's entrypoint verifies the runtime boundary, provisions and verifies PostgreSQL, and runs either the synthetic smoke, protected preflight, or real-cohort scoring. In protected scoring, `adapter.py` validates the run lock and candidate evidence, then executes the evaluator command directly inside the current container. It does not launch a nested Docker container. The evaluator command receives the container-created `M3_POSTGRES_DSN` and non-secret schema/dataset metadata only.
 
