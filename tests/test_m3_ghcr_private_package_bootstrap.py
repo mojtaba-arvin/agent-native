@@ -23,7 +23,8 @@ class M3GhcrPublicPackageBootstrapTests(unittest.TestCase):
         self.assertIn("docker logout ghcr.io", workflow)
         self.assertIn('docker pull "$image_digest"', workflow)
         self.assertNotIn("unauthorized|denied|authentication required", workflow)
-        self.assertNotIn("/user/packages/container/", workflow)
+        self.assertIn('gh api --method PATCH "/user/packages/container/$package/visibility" -f visibility=public', workflow)
+        self.assertIn('test "$visibility" = "public"', workflow)
 
     def test_public_image_contains_no_build_time_evidence_key(self):
         dockerfile = DOCKERFILE.read_text(encoding="utf-8")
