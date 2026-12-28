@@ -102,14 +102,14 @@ jobs:
           GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
           GATEWAY_REQUESTER_ID: ${{ inputs.gateway_requester_id }}
           GATEWAY_REQUESTER_LOGIN: ${{ inputs.gateway_requester_login }}
-          GITHUB_REF: ${{ github.ref }}
+          DISPATCH_REF: ${{ github.ref }}
           PHASE: ${{ inputs.phase }}
           EXECUTION_AUTHORIZED: ${{ inputs.execution_authorized }}
         run: |
           set -euo pipefail
           [[ "$GATEWAY_ACTOR" == "mojtaba-repository-automation[bot]" ]]
           [[ "$GATEWAY_DISPATCH_ACTOR_ID" == "365439602" ]]
-          [[ "$GITHUB_REF" == "refs/heads/main" ]]
+          [[ "$DISPATCH_REF" == "refs/heads/main" ]]
           [[ "$GATEWAY_REQUEST_ID" =~ ^agentnative-m3-007-[A-Za-z0-9._-]{8,100}$ ]]
           [[ "$GATEWAY_SOURCE_ISSUE_NUMBER" == "564" ]]
           [[ "$GATEWAY_REQUESTER_ID" == "6056661" ]]
