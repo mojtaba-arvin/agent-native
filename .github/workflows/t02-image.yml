@@ -122,7 +122,8 @@ permissions:
 
 concurrency:
   group: t02-image-${{ github.ref }}
-  cancel-in-progress: false
+  # Cancel superseded PR image builds; never cancel an explicitly authorized publisher run.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   exact-image:
