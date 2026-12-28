@@ -471,6 +471,137 @@ class MeasuredEvidenceTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "read-back size/SHA-256 verification failed"):
                     MODULE.claim_preregistration(prereg_path, SOURCE, IMAGE, prereg_sha, RUN_ID)
 
+    def test_gateway_precreated_measured_release_is_reused_without_release_create(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "evidence"
+            root.mkdir()
+            prereg_sha = self.make_evidence(root)
+            tag = "t02-ci-123456789-1-measured"
+            uploaded = {}
+            release = {
+                "id": 92,
+                "tag_name": tag,
+                "draft": False,
+                "prerelease": False,
+                "body": (
+                    "Gateway-precreated T02 evidence release.\\n\\n"
+                    "t02-gateway-precreated:v1\\nrole:measured\\n"
+                    f"tag_name:{tag}\\nsource_sha:{SOURCE}\\n"
+                ),
+                "upload_url": "https://uploads.github.com/x/assets{?name,label}",
+                "html_url": "https://github.com/x/release",
+                "assets": [],
+            }
+            release_posts = []
+
+            def fake_request(method, url, token, payload=None, content_type="application/vnd.github+json"):
+                if method == "GET" and "/releases/tags/" in url:
+                    return json.dumps(release).encode(), {}
+                if method == "POST" and url.endswith("/releases"):
+                    release_posts.append(payload)
+                    raise AssertionError("Gateway-precreated Release must be reused")
+                if method == "POST" and "uploads.github.com" in url:
+                    asset_id = 200 + len(uploaded)
+                    name = MODULE.urllib.parse.unquote(url.split("name=", 1)[1])
+                    uploaded[asset_id] = payload
+                    asset = {
+                        "id": asset_id, "name": name, "state": "uploaded", "size": len(payload),
+                        "browser_download_url": "https://github.com/x/asset/" + str(asset_id),
+                    }
+                    release["assets"].append(asset)
+                    return json.dumps(asset).encode(), {}
+                if method == "GET" and "/releases/assets/" in url:
+                    return uploaded[int(url.rsplit("/", 1)[1])], {}
+                if method == "PATCH" and url.endswith("/releases/92"):
+                    release["body"] = payload["body"]
+                    return json.dumps(release).encode(), {}
+                raise AssertionError((method, url))
+
+            with patch.dict(os.environ, {
+                "GH_TOKEN": "test-token",
+                "T02_REQUIRE_GATEWAY_PRECREATED": "1",
+                "T02_MEASURED_RELEASE_TAG": tag,
+            }), patch.object(MODULE, "request", side_effect=fake_request):
+                receipt = MODULE.publish(root, SOURCE, IMAGE, prereg_sha, "failed", "candidate_failed")
+
+            self.assertEqual(receipt["status"], "verified")
+            self.assertEqual(release_posts, [])
+            self.assertEqual(len(release["assets"]), 2)
+
+    def test_gateway_precreated_claim_release_is_waited_for_and_reused(self):
+        with tempfile.TemporaryDirectory() as temp:
+            prereg_path = Path(temp) / "preregistration.json"
+            prereg_path.write_bytes(MODULE.canonical_json(PREREG))
+            prereg_sha = MODULE.sha256_file(prereg_path)
+            claim = {
+                "schema_version": 1,
+                "status": "claimed",
+                "cohort_run_id": RUN_ID,
+                "source_sha": SOURCE,
+                "image_ref": IMAGE,
+                "preregistration_sha256": prereg_sha,
+                "capacity_evidence_authorized": False,
+                "selection_authorized": False,
+                "decision": "not_selected",
+            }
+            claim_bytes = MODULE.canonical_json(claim)
+            tag = "t02-cohort-claim-" + prereg_sha
+            body = (
+                "Global one-time T02 cohort preregistration claim.\\n\\n"
+                "t02-cohort-claim:v1\\n" + claim_bytes.decode("utf-8")
+            )
+            release = {
+                "id": 93,
+                "tag_name": tag,
+                "draft": False,
+                "prerelease": False,
+                "body": body,
+                "upload_url": "https://uploads.github.com/x/assets{?name,label}",
+                "html_url": "https://github.com/x/release",
+                "assets": [],
+            }
+            state = {"lookups": 0, "release_posts": 0, "data": {}}
+
+            def fake_request(method, url, token, payload=None, content_type="application/vnd.github+json"):
+                if method == "GET" and "/releases/tags/" in url:
+                    state["lookups"] += 1
+                    if state["lookups"] == 1:
+                        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+                    return json.dumps(release).encode(), {}
+                if method == "POST" and url.endswith("/releases"):
+                    state["release_posts"] += 1
+                    raise AssertionError("Gateway must precreate the one-time claim Release")
+                if method == "POST" and "uploads.github.com" in url:
+                    asset_id = 301
+                    name = MODULE.urllib.parse.unquote(url.split("name=", 1)[1])
+                    state["data"][asset_id] = payload
+                    asset = {
+                        "id": asset_id, "name": name, "state": "uploaded", "size": len(payload),
+                        "browser_download_url": "https://github.com/x/asset/" + str(asset_id),
+                    }
+                    release["assets"].append(asset)
+                    return json.dumps(asset).encode(), {}
+                if method == "GET" and "/releases/assets/" in url:
+                    return state["data"][int(url.rsplit("/", 1)[1])], {}
+                if method == "PATCH" and url.endswith("/releases/93"):
+                    release["body"] = payload["body"]
+                    return json.dumps(release).encode(), {}
+                raise AssertionError((method, url))
+
+            with patch.dict(os.environ, {
+                "GH_TOKEN": "test-token",
+                "T02_REQUIRE_GATEWAY_PRECREATED": "1",
+            }), patch.object(MODULE, "request", side_effect=fake_request), patch.object(MODULE.time, "sleep"):
+                receipt = MODULE.claim_preregistration(prereg_path, SOURCE, IMAGE, prereg_sha, RUN_ID)
+
+            self.assertEqual(receipt["status"], "claimed")
+            self.assertTrue(receipt["readback_verified"])
+            self.assertEqual(state["lookups"], 2)
+            self.assertEqual(state["release_posts"], 0)
+            self.assertEqual(len(release["assets"]), 1)
+
+
+
 class RuntimeCleanupTests(unittest.TestCase):
     def make_state(self, parent):
         root = Path(parent) / RUN_ID
