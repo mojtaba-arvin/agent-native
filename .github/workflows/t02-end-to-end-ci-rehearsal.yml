@@ -14,6 +14,16 @@ on:
         description: "Exact source SHA for the published image and launcher pair; must be an ancestor of current main."
         required: false
         type: string
+      preflight_release_tag:
+        description: "Optional exact Gateway-precreated tag for the preflight evidence Release."
+        required: false
+        type: string
+        default: ""
+      measured_release_tag:
+        description: "Optional exact Gateway-precreated tag for the measured evidence Release."
+        required: false
+        type: string
+        default: ""
       gateway_request_id:
         description: "Gateway-injected request ID for exact workflow-run correlation."
         required: false
@@ -54,6 +64,8 @@ jobs:
       T02_CI_REHEARSAL: "1"
       T02_PREFLIGHT_RELEASE_TAG_PREFIX: t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-preflight
       T02_MEASURED_RELEASE_TAG_PREFIX: t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-measured
+      T02_PREFLIGHT_RELEASE_TAG: ${{ inputs.preflight_release_tag }}
+      T02_MEASURED_RELEASE_TAG: ${{ inputs.measured_release_tag }}
     steps:
       - name: Checkout current main for regression tests and source validation
         uses: actions/checkout@v4
@@ -138,6 +150,39 @@ jobs:
           python3 test_no_checkout_host_launcher.py -v
           python3 ../../../tests/test_t02_installer_release_order.py -v
 
+      - name: Verify Gateway-precreated evidence tags before host execution
+        if: steps.release_pair.outputs.ready == 'true' && github.event_name == 'workflow_dispatch' && inputs.preflight_release_tag != ''
+        env:
+          PREFLIGHT_TAG: ${{ inputs.preflight_release_tag }}
+          MEASURED_TAG: ${{ inputs.measured_release_tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "$PREFLIGHT_TAG" && -n "$MEASURED_TAG" ]] || { echo "both exact evidence tags must be supplied together" >&2; exit 1; }
+          [[ "$PREFLIGHT_TAG" =~ ^t02-ci-[a-z0-9-]+-preflight$ ]] || { echo "invalid Gateway preflight tag" >&2; exit 1; }
+          [[ "$MEASURED_TAG" =~ ^t02-ci-[a-z0-9-]+-measured$ ]] || { echo "invalid Gateway measured tag" >&2; exit 1; }
+          verify_tag_target() {
+            local tag="$1" ref_json object_type object_sha tag_json target_sha target_type
+            ref_json="$(gh api "repos/mojtaba-arvin/agent-native/git/ref/tags/$tag")"
+            object_type="$(jq -r '.object.type' <<< "$ref_json")"
+            object_sha="$(jq -r '.object.sha' <<< "$ref_json")"
+            if [[ "$object_type" == "tag" ]]; then
+              tag_json="$(gh api "repos/mojtaba-arvin/agent-native/git/tags/$object_sha")"
+              target_type="$(jq -r '.object.type' <<< "$tag_json")"
+              target_sha="$(jq -r '.object.sha' <<< "$tag_json")"
+            else
+              target_type="$object_type"
+              target_sha="$object_sha"
+            fi
+            [[ "$target_type" == "commit" && "$target_sha" == "$SOURCE_SHA" ]] || {
+              echo "Gateway tag $tag does not resolve to exact source SHA $SOURCE_SHA" >&2
+              return 1
+            }
+          }
+          verify_tag_target "$PREFLIGHT_TAG"
+          verify_tag_target "$MEASURED_TAG"
+          echo "Both Gateway-precreated evidence tags resolve to the exact selected source SHA."
+          
       - name: Execute the exact one-curl installer and complete host path on disposable CI infrastructure
         if: steps.release_pair.outputs.ready == 'true'
         id: rehearsal
@@ -161,10 +206,20 @@ jobs:
           preflight_prefix="t02-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-preflight-"
           measured_prefix="t02-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-measured-"
           candidate_outcome="${{ steps.rehearsal.outcome }}"
-          jq -e --arg p "$preflight_prefix" '[.[] | select(.tagName | startswith($p))] | length == 1' "$RUNNER_TEMP/t02-releases.json" >/dev/null
-          jq -e --arg p "$measured_prefix" '[.[] | select(.tagName | startswith($p))] | length == 1' "$RUNNER_TEMP/t02-releases.json" >/dev/null
-          preflight_tag="$(jq -r --arg p "$preflight_prefix" '.[] | select(.tagName | startswith($p)) | .tagName' "$RUNNER_TEMP/t02-releases.json")"
-          measured_tag="$(jq -r --arg p "$measured_prefix" '.[] | select(.tagName | startswith($p)) | .tagName' "$RUNNER_TEMP/t02-releases.json")"
+          if [[ -n "${T02_PREFLIGHT_RELEASE_TAG:-}" ]]; then
+            preflight_tag="$T02_PREFLIGHT_RELEASE_TAG"
+            jq -e --arg t "$preflight_tag" '[.[] | select(.tagName == $t)] | length == 1' "$RUNNER_TEMP/t02-releases.json" >/dev/null
+          else
+            jq -e --arg p "$preflight_prefix" '[.[] | select(.tagName | startswith($p))] | length == 1' "$RUNNER_TEMP/t02-releases.json" >/dev/null
+            preflight_tag="$(jq -r --arg p "$preflight_prefix" '.[] | select(.tagName | startswith($p)) | .tagName' "$RUNNER_TEMP/t02-releases.json")"
+          fi
+          if [[ -n "${T02_MEASURED_RELEASE_TAG:-}" ]]; then
+            measured_tag="$T02_MEASURED_RELEASE_TAG"
+            jq -e --arg t "$measured_tag" '[.[] | select(.tagName == $t)] | length == 1' "$RUNNER_TEMP/t02-releases.json" >/dev/null
+          else
+            jq -e --arg p "$measured_prefix" '[.[] | select(.tagName | startswith($p))] | length == 1' "$RUNNER_TEMP/t02-releases.json" >/dev/null
+            measured_tag="$(jq -r --arg p "$measured_prefix" '.[] | select(.tagName | startswith($p)) | .tagName' "$RUNNER_TEMP/t02-releases.json")"
+          fi
           verify_release_readback() {
             local tag="$1" label="$2" dir archive receipt archive_sha archive_size receipt_sha body
             dir="$RUNNER_TEMP/$label"
