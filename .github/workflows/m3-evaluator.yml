@@ -449,7 +449,6 @@ jobs:
     permissions:
       contents: read
       actions: read
-      packages: write
     services:
       postgres:
         image: amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986
@@ -472,10 +471,10 @@ jobs:
       M3_GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
       M3_GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
       M3_TARGET_ISSUE_NUMBER: "1192"
-      M3_EVALUATOR_REGISTRY_TOKEN: ${{ secrets.M3_EVALUATOR_REGISTRY_TOKEN || github.token }}
-      M3_EVALUATOR_REGISTRY_USERNAME: ${{ secrets.M3_EVALUATOR_REGISTRY_USERNAME || github.actor }}
-      M3_EVALUATOR_REGISTRY_TOKEN_SOURCE: ${{ secrets.M3_EVALUATOR_REGISTRY_TOKEN != '' && 'environment-secret' || 'GITHUB_TOKEN' }}
-      M3_EVALUATOR_REGISTRY_USERNAME_SOURCE: ${{ secrets.M3_EVALUATOR_REGISTRY_USERNAME != '' && 'environment-secret' || 'workflow-actor' }}
+      M3_EVALUATOR_REGISTRY_TOKEN: ${{ secrets.M3_EVALUATOR_REGISTRY_TOKEN }}
+      M3_EVALUATOR_REGISTRY_USERNAME: ${{ secrets.M3_EVALUATOR_REGISTRY_USERNAME }}
+      M3_EVALUATOR_REGISTRY_TOKEN_SOURCE: ${{ secrets.M3_EVALUATOR_REGISTRY_TOKEN != '' && 'environment-secret' || 'missing' }}
+      M3_EVALUATOR_REGISTRY_USERNAME_SOURCE: ${{ secrets.M3_EVALUATOR_REGISTRY_USERNAME != '' && 'environment-secret' || 'missing' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -489,12 +488,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$M3_EVALUATOR_REGISTRY_TOKEN_SOURCE" == "environment-secret" && "$M3_EVALUATOR_REGISTRY_USERNAME_SOURCE" != "environment-secret" ]]; then
-            echo "::error::M3_EVALUATOR_REGISTRY_USERNAME must be configured when M3_EVALUATOR_REGISTRY_TOKEN is configured."
-            exit 1
-          fi
-          if [[ "$M3_EVALUATOR_REGISTRY_TOKEN_SOURCE" == "GITHUB_TOKEN" && "$M3_EVALUATOR_REGISTRY_USERNAME_SOURCE" == "environment-secret" ]]; then
-            echo "::error::M3_EVALUATOR_REGISTRY_USERNAME must not be set without M3_EVALUATOR_REGISTRY_TOKEN."
+          if [[ "$M3_EVALUATOR_REGISTRY_TOKEN_SOURCE" != "environment-secret" || "$M3_EVALUATOR_REGISTRY_USERNAME_SOURCE" != "environment-secret" ]]; then
+            echo "::error::Configure both M3_EVALUATOR_REGISTRY_TOKEN and M3_EVALUATOR_REGISTRY_USERNAME in the m3-evaluator Environment. Package visibility management requires a classic PAT with read:packages and write:packages."
             exit 1
           fi
 
