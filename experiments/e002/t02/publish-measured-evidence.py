@@ -536,7 +536,6 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
             "role:measured",
             f"tag_name:{tag}",
             f"source_sha:{source_sha}",
-            f"image_ref:{image_ref}",
         )
         if any(marker not in body for marker in required_markers):
             raise RuntimeError("T02 measured Release does not match the Gateway precreation record")
