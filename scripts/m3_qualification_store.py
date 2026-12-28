@@ -8,12 +8,13 @@ from __future__ import annotations
 import hashlib
 import re
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
-import psycopg
-
 from scripts.m3_qualification_dataset import canonical_json_bytes
+
+if TYPE_CHECKING:
+    import psycopg
 
 
 FORBIDDEN_KEYS = {
@@ -176,7 +177,7 @@ def validate_qualification_payload(dataset: dict[str, Any], summary: dict[str, A
 
 
 def provision_qualification_schema(
-    connection: psycopg.Connection,
+    connection: "psycopg.Connection",
     dataset: dict[str, Any],
     summary: dict[str, Any],
 ) -> None:
@@ -312,6 +313,7 @@ def provision_qualification_schema(
 
 def verify_qualification_store(evaluator_dsn: str, summary: dict[str, Any]) -> dict[str, Any]:
     """Verify exact data and SELECT-only privileges using the evaluator role."""
+    import psycopg
     validate_counts = {
         "tenant_count": summary["tenant_count"],
         "record_count": summary["record_count"],
