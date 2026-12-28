@@ -84,7 +84,7 @@ jobs:
           if len(found) != 2:
               raise SystemExit("exact-source image and host-launcher Releases are not both published; refusing to skip the full rehearsal")
           with open(__import__("os").environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("ready=true\\n")
+              output.write("ready=true\n")
           PY
 
       - name: Verify runner capabilities before touching T02 resources
