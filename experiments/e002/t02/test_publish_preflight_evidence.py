@@ -245,5 +245,86 @@ class EvidencePublisherTests(unittest.TestCase):
                 )
 
 
+    def test_gateway_precreated_release_is_reused_without_release_create(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "evidence"
+            root.mkdir()
+            prereg_sha = self.make_bundle(root)
+            tag = "t02-ci-123456789-1-preflight"
+            uploaded = {}
+            release = {
+                "id": 91,
+                "tag_name": tag,
+                "draft": False,
+                "prerelease": False,
+                "body": (
+                    "Gateway-precreated T02 evidence release.\\n\\n"
+                    "t02-gateway-precreated:v1\\nrole:preflight\\n"
+                    f"tag_name:{tag}\\nsource_sha:{SOURCE}\\n"
+                ),
+                "upload_url": "https://uploads.github.com/repos/mojtaba-arvin/agent-native/releases/91/assets{?name,label}",
+                "html_url": "https://github.com/mojtaba-arvin/agent-native/releases/tag/" + tag,
+                "assets": [],
+            }
+            release_posts = []
+
+            def fake_request(method, url, token, payload=None, content_type="application/vnd.github+json"):
+                if method == "GET" and "/releases/tags/" in url:
+                    return json.dumps(release).encode(), {}
+                if method == "POST" and url.endswith("/releases"):
+                    release_posts.append(payload)
+                    raise AssertionError("Gateway-precreated Release must be reused")
+                if method == "POST" and "uploads.github.com" in url:
+                    asset_id = 100 + len(uploaded)
+                    name = MODULE.urllib.parse.unquote(url.split("name=", 1)[1])
+                    uploaded[asset_id] = payload
+                    asset = {
+                        "id": asset_id, "name": name, "state": "uploaded", "size": len(payload),
+                        "browser_download_url": "https://github.com/mojtaba-arvin/agent-native/releases/download/" + tag + "/" + name,
+                    }
+                    release["assets"].append(asset)
+                    return json.dumps(asset).encode(), {}
+                if method == "GET" and "/releases/assets/" in url:
+                    return uploaded[int(url.rsplit("/", 1)[1])], {}
+                if method == "PATCH" and url.endswith("/releases/91"):
+                    release["body"] = payload["body"]
+                    return json.dumps(release).encode(), {}
+                raise AssertionError((method, url))
+
+            with patch.dict(os.environ, {
+                "GH_TOKEN": "test-token",
+                "T02_REQUIRE_GATEWAY_PRECREATED": "1",
+                "T02_PREFLIGHT_RELEASE_TAG": tag,
+            }), patch.object(MODULE, "request", side_effect=fake_request):
+                receipt = MODULE.publish(root, SOURCE, IMAGE, prereg_sha)
+
+            self.assertEqual(receipt["status"], "verified")
+            self.assertEqual(release_posts, [])
+            self.assertEqual(len(release["assets"]), 2)
+
+    def test_gateway_precreated_release_is_required_when_configured(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "evidence"
+            root.mkdir()
+            prereg_sha = self.make_bundle(root)
+            tag = "t02-ci-123456789-1-preflight"
+
+            def fake_request(method, url, token, payload=None, content_type="application/vnd.github+json"):
+                if method == "GET" and "/releases/tags/" in url:
+                    raise MODULE.urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+                if method == "POST" and url.endswith("/releases"):
+                    self.fail("publisher must not create a Release with GITHUB_TOKEN in Gateway-required mode")
+                raise AssertionError((method, url))
+
+            with patch.dict(os.environ, {
+                "GH_TOKEN": "test-token",
+                "T02_REQUIRE_GATEWAY_PRECREATED": "1",
+                "T02_PREFLIGHT_RELEASE_TAG": tag,
+            }), patch.object(MODULE, "request", side_effect=fake_request):
+                with self.assertRaisesRegex(RuntimeError, "Gateway-precreated T02 preflight Release"):
+                    MODULE.publish(root, SOURCE, IMAGE, prereg_sha)
+
+
+
 if __name__ == "__main__":
     unittest.main()
