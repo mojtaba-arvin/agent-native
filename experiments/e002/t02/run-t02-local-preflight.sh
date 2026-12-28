@@ -116,7 +116,9 @@ SOURCE_SHA="$(python3 - "$TMP_DIR/releases.json" "${T02_EXPECTED_SOURCE_SHA:-}" 
 import json, re, sys
 releases=json.load(open(sys.argv[1],encoding="utf-8"))
 requested=sys.argv[2].strip()
-if requested and not re.fullmatch(r"[0-9a-f]{40}", requested):
+if not requested:
+    raise SystemExit("T02_EXPECTED_SOURCE_SHA is required; run through the pinned one-curl installer")
+if not re.fullmatch(r"[0-9a-f]{40}", requested):
     raise SystemExit("T02_EXPECTED_SOURCE_SHA must be a full 40-character commit SHA")
 candidates=[]
 for release in releases:
