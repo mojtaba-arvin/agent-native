@@ -449,7 +449,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-      packages: write
+        packages: write
     services:
       postgres:
         image: amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986
@@ -514,7 +514,7 @@ jobs:
           LABEL org.opencontainers.image.source="https://github.com/mojtaba-arvin/agent-native"
           COPY marker.txt /marker.txt
           EOF
-          for package in agent-native-m3-evaluator-hidden-preflight agent-native-m3-evaluator-evidence-hidden-preflight; do
+          for package in agent-native-m3-evaluator-hidden-preflight-v2 agent-native-m3-evaluator-evidence-hidden-preflight-v2; do
             tag="ghcr.io/mojtaba-arvin/$package:visibility-bootstrap-$GITHUB_RUN_ID"
             docker build -t "$tag" "$bootstrap"
             docker push "$tag"
@@ -536,14 +536,14 @@ jobs:
       - name: Build and publish digest-pinned private evaluator image
         run: |
           set -euo pipefail
-          tag="ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-hidden-preflight:preflight-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          tag="ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-hidden-preflight-v2:preflight-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           docker build \
             --label org.opencontainers.image.source="https://github.com/mojtaba-arvin/agent-native" \
             --file experiments/e007/evaluator/Dockerfile \
             --tag "$tag" .
           docker push "$tag"
           image_digest="$(docker image inspect "$tag" --format '{{index .RepoDigests 0}}')"
-          [[ "$image_digest" =~ ^ghcr\.io/mojtaba-arvin/agent-native-m3-evaluator-hidden-preflight@sha256:[a-f0-9]{64}$ ]]
+          [[ "$image_digest" =~ ^ghcr\.io/mojtaba-arvin/agent-native-m3-evaluator-hidden-preflight-v2@sha256:[a-f0-9]{64}$ ]]
           printf 'M3_EVALUATOR_IMAGE=%s\n' "$image_digest" >> "$GITHUB_ENV"
           echo "Published private evaluator image by digest: $image_digest"
 
@@ -572,11 +572,11 @@ jobs:
           COPY private-evidence.enc /private-evidence.enc
           EOF
           evidence_tag="evidence-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          evidence_image="ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-evidence-hidden-preflight:$evidence_tag"
+          evidence_image="ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-evidence-hidden-preflight-v2:$evidence_tag"
           docker build -t "$evidence_image" "$context"
           docker push "$evidence_image"
           evidence_digest="$(docker image inspect "$evidence_image" --format '{{index .RepoDigests 0}}')"
-          [[ "$evidence_digest" =~ ^ghcr\.io/mojtaba-arvin/agent-native-m3-evaluator-evidence-hidden-preflight@sha256:[a-f0-9]{64}$ ]]
+          [[ "$evidence_digest" =~ ^ghcr\.io/mojtaba-arvin/agent-native-m3-evaluator-evidence-hidden-preflight-v2@sha256:[a-f0-9]{64}$ ]]
           docker pull "$evidence_digest"
           readback_container="$(docker create "$evidence_digest")"
           mkdir -p "$RUNNER_TEMP/m3-evidence-readback"
@@ -641,7 +641,7 @@ jobs:
               "gateway_source_issue_number": os.environ["M3_GATEWAY_SOURCE_ISSUE_NUMBER"],
               "evaluator_image_digest": attestation["evaluator_image_digest"],
               "postgres_service_image": attestation["postgres_service_image"],
-              "private_evidence_package": "ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-evidence-hidden-preflight",
+              "private_evidence_package": "ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-evidence-hidden-preflight-v2",
               "private_evidence_package_digest": os.environ["M3_EVIDENCE_IMAGE_DIGEST"],
               "private_evidence_tag": os.environ["M3_EVIDENCE_IMAGE_TAG"],
               "private_evidence_sha256": attestation["private_evidence_sha256"],
