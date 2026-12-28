@@ -10,7 +10,8 @@ class CIRehearsalContractTests(unittest.TestCase):
     def test_workflow_runs_the_pinned_curl_installer_on_linux_runner(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("runs-on: ubuntu-24.04", workflow)
-        self.assertIn('curl -fsSL "https://raw.githubusercontent.com/mojtaba-arvin/agent-native/$SOURCE_SHA/experiments/e002/t02/install-t02-host.sh" | bash', workflow)
+        self.assertIn('"https://raw.githubusercontent.com/mojtaba-arvin/agent-native/$SOURCE_SHA/experiments/e002/t02/install-t02-host.sh"', workflow)
+        self.assertIn('| bash 2>&1 | tee "$RUNNER_TEMP/t02-full-rehearsal.log"', workflow)
         self.assertNotIn("bash experiments/e002/t02/run-t02-complete.sh", workflow)
         self.assertIn("workflow_run:", workflow)
         self.assertIn("T02_EXPECTED_SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}", workflow)
