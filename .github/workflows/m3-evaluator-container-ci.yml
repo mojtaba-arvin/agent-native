@@ -292,8 +292,7 @@ jobs:
             --archive "$RUNNER_TEMP/uci-online-retail.zip" \
             --manifest experiments/e007/reference-fixtures/m3-qualification-source.json \
             --output "$RUNNER_TEMP/m3-qualification-source.json" \
-            --summary "$RUNNER_TEMP/m3-qualification-summary.json" \
-            --allow-unpinned-source
+            --summary "$RUNNER_TEMP/m3-qualification-summary.json"
           python - <<'PY'
           import json
           import os
