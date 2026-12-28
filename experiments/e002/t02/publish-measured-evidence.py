@@ -501,9 +501,9 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
         release = api_json("POST", f"/repos/{REPO}/releases", token, {
             "tag_name": tag, "target_commitish": source_sha, "name": "T02 measured attempt " + run_id,
             "body": (
-                "PUBLIC, sanitized T02 measured-run attempt evidence.\\n\\n"
-                f"Status: {status}\\nSource SHA: {source_sha}\\nImage: {image_ref}\\n"
-                f"Preregistration SHA-256: {prereg_sha}\\n"
+                "PUBLIC, sanitized T02 measured-run attempt evidence.\n\n"
+                f"Status: {status}\nSource SHA: {source_sha}\nImage: {image_ref}\n"
+                f"Preregistration SHA-256: {prereg_sha}\n"
                 "This is an evidence publication, not a runtime selection or capacity approval."
             ), "draft": False, "prerelease": False,
         })
