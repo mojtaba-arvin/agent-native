@@ -155,6 +155,8 @@ The current development implementation adds:
 - compare-and-swap apply, conditional rollback, idempotent request read-back, startup journal reconciliation, and failure-injection tests;
 - a multi-process test using two controller processes sharing the same durable database, plus a separate writer UID and operator UID.
 
+The Unix-socket server checks Linux `SO_PEERCRED` immediately after accept and rejects non-operator UIDs with `unauthorized_os_principal` before reading request bytes. The complete authorized request has one absolute 10-second monotonic deadline; each read uses the remaining budget, so slow-trickle traffic cannot reset the timeout. Expiry returns `request_timeout`. The socket node is currently mode `0666` so the distinct operator UID can connect; authorization therefore comes from kernel peer identity, not filesystem socket mode. This closes the prior slow-payload stall path but does not claim resistance to connection-flood resource exhaustion; that remains a local-host residual risk.
+
 The controller is intentionally not wired as a default E-009 apply callback. The agent-writer UID cannot connect as an operator, read the attestor key, alter the controller configuration, or select a production target. A trusted operator process must submit a short-lived request that the controller verifies independently.
 
 This is implementation progress only. The test suite proves the local development boundary and the selected failure cases; it does not prove a general OS sandbox, production deployment isolation, or an end-to-end hardware/runtime environment. Issue #809 remains open, and M4 acceptance remains blocked by dependency #564. No model/cohort dispatch or production apply is authorized by this implementation.

@@ -217,12 +217,21 @@ class M4DevelopmentControllerTests(unittest.TestCase):
             client = share / "isolated-client.py"
             client_python = shutil.which("python3") or "/usr/bin/python3"
             client.write_text(
-                "import argparse,json,socket\n"
-                "p=argparse.ArgumentParser();p.add_argument('--socket',required=True);p.add_argument('--request-file',required=True);a=p.parse_args()\n"
-                "r=json.load(open(a.request_file,encoding='utf-8'));s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM);s.settimeout(10);s.connect(a.socket);s.sendall(json.dumps(r,separators=(',',':')).encode()+b'\\n');d=b''\n"
-                "while b'\\n' not in d:d+=s.recv(4096)\n"
-                "print(json.dumps(json.loads(d.split(b'\\n',1)[0]),sort_keys=True));s.close()\n"
-                "raise SystemExit(0 if json.loads(d.split(b'\\n',1)[0]).get('ok') else 2)\n",
+                "import argparse,json,socket,time\n"
+                "p=argparse.ArgumentParser();p.add_argument('--socket',required=True);p.add_argument('--request-file',required=True);p.add_argument('--no-send',action='store_true');p.add_argument('--trickle',action='store_true');a=p.parse_args()\n"
+                "r=json.load(open(a.request_file,encoding='utf-8'));s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM);s.settimeout(15);s.connect(a.socket)\n"
+                "if a.trickle:\n"
+                " s.sendall(b'{')\n"
+                " time.sleep(6)\n"
+                " s.sendall(bytes([34]))\n"
+                "elif not a.no_send:s.sendall(json.dumps(r,separators=(',',':')).encode()+bytes([10]))\n"
+                "d=b''\n"
+                "while bytes([10]) not in d:\n"
+                " chunk=s.recv(4096)\n"
+                " if not chunk:break\n"
+                " d+=chunk\n"
+                "print(json.dumps(json.loads(d.split(bytes([10]),1)[0]),sort_keys=True));s.close()\n"
+                "raise SystemExit(0 if json.loads(d.split(bytes([10]),1)[0]).get('ok') else 2)\n",
                 encoding="utf-8",
             )
             os.chmod(client, 0o644)
@@ -233,10 +242,35 @@ class M4DevelopmentControllerTests(unittest.TestCase):
                 path.write_text(json.dumps(request, sort_keys=True), encoding="utf-8")
                 os.chmod(path, 0o644)
 
+            unauthenticated_probe = subprocess.run([
+                "sudo", "-n", "-u", "nobody", "--", client_python, str(client),
+                "--socket", str(socket_paths[0]), "--request-file", str(request_paths[0]),
+                "--no-send",
+            ], capture_output=True, text=True, check=False, timeout=5)
+            self.assertEqual(unauthenticated_probe.returncode, 2, unauthenticated_probe.stderr)
+            self.assertEqual(
+                json.loads(unauthenticated_probe.stdout)["error"],
+                "unauthorized_os_principal",
+            )
+
+            operator_timeout_started = time.monotonic()
+            operator_timeout_probe = subprocess.run([
+                "sudo", "-n", "-u", "root", "--", client_python, str(client),
+                "--socket", str(socket_paths[0]), "--request-file", str(request_paths[0]),
+                "--trickle",
+            ], capture_output=True, text=True, check=False, timeout=13)
+            operator_timeout_elapsed = time.monotonic() - operator_timeout_started
+            self.assertLess(operator_timeout_elapsed, 13)
+            self.assertEqual(operator_timeout_probe.returncode, 2, operator_timeout_probe.stderr)
+            self.assertEqual(
+                json.loads(operator_timeout_probe.stdout)["error"],
+                "request_timeout",
+            )
+
             writer = subprocess.run([
                 "sudo", "-n", "-u", "nobody", "--", client_python, str(client),
                 "--socket", str(socket_paths[0]), "--request-file", str(request_paths[0]),
-            ], capture_output=True, text=True, check=False)
+            ], capture_output=True, text=True, check=False, timeout=5)
             self.assertEqual(writer.returncode, 2, writer.stderr)
             self.assertEqual(json.loads(writer.stdout)["error"], "unauthorized_os_principal")
 

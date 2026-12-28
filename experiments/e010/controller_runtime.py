@@ -12,6 +12,7 @@ import stat
 import struct
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,7 @@ for path in (E004, E009, E005):
 from kernel import load_service_ir  # noqa: E402
 
 MAX_BYTES = 256 * 1024
+REQUEST_TIMEOUT_SECONDS = 10
 ISSUER = "agent-native-m4-attestor"
 FIELDS = {
     "schema_version", "operation", "request_id", "target_environment",
@@ -504,19 +506,32 @@ def serve(config_path: str):
             conn, _ = server.accept()
             with conn:
                 try:
+                    # Reject non-operator peers before reading request bytes. The socket is
+                    # intentionally connectable across UIDs; SO_PEERCRED is the authority.
+                    conn.settimeout(10)
                     _, uid, _ = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
-                    data = bytearray()
-                    while len(data) <= MAX_BYTES:
-                        chunk = conn.recv(4096)
-                        if not chunk:
-                            break
-                        data.extend(chunk)
-                        if b"\n" in chunk:
-                            break
-                    if len(data) > MAX_BYTES:
-                        response = {"ok": False, "error": "request_too_large"}
+                    if uid != config["operator_uid"]:
+                        response = {"ok": False, "error": "unauthorized_os_principal"}
                     else:
-                        response = controller.handle(strict_loads(bytes(data).split(b"\n", 1)[0]), uid)
+                        data = bytearray()
+                        request_deadline = time.monotonic() + REQUEST_TIMEOUT_SECONDS
+                        while len(data) <= MAX_BYTES:
+                            remaining = request_deadline - time.monotonic()
+                            if remaining <= 0:
+                                raise socket.timeout("request deadline exceeded")
+                            conn.settimeout(remaining)
+                            chunk = conn.recv(4096)
+                            if not chunk:
+                                break
+                            data.extend(chunk)
+                            if b"\n" in chunk:
+                                break
+                        if len(data) > MAX_BYTES:
+                            response = {"ok": False, "error": "request_too_large"}
+                        else:
+                            response = controller.handle(strict_loads(bytes(data).split(b"\n", 1)[0]), uid)
+                except socket.timeout:
+                    response = {"ok": False, "error": "request_timeout"}
                 except ControllerError as error:
                     response = {"ok": False, "error": error.code}
                 except Exception:
@@ -544,15 +559,6 @@ def write_default_config(path: str, *, socket_path: str, database_path: str, can
         stream.flush()
         os.fsync(stream.fileno())
     return config
-
-
-if __name__ == "__main__":
-    import argparse
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["serve"])
-    parser.add_argument("--config", required=True)
-    args = parser.parse_args()
-    serve(args.config)
 
 
 if __name__ == "__main__":
