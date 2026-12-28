@@ -31,6 +31,7 @@ class StandaloneLauncherTests(unittest.TestCase):
         self.assertIn("run-t02-complete.sh", INSTALLER)
         self.assertIn("T02_EXPECTED_SOURCE_SHA", INSTALLER)
         self.assertIn("T02_EXPECTED_SOURCE_SHA", LAUNCHER)
+        self.assertIn("T02_EXPECTED_SOURCE_SHA", COMPLETE)
         self.assertIn('SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"', LAUNCHER)
         self.assertNotRegex(LAUNCHER, re.compile(r"\bgit\s+(?:clone|checkout|pull|worktree)\b"))
         self.assertNotRegex(PROBE, re.compile(r"\bgit\s+(?:clone|checkout|pull|worktree)\b"))
