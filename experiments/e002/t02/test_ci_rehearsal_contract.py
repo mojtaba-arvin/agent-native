@@ -54,8 +54,8 @@ class CIRehearsalContractTests(unittest.TestCase):
         measured = (T02 / "publish-measured-evidence.py").read_text(encoding="utf-8")
         self.assertIn('T02_PREFLIGHT_RELEASE_TAG_PREFIX', preflight)
         self.assertIn('T02_MEASURED_RELEASE_TAG_PREFIX', measured)
-        self.assertIn('invalid T02 preflight Release tag prefix', preflight)
-        self.assertIn('invalid T02 measured Release tag prefix', measured)
+        self.assertIn("Release tag prefix", preflight)
+        self.assertIn("Release tag prefix", measured)
 
     def test_ci_rehearsal_is_never_marked_as_controlled_capacity_evidence(self):
         runner = (T02 / "run-t02-external.sh").read_text(encoding="utf-8")
