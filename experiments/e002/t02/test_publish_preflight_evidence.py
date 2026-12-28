@@ -258,9 +258,9 @@ class EvidencePublisherTests(unittest.TestCase):
                 "draft": False,
                 "prerelease": False,
                 "body": (
-                    "Gateway-precreated T02 evidence release.\\n\\n"
-                    "t02-gateway-precreated:v1\\nrole:preflight\\n"
-                    f"tag_name:{tag}\\nsource_sha:{SOURCE}\\n"
+                    "Gateway-precreated T02 evidence release.\n\n"
+                    "t02-gateway-precreated:v1\nrole:preflight\n"
+                    f"tag_name:{tag}\nsource_sha:{SOURCE}\n"
                 ),
                 "upload_url": "https://uploads.github.com/repos/mojtaba-arvin/agent-native/releases/91/assets{?name,label}",
                 "html_url": "https://github.com/mojtaba-arvin/agent-native/releases/tag/" + tag,
