@@ -11,8 +11,8 @@
   "license": "CC BY 4.0",
   "license_url": "https://creativecommons.org/licenses/by/4.0/",
   "citation": "Chen, D. (2015). Online Retail [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5BW33.",
-  "source_archive_sha256": null,
-  "expected_dataset_sha256": null,
+  "source_archive_sha256": "f5385cbb54bbebf7196389109c6b0621faab0c304e3702548165e71c84aede8b",
+  "expected_dataset_sha256": "f57dc846afa065f696a3e083356cec9da45982a04382a71204fb98d9799fb6c7",
   "transformation_version": "m3-uci-online-retail-transform-v1",
   "sampling_seed": 20261228,
   "max_tenants": 8,
@@ -24,5 +24,6 @@
     "CustomerID"
   ],
   "tenant_mapping": "CustomerID is used only transiently to group records and assign stable opaque tenant-NNNN labels; raw CustomerID values are discarded and never emitted.",
-  "privacy_note": "The derived source contains product-level fields and opaque benchmark tenant labels only. Invoice numbers, raw customer identifiers, and timestamps are excluded. Country is retained only as a public market attribute and is not treated as a real-world tenant identity."
+  "privacy_note": "The derived source contains product-level fields and opaque benchmark tenant labels only. Invoice numbers, raw customer identifiers, and timestamps are excluded. Country is retained only as a public market attribute and is not treated as a real-world tenant identity.",
+  "expected_workbook_sha256": "43465a06f2ccf7c8b5bd2892bc7defb52f97487934fe93b16ae4c3936424676d"
 }
