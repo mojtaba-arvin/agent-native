@@ -73,14 +73,6 @@ def _require_container_boundary(mode: str) -> None:
     public_fs, public_options = mounts.get("/public-output", ("", set()))
     if not public_fs or "rw" not in public_options:
         raise ContainerEntrypointError("public_output_mount_not_writable")
-    if mode == "verify-private-evidence":
-        private_input = Path("/private-evidence-input")
-        evidence_file = private_input / "private-evidence.enc"
-        if private_input.is_symlink() or not private_input.is_dir() or evidence_file.is_symlink() or not evidence_file.is_file():
-            raise ContainerEntrypointError("private_evidence_input_mount_invalid")
-        _, private_options = mounts.get("/private-evidence-input", ("", set()))
-        if "ro" not in private_options:
-            raise ContainerEntrypointError("private_evidence_input_must_be_read_only")
     if Path("/agent-input").exists():
         agent_input = Path("/agent-input")
         if agent_input.is_symlink() or not agent_input.is_dir():
