@@ -61,7 +61,7 @@ def valid_payload():
         "legacy_records": legacy_records,
         "cross_tenant_shared_skus": ["SKU-1", "SKU-2", "SKU-3"],
     }
-    dataset["dataset_sha256"] = hashlib.sha256(canonical_json_bytes(dataset)).hexdigest()
+    dataset["dataset_sha256"] = hashlib.sha256(canonical_json_bytes({key: value for key, value in dataset.items() if key != "dataset_sha256"})).hexdigest()
     summary = {
         "dataset_revision": dataset["dataset_revision"],
         "qualification_eligible": True,
