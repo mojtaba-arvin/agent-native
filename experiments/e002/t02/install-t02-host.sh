@@ -26,7 +26,9 @@ import sys
 
 releases = json.load(open(sys.argv[1], encoding="utf-8"))
 expected_sha = sys.argv[2].strip()
-if expected_sha and not re.fullmatch(r"[0-9a-f]{40}", expected_sha):
+if not expected_sha:
+    raise SystemExit("ERROR: T02_EXPECTED_SOURCE_SHA is required; use the pinned one-curl command")
+if not re.fullmatch(r"[0-9a-f]{40}", expected_sha):
     raise SystemExit("ERROR: T02_EXPECTED_SOURCE_SHA must be a full 40-character commit SHA")
 
 def eligible(release, prefix, sha):
@@ -49,10 +51,8 @@ for release in releases:
         continue
     image_releases.append((release, match.group(1)))
 
-if expected_sha:
-    image_releases = [(release, sha) for release, sha in image_releases if sha == expected_sha]
-else:
-    image_releases.sort(key=lambda item: (item[0]["published_at"], item[1]), reverse=True)
+image_releases = [(release, sha) for release, sha in image_releases if sha == expected_sha]
+image_releases.sort(key=lambda item: (item[0]["published_at"], item[1]), reverse=True)
 
 if not image_releases:
     target = expected_sha or "latest"
