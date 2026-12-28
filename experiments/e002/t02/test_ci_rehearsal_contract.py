@@ -15,6 +15,8 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertNotIn("bash experiments/e002/t02/run-t02-complete.sh", workflow)
         self.assertIn("workflow_run:", workflow)
         self.assertIn("github.event.workflow_run.head_branch == 'main'", workflow)
+        self.assertIn("github.event.workflow_run.name == 'T02 self-contained image acceptance'", workflow)
+        self.assertIn("github.event.workflow_run.event == 'workflow_dispatch'", workflow)
         self.assertIn("github.ref == 'refs/heads/main'", workflow)
         self.assertIn("T02_EXPECTED_SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}", workflow)
         self.assertIn("contents: write", workflow)
