@@ -1,4 +1,6 @@
+import contextlib
 import hashlib
+import io
 import importlib.util
 import json
 import os
@@ -588,12 +590,16 @@ class MeasuredEvidenceTests(unittest.TestCase):
                     return json.dumps(release).encode(), {}
                 raise AssertionError((method, url))
 
+            stdout = io.StringIO()
+            stderr = io.StringIO()
             with patch.dict(os.environ, {
                 "GH_TOKEN": "test-token",
                 "T02_REQUIRE_GATEWAY_PRECREATED": "1",
-            }), patch.object(MODULE, "request", side_effect=fake_request), patch.object(MODULE.time, "sleep"):
+            }), patch.object(MODULE, "request", side_effect=fake_request), patch.object(MODULE.time, "sleep"), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
                 receipt = MODULE.claim_preregistration(prereg_path, SOURCE, IMAGE, prereg_sha, RUN_ID)
 
+            self.assertIn("GATEWAY_CLAIM_REQUIRED:v1", stderr.getvalue())
+            self.assertNotIn("GATEWAY_CLAIM_REQUIRED:v1", stdout.getvalue())
             self.assertEqual(receipt["status"], "claimed")
             self.assertTrue(receipt["readback_verified"])
             self.assertEqual(state["lookups"], 2)
