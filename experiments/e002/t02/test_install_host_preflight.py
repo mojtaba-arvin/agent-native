@@ -116,6 +116,7 @@ printf '%s\\n' "$@" > "$T02_LAUNCHER_CALLED"
             "T02_FIXTURE_ARCHIVE": str(archive),
             "T02_FIXTURE_CHECKSUM": str(checksum),
             "T02_LAUNCHER_CALLED": str(called),
+            "T02_EXPECTED_SOURCE_SHA": SHA,
         })
         result = subprocess.run(
             ["/bin/bash", str(INSTALLER)], env=env, text=True,
