@@ -486,45 +486,49 @@ jobs:
           set -euo pipefail
           printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
-      - name: Ensure both GHCR packages are private before storing evaluator key or evidence
+      - name: Create and anonymously verify private GHCR packages before storing evaluator key or evidence
         env:
-          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           bootstrap="$RUNNER_TEMP/ghcr-visibility-bootstrap"
           mkdir -p "$bootstrap"
-          printf 'non-sensitive package visibility bootstrap\n' > "$bootstrap/marker.txt"
+          printf 'non-sensitive package visibility bootstrap\\n' > "$bootstrap/marker.txt"
           cat > "$bootstrap/Dockerfile" <<'EOF'
           FROM scratch
           LABEL org.opencontainers.image.source="https://github.com/mojtaba-arvin/agent-native"
           COPY marker.txt /marker.txt
           EOF
-          for package in agent-native-m3-evaluator agent-native-m3-evaluator-evidence; do
-            if ! gh api "/user/packages/container/$package" --jq .visibility >/dev/null 2>&1; then
-              tag="ghcr.io/mojtaba-arvin/$package:visibility-bootstrap-$GITHUB_RUN_ID"
-              docker build -t "$tag" "$bootstrap"
-              docker push "$tag"
-            fi
-            visibility="$(gh api "/user/packages/container/$package" --jq .visibility)"
-            test "$visibility" = "private" || {
-              echo "Refusing to store evaluator key or evidence in a non-private package: $package" >&2
+          for package in agent-native-m3-evaluator-hidden-preflight agent-native-m3-evaluator-evidence-hidden-preflight; do
+            tag="ghcr.io/mojtaba-arvin/$package:visibility-bootstrap-$GITHUB_RUN_ID"
+            docker build -t "$tag" "$bootstrap"
+            docker push "$tag"
+            docker logout ghcr.io >/dev/null 2>&1 || true
+            if docker pull "$tag" >"$RUNNER_TEMP/ghcr-anonymous-pull.log" 2>&1; then
+              echo "Refusing to store evaluator key or evidence in an anonymously readable package: $package" >&2
+              cat "$RUNNER_TEMP/ghcr-anonymous-pull.log" >&2
               exit 1
-            }
+            fi
+            if ! grep -Eqi 'unauthorized|denied|authentication required' "$RUNNER_TEMP/ghcr-anonymous-pull.log"; then
+              echo "Could not prove package privacy for $package" >&2
+              cat "$RUNNER_TEMP/ghcr-anonymous-pull.log" >&2
+              exit 1
+            fi
+            printf '%s is private (anonymous pull denied).\\n' "$package"
+            printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           done
 
       - name: Build and publish digest-pinned private evaluator image
         run: |
           set -euo pipefail
-          tag="ghcr.io/mojtaba-arvin/agent-native-m3-evaluator:preflight-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          tag="ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-hidden-preflight:preflight-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           docker build \
             --label org.opencontainers.image.source="https://github.com/mojtaba-arvin/agent-native" \
             --file experiments/e007/evaluator/Dockerfile \
             --tag "$tag" .
           docker push "$tag"
           image_digest="$(docker image inspect "$tag" --format '{{index .RepoDigests 0}}')"
-          [[ "$image_digest" =~ ^ghcr\.io/mojtaba-arvin/agent-native-m3-evaluator@sha256:[a-f0-9]{64}$ ]]
-          visibility="$(gh api /user/packages/container/agent-native-m3-evaluator --jq .visibility)"
-          test "$visibility" = "private"
+          [[ "$image_digest" =~ ^ghcr\.io/mojtaba-arvin/agent-native-m3-evaluator-hidden-preflight@sha256:[a-f0-9]{64}$ ]]
           printf 'M3_EVALUATOR_IMAGE=%s\n' "$image_digest" >> "$GITHUB_ENV"
           echo "Published private evaluator image by digest: $image_digest"
 
@@ -541,8 +545,6 @@ jobs:
             --output-dir "$RUNNER_TEMP/m3-hidden-public-output"
 
       - name: Publish encrypted evidence as a private GHCR artifact and read it back
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           context="$RUNNER_TEMP/m3-evidence-image-context"
@@ -555,13 +557,11 @@ jobs:
           COPY private-evidence.enc /private-evidence.enc
           EOF
           evidence_tag="evidence-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          evidence_image="ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-evidence:$evidence_tag"
+          evidence_image="ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-evidence-hidden-preflight:$evidence_tag"
           docker build -t "$evidence_image" "$context"
           docker push "$evidence_image"
           evidence_digest="$(docker image inspect "$evidence_image" --format '{{index .RepoDigests 0}}')"
-          [[ "$evidence_digest" =~ ^ghcr\.io/mojtaba-arvin/agent-native-m3-evaluator-evidence@sha256:[a-f0-9]{64}$ ]]
-          visibility="$(gh api /user/packages/container/agent-native-m3-evaluator-evidence --jq .visibility)"
-          test "$visibility" = "private"
+          [[ "$evidence_digest" =~ ^ghcr\.io/mojtaba-arvin/agent-native-m3-evaluator-evidence-hidden-preflight@sha256:[a-f0-9]{64}$ ]]
           docker pull "$evidence_digest"
           readback_container="$(docker create "$evidence_digest")"
           mkdir -p "$RUNNER_TEMP/m3-evidence-readback"
@@ -626,7 +626,7 @@ jobs:
               "gateway_source_issue_number": os.environ["M3_GATEWAY_SOURCE_ISSUE_NUMBER"],
               "evaluator_image_digest": attestation["evaluator_image_digest"],
               "postgres_service_image": attestation["postgres_service_image"],
-              "private_evidence_package": "ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-evidence",
+              "private_evidence_package": "ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-evidence-hidden-preflight",
               "private_evidence_package_digest": os.environ["M3_EVIDENCE_IMAGE_DIGEST"],
               "private_evidence_tag": os.environ["M3_EVIDENCE_IMAGE_TAG"],
               "private_evidence_sha256": attestation["private_evidence_sha256"],
