@@ -41,6 +41,9 @@ concurrency:
 
 jobs:
   full-host-path:
+    permissions:
+      contents: write
+      packages: read
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.path == '.github/workflows/t02-image.yml' && github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.conclusion == 'success')
