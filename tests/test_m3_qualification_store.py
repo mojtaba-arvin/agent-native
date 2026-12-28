@@ -78,6 +78,13 @@ def valid_payload():
     return dataset, summary
 
 
+def refresh_digest(dataset, summary):
+    payload = {key: value for key, value in dataset.items() if key != "dataset_sha256"}
+    digest = hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
+    dataset["dataset_sha256"] = digest
+    summary["derived_dataset_sha256"] = digest
+
+
 class RecordingConnection:
     def __init__(self):
         self.statements = []
@@ -103,6 +110,7 @@ class QualificationStoreTests(unittest.TestCase):
     def test_rejects_raw_identifiers_at_any_nested_depth(self):
         dataset, summary = valid_payload()
         dataset["source"]["raw_customer_id"] = "must-not-escape"
+        refresh_digest(dataset, summary)
         with self.assertRaisesRegex(RuntimeError, "m3_qualification_raw_identifier_key_present"):
             validate_qualification_payload(dataset, summary)
 
@@ -132,16 +140,14 @@ class QualificationStoreTests(unittest.TestCase):
     def test_rejects_record_country_outside_tenant_partition(self):
         dataset, summary = valid_payload()
         dataset["records"][0]["country"] = "Germany"
-        dataset["dataset_sha256"] = hashlib.sha256(
-            canonical_json_bytes({key: value for key, value in dataset.items() if key != "dataset_sha256"})
-        ).hexdigest()
-        summary["derived_dataset_sha256"] = dataset["dataset_sha256"]
+        refresh_digest(dataset, summary)
         with self.assertRaisesRegex(RuntimeError, "m3_qualification_record_country_mismatch"):
             validate_qualification_payload(dataset, summary)
 
     def test_rejects_untrusted_source_host(self):
         dataset, summary = valid_payload()
         dataset["source"]["download_url"] = "https://example.com/online-retail.zip"
+        refresh_digest(dataset, summary)
         with self.assertRaisesRegex(RuntimeError, "m3_qualification_source_url_invalid"):
             validate_qualification_payload(dataset, summary)
 
@@ -150,23 +156,27 @@ class QualificationStoreTests(unittest.TestCase):
             with self.subTest(field=field):
                 dataset, summary = valid_payload()
                 dataset["source"][field] = value
+                refresh_digest(dataset, summary)
                 with self.assertRaisesRegex(RuntimeError, "m3_qualification_source_license_invalid"):
                     validate_qualification_payload(dataset, summary)
 
     def test_rejects_non_opaque_or_duplicate_tenants(self):
         dataset, summary = valid_payload()
         dataset["tenants"][0]["tenant_id"] = "customer-10001"
+        refresh_digest(dataset, summary)
         with self.assertRaisesRegex(RuntimeError, "m3_qualification_tenant_id_not_opaque"):
             validate_qualification_payload(dataset, summary)
 
         dataset, summary = valid_payload()
         dataset["tenants"][1]["tenant_id"] = dataset["tenants"][0]["tenant_id"]
+        refresh_digest(dataset, summary)
         with self.assertRaisesRegex(RuntimeError, "m3_qualification_duplicate_tenant"):
             validate_qualification_payload(dataset, summary)
 
     def test_rejects_legacy_record_drift(self):
         dataset, summary = valid_payload()
         dataset["legacy_records"][0]["quantity_sold"] += 1
+        refresh_digest(dataset, summary)
         with self.assertRaisesRegex(RuntimeError, "m3_qualification_legacy_record_mismatch"):
             validate_qualification_payload(dataset, summary)
 
@@ -174,6 +184,7 @@ class QualificationStoreTests(unittest.TestCase):
         dataset, summary = valid_payload()
         dataset["cross_tenant_shared_skus"] = ["SKU-1", "SKU-2", "SKU-missing"]
         summary["cross_tenant_shared_skus"] = list(dataset["cross_tenant_shared_skus"])
+        refresh_digest(dataset, summary)
         with self.assertRaisesRegex(RuntimeError, "m3_qualification_shared_sku_not_cross_tenant"):
             validate_qualification_payload(dataset, summary)
 
