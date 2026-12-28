@@ -412,8 +412,8 @@ def claim_preregistration(preregistration: Path, source_sha: str, image_ref: str
                 "name": "T02 cohort claim " + prereg_sha[:12],
                 "body": body,
             }
-            print("GATEWAY_CLAIM_REQUIRED:v1", flush=True)
-            print(json.dumps(gateway_request, sort_keys=True), flush=True)
+            print("GATEWAY_CLAIM_REQUIRED:v1", file=sys.stderr, flush=True)
+            print(json.dumps(gateway_request, sort_keys=True), file=sys.stderr, flush=True)
             deadline = time.monotonic() + 900
             while time.monotonic() < deadline:
                 time.sleep(5)
