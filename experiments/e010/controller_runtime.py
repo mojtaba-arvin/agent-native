@@ -523,6 +523,8 @@ def serve(config_path: str):
                             response = {"ok": False, "error": "request_too_large"}
                         else:
                             response = controller.handle(strict_loads(bytes(data).split(b"\n", 1)[0]), uid)
+                except socket.timeout:
+                    response = {"ok": False, "error": "request_timeout"}
                 except ControllerError as error:
                     response = {"ok": False, "error": error.code}
                 except Exception:
