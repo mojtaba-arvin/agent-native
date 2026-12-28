@@ -247,6 +247,47 @@ class TaskGateTests(unittest.TestCase):
             }),
         )
 
+    def test_t02_one_curl_process_issue_1254_allows_only_the_exact_owner_handoff_paths(self):
+        files = [
+            ".github/workflows/t02-end-to-end-ci-rehearsal.yml",
+            ".github/workflows/t02-host-launcher.yml",
+            ".github/workflows/t02-image.yml",
+            "experiments/e002/t02/install-t02-host.sh",
+            "experiments/e002/t02/run-t02-complete.sh",
+            "experiments/e002/t02/run-t02-measured.sh",
+            "experiments/e002/t02/failure_assertions.py",
+            "experiments/e002/t02/probe-t02-host.sh",
+            "experiments/e002/t02/publish-measured-evidence.py",
+            "experiments/e002/t02/publish-preflight-evidence.py",
+            "experiments/e002/t02/run-t02-external.sh",
+            "experiments/e002/t02/run-t02-local-preflight.sh",
+            "experiments/e002/t02/test_no_checkout_host_launcher.py",
+            "tests/test_t02_installer_release_order.py",
+            "docs/T02_CONTROLLED_BENCHMARK.md",
+        ]
+        self.assert_passes(make_t02_process_context(files, issue_number=1254))
+        self.assertEqual(
+            gate.T02_ONE_CURL_IMPLEMENTATION_PATHS,
+            gate.T02_PROCESS_IMPLEMENTATION_PATHS | frozenset({
+                "experiments/e002/t02/install-t02-host.sh",
+                "experiments/e002/t02/run-t02-complete.sh",
+                "experiments/e002/t02/run-t02-measured.sh",
+                "experiments/e002/t02/failure_assertions.py",
+            }),
+        )
+
+    def test_other_process_issues_cannot_use_one_curl_t02_paths(self):
+        files = [
+            ".github/workflows/ci.yml",
+            "experiments/e002/t02/install-t02-host.sh",
+            "experiments/e002/t02/run-t02-complete.sh",
+            "tests/test_gate.py",
+        ]
+        self.assert_fails(
+            make_t02_process_context(files, issue_number=1166),
+            "Process PR may not change",
+        )
+
     def test_t02_process_issue_does_not_allow_other_research_paths(self):
         files = [
             ".github/workflows/t02-end-to-end-ci-rehearsal.yml",

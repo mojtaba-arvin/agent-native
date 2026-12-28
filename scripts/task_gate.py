@@ -51,6 +51,17 @@ T02_PROCESS_IMPLEMENTATION_PATHS = frozenset({
     "experiments/e002/t02/run-t02-local-preflight.sh",
 })
 
+# Issue #1254 extends the same T02 process rehearsal to the one-curl
+# installer/orchestrator and the host-side publisher import it requires.
+# Keep this exact path exception issue-scoped; other process issues cannot
+# reclassify arbitrary experiments/ files as CI.
+T02_ONE_CURL_IMPLEMENTATION_PATHS = T02_PROCESS_IMPLEMENTATION_PATHS | frozenset({
+    "experiments/e002/t02/install-t02-host.sh",
+    "experiments/e002/t02/run-t02-complete.sh",
+    "experiments/e002/t02/run-t02-measured.sh",
+    "experiments/e002/t02/failure_assertions.py",
+})
+
 GOVERNANCE_POLICY_PATHS = frozenset({
     "research/archive/project-control-2026-12-26/OWNER_ACTIONS.md",
     "research/archive/project-control-2026-12-26/POLICY.json",
@@ -273,13 +284,18 @@ def evaluate_process_issue(ctx: dict[str, Any], issue_number: int) -> list[str]:
     if issue.get("has_goal") is not True or issue.get("has_acceptance") is not True:
         violations.append(f"Process issue #{issue_number} must contain Goal and Acceptance sections.")
     classes = {path: classify(path) for path in files}
-    # Issue #1156 is a process-owned CI rehearsal whose scope includes these
-    # exact operational T02 scripts. Reclassify only this allowlist as CI;
-    # every other experiments/ path remains research and is still rejected.
-    if issue_number == 1156:
-        for path in files:
-            if path in T02_PROCESS_IMPLEMENTATION_PATHS:
-                classes[path] = "ci"
+    # Issue #1156 owns the original T02 CI rehearsal script set. Issue
+    # #1254 extends that same process with the one-curl host installer and
+    # complete orchestrator. Reclassify only the exact issue-specific
+    # allowlists as CI; every other experiments/ path remains research.
+    allowed_t02_process_paths = (
+        T02_PROCESS_IMPLEMENTATION_PATHS if issue_number == 1156
+        else T02_ONE_CURL_IMPLEMENTATION_PATHS if issue_number == 1254
+        else frozenset()
+    )
+    for path in files:
+        if path in allowed_t02_process_paths:
+            classes[path] = "ci"
     # The repository owner may authorize only the exact immutable preregistration
     # pins for a process issue, with the PR-head-bound authorization marker.
     # This exception does not cover any other state file or additional path.
