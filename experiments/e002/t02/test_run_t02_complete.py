@@ -132,6 +132,7 @@ printf 'started\n' > "$MEASURED_SENTINEL"
             "HOME": str(self.home),
             "PATH": f"{self.fakebin}:{os.environ['PATH']}",
             "EXPECTED_SOURCE_SHA": SOURCE_SHA,
+            "T02_EXPECTED_SOURCE_SHA": SOURCE_SHA,
             "GH_TOKEN": self.expected_token,
             "EXPECTED_TOKEN": self.expected_token,
             "EXPECTED_IMAGE_REF": IMAGE,
