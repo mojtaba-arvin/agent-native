@@ -405,21 +405,41 @@ def claim_preregistration(preregistration: Path, source_sha: str, image_ref: str
     except urllib.error.HTTPError as error:
         if error.code != 404:
             raise
-        try:
-            release = api_json("POST", f"/repos/{REPO}/releases", token, {
-                "tag_name": tag,
-                "target_commitish": source_sha,
+        if os.environ.get("T02_REQUIRE_GATEWAY_PRECREATED") == "1":
+            gateway_request = {
+                "tag": tag,
+                "target_sha": source_sha,
                 "name": "T02 cohort claim " + prereg_sha[:12],
                 "body": body,
-                "draft": False,
-                "prerelease": False,
-            })
-        except urllib.error.HTTPError as create_error:
-            # A concurrent host may have won the unique tag. Read it back and
-            # accept only if the immutable claim metadata belongs to this run.
-            if create_error.code not in {409, 422}:
-                raise
-            release = api_json("GET", f"/repos/{REPO}/releases/tags/{tag}", token)
+            }
+            print("GATEWAY_CLAIM_REQUIRED:v1", flush=True)
+            print(json.dumps(gateway_request, sort_keys=True), flush=True)
+            deadline = time.monotonic() + 900
+            while time.monotonic() < deadline:
+                time.sleep(5)
+                try:
+                    release = api_json("GET", f"/repos/{REPO}/releases/tags/{tag}", token)
+                    break
+                except urllib.error.HTTPError as retry_error:
+                    if retry_error.code != 404:
+                        raise
+            else:
+                raise RuntimeError("timed out waiting for Gateway-precreated T02 cohort claim Release")
+        else:
+            try:
+                release = api_json("POST", f"/repos/{REPO}/releases", token, {
+                    "tag_name": tag,
+                    "target_commitish": source_sha,
+                    "name": "T02 cohort claim " + prereg_sha[:12],
+                    "body": body,
+                    "draft": False,
+                    "prerelease": False,
+                })
+            except urllib.error.HTTPError as create_error:
+                if create_error.code not in {409, 422}:
+                    raise
+                release = api_json("GET", f"/repos/{REPO}/releases/tags/{tag}", token)
+
 
     if release.get("tag_name") != tag or release.get("draft") or release.get("prerelease"):
         raise RuntimeError("T02 preregistration claim Release metadata is invalid")
