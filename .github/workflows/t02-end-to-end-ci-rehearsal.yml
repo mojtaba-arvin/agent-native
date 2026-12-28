@@ -178,9 +178,21 @@ jobs:
           measured_archive="$(find "$RUNNER_TEMP/t02-measured-readback" -maxdepth 1 -type f -name '*.tar.gz' -print -quit)"
           test -s "$preflight_archive"
           test -s "$measured_archive"
-          python3 - "$preflight_archive" "$measured_archive" "$SOURCE_SHA" <<'PY'
+          preflight_receipt="$(find "$RUNNER_TEMP/t02-preflight-readback" -maxdepth 1 -type f -iname '*receipt*.json' -print -quit)"
+          measured_receipt="$(find "$RUNNER_TEMP/t02-measured-readback" -maxdepth 1 -type f -iname '*receipt*.json' -print -quit)"
+          [[ -s "$preflight_receipt" && -s "$measured_receipt" ]]
+          prereg_sha="$(jq -r '.preregistration_sha256' "$preflight_receipt")"
+          image_ref="$(jq -r '.image_ref' "$preflight_receipt")"
+          jq -e --arg prereg "$prereg_sha" --arg source "$SOURCE_SHA" --arg image "$image_ref" '
+            .status == "verified" and .source_sha == $source and .image_ref == $image
+            and .preregistration_sha256 == $prereg
+          ' "$measured_receipt" >/dev/null
+          python3 - "$preflight_archive" "$measured_archive" "$SOURCE_SHA" "$prereg_sha" "$image_ref" "$measured_receipt" <<'PY'
           import json, math, re, sys, tarfile
-          preflight_archive, measured_archive, source_sha = sys.argv[1:]
+          preflight_archive, measured_archive, source_sha, prereg_sha, image_ref, measured_receipt_path = sys.argv[1:]
+          measured_receipt = json.load(open(measured_receipt_path, encoding="utf-8"))
+          if measured_receipt.get("preregistration_sha256") != prereg_sha:
+              raise SystemExit("measured receipt is not bound to the preflight preregistration")
           with tarfile.open(preflight_archive, "r:gz") as archive:
               prereg_members = [m for m in archive.getmembers() if m.isfile() and m.name.endswith("/preregistration.json")]
               if len(prereg_members) != 1:
@@ -202,6 +214,25 @@ jobs:
           if not isinstance(suite_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", suite_sha):
               raise SystemExit("preregistration failure assertion registry digest is invalid")
           with tarfile.open(measured_archive, "r:gz") as archive:
+              cohort_members = [m for m in archive.getmembers() if m.isfile() and m.name.endswith("/cohort_manifest.json")]
+              if len(cohort_members) != 1:
+                  raise SystemExit("measured evidence must contain exactly one cohort_manifest.json")
+              cohort = json.load(archive.extractfile(cohort_members[0]))
+              if (
+                  cohort.get("status") != "collected"
+                  or cohort.get("source_sha") != source_sha
+                  or cohort.get("image_ref") != image_ref
+                  or cohort.get("preregistration_sha256") != prereg_sha
+                  or cohort.get("measurement_class") != "ci_rehearsal_non_capacity"
+                  or cohort.get("controlled_host") is not False
+                  or cohort.get("capacity_evidence_authorized") is not False
+                  or cohort.get("selection_authorized") is not False
+                  or cohort.get("decision") != "not_selected"
+                  or cohort.get("pair_count") != 10
+                  or cohort.get("candidate_run_count") != 20
+                  or len(cohort.get("pairs", [])) != 10
+              ):
+                  raise SystemExit("measured cohort manifest is not bound to the non-capacity preregistered CI rehearsal")
               manifests = [m for m in archive.getmembers() if m.isfile() and m.name.endswith("/run_manifest.json")]
               if len(manifests) != 20:
                   raise SystemExit(f"measured evidence must contain all 20 candidate run manifests; found {len(manifests)}")
@@ -225,10 +256,8 @@ jobs:
                       raise SystemExit(f"{member.name}: CI run must not authorize capacity evidence or runtime selection")
           print("Verified: preregistered bootstrap_seed plus startup_ms and nine assertion counts/digest in all 20 run manifests.")
           PY
-          preflight_receipt="$(find "$RUNNER_TEMP/t02-preflight-readback" -maxdepth 1 -type f -iname '*receipt*.json' -print -quit)"
-          prereg_sha="$(jq -r '.preregistration_sha256' "$preflight_receipt")"
           source_sha="$(jq -r '.source_sha' "$preflight_receipt")"
-          image_ref="$(jq -r '.image_ref' "$preflight_receipt")"
+          [[ "$source_sha" == "$SOURCE_SHA" ]]
           [[ "$prereg_sha" =~ ^[0-9a-f]{64}$ && "$source_sha" =~ ^[0-9a-f]{40}$ && "$image_ref" == *@sha256:* ]]
           claim_tag="t02-cohort-claim-${prereg_sha}"
           claim_dir="$RUNNER_TEMP/t02-claim-readback"
