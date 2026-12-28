@@ -75,9 +75,11 @@ This checklist tracks engineering-owned prerequisites and explicit execution gat
 
 ## GHCR package-publish credential
 
-The hidden-oracle preflight requires both `M3_EVALUATOR_REGISTRY_TOKEN` and `M3_EVALUATOR_REGISTRY_USERNAME` as secrets in the `m3-evaluator` Environment. The token must be an expiring personal access token (classic) owned by that username, with `read:packages` and `write:packages`; GitHub's Packages REST API requires a classic PAT to manage package metadata and visibility ([official API documentation](https://docs.github.com/en/rest/packages/packages)). The workflow fails before publishing if either secret is absent.
+The hidden-oracle preflight uses fresh package names ending in `-v2`: `agent-native-m3-evaluator-hidden-preflight-v2` and `agent-native-m3-evaluator-evidence-hidden-preflight-v2`. GitHub's documented default visibility for newly created personal-account packages is private. The workflow publishes a non-sensitive bootstrap tag, logs out, and requires an anonymous pull to be denied before it stores any evaluator key or evidence. If the job-scoped `GITHUB_TOKEN` cannot publish to a fresh package, the paired Environment secrets `M3_EVALUATOR_REGISTRY_TOKEN` and `M3_EVALUATOR_REGISTRY_USERNAME` can supply a classic PAT with `write:packages` and `read:packages`.
 
-It explicitly sets each package visibility to `private`, reads it back through the API, and then proves an anonymous pull is denied. Do not make either package public to work around a permission failure. The workflow logs only whether both credentials are configured; it never prints either value. Registry credentials are host-side only and are not passed to the agent or evaluator container. The real-cohort pull path remains read-only and continues to use its short-lived `GITHUB_TOKEN` with `packages: read`.
+The earlier package name without `-v2` was found to be anonymously readable. GitHub does not allow a public package to be changed back to private; that old package is deprecated and is not used by the current workflow. It contains only the non-sensitive bootstrap image; no evaluator key or private evidence was stored in it. The new workflow never reuses it or attempts to change its visibility. See [GitHub's package visibility guidance](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility).
+
+Registry credentials are host-side only and are not passed to the agent or evaluator container. The real-cohort pull path remains read-only and continues to use its short-lived `GITHUB_TOKEN` with `packages: read`.
 
 ## Current status
 

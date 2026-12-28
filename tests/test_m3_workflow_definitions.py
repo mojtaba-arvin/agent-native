@@ -478,27 +478,23 @@ class M3InternalNetworkWorkflowTests(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
         hidden = workflow.split("hidden-oracle-preflight:", 1)[1].split("real-cohort-authorization:", 1)[0]
         self.assertIn("packages: write", hidden)
-        self.assertIn("M3_EVALUATOR_REGISTRY_TOKEN: ${{ secrets.M3_EVALUATOR_REGISTRY_TOKEN }}", hidden)
-        self.assertIn("M3_EVALUATOR_REGISTRY_USERNAME: ${{ secrets.M3_EVALUATOR_REGISTRY_USERNAME }}", hidden)
+        self.assertIn("M3_EVALUATOR_REGISTRY_TOKEN: ${{ secrets.M3_EVALUATOR_REGISTRY_TOKEN || github.token }}", hidden)
+        self.assertIn("M3_EVALUATOR_REGISTRY_USERNAME: ${{ secrets.M3_EVALUATOR_REGISTRY_USERNAME || github.actor }}", hidden)
         self.assertIn("M3_EVALUATOR_REGISTRY_TOKEN_SOURCE:", hidden)
         self.assertIn("M3_EVALUATOR_REGISTRY_USERNAME_SOURCE:", hidden)
-        self.assertIn("Configure both M3_EVALUATOR_REGISTRY_TOKEN and M3_EVALUATOR_REGISTRY_USERNAME", hidden)
-        self.assertNotIn("|| github.token", hidden)
-        self.assertNotIn("packages: write", hidden)
         self.assertIn("Validate dedicated GHCR credential pairing", hidden)
         self.assertIn('printf \'%s\' "$M3_EVALUATOR_REGISTRY_TOKEN" | docker login ghcr.io -u "$M3_EVALUATOR_REGISTRY_USERNAME" --password-stdin', hidden)
         self.assertNotIn("GITHUB_TOKEN: ${{ github.token }}", hidden)
         self.assertNotIn('printf \'%s\' "$GITHUB_TOKEN" | docker login', hidden)
 
-    def test_hidden_preflight_sets_private_visibility_before_anonymous_pull(self):
+    def test_hidden_preflight_uses_fresh_private_v2_package_names_and_anonymous_pull_gate(self):
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
         hidden = workflow.split("hidden-oracle-preflight:", 1)[1].split("real-cohort-authorization:", 1)[0]
-        self.assertIn('gh api --method PATCH "/user/packages/container/$package"', hidden)
-        self.assertIn("-f visibility=private", hidden)
-        self.assertIn('gh api "/user/packages/container/$package" --jq \'.visibility\'', hidden)
+        self.assertIn("agent-native-m3-evaluator-hidden-preflight-v2", hidden)
+        self.assertIn("agent-native-m3-evaluator-evidence-hidden-preflight-v2", hidden)
+        self.assertNotIn("gh api --method PATCH", hidden)
         self.assertIn('if docker pull "$tag" >"$RUNNER_TEMP/ghcr-anonymous-pull.log" 2>&1; then', hidden)
-        self.assertLess(hidden.index('docker push "$tag"'), hidden.index('gh api --method PATCH'))
-        self.assertLess(hidden.index('gh api --method PATCH'), hidden.index('if docker pull "$tag"'))
+        self.assertLess(hidden.index('docker push "$tag"'), hidden.index('if docker pull "$tag"'))
 
     def test_real_evaluator_container_boundary_has_no_host_dsn_or_nested_docker(self):
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")

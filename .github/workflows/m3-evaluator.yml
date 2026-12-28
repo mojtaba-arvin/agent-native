@@ -471,10 +471,10 @@ jobs:
       M3_GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
       M3_GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
       M3_TARGET_ISSUE_NUMBER: "1192"
-      M3_EVALUATOR_REGISTRY_TOKEN: ${{ secrets.M3_EVALUATOR_REGISTRY_TOKEN }}
-      M3_EVALUATOR_REGISTRY_USERNAME: ${{ secrets.M3_EVALUATOR_REGISTRY_USERNAME }}
-      M3_EVALUATOR_REGISTRY_TOKEN_SOURCE: ${{ secrets.M3_EVALUATOR_REGISTRY_TOKEN != '' && 'environment-secret' || 'missing' }}
-      M3_EVALUATOR_REGISTRY_USERNAME_SOURCE: ${{ secrets.M3_EVALUATOR_REGISTRY_USERNAME != '' && 'environment-secret' || 'missing' }}
+      M3_EVALUATOR_REGISTRY_TOKEN: ${{ secrets.M3_EVALUATOR_REGISTRY_TOKEN || github.token }}
+      M3_EVALUATOR_REGISTRY_USERNAME: ${{ secrets.M3_EVALUATOR_REGISTRY_USERNAME || github.actor }}
+      M3_EVALUATOR_REGISTRY_TOKEN_SOURCE: ${{ secrets.M3_EVALUATOR_REGISTRY_TOKEN != '' && 'environment-secret' || 'GITHUB_TOKEN' }}
+      M3_EVALUATOR_REGISTRY_USERNAME_SOURCE: ${{ secrets.M3_EVALUATOR_REGISTRY_USERNAME != '' && 'environment-secret' || 'workflow-actor' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -488,8 +488,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$M3_EVALUATOR_REGISTRY_TOKEN_SOURCE" != "environment-secret" || "$M3_EVALUATOR_REGISTRY_USERNAME_SOURCE" != "environment-secret" ]]; then
-            echo "::error::Configure both M3_EVALUATOR_REGISTRY_TOKEN and M3_EVALUATOR_REGISTRY_USERNAME in the m3-evaluator Environment. Package visibility management requires a classic PAT with read:packages and write:packages."
+          if [[ "$M3_EVALUATOR_REGISTRY_TOKEN_SOURCE" == "environment-secret" && "$M3_EVALUATOR_REGISTRY_USERNAME_SOURCE" != "environment-secret" ]]; then
+            echo "::error::M3_EVALUATOR_REGISTRY_USERNAME must be configured when M3_EVALUATOR_REGISTRY_TOKEN is configured."
+            exit 1
+          fi
+          if [[ "$M3_EVALUATOR_REGISTRY_TOKEN_SOURCE" == "GITHUB_TOKEN" && "$M3_EVALUATOR_REGISTRY_USERNAME_SOURCE" == "environment-secret" ]]; then
+            echo "::error::M3_EVALUATOR_REGISTRY_USERNAME must not be set without M3_EVALUATOR_REGISTRY_TOKEN."
             exit 1
           fi
 
@@ -509,24 +513,10 @@ jobs:
           LABEL org.opencontainers.image.source="https://github.com/mojtaba-arvin/agent-native"
           COPY marker.txt /marker.txt
           EOF
-          for package in agent-native-m3-evaluator-hidden-preflight agent-native-m3-evaluator-evidence-hidden-preflight; do
+          for package in agent-native-m3-evaluator-hidden-preflight-v2 agent-native-m3-evaluator-evidence-hidden-preflight-v2; do
             tag="ghcr.io/mojtaba-arvin/$package:visibility-bootstrap-$GITHUB_RUN_ID"
             docker build -t "$tag" "$bootstrap"
             docker push "$tag"
-            if ! updated_visibility="$(GH_TOKEN="$M3_EVALUATOR_REGISTRY_TOKEN" gh api --method PATCH "/user/packages/container/$package" -f visibility=private --jq '.visibility')"; then
-              echo "::error::Unable to set $package visibility to private. Configure a registry token with package-administration rights." >&2
-              exit 1
-            fi
-            if [[ "$updated_visibility" != "private" ]]; then
-              echo "GitHub API did not confirm private visibility for $package (returned: $updated_visibility)" >&2
-              exit 1
-            fi
-            visibility="$(GH_TOKEN="$M3_EVALUATOR_REGISTRY_TOKEN" gh api "/user/packages/container/$package" --jq '.visibility')"
-            if [[ "$visibility" != "private" ]]; then
-              echo "Package visibility read-back was not private for $package (returned: $visibility)" >&2
-              exit 1
-            fi
-            printf '%s visibility set and read back as private.\\n' "$package"
             docker logout ghcr.io >/dev/null 2>&1 || true
             if docker pull "$tag" >"$RUNNER_TEMP/ghcr-anonymous-pull.log" 2>&1; then
               echo "Refusing to store evaluator key or evidence in an anonymously readable package: $package" >&2
@@ -545,14 +535,14 @@ jobs:
       - name: Build and publish digest-pinned private evaluator image
         run: |
           set -euo pipefail
-          tag="ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-hidden-preflight:preflight-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          tag="ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-hidden-preflight-v2:preflight-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           docker build \
             --label org.opencontainers.image.source="https://github.com/mojtaba-arvin/agent-native" \
             --file experiments/e007/evaluator/Dockerfile \
             --tag "$tag" .
           docker push "$tag"
           image_digest="$(docker image inspect "$tag" --format '{{index .RepoDigests 0}}')"
-          [[ "$image_digest" =~ ^ghcr\.io/mojtaba-arvin/agent-native-m3-evaluator-hidden-preflight@sha256:[a-f0-9]{64}$ ]]
+          [[ "$image_digest" =~ ^ghcr\.io/mojtaba-arvin/agent-native-m3-evaluator-hidden-preflight-v2@sha256:[a-f0-9]{64}$ ]]
           printf 'M3_EVALUATOR_IMAGE=%s\n' "$image_digest" >> "$GITHUB_ENV"
           echo "Published private evaluator image by digest: $image_digest"
 
@@ -581,11 +571,11 @@ jobs:
           COPY private-evidence.enc /private-evidence.enc
           EOF
           evidence_tag="evidence-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          evidence_image="ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-evidence-hidden-preflight:$evidence_tag"
+          evidence_image="ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-evidence-hidden-preflight-v2:$evidence_tag"
           docker build -t "$evidence_image" "$context"
           docker push "$evidence_image"
           evidence_digest="$(docker image inspect "$evidence_image" --format '{{index .RepoDigests 0}}')"
-          [[ "$evidence_digest" =~ ^ghcr\.io/mojtaba-arvin/agent-native-m3-evaluator-evidence-hidden-preflight@sha256:[a-f0-9]{64}$ ]]
+          [[ "$evidence_digest" =~ ^ghcr\.io/mojtaba-arvin/agent-native-m3-evaluator-evidence-hidden-preflight-v2@sha256:[a-f0-9]{64}$ ]]
           docker pull "$evidence_digest"
           readback_container="$(docker create "$evidence_digest")"
           mkdir -p "$RUNNER_TEMP/m3-evidence-readback"
@@ -650,7 +640,7 @@ jobs:
               "gateway_source_issue_number": os.environ["M3_GATEWAY_SOURCE_ISSUE_NUMBER"],
               "evaluator_image_digest": attestation["evaluator_image_digest"],
               "postgres_service_image": attestation["postgres_service_image"],
-              "private_evidence_package": "ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-evidence-hidden-preflight",
+              "private_evidence_package": "ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-evidence-hidden-preflight-v2",
               "private_evidence_package_digest": os.environ["M3_EVIDENCE_IMAGE_DIGEST"],
               "private_evidence_tag": os.environ["M3_EVIDENCE_IMAGE_TAG"],
               "private_evidence_sha256": attestation["private_evidence_sha256"],
