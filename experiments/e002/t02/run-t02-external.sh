@@ -710,7 +710,7 @@ cohort={
     "host_fingerprint_sha256":sys.argv[6],"token_hmac_key_sha256":prereg.get("token_hmac_key_sha256"),"controlled_host":controlled,
     "pair_count":len(paired),"candidate_run_count":sum(len(item["runs"]) for item in paired),
     "pairs":paired,"measurement_class":("ci_rehearsal_non_capacity" if ci_rehearsal else ("test_mock_non_capacity" if os.environ.get("T02_TEST_MODE")=="1" else "controlled_host_candidate_measurement")),"capacity_evidence_authorized":False,"selection_authorized":False,
-    "decision":"not_selected","note":"Collection only; D-0016 selection requires separate acceptance and analysis."
+    "runtime_selection_authorized":False,"decision":"not_selected","note":"Collection only; D-0016 selection requires separate acceptance and analysis."
 }
 if cohort["pair_count"]!=10 or cohort["candidate_run_count"]!=20:
     raise SystemExit("incomplete_ten_pair_cohort")
