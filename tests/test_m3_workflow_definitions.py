@@ -479,8 +479,10 @@ class M3InternalNetworkWorkflowTests(unittest.TestCase):
         hidden = workflow.split("hidden-oracle-preflight:", 1)[1].split("real-cohort-authorization:", 1)[0]
         self.assertIn("packages: write", hidden)
         self.assertIn("M3_EVALUATOR_REGISTRY_TOKEN: ${{ secrets.M3_EVALUATOR_REGISTRY_TOKEN || github.token }}", hidden)
-        self.assertIn("M3_EVALUATOR_REGISTRY_USERNAME: ${{ secrets.M3_EVALUATOR_REGISTRY_USERNAME || (secrets.M3_EVALUATOR_REGISTRY_TOKEN != '' && github.repository_owner) || github.actor }}", hidden)
+        self.assertIn("M3_EVALUATOR_REGISTRY_USERNAME: ${{ secrets.M3_EVALUATOR_REGISTRY_USERNAME || github.actor }}", hidden)
         self.assertIn("M3_EVALUATOR_REGISTRY_TOKEN_SOURCE:", hidden)
+        self.assertIn("M3_EVALUATOR_REGISTRY_USERNAME_SOURCE:", hidden)
+        self.assertIn("Validate dedicated GHCR credential pairing", hidden)
         self.assertIn('printf \'%s\' "$M3_EVALUATOR_REGISTRY_TOKEN" | docker login ghcr.io -u "$M3_EVALUATOR_REGISTRY_USERNAME" --password-stdin', hidden)
         self.assertNotIn("GITHUB_TOKEN: ${{ github.token }}", hidden)
         self.assertNotIn('printf \'%s\' "$GITHUB_TOKEN" | docker login', hidden)
