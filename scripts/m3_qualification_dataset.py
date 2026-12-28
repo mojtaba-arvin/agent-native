@@ -429,6 +429,12 @@ def build_dataset(
         raise QualificationDatasetError("source archive SHA-256 is not pinned")
 
     workbook_bytes, workbook_sha = _load_source_workbook(archive_path)
+    expected_workbook_sha = manifest.get("expected_workbook_sha256")
+    if expected_workbook_sha:
+        if workbook_sha != expected_workbook_sha:
+            raise QualificationDatasetError("UCI source workbook SHA-256 does not match the pinned manifest")
+    elif not allow_unpinned_source:
+        raise QualificationDatasetError("source workbook SHA-256 is not pinned")
     aggregates, valid_rows = _aggregate_rows(iter_online_retail_rows(workbook_bytes))
     selected = _select_records(aggregates, manifest)
     payload = {
