@@ -36,7 +36,7 @@ class EvaluatorDockerContextTests(unittest.TestCase):
         self.assertTrue(required.issubset(set(ignore)))
         root_ignore = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
         self.assertIn("experiments", root_ignore)
-        self.assertIn("scripts", root_ignore)
+        self.assertNotIn("scripts", root_ignore)
         self.assertNotIn("!experiments/", root_ignore)
         self.assertNotIn("!scripts/", root_ignore)
 
