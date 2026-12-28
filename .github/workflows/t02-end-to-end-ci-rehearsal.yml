@@ -213,6 +213,7 @@ jobs:
         run: |
           set -euo pipefail
           # shellcheck disable=SC2153
+          source_sha="${SOURCE_SHA:?SOURCE_SHA must be provided by the release-pair gate}"
           gh release list --limit 100 --json tagName > "$RUNNER_TEMP/t02-releases.json"
           preflight_prefix="t02-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-preflight-"
           measured_prefix="t02-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-measured-"
@@ -260,11 +261,11 @@ jobs:
           [[ -s "$preflight_receipt" && -s "$measured_receipt" ]]
           prereg_sha="$(jq -r '.preregistration_sha256' "$preflight_receipt")"
           image_ref="$(jq -r '.image_ref' "$preflight_receipt")"
-          jq -e --arg prereg "$prereg_sha" --arg source "$SOURCE_SHA" --arg image "$image_ref" '
+          jq -e --arg prereg "$prereg_sha" --arg source "$source_sha" --arg image "$image_ref" '
             .status == "verified" and .source_sha == $source and .image_ref == $image
             and .preregistration_sha256 == $prereg
           ' "$measured_receipt" >/dev/null
-          python3 - "$preflight_archive" "$measured_archive" "$SOURCE_SHA" "$prereg_sha" "$image_ref" "$measured_receipt" "$candidate_outcome" <<'PY'
+          python3 - "$preflight_archive" "$measured_archive" "$source_sha" "$prereg_sha" "$image_ref" "$measured_receipt" "$candidate_outcome" <<'PY'
           import json, math, re, sys, tarfile
           preflight_archive, measured_archive, source_sha, prereg_sha, image_ref, measured_receipt_path, candidate_outcome = sys.argv[1:]
           if candidate_outcome != "success":
@@ -337,7 +338,7 @@ jobs:
           print("Verified: preregistered bootstrap_seed plus startup_ms and nine assertion counts/digest in all 20 run manifests.")
           PY
           source_sha="$(jq -r '.source_sha' "$preflight_receipt")"
-          [[ "$source_sha" == "$SOURCE_SHA" ]]
+          [[ "$source_sha" == "$source_sha" ]]
           [[ "$prereg_sha" =~ ^[0-9a-f]{64}$ && "$source_sha" =~ ^[0-9a-f]{40}$ && "$image_ref" == *@sha256:* ]]
           claim_tag="t02-cohort-claim-${prereg_sha}"
           claim_dir="$RUNNER_TEMP/t02-claim-readback"
