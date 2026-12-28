@@ -179,8 +179,18 @@ jobs:
               return 1
             }
           }
-          verify_tag_target "$PREFLIGHT_TAG"
-          verify_tag_target "$MEASURED_TAG"
+          verified=0
+          for attempt in $(seq 1 30); do
+            if verify_tag_target "$PREFLIGHT_TAG" && verify_tag_target "$MEASURED_TAG"; then
+              verified=1
+              break
+            fi
+            sleep 10
+          done
+          [[ "$verified" == "1" ]] || {
+            echo "Gateway-precreated evidence tags did not resolve to the exact selected source SHA within the bounded wait." >&2
+            exit 1
+          }
           echo "Both Gateway-precreated evidence tags resolve to the exact selected source SHA."
           
       - name: Execute the exact one-curl installer and complete host path on disposable CI infrastructure
