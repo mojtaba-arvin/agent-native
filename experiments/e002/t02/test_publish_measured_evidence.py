@@ -180,7 +180,8 @@ class MeasuredEvidenceTests(unittest.TestCase):
                     raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
                 if method == "POST" and url.endswith("/releases"):
                     state["release"] = {
-                        "id": 7, "upload_url": "https://uploads.github.com/x/assets{?name,label}",
+                        "id": 7, "tag_name": payload["tag_name"], "draft": False, "prerelease": False,
+                        "body": payload["body"], "upload_url": "https://uploads.github.com/x/assets{?name,label}",
                         "html_url": "https://github.com/x/release", "assets": [],
                     }
                     return json.dumps(state["release"]).encode(), {}
@@ -239,7 +240,8 @@ class MeasuredEvidenceTests(unittest.TestCase):
                     return json.dumps(state["release"]).encode(), {}
                 if method == "POST" and url.endswith("/releases"):
                     state["release"] = {
-                        "id": 9, "upload_url": "https://uploads.github.com/x/assets{?name,label}",
+                        "id": 9, "tag_name": payload["tag_name"], "draft": False, "prerelease": False,
+                        "body": payload["body"], "upload_url": "https://uploads.github.com/x/assets{?name,label}",
                         "html_url": "https://github.com/x/release", "assets": [],
                     }
                     return json.dumps(state["release"]).encode(), {}
@@ -280,7 +282,8 @@ class MeasuredEvidenceTests(unittest.TestCase):
                     return json.dumps(state["release"]).encode(), {}
                 if method == "POST" and url.endswith("/releases"):
                     state["release"] = {
-                        "id": 19, "upload_url": "https://uploads.github.com/x/assets{?name,label}",
+                        "id": 19, "tag_name": payload["tag_name"], "draft": False, "prerelease": False,
+                        "body": payload["body"], "upload_url": "https://uploads.github.com/x/assets{?name,label}",
                         "html_url": "https://github.com/x/release", "assets": [],
                     }
                     return json.dumps(state["release"]).encode(), {}
@@ -327,7 +330,8 @@ class MeasuredEvidenceTests(unittest.TestCase):
                     return json.dumps(state["release"]).encode(), {}
                 if method == "POST" and url.endswith("/releases"):
                     state["release"] = {
-                        "id": 29, "upload_url": "https://uploads.github.com/x/assets{?name,label}",
+                        "id": 29, "tag_name": payload["tag_name"], "draft": False, "prerelease": False,
+                        "body": payload["body"], "upload_url": "https://uploads.github.com/x/assets{?name,label}",
                         "html_url": "https://github.com/x/release", "assets": [],
                     }
                     return json.dumps(state["release"]).encode(), {}
@@ -368,7 +372,7 @@ class MeasuredEvidenceTests(unittest.TestCase):
                 if method == "GET" and "/releases/tags/" in url:
                     raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
                 if method == "POST" and url.endswith("/releases"):
-                    return json.dumps({"upload_url": "https://uploads.github.com/x/assets{?name,label}", "html_url": "https://github.com/x/release", "assets": []}).encode(), {}
+                    return json.dumps({"tag_name": payload["tag_name"], "draft": False, "prerelease": False, "body": payload["body"], "upload_url": "https://uploads.github.com/x/assets{?name,label}", "html_url": "https://github.com/x/release", "assets": []}).encode(), {}
                 if method == "POST" and "uploads.github.com" in url:
                     return json.dumps({"id": 7, "name": url.split("name=", 1)[1], "state": "uploaded", "size": len(payload), "browser_download_url": "https://github.com/x/asset"}).encode(), {}
                 if method == "GET":
