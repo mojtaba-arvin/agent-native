@@ -53,7 +53,7 @@ class T02InstallerReleaseOrderTests(unittest.TestCase):
                 check=False,
             )
 
-    def test_selects_newest_image_and_matching_launcher_when_api_is_oldest_first(self):
+    def test_selects_pinned_image_and_matching_launcher_when_api_is_oldest_first(self):
         older, newer = "1" * 40, "2" * 40
         releases = [
             self._release("image", older, "2026-12-18T10:00:00Z"),
@@ -61,7 +61,7 @@ class T02InstallerReleaseOrderTests(unittest.TestCase):
             self._release("image", newer, "2026-12-19T10:00:00Z"),
             self._release("host-launcher", newer, "2026-12-19T10:01:00Z"),
         ]
-        result = self._run(releases)
+        result = self._run(releases, newer)
         self.assertEqual(result.returncode, 0, result.stderr)
         lines = result.stdout.splitlines()
         self.assertEqual(lines[0], newer)
@@ -84,9 +84,19 @@ class T02InstallerReleaseOrderTests(unittest.TestCase):
 
     def test_missing_matching_launcher_fails_closed(self):
         sha = "3" * 40
-        result = self._run([self._release("image", sha, "2026-12-19T10:00:00Z")])
+        result = self._run([self._release("image", sha, "2026-12-19T10:00:00Z")], sha)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("matching T02 host-launcher Release is missing", result.stderr)
+
+    def test_missing_expected_source_sha_fails_closed(self):
+        sha = "8" * 40
+        releases = [
+            self._release("image", sha, "2026-12-19T10:00:00Z"),
+            self._release("host-launcher", sha, "2026-12-19T10:01:00Z"),
+        ]
+        result = self._run(releases)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("T02_EXPECTED_SOURCE_SHA is required", result.stderr)
 
     def _preflight_selection_script(self):
         source = PREFLIGHT.read_text(encoding="utf-8")
