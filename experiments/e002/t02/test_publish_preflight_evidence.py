@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import sys
 import tempfile
 import tarfile
@@ -213,6 +214,29 @@ class EvidencePublisherTests(unittest.TestCase):
             self.make_bundle(root)
             with self.assertRaisesRegex(ValueError, "preregistration SHA-256 changed"):
                 safe_bundle(root, SOURCE, IMAGE, "0" * 64, "run-4", Path(temp) / "x.tar.gz")
+
+
+    def test_exact_precreated_release_tag_override_is_validated(self):
+        with patch.dict(os.environ, {"T02_PREFLIGHT_RELEASE_TAG": "t02-ci-probe-20261228-preflight"}):
+            self.assertEqual(
+                MODULE.resolve_release_tag(
+                    "T02_PREFLIGHT_RELEASE_TAG",
+                    "T02_PREFLIGHT_RELEASE_TAG_PREFIX",
+                    "t02-preflight",
+                    "run-1",
+                    "preflight",
+                ),
+                "t02-ci-probe-20261228-preflight",
+            )
+        with patch.dict(os.environ, {"T02_PREFLIGHT_RELEASE_TAG": "t02-ci/probe"}):
+            with self.assertRaisesRegex(ValueError, "invalid T02 preflight Release tag"):
+                MODULE.resolve_release_tag(
+                    "T02_PREFLIGHT_RELEASE_TAG",
+                    "T02_PREFLIGHT_RELEASE_TAG_PREFIX",
+                    "t02-preflight",
+                    "run-1",
+                    "preflight",
+                )
 
 
 if __name__ == "__main__":

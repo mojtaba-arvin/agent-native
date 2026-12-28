@@ -74,6 +74,19 @@ FAILURE_ASSERTION_FILES = {
 }
 
 
+
+def resolve_release_tag(env_key: str, prefix_key: str, default_prefix: str, run_id: str, phase: str) -> str:
+    exact_tag = os.environ.get(env_key, "").strip()
+    if exact_tag:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,80}", exact_tag):
+            raise ValueError(f"invalid T02 {phase} Release tag")
+        return exact_tag
+    prefix = os.environ.get(prefix_key, default_prefix)
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,80}", prefix):
+        raise ValueError(f"invalid T02 {phase} Release tag prefix")
+    return prefix + "-" + run_id
+
+
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -467,10 +480,13 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
             "started_at": datetime.now(timezone.utc).isoformat(),
             "capacity_evidence_authorized": False, "selection_authorized": False, "decision": "not_selected",
         }))
-    prefix = os.environ.get("T02_MEASURED_RELEASE_TAG_PREFIX", "t02-measured")
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,80}", prefix):
-        raise ValueError("invalid T02 measured Release tag prefix")
-    tag = prefix + "-" + run_id
+    tag = resolve_release_tag(
+        "T02_MEASURED_RELEASE_TAG",
+        "T02_MEASURED_RELEASE_TAG_PREFIX",
+        "t02-measured",
+        run_id,
+        "measured",
+    )
     asset_name = "t02-measured-evidence-" + run_id + ".tar.gz"
     archive = evidence.parent / asset_name
     built = build_bundle(evidence, source_sha, image_ref, prereg_sha, status, diagnostic_code, run_id, archive)

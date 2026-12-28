@@ -38,6 +38,18 @@ SENSITIVE_KEY = re.compile(
 )
 
 
+def resolve_release_tag(env_key: str, prefix_key: str, default_prefix: str, run_id: str, phase: str) -> str:
+    exact_tag = os.environ.get(env_key, "").strip()
+    if exact_tag:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,80}", exact_tag):
+            raise ValueError(f"invalid T02 {phase} Release tag")
+        return exact_tag
+    prefix = os.environ.get(prefix_key, default_prefix)
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,80}", prefix):
+        raise ValueError(f"invalid T02 {phase} Release tag prefix")
+    return prefix + "-" + run_id
+
+
 def digest(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as stream:
@@ -194,10 +206,13 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str):
     if not token:
         raise RuntimeError("GH_TOKEN is required (supply it via a protected environment, not command arguments)")
     run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + uuid.uuid4().hex[:12]
-    prefix = os.environ.get("T02_PREFLIGHT_RELEASE_TAG_PREFIX", "t02-preflight")
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,80}", prefix):
-        raise ValueError("invalid T02 preflight Release tag prefix")
-    tag = prefix + "-" + run_id
+    tag = resolve_release_tag(
+        "T02_PREFLIGHT_RELEASE_TAG",
+        "T02_PREFLIGHT_RELEASE_TAG_PREFIX",
+        "t02-preflight",
+        run_id,
+        "preflight",
+    )
     asset_name = "t02-preflight-evidence-" + run_id + ".tar.gz"
     with tempfile.TemporaryDirectory(prefix="t02-publish-") as temp:
         archive = Path(temp) / asset_name

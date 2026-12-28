@@ -727,5 +727,28 @@ class RuntimeCleanupTests(unittest.TestCase):
             self.assertFalse(any(call[:3] == ["docker", "rm", "-f"] for call in calls))
 
 
+    def test_exact_precreated_release_tag_override_is_validated(self):
+        with patch.dict(os.environ, {"T02_MEASURED_RELEASE_TAG": "t02-ci-probe-20261228-measured"}):
+            self.assertEqual(
+                MODULE.resolve_release_tag(
+                    "T02_MEASURED_RELEASE_TAG",
+                    "T02_MEASURED_RELEASE_TAG_PREFIX",
+                    "t02-measured",
+                    "run-1",
+                    "measured",
+                ),
+                "t02-ci-probe-20261228-measured",
+            )
+        with patch.dict(os.environ, {"T02_MEASURED_RELEASE_TAG": "t02-ci/probe"}):
+            with self.assertRaisesRegex(ValueError, "invalid T02 measured Release tag"):
+                MODULE.resolve_release_tag(
+                    "T02_MEASURED_RELEASE_TAG",
+                    "T02_MEASURED_RELEASE_TAG_PREFIX",
+                    "t02-measured",
+                    "run-1",
+                    "measured",
+                )
+
+
 if __name__ == "__main__":
     unittest.main()

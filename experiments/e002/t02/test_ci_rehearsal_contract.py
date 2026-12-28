@@ -54,8 +54,8 @@ class CIRehearsalContractTests(unittest.TestCase):
         measured = (T02 / "publish-measured-evidence.py").read_text(encoding="utf-8")
         self.assertIn('T02_PREFLIGHT_RELEASE_TAG_PREFIX', preflight)
         self.assertIn('T02_MEASURED_RELEASE_TAG_PREFIX', measured)
-        self.assertIn('invalid T02 preflight Release tag prefix', preflight)
-        self.assertIn('invalid T02 measured Release tag prefix', measured)
+        self.assertIn("Release tag prefix", preflight)
+        self.assertIn("Release tag prefix", measured)
 
     def test_ci_rehearsal_is_never_marked_as_controlled_capacity_evidence(self):
         runner = (T02 / "run-t02-external.sh").read_text(encoding="utf-8")
@@ -107,6 +107,22 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn('MIN_HOST_CPUS=8', probe)
         self.assertIn('MIN_HOST_CPUS=4', probe)
         self.assertIn('T02_CI_REHEARSAL', probe)
+
+
+    def test_gateway_precreated_release_tags_are_supported_and_bound_to_source(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        preflight = (T02 / "publish-preflight-evidence.py").read_text(encoding="utf-8")
+        measured = (T02 / "publish-measured-evidence.py").read_text(encoding="utf-8")
+        self.assertIn("preflight_release_tag:", workflow)
+        self.assertIn("measured_release_tag:", workflow)
+        self.assertIn("T02_PREFLIGHT_RELEASE_TAG:", workflow)
+        self.assertIn("T02_MEASURED_RELEASE_TAG:", workflow)
+        self.assertIn("Verify Gateway-precreated evidence tags before host execution", workflow)
+        self.assertIn("github.event.workflow_run.id", workflow)
+        self.assertIn("github.event.workflow_run.run_attempt", workflow)
+        self.assertIn("env.T02_PREFLIGHT_RELEASE_TAG", workflow)
+        self.assertIn('resolve_release_tag(\n        "T02_PREFLIGHT_RELEASE_TAG"', preflight)
+        self.assertIn('resolve_release_tag(\n        "T02_MEASURED_RELEASE_TAG"', measured)
 
 
 if __name__ == "__main__":
