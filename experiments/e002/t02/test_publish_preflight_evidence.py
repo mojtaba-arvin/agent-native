@@ -139,7 +139,10 @@ class EvidencePublisherTests(unittest.TestCase):
             }
 
             def fake_request(method, url, token, payload=None, content_type="application/vnd.github+json"):
+                if method == "GET" and "/releases/tags/" in url:
+                    raise MODULE.urllib.error.HTTPError(url, 404, "Not Found", {}, None)
                 if method == "POST" and url.endswith("/releases"):
+                    release.update({"tag_name": payload["tag_name"], "draft": False, "prerelease": False, "body": payload["body"]})
                     return json.dumps(release).encode(), {}
                 if method == "POST" and "uploads.github.com" in url:
                     asset_id = 77 + len(uploaded)
@@ -190,7 +193,10 @@ class EvidencePublisherTests(unittest.TestCase):
                 "assets": [],
             }
             def fake_request(method, url, token, payload=None, content_type="application/vnd.github+json"):
+                if method == "GET" and "/releases/tags/" in url:
+                    raise MODULE.urllib.error.HTTPError(url, 404, "Not Found", {}, None)
                 if method == "POST" and url.endswith("/releases"):
+                    release.update({"tag_name": payload["tag_name"], "draft": False, "prerelease": False, "body": payload["body"]})
                     return json.dumps(release).encode(), {}
                 if method == "POST" and "uploads.github.com" in url:
                     uploads.append(url)
