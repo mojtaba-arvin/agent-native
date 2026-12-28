@@ -539,9 +539,18 @@ class RuntimeCleanupTests(unittest.TestCase):
         root.chmod(0o700)
         return root, resources
 
-    def make_complete_cohort(self, parent, runtime_root, controlled_host=True):
+    def make_complete_cohort(self, parent, runtime_root, controlled_host=None):
         evidence = Path(parent) / "complete-cohort"
         evidence.mkdir()
+        ci_rehearsal = os.environ.get("T02_CI_REHEARSAL") == "1"
+        test_mode = os.environ.get("T02_TEST_MODE") == "1"
+        if controlled_host is None:
+            controlled_host = not (ci_rehearsal or test_mode)
+        measurement_class = (
+            "ci_rehearsal_non_capacity" if ci_rehearsal
+            else "test_mock_non_capacity" if test_mode or not controlled_host
+            else "controlled_host_candidate_measurement"
+        )
         prereg = json.loads((runtime_root / "preregistration.json").read_text(encoding="utf-8"))
         pairs = []
         for index in range(1, 11):
@@ -576,7 +585,7 @@ class RuntimeCleanupTests(unittest.TestCase):
             "schema_version": 1,
             "status": "collected",
             "controlled_host": controlled_host,
-            "measurement_class": "controlled_host_candidate_measurement" if controlled_host else "ci_rehearsal_non_capacity",
+            "measurement_class": measurement_class,
             "source_sha": prereg["source_sha"],
             "image_ref": IMAGE,
             "preregistration_sha256": MODULE.sha256_file(runtime_root / "preregistration.json"),
@@ -613,10 +622,11 @@ class RuntimeCleanupTests(unittest.TestCase):
     def test_ci_rehearsal_cleanup_accepts_only_explicit_noncapacity_cohort(self):
         with tempfile.TemporaryDirectory() as temp:
             root, resources = self.make_state(temp)
-            cohort_evidence = self.make_complete_cohort(temp, root, controlled_host=False)
             calls, fake_run = self.fake_docker(resources)
-            with patch.dict(os.environ, {"T02_CI_REHEARSAL": "1"}), patch.object(MODULE.subprocess, "run", side_effect=fake_run):
-                MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE, cohort_evidence)
+            with patch.dict(os.environ, {"T02_CI_REHEARSAL": "1"}):
+                cohort_evidence = self.make_complete_cohort(temp, root, controlled_host=False)
+                with patch.object(MODULE.subprocess, "run", side_effect=fake_run):
+                    MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE, cohort_evidence)
             self.assertFalse(root.exists())
             self.assertEqual(calls[-2], ["docker", "rm", "-f", resources["PG_RUST"], resources["PG_GO"]])
             self.assertEqual(calls[-1], ["docker", "volume", "rm", resources["VOL_RUST"], resources["VOL_GO"]])
@@ -690,9 +700,17 @@ class RuntimeCleanupTests(unittest.TestCase):
             root, resources = self.make_state(temp)
             evidence = Path(temp) / "incomplete-cohort"
             evidence.mkdir()
+            ci_rehearsal = os.environ.get("T02_CI_REHEARSAL") == "1"
+            test_mode = os.environ.get("T02_TEST_MODE") == "1"
+            controlled_host = not (ci_rehearsal or test_mode)
+            measurement_class = (
+                "ci_rehearsal_non_capacity" if ci_rehearsal
+                else "test_mock_non_capacity" if test_mode
+                else "controlled_host_candidate_measurement"
+            )
             (evidence / "cohort_manifest.json").write_text(json.dumps({
-                "schema_version": 1, "status": "collected", "controlled_host": True,
-                "measurement_class": "controlled_host_candidate_measurement",
+                "schema_version": 1, "status": "collected", "controlled_host": controlled_host,
+                "measurement_class": measurement_class,
                 "source_sha": "c" * 40, "image_ref": IMAGE,
                 "preregistration_sha256": MODULE.sha256_file(root / "preregistration.json"),
                 "pair_count": 9, "candidate_run_count": 18, "runtime_selection_authorized": False, "pairs": [],

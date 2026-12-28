@@ -10,6 +10,10 @@ on:
     types: [completed]
   workflow_dispatch:
     inputs:
+      source_sha:
+        description: "Exact source SHA for the published image and launcher pair; must be an ancestor of current main."
+        required: false
+        type: string
       gateway_request_id:
         description: "Gateway-injected request ID for exact workflow-run correlation."
         required: false
@@ -39,19 +43,20 @@ jobs:
   full-host-path:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
-    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.name == 'T02 self-contained image acceptance' && github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.conclusion == 'success')
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.path == '.github/workflows/t02-image.yml' && github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.conclusion == 'success')
     env:
       GH_TOKEN: ${{ github.token }}
-      SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-      T02_EXPECTED_SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      SOURCE_SHA: ${{ github.event.workflow_run.head_sha || inputs.source_sha || github.sha }}
+      T02_EXPECTED_SOURCE_SHA: ${{ github.event.workflow_run.head_sha || inputs.source_sha || github.sha }}
       T02_CI_REHEARSAL: "1"
       T02_PREFLIGHT_RELEASE_TAG_PREFIX: t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-preflight
       T02_MEASURED_RELEASE_TAG_PREFIX: t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-measured
     steps:
-      - name: Checkout the exact candidate source
+      - name: Checkout current main for regression tests and source validation
         uses: actions/checkout@v4
         with:
-          ref: ${{ env.SOURCE_SHA }}
+          ref: ${{ github.sha }}
+          fetch-depth: 0
 
       - name: Wait for exact-source image and launcher Releases
         id: release_pair
@@ -59,6 +64,11 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git cat-file -e "$SOURCE_SHA^{commit}"
+          git merge-base --is-ancestor "$SOURCE_SHA" "$GITHUB_SHA" || {
+            echo "requested source SHA is not an ancestor of current main" >&2
+            exit 1
+          }
           curl -fsSL --retry 3 --connect-timeout 15 --max-time 120 \
             -H 'Accept: application/vnd.github+json' \
             "https://api.github.com/repos/mojtaba-arvin/agent-native/releases?per_page=100" \
