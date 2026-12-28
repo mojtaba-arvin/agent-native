@@ -20,10 +20,11 @@ jobs:
   acceptance-and-process-health:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout requested ref
+      - name: Checkout immutable event commit (detached HEAD)
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
+          # The next step refreshes the local main ref; do not check out main itself.
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
       - name: Ensure default-branch history ref
