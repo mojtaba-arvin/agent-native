@@ -1,6 +1,6 @@
 # E-007 hidden-oracle protected dispatch contract
 
-Status: implementation contract; the protected main-branch preflight has not yet passed. This document does not authorize a model run, cohort, apply, or production mutation.
+Status: public-safe implementation contract; the protected main-branch preflight is pending the current PR. This document does not authorize a model run, cohort, apply, or production mutation.
 
 ## Workflow dispatch payload
 
@@ -24,16 +24,16 @@ The authorization validator verifies the source Gateway issue, its owner-authore
 
 ## Evaluator custody and result boundary
 
-The hidden preflight generates a fresh synthetic fixture and seed per run, provisions an ephemeral PostgreSQL reference store inside the evaluator boundary, verifies read-only evaluator access and blocked outbound egress, and creates encrypted private evidence. The agent job does not receive the fixture, seed, private evidence key, database DSN, or evaluator workspace.
+The hidden preflight generates a fresh synthetic fixture and seed per run, provisions an ephemeral PostgreSQL reference store inside the evaluator boundary, verifies read-only evaluator access and blocked outbound egress, and retains the fixture, seed, and raw trace only in the evaluator container's private tmpfs for the lifetime of that run. No build-time evidence key is embedded in the public image. The agent job does not receive the fixture, seed, database DSN, or evaluator workspace.
 
-Only schema-validated redacted attestations and digest/read-back summaries may be uploaded as public Actions artifacts. The encrypted archive and plaintext fixture/seed/raw trace remain private to the evaluator boundary. A successful preflight must still report:
+Only schema-validated redacted attestations and digest summaries may be uploaded as public Actions artifacts. The fixture, seed, and raw trace are never exported; the public image contains no decryption key and no private evidence package is created. The workflow verifies anonymous pull of the digest-pinned public evaluator image. A successful preflight must still report:
 
 - `qualification_eligible=false`
 - `execution_allowed=false`
 - `model_or_cohort_dispatched=false`
 - `no_apply=true`
 
-This proves custody and reproducibility plumbing only; it is not an M3 dataset qualification or a real cohort result.
+This proves ephemeral custody and per-run digest provenance only; it is not an M3 dataset qualification or a real cohort result. Because raw seed material is not retained publicly, the digest does not make the hidden fixture reproducible by external readers.
 
 ## Failure and retry handling
 
