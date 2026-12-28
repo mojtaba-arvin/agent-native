@@ -472,23 +472,23 @@ jobs:
       M3_GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
       M3_GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
       M3_TARGET_ISSUE_NUMBER: "1192"
-      M3_EVALUATOR_REGISTRY_TOKEN: ${{ github.token }}
-      M3_EVALUATOR_REGISTRY_USERNAME: ${{ github.actor }}
+      M3_EVALUATOR_REGISTRY_TOKEN: ${{ secrets.M3_EVALUATOR_REGISTRY_TOKEN || github.token }}
+      M3_EVALUATOR_REGISTRY_USERNAME: ${{ secrets.M3_EVALUATOR_REGISTRY_USERNAME || github.actor }}
+      M3_EVALUATOR_REGISTRY_TOKEN_SOURCE: ${{ secrets.M3_EVALUATOR_REGISTRY_TOKEN != '' && 'environment-secret' || 'GITHUB_TOKEN' }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
 
+      - name: Report GHCR write-auth source without exposing credentials
+        run: echo "GHCR write authentication source: $M3_EVALUATOR_REGISTRY_TOKEN_SOURCE"
+
       - name: Authenticate to GHCR
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          printf '%s' "$M3_EVALUATOR_REGISTRY_TOKEN" | docker login ghcr.io -u "$M3_EVALUATOR_REGISTRY_USERNAME" --password-stdin
 
       - name: Create and anonymously verify private GHCR packages before storing evaluator key or evidence
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           bootstrap="$RUNNER_TEMP/ghcr-visibility-bootstrap"
@@ -515,7 +515,7 @@ jobs:
               exit 1
             fi
             printf '%s is private (anonymous pull denied).\\n' "$package"
-            printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+            printf '%s' "$M3_EVALUATOR_REGISTRY_TOKEN" | docker login ghcr.io -u "$M3_EVALUATOR_REGISTRY_USERNAME" --password-stdin
           done
 
       - name: Build and publish digest-pinned private evaluator image
