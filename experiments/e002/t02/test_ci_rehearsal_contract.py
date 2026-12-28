@@ -15,7 +15,7 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertNotIn("bash experiments/e002/t02/run-t02-complete.sh", workflow)
         self.assertIn("workflow_run:", workflow)
         self.assertIn("github.event.workflow_run.head_branch == 'main'", workflow)
-        self.assertIn("github.event.workflow_run.name == 'T02 self-contained image acceptance'", workflow)
+        self.assertIn("github.event.workflow_run.path == '.github/workflows/t02-image.yml'", workflow)
         self.assertIn("github.event.workflow_run.event == 'workflow_dispatch'", workflow)
         self.assertIn("github.ref == 'refs/heads/main'", workflow)
         self.assertIn("refusing to skip the full rehearsal", workflow)
