@@ -25,6 +25,7 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn('git merge-base --is-ancestor "$SOURCE_SHA" "$GITHUB_SHA"', workflow)
         self.assertIn("ref: ${{ github.sha }}", workflow)
         self.assertIn("contents: write", workflow)
+        self.assertIn("  full-host-path:\n    permissions:\n      contents: write\n      packages: read", workflow)
         self.assertIn('T02_CI_REHEARSAL: "1"', workflow)
         self.assertNotIn('T02_TEST_MODE: "1"', workflow)
         self.assertIn("t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-preflight", workflow)
