@@ -495,7 +495,7 @@ class M3InternalNetworkWorkflowTests(unittest.TestCase):
         self.assertNotIn("agent-native-m3-evaluator-evidence-hidden-preflight-v2", hidden)
         self.assertNotIn("private-evidence.enc", hidden)
         self.assertIn('gh api --method PATCH "/user/packages/container/$package/visibility" -f visibility=public', hidden)
-        self.assertIn("gh api \\"/user/packages/container/$package\\" --jq '.visibility'", hidden)
+        self.assertIn("gh api \"/user/packages/container/$package\" --jq '.visibility'", hidden)
         self.assertIn('docker pull "$image_digest"', hidden)
         self.assertIn("anonymous_pull_verified", hidden)
         self.assertIn("private_fixture_exported", hidden)
