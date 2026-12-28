@@ -32,65 +32,42 @@ The current image and matching standalone host launcher were both published from
 
 This publication does **not** contain or claim new benchmark results. It does not change the historical December 20 cohort, authorize a new controlled-host run, or select Rust/Go. A new cohort still requires a fresh preregistration and separate explicit authorization.
 
-## Operator execution after the refreshed image is published
+## Owner execution — one pinned curl command
 
-After the refreshed image release and matching launcher release are available:
+The operator-facing interface is exactly one command, run from any working directory on the dedicated Linux amd64 host. It must not require a repository clone/checkout, a manual archive download/extraction, a build, language-package installation, or a second launcher command.
 
-1. Download the matching `t02-host-launcher-<source-sha>.tar.gz` release and checksum file.
-2. Verify and extract the bundle:
+The command is published only after the exact same reviewed source SHA has both:
+- a digest-pinned `t02-image-<source-sha>` Release with lock, checksum sidecar, SBOM, and provenance; and
+- a checksum-verified `t02-host-launcher-<source-sha>` Release containing the complete reviewed host orchestration bundle.
 
-```sh
-sha256sum -c t02-host-launcher-<source-sha>.tar.gz.sha256
-mkdir -m 700 t02-host-launcher
-tar -xzf t02-host-launcher-<source-sha>.tar.gz -C t02-host-launcher
-cd t02-host-launcher
+The full-path GitHub Actions rehearsal must also have succeeded for that exact SHA by executing this same curl entry point and verifying the resulting evidence. Until those three conditions are satisfied, do not hand the command to the owner.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mojtaba-arvin/agent-native/<reviewed-40-character-merge-sha>/experiments/e002/t02/install-t02-host.sh | bash
 ```
 
-3. Prepare a dedicated Linux x86_64 host with unified cgroup v2, Docker Engine/daemon, `bash`, `curl`, `sha256sum`, `python3`, `tee`, and `ss`. The launcher verifies the one-CPU/1-GiB candidate cgroup contract and provisions the two separately isolated, equivalently configured local PostgreSQL containers/volumes itself; do not point it at the historical cohort's databases or manually reuse an old protected state directory.
+Replace the placeholder only with the exact reviewed merge SHA recorded by the successful image publication, launcher publication, and full-path rehearsal runs. Do not use a mutable `main` URL.
 
-The complete launcher needs a GitHub token with repository Contents: write permission to publish preregistration and evidence assets. It uses `gh auth token` when available or prompts for the token without echoing it. If the GHCR image cannot be pulled anonymously, it prompts for a package-read credential. Do not put credentials in command-line arguments or commit them to files.
+The installer automatically:
+1. resolves the latest complete T02 image Release and requires a host-launcher Release for the exact same source SHA;
+2. downloads the launcher archive and SHA-256 sidecar, verifies the checksum, and rejects unsafe paths, links, extra files, missing files, or a mismatched release;
+3. extracts only into a private temporary directory and invokes the bundled `run-t02-complete.sh`;
+4. validates the host, cgroup-v2/Docker envelope, immutable image lock, and protected state; provisions the two separately isolated/equivalent PostgreSQL instances; runs the embedded host probe and load-generator calibration; freezes schema-v2 preregistration including the distinct `bootstrap_seed`; then performs the registered ten matched Rust/Go pairs in the same invocation;
+5. records monotonic host-side `startup_ms` and all nine failure assertions for each candidate repetition; publishes preflight/claim/measured evidence and verifies the uploaded bytes and SHA-256 by downloading them again; and performs ownership-checked cleanup.
 
-4. The following command performs host preflight, creates and freezes the new preregistration, publishes/read-backs its receipt, and then **starts the measured ten-pair cohort in the same invocation**. It is not a preflight-only command:
+The immutable image contains and executes the accepted Rust and Go candidates, Go open-loop generator, trusted fixtures, migrations, runner, assertion executor, and runtime dependencies. The standalone launcher performs only host-specific orchestration, isolation, credentials, preregistration, evidence transport, and cleanup. No source checkout, build, language package installation, or secondary candidate image pull is performed on the host.
 
-```sh
-./run-t02-complete.sh
-```
+The host must already provide Linux amd64, unified cgroup v2, Docker Engine using cgroup v2, and the small set of launcher utilities (`bash`, `curl`, `python3`, `sha256sum`, `tar`, `tee`, `ss`, and standard core utilities). The launcher fails closed if prerequisites or resource limits are not met; it does not install host packages or silently provision paid infrastructure. The complete run needs a GitHub token with repository Contents: write permission to publish preregistration and evidence. It uses `gh auth token` when available or prompts for the token without echoing it. If GHCR cannot be pulled anonymously, it prompts for a package-read credential. Never put credentials in command-line arguments or logs.
 
-The launcher performs host preflight, provisions the PostgreSQL pair, freezes a fresh preregistration (including `bootstrap_seed`) before any measured request, then runs and publishes the measured cohort. It retains failed/interrupted evidence and does not infer a runtime winner. Run it only on a clean dedicated host with no existing protected state for the new image digest. If a compatible state directory already exists, or the command exits nonzero/interrupted, stop and preserve it for review; do not rerun the same cohort or reuse its preregistration. Running this command is the explicit start of a new cohort; do not execute it until the updated immutable image release is available and the repository owner has separately authorized that cohort.
+## Full-path GitHub Actions rehearsal — mandatory before owner handoff
 
-## Full host-path CI rehearsal
+The workflow `.github/workflows/t02-end-to-end-ci-rehearsal.yml` runs after the image workflow's explicit publish dispatch succeeds. The host-launcher workflow must already have published its Release from that same source SHA. The rehearsal verifies both Releases exist and match, then fetches the pinned `install-t02-host.sh` through the same raw-GitHub curl path the owner will use and pipes it to Bash. It does not bypass the installer by invoking `run-t02-complete.sh` directly.
 
-The workflow \`.github/workflows/t02-end-to-end-ci-rehearsal.yml\` runs the same
-\`run-t02-complete.sh\` entry point used for dedicated-host acceptance on a
-standard `ubuntu-24.04` Linux amd64 GitHub-hosted runner. It executes the real
-immutable image pull and verification, Docker/PostgreSQL provisioning, host
-probe, preregistration freeze, ten matched pairs, measured evidence publisher,
-authenticated Release asset uploads, download/read-back SHA-256 verification,
-and ownership-checked cleanup.
+The rehearsal executes the released launcher and exact immutable image through host preflight, Docker/PostgreSQL provisioning, probe, calibration, schema-v2 preregistration, all ten matched pairs/twenty candidate runs, evidence publishing, receipt and asset download/read-back SHA-256 verification, and cleanup. It verifies the distinct preregistered `bootstrap_seed` in the preregistration and `startup_ms` plus all nine assertion counts and suite digest in every one of the twenty run manifests. Every CI run must report nine passed, zero failed, and zero unmeasured assertions; missing, incomplete, or unmeasured evidence fails the rehearsal.
 
-CI uploads are isolated from production evidence by per-run Release tag
-prefixes:
+CI uses run-scoped release prefixes and explicit `measurement_class=ci_rehearsal_non_capacity`, `controlled_host=false`, `capacity_evidence_authorized=false`, and `selection_authorized=false`. CI evidence proves the installer and scripts work end-to-end; it is not controlled-host capacity evidence, does not satisfy D-0015 host gates, and must never change D-0016.
 
-- \`t02-ci-<run-id>-<attempt>-preflight-*\`
-- \`t02-ci-<run-id>-<attempt>-measured-*\`
-
-The measured runner sets \`T02_CI_REHEARSAL=1\`. Its per-run manifests and
-cohort manifest use \`measurement_class=ci_rehearsal_non_capacity\` and
-\`controlled_host=false\`; capacity and selection authorization remain false.
-The CI workflow also publishes a redacted Actions artifact containing the
-rehearsal receipt. The two production evidence publishers independently
-download every uploaded evidence/receipt asset and compare exact byte length
-and SHA-256 before returning success.
-
-A successful CI rehearsal proves that the host procedure and evidence transport
-work end-to-end on that CI runner. It is not a controlled-host result, does not
-satisfy D-0015 capacity gates, does not authorize a dedicated-host cohort, and
-must never change D-0016. The dedicated-host run remains separately gated by
-owner authorization. The rehearsal requires the \`ubuntu-24.04-8core\` runner
-label because the production host preflight intentionally retains its minimum
-CPU, RAM, cgroup-v2, and storage checks; it does not weaken those checks for CI.
-
-
+The owner-operated one-curl invocation is a new, separately preregistered attempt. It does not rerun or alter the historical attempt `20261219T190520Z-f1be6c850209`, and it does not select a runtime by itself. D-0016 remains **No Selection** until the new controlled-host evidence is audited under #484.
 
 ## Open-loop drop diagnostics
 

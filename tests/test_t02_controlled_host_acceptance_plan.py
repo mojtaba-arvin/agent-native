@@ -110,7 +110,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             'SOURCE_SHA=""',
             'LOCK_SHA256=""',
             'releases?per_page=100',
-            't02-image-[0-9a-f]{40}',
+            't02-image-([0-9a-f]{40})',
             't02-image-lock.json.sha256',
             'LOCK_SHA_URL=',
             'required={"t02-image-lock.json","t02-image-lock.json.sha256","t02-sbom.spdx.json"}',
@@ -136,7 +136,7 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
         self.assertIn(".github/workflows/t02-host-launcher.yml", self.text)
         self.assertIn("checksum-verified bundle", self.text)
         self.assertNotIn("raw.githubusercontent.com", self.text)
-    def test_t02_image_workflow_only_rebuilds_for_image_inputs(self):
+    def test_t02_image_workflow_rebuilds_for_source_matched_host_delivery_inputs(self):
         workflow = (ROOT / ".github/workflows/t02-image.yml").read_text(encoding="utf-8")
         for required in (
             '      - "experiments/e002/t02/Dockerfile"',
@@ -152,6 +152,16 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
             '      - "experiments/e002/t02/test_preregistration.py"',
             '      - "experiments/e002/t02/test_failure_assertions.py"',
             '      - "experiments/e002/t02/test_launcher_mock.py"',
+            '      - "experiments/e002/t02/install-t02-host.sh"',
+            '      - "experiments/e002/t02/run-t02-local-preflight.sh"',
+            '      - "experiments/e002/t02/run-t02-external.sh"',
+            '      - "experiments/e002/t02/run-t02-measured.sh"',
+            '      - "experiments/e002/t02/run-t02-complete.sh"',
+            '      - "experiments/e002/t02/publish-preflight-evidence.py"',
+            '      - "experiments/e002/t02/publish-measured-evidence.py"',
+            '      - "tests/test_t02_installer_release_order.py"',
+            '      - ".github/workflows/t02-host-launcher.yml"',
+            '      - ".github/workflows/t02-end-to-end-ci-rehearsal.yml"',
             '      - "experiments/e002/t02/openloop/**"',
             '      - "experiments/e002/t02/t02-entrypoint.sh"',
             '      - "experiments/e002/t16/tokens.py"',
@@ -163,14 +173,12 @@ class T02ControlledHostAcceptancePlanTests(unittest.TestCase):
                 self.assertIn(required, workflow)
         self.assertEqual(workflow.count('      - ".github/workflows/t02-image.yml"'), 1)
         self.assertNotIn('"experiments/e002/t02/**"', workflow)
-        for non_image_input in (
+        for unrelated in (
             '"experiments/e002/t02/CONTROLLED_HOST_ACCEPTANCE_PLAN.md"',
-            '"experiments/e002/t02/run-t02-local-preflight.sh"',
-            '"experiments/e002/t02/probe-t02-host.sh"',
             '"experiments/e002/t02/PREREGISTRATION_TEMPLATE.md"',
         ):
-            with self.subTest(non_image_input=non_image_input):
-                self.assertNotIn(non_image_input, workflow)
+            with self.subTest(unrelated=unrelated):
+                self.assertNotIn(unrelated, workflow)
 
     def test_t02_image_publication_requires_explicit_dispatch_intent(self):
         workflow = (ROOT / ".github/workflows/t02-image.yml").read_text(encoding="utf-8")

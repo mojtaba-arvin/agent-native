@@ -53,9 +53,17 @@ printf 'header = "Authorization: Bearer %s"\nheader = "Accept: application/vnd.g
 chmod 600 "$GITHUB_CURL_CONFIG"
 github_curl() { curl --config "$GITHUB_CURL_CONFIG" "$@"; }
 
+PINNED_SOURCE_SHA="${T02_EXPECTED_SOURCE_SHA:-}"
+if [[ -n "$PINNED_SOURCE_SHA" && ! "$PINNED_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "T02_EXPECTED_SOURCE_SHA must be a full 40-character commit SHA"
+fi
 LATEST_SOURCE_SHA="$(github_curl --fail --silent --show-error --retry 3 \
   "https://api.github.com/repos/mojtaba-arvin/agent-native/releases?per_page=100" | \
-  python3 -c 'import json,re,sys; releases=json.load(sys.stdin); matches=[r for r in releases if re.fullmatch(r"t02-image-[0-9a-f]{40}",str(r.get("tag_name",""))) and not r.get("draft") and not r.get("prerelease") and isinstance(r.get("published_at"),str)]; matches.sort(key=lambda r:(r["published_at"],r["tag_name"])); print(matches[-1]["tag_name"][len("t02-image-"):] if matches else "")')" || fail "could not resolve the latest published immutable T02 image Release"
+  python3 -c 'import json,re,sys; releases=json.load(sys.stdin); expected=sys.argv[1]; matches=[r for r in releases if re.fullmatch(r"t02-image-[0-9a-f]{40}",str(r.get("tag_name",""))) and r.get("target_commitish")==r.get("tag_name","")[len("t02-image-"):] and not r.get("draft") and not r.get("prerelease") and isinstance(r.get("published_at"),str)]; matches=[r for r in matches if r["tag_name"]=="t02-image-"+expected] if expected else matches; matches.sort(key=lambda r:(r["published_at"],r["tag_name"])); print(matches[-1]["tag_name"][len("t02-image-"):] if matches else "")' "$PINNED_SOURCE_SHA")" || fail "could not resolve the requested published immutable T02 image Release"
+[[ "$LATEST_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "no published T02 image Release exists for the selected source SHA"
+if [[ -n "$PINNED_SOURCE_SHA" && "$LATEST_SOURCE_SHA" != "$PINNED_SOURCE_SHA" ]]; then
+  fail "selected image Release does not match the pinned host-launcher source SHA"
+fi
 [[ "$LATEST_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "latest published T02 image source SHA is invalid"
 LATEST_LOCK_SHA256="$(github_curl --fail --silent --show-error --retry 3 \
   "https://api.github.com/repos/mojtaba-arvin/agent-native/releases/tags/t02-image-$LATEST_SOURCE_SHA" | \
@@ -155,8 +163,12 @@ def state_is_reusable(candidate, prereg, expected_source_sha, expected_lock_sha)
         raise ValueError("protected load-generator calibration directory ownership or permissions are invalid")
     image_lock_path = candidate / "image-lock.json"
     image_lock = json.loads(image_lock_path.read_text(encoding="utf-8"))
-    if hashlib.sha256(image_lock_path.read_bytes()).hexdigest() != expected_lock_sha:
-        raise ValueError("image lock does not match the latest published Release checksum")
+    actual_lock_sha = hashlib.sha256(image_lock_path.read_bytes()).hexdigest()
+    if actual_lock_sha != expected_lock_sha:
+        raise ValueError(
+            "image lock does not match the selected published Release checksum: "
+            f"expected={expected_lock_sha} actual={actual_lock_sha}"
+        )
     image_source = json.loads((candidate / "image-source.json").read_text(encoding="utf-8"))
     host_probe_path = candidate / "host-probe" / "host-probe.json"
     host_probe = json.loads(host_probe_path.read_text(encoding="utf-8"))
@@ -419,8 +431,12 @@ if checksum != f"{prereg_sha}  preregistration.json":
 prereg = json.loads(prereg_bytes)
 image_lock = json.loads((state / "image-lock.json").read_text(encoding="utf-8"))
 image_source = json.loads((state / "image-source.json").read_text(encoding="utf-8"))
-if hashlib.sha256((state / "image-lock.json").read_bytes()).hexdigest() != expected_lock_sha:
-    raise SystemExit("preflight image lock does not match the latest published Release checksum")
+actual_lock_sha = hashlib.sha256((state / "image-lock.json").read_bytes()).hexdigest()
+if actual_lock_sha != expected_lock_sha:
+    raise SystemExit(
+        "preflight image lock does not match the selected published Release checksum: "
+        f"expected={expected_lock_sha} actual={actual_lock_sha}"
+    )
 if prereg.get("source_sha") != image_lock.get("source_sha") or prereg.get("source_sha") != image_source.get("source_sha") or prereg.get("source_sha") != expected_source_sha:
     raise SystemExit("preflight preregistration is not bound to the latest exact published image source")
 if prereg.get("image_ref") != image_lock.get("image_ref"):

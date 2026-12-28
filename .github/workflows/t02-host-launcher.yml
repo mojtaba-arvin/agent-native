@@ -10,11 +10,14 @@ on:
       - "experiments/e002/t02/install-t02-host.sh"
       - "experiments/e002/t02/test_install_host_preflight.py"
       - "tests/test_t02_controlled_host_acceptance_plan.py"
+      - "tests/test_t02_installer_release_order.py"
       - "experiments/e002/t02/publish-preflight-evidence.py"
       - "experiments/e002/t02/run-t02-external.sh"
       - "experiments/e002/t02/run-t02-measured.sh"
       - "experiments/e002/t02/run-t02-complete.sh"
       - "experiments/e002/t02/publish-measured-evidence.py"
+      - "experiments/e002/t02/failure_assertions.py"
+      - "experiments/e002/t02/failure-assertions.json"
       - "experiments/e002/t02/test_publish_measured_evidence.py"
       - "experiments/e002/t02/test_run_t02_measured.py"
       - "experiments/e002/t02/test_run_t02_complete.py"
@@ -38,6 +41,8 @@ on:
       - "experiments/e002/t02/run-t02-measured.sh"
       - "experiments/e002/t02/run-t02-complete.sh"
       - "experiments/e002/t02/publish-measured-evidence.py"
+      - "experiments/e002/t02/failure_assertions.py"
+      - "experiments/e002/t02/failure-assertions.json"
       - "experiments/e002/t02/test_publish_measured_evidence.py"
       - "experiments/e002/t02/test_run_t02_measured.py"
       - "experiments/e002/t02/test_run_t02_complete.py"
@@ -80,6 +85,7 @@ jobs:
           python3 experiments/e002/t02/test_run_t02_complete.py -v
           python3 experiments/e002/t02/test_no_checkout_host_launcher.py -v
           python3 experiments/e002/t02/test_install_host_preflight.py -v
+          python3 tests/test_t02_installer_release_order.py -v
           python3 tests/test_t02_controlled_host_acceptance_plan.py -v
       - name: Build and inspect the exact standalone release payload
         shell: bash
@@ -96,9 +102,11 @@ jobs:
           install -m 755 experiments/e002/t02/run-t02-measured.sh "$bundle_dir/run-t02-measured.sh"
           install -m 755 experiments/e002/t02/run-t02-complete.sh "$bundle_dir/run-t02-complete.sh"
           install -m 644 experiments/e002/t02/publish-measured-evidence.py "$bundle_dir/publish-measured-evidence.py"
+          install -m 644 experiments/e002/t02/failure_assertions.py "$bundle_dir/failure_assertions.py"
+          install -m 644 experiments/e002/t02/failure-assertions.json "$bundle_dir/failure-assertions.json"
           tar --sort=name --mtime="@0" --owner=0 --group=0 --numeric-owner -czf "$archive" -C "$bundle_dir" .
           listing="$(tar -tzf "$archive")"
-          for required in run-t02-local-preflight.sh probe-t02-host.sh compare_volume_mounts.py publish-preflight-evidence.py run-t02-external.sh run-t02-measured.sh run-t02-complete.sh publish-measured-evidence.py; do
+          for required in run-t02-local-preflight.sh probe-t02-host.sh compare_volume_mounts.py publish-preflight-evidence.py run-t02-external.sh run-t02-measured.sh run-t02-complete.sh publish-measured-evidence.py failure_assertions.py failure-assertions.json; do
             grep -Fxq "./$required" <<<"$listing" || { echo "Missing release payload file: $required" >&2; exit 1; }
           done
           sha256sum "$archive" > "$archive.sha256"
@@ -135,6 +143,8 @@ jobs:
           install -m 755 experiments/e002/t02/run-t02-measured.sh "$bundle_dir/run-t02-measured.sh"
           install -m 755 experiments/e002/t02/run-t02-complete.sh "$bundle_dir/run-t02-complete.sh"
           install -m 644 experiments/e002/t02/publish-measured-evidence.py "$bundle_dir/publish-measured-evidence.py"
+          install -m 644 experiments/e002/t02/failure_assertions.py "$bundle_dir/failure_assertions.py"
+          install -m 644 experiments/e002/t02/failure-assertions.json "$bundle_dir/failure-assertions.json"
           tar --sort=name --mtime="@0" --owner=0 --group=0 --numeric-owner -czf "$archive" -C "$bundle_dir" .
           (cd "$RUNNER_TEMP" && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256")
           if gh release view "$tag" >/dev/null 2>&1; then

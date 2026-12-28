@@ -18,44 +18,82 @@ curl -fsSL --retry 3 --retry-delay 1 --connect-timeout 15 --max-time 120 \
   -H 'Accept: application/vnd.github+json' \
   "$RELEASES_API" -o "$WORK_DIR/releases.json"
 
-python3 - "$WORK_DIR/releases.json" > "$WORK_DIR/asset-urls.txt" <<'PY'
+python3 - "$WORK_DIR/releases.json" "${T02_EXPECTED_SOURCE_SHA:-}" > "$WORK_DIR/asset-urls.txt" <<'PY'
 import json
+import os
 import re
 import sys
 
 releases = json.load(open(sys.argv[1], encoding="utf-8"))
-# GitHub’s releases API is not guaranteed to return newest-first.
-# Sort explicitly so an older valid launcher cannot shadow the latest one.
-releases.sort(key=lambda release: release.get("published_at") or release.get("created_at") or "", reverse=True)
-for release in releases:
+expected_sha = sys.argv[2].strip()
+if expected_sha and not re.fullmatch(r"[0-9a-f]{40}", expected_sha):
+    raise SystemExit("ERROR: T02_EXPECTED_SOURCE_SHA must be a full 40-character commit SHA")
+
+def eligible(release, prefix, sha):
     tag = release.get("tag_name", "")
-    match = re.fullmatch(r"t02-host-launcher-([0-9a-f]{40})", tag)
-    if not match or release.get("draft") or release.get("prerelease"):
+    return (
+        tag == f"{prefix}-{sha}"
+        and release.get("target_commitish") == sha
+        and not release.get("draft")
+        and not release.get("prerelease")
+        and isinstance(release.get("published_at"), str)
+    )
+
+image_releases = []
+for release in releases:
+    match = re.fullmatch(r"t02-image-([0-9a-f]{40})", str(release.get("tag_name", "")))
+    if not match or not eligible(release, "t02-image", match.group(1)):
         continue
-    sha = match.group(1)
-    if release.get("target_commitish") != sha:
-        continue
-    archive_name = f"t02-host-launcher-{sha}.tar.gz"
-    checksum_name = archive_name + ".sha256"
     assets = {asset.get("name"): asset for asset in release.get("assets", [])}
-    archive = assets.get(archive_name)
-    checksum = assets.get(checksum_name)
-    if not archive or not checksum:
+    if not {"t02-image-lock.json", "t02-image-lock.json.sha256", "t02-sbom.spdx.json"}.issubset(assets):
         continue
-    expected_prefix = f"https://github.com/mojtaba-arvin/agent-native/releases/download/{tag}/"
-    if archive.get("browser_download_url") != expected_prefix + archive_name:
-        continue
-    if checksum.get("browser_download_url") != expected_prefix + checksum_name:
-        continue
-    print(archive["browser_download_url"])
-    print(checksum["browser_download_url"])
-    break
+    image_releases.append((release, match.group(1)))
+
+if expected_sha:
+    image_releases = [(release, sha) for release, sha in image_releases if sha == expected_sha]
 else:
-    raise SystemExit("ERROR: no complete published T02 host launcher release was found")
+    image_releases.sort(key=lambda item: (item[0]["published_at"], item[1]), reverse=True)
+
+if not image_releases:
+    target = expected_sha or "latest"
+    raise SystemExit(f"ERROR: no complete published T02 image Release exists for source SHA {target}")
+
+image_release, source_sha = image_releases[0]
+launcher_tag = f"t02-host-launcher-{source_sha}"
+launcher_release = next(
+    (release for release in releases if eligible(release, "t02-host-launcher", source_sha)),
+    None,
+)
+if launcher_release is None:
+    raise SystemExit(
+        f"ERROR: matching T02 host-launcher Release is missing for image source SHA {source_sha}"
+    )
+
+archive_name = f"{launcher_tag}.tar.gz"
+checksum_name = archive_name + ".sha256"
+assets = {asset.get("name"): asset for asset in launcher_release.get("assets", [])}
+archive = assets.get(archive_name)
+checksum = assets.get(checksum_name)
+if not archive or not checksum:
+    raise SystemExit("ERROR: matching T02 host-launcher Release is missing its archive or checksum sidecar")
+
+expected_prefix = f"https://github.com/mojtaba-arvin/agent-native/releases/download/{launcher_tag}/"
+if archive.get("browser_download_url") != expected_prefix + archive_name:
+    raise SystemExit("ERROR: matching T02 launcher archive URL is invalid")
+if checksum.get("browser_download_url") != expected_prefix + checksum_name:
+    raise SystemExit("ERROR: matching T02 launcher checksum URL is invalid")
+
+# Output is intentionally positional and consumed only by this installer.
+print(source_sha)
+print(archive["browser_download_url"])
+print(checksum["browser_download_url"])
 PY
 
-ARCHIVE_URL="$(sed -n '1p' "$WORK_DIR/asset-urls.txt")"
-CHECKSUM_URL="$(sed -n '2p' "$WORK_DIR/asset-urls.txt")"
+IMAGE_SOURCE_SHA="$(sed -n '1p' "$WORK_DIR/asset-urls.txt")"
+ARCHIVE_URL="$(sed -n '2p' "$WORK_DIR/asset-urls.txt")"
+CHECKSUM_URL="$(sed -n '3p' "$WORK_DIR/asset-urls.txt")"
+[[ "$IMAGE_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "ERROR: selected T02 image source SHA is invalid" >&2; exit 2; }
+export T02_EXPECTED_SOURCE_SHA="$IMAGE_SOURCE_SHA"
 [[ "$ARCHIVE_URL" == https://github.com/mojtaba-arvin/agent-native/releases/download/* ]] || { echo "ERROR: invalid launcher archive URL" >&2; exit 2; }
 [[ "$CHECKSUM_URL" == https://github.com/mojtaba-arvin/agent-native/releases/download/* ]] || { echo "ERROR: invalid launcher checksum URL" >&2; exit 2; }
 
@@ -78,6 +116,8 @@ required = {
     "run-t02-measured.sh",
     "run-t02-complete.sh",
     "publish-measured-evidence.py",
+    "failure_assertions.py",
+    "failure-assertions.json",
 }
 seen = set()
 with tarfile.open(sys.argv[1], "r:gz") as bundle:

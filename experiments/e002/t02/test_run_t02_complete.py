@@ -35,12 +35,14 @@ class T02CompleteCommandTests(unittest.TestCase):
         self.expected_lock_sha = hashlib.sha256(image_lock_bytes).hexdigest()
         release_list = json.dumps([{
             "tag_name": f"t02-image-{SOURCE_SHA}",
+            "target_commitish": SOURCE_SHA,
             "draft": False,
             "prerelease": False,
             "published_at": "2026-12-26T00:00:00Z",
         }], separators=(",", ":"))
         release_meta = json.dumps({
             "tag_name": f"t02-image-{SOURCE_SHA}",
+            "target_commitish": SOURCE_SHA,
             "draft": False,
             "prerelease": False,
             "body": f"Image lock SHA-256: {self.expected_lock_sha}.",

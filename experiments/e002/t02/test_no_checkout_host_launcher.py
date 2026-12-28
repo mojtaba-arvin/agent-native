@@ -11,6 +11,7 @@ import unittest
 from compare_volume_mounts import compare_records, parse_mountinfo
 
 ROOT = Path(__file__).parent
+INSTALLER = (ROOT / "install-t02-host.sh").read_text(encoding="utf-8")
 LAUNCHER = (ROOT / "run-t02-local-preflight.sh").read_text(encoding="utf-8")
 PRELIGHT = LAUNCHER
 PROBE = (ROOT / "probe-t02-host.sh").read_text(encoding="utf-8")
@@ -24,6 +25,12 @@ WORKFLOW = (ROOT.parents[2] / ".github/workflows/t02-host-launcher.yml").read_te
 
 class StandaloneLauncherTests(unittest.TestCase):
     def test_launcher_has_no_repository_checkout_dependency(self):
+        self.assertNotRegex(INSTALLER, re.compile(r"\bgit\s+(?:clone|checkout|pull|worktree)\b"))
+        self.assertIn("curl -fsSL", INSTALLER)
+        self.assertIn("sha256sum -c", INSTALLER)
+        self.assertIn("run-t02-complete.sh", INSTALLER)
+        self.assertIn("T02_EXPECTED_SOURCE_SHA", INSTALLER)
+        self.assertIn("T02_EXPECTED_SOURCE_SHA", LAUNCHER)
         self.assertIn('SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"', LAUNCHER)
         self.assertNotRegex(LAUNCHER, re.compile(r"\bgit\s+(?:clone|checkout|pull|worktree)\b"))
         self.assertNotRegex(PROBE, re.compile(r"\bgit\s+(?:clone|checkout|pull|worktree)\b"))
@@ -118,7 +125,7 @@ class StandaloneLauncherTests(unittest.TestCase):
 
     def test_release_contains_complete_checksum_verified_payload(self):
         step = WORKFLOW.split("Package and publish standalone launcher", 1)[1]
-        for name in ("run-t02-local-preflight.sh", "probe-t02-host.sh", "compare_volume_mounts.py", "publish-preflight-evidence.py", "run-t02-external.sh", "run-t02-measured.sh", "run-t02-complete.sh", "publish-measured-evidence.py"):
+        for name in ("run-t02-local-preflight.sh", "probe-t02-host.sh", "compare_volume_mounts.py", "publish-preflight-evidence.py", "run-t02-external.sh", "run-t02-measured.sh", "run-t02-complete.sh", "publish-measured-evidence.py", "failure_assertions.py", "failure-assertions.json"):
             self.assertIn(name, step)
         self.assertIn("sha256sum", step)
         self.assertIn("t02-host-launcher-$SOURCE_SHA", step)
@@ -129,6 +136,8 @@ class StandaloneLauncherTests(unittest.TestCase):
         self.assertIn('install -m 755 experiments/e002/t02/run-t02-measured.sh', step)
         self.assertIn('install -m 755 experiments/e002/t02/run-t02-complete.sh', step)
         self.assertIn('install -m 644 experiments/e002/t02/publish-measured-evidence.py', step)
+        self.assertIn('install -m 644 experiments/e002/t02/failure_assertions.py', step)
+        self.assertIn('install -m 644 experiments/e002/t02/failure-assertions.json', step)
         self.assertIn('install -m 644 experiments/e002/t02/compare_volume_mounts.py', step)
 
     def test_publisher_and_cleanup_contract_suites(self):

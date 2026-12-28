@@ -529,6 +529,8 @@ ci_rehearsal=os.environ.get("T02_CI_REHEARSAL") == "1"
 manifest["controlled_host"]=(os.environ.get("T02_TEST_MODE") != "1" and not ci_rehearsal)
 manifest["measurement_class"]=("ci_rehearsal_non_capacity" if ci_rehearsal else ("test_mock_non_capacity" if os.environ.get("T02_TEST_MODE") == "1" else "controlled_host_candidate_measurement"))
 manifest["capacity_evidence_authorized"]=False
+manifest["selection_authorized"]=False
+manifest["runtime_selection_authorized"]=False
 manifest["host_probe_sha256"]=sys.argv[3]
 manifest["host_fingerprint_sha256"]=sys.argv[4]
 manifest["token_hmac_key_sha256"]=os.environ.get("TOKEN_KEY_SHA256", "")

@@ -112,19 +112,31 @@ FREE_EVIDENCE_DISK_KB="$(df -Pk "$EVIDENCE_DIR" | awk 'NR==2 {print $4}')"
 (( FREE_EVIDENCE_DISK_KB >= 1048576 )) || fail "at least 1 GiB free in evidence filesystem required"
 
 github_curl -fsSL "https://api.github.com/repos/mojtaba-arvin/agent-native/releases?per_page=100" -o "$TMP_DIR/releases.json"
-SOURCE_SHA="$(python3 - "$TMP_DIR/releases.json" <<'PY'
+SOURCE_SHA="$(python3 - "$TMP_DIR/releases.json" "${T02_EXPECTED_SOURCE_SHA:-}" <<'PY'
 import json, re, sys
 releases=json.load(open(sys.argv[1],encoding="utf-8"))
-candidates=[
-    release for release in releases
-    if re.fullmatch(r"t02-image-[0-9a-f]{40}", str(release.get("tag_name","")))
-    and not release.get("draft") and not release.get("prerelease")
-    and isinstance(release.get("published_at"),str)
-]
+requested=sys.argv[2].strip()
+if requested and not re.fullmatch(r"[0-9a-f]{40}", requested):
+    raise SystemExit("T02_EXPECTED_SOURCE_SHA must be a full 40-character commit SHA")
+candidates=[]
+for release in releases:
+    tag=str(release.get("tag_name",""))
+    match=re.fullmatch(r"t02-image-([0-9a-f]{40})", tag)
+    if not match:
+        continue
+    source_sha=match.group(1)
+    if release.get("target_commitish") != source_sha:
+        continue
+    if release.get("draft") or release.get("prerelease") or not isinstance(release.get("published_at"),str):
+        continue
+    if requested and source_sha != requested:
+        continue
+    candidates.append((release,source_sha))
 if not candidates:
-    raise SystemExit("no published immutable T02 image Release is available")
-candidates.sort(key=lambda release:(release["published_at"],release["tag_name"]))
-print(candidates[-1]["tag_name"][len("t02-image-"):])
+    target=requested or "latest"
+    raise SystemExit(f"no published immutable T02 image Release is available for source SHA {target}")
+candidates.sort(key=lambda item:(item[0]["published_at"],item[1]))
+print(candidates[-1][1])
 PY
 )"
 [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "latest T02 image Release source SHA is invalid"
