@@ -219,7 +219,7 @@ class M4DevelopmentControllerTests(unittest.TestCase):
             client.write_text(
                 "import argparse,json,socket\n"
                 "p=argparse.ArgumentParser();p.add_argument('--socket',required=True);p.add_argument('--request-file',required=True);p.add_argument('--no-send',action='store_true');a=p.parse_args()\n"
-                "r=json.load(open(a.request_file,encoding='utf-8'));s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM);s.settimeout(3);s.connect(a.socket)\n"
+                "r=json.load(open(a.request_file,encoding='utf-8'));s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM);s.settimeout(15);s.connect(a.socket)\n"
                 "if not a.no_send:s.sendall(json.dumps(r,separators=(',',':')).encode()+bytes([10]))\n"
                 "d=b''\n"
                 "while bytes([10]) not in d:\n"
@@ -247,6 +247,17 @@ class M4DevelopmentControllerTests(unittest.TestCase):
             self.assertEqual(
                 json.loads(unauthenticated_probe.stdout)["error"],
                 "unauthorized_os_principal",
+            )
+
+            operator_timeout_probe = subprocess.run([
+                "sudo", "-n", "-u", "root", "--", client_python, str(client),
+                "--socket", str(socket_paths[0]), "--request-file", str(request_paths[0]),
+                "--no-send",
+            ], capture_output=True, text=True, check=False, timeout=15)
+            self.assertEqual(operator_timeout_probe.returncode, 2, operator_timeout_probe.stderr)
+            self.assertEqual(
+                json.loads(operator_timeout_probe.stdout)["error"],
+                "request_timeout",
             )
 
             writer = subprocess.run([
