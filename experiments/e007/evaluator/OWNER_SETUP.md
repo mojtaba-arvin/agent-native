@@ -79,7 +79,7 @@ The hidden-oracle preflight uses fresh package names ending in `-v2`: `agent-nat
 
 The earlier package name without `-v2` was found to be anonymously readable. GitHub does not allow a public package to be changed back to private; that old package is deprecated and is not used by the current workflow. It contains only the non-sensitive bootstrap image; no evaluator key or private evidence was stored in it. The new workflow never reuses it or attempts to change its visibility. See [GitHub's package visibility guidance](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility).
 
-Registry credentials are host-side only and are not passed to the agent or evaluator container. The real-cohort pull path remains read-only and continues to use its short-lived `GITHUB_TOKEN` with `packages: read`.
+The `packages: write` permission is scoped only to the hidden-oracle preflight job for its non-sensitive bootstrap tags; it is not granted to real-cohort jobs. Registry credentials are host-side only and are not passed to the agent or evaluator container. The real-cohort pull path remains read-only and continues to use its short-lived `GITHUB_TOKEN` with `packages: read`.
 
 ## Current status
 
