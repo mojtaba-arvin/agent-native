@@ -217,17 +217,17 @@ class M4DevelopmentControllerTests(unittest.TestCase):
             client = share / "isolated-client.py"
             client_python = shutil.which("python3") or "/usr/bin/python3"
             client.write_text(
-                "import argparse,json,socket\n"
-                "p=argparse.ArgumentParser();p.add_argument('--socket',required=True);p.add_argument('--request-file',required=True);p.add_argument('--no-send',action='store_true');a=p.parse_args()\n"
-                "r=json.load(open(a.request_file,encoding='utf-8'));s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM);s.settimeout(3);s.connect(a.socket)\n"
-                "if not a.no_send:s.sendall(json.dumps(r,separators=(',',':')).encode()+b'\\\n')\n"
-                "d=b''\n"
-                "while b'\\\n' not in d:\n"
-                " chunk=s.recv(4096)\n"
-                " if not chunk:break\n"
-                " d+=chunk\n"
-                "print(json.dumps(json.loads(d.split(b'\\\n',1)[0]),sort_keys=True));s.close()\n"
-                "raise SystemExit(0 if json.loads(d.split(b'\\\n',1)[0]).get('ok') else 2)\n",
+                "import argparse,json,socket\\n"
+                "p=argparse.ArgumentParser();p.add_argument('--socket',required=True);p.add_argument('--request-file',required=True);p.add_argument('--no-send',action='store_true');a=p.parse_args()\\n"
+                "r=json.load(open(a.request_file,encoding='utf-8'));s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM);s.settimeout(3);s.connect(a.socket)\\n"
+                "if not a.no_send:s.sendall(json.dumps(r,separators=(',',':')).encode()+bytes([10]))\\n"
+                "d=b''\\n"
+                "while bytes([10]) not in d:\\n"
+                " chunk=s.recv(4096)\\n"
+                " if not chunk:break\\n"
+                " d+=chunk\\n"
+                "print(json.dumps(json.loads(d.split(bytes([10]),1)[0]),sort_keys=True));s.close()\\n"
+                "raise SystemExit(0 if json.loads(d.split(bytes([10]),1)[0]).get('ok') else 2)\\n",
                 encoding="utf-8",
             )
             os.chmod(client, 0o644)
