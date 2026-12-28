@@ -584,6 +584,7 @@ class RuntimeCleanupTests(unittest.TestCase):
             "candidate_run_count": 20,
             "capacity_evidence_authorized": False,
             "selection_authorized": False,
+            "runtime_selection_authorized": False,
             "pairs": pairs,
         }
         manifest_path = evidence / "cohort_manifest.json"
@@ -694,7 +695,7 @@ class RuntimeCleanupTests(unittest.TestCase):
                 "measurement_class": "controlled_host_candidate_measurement",
                 "source_sha": "c" * 40, "image_ref": IMAGE,
                 "preregistration_sha256": MODULE.sha256_file(root / "preregistration.json"),
-                "pair_count": 9, "candidate_run_count": 18, "pairs": [],
+                "pair_count": 9, "candidate_run_count": 18, "runtime_selection_authorized": False, "pairs": [],
             }), encoding="utf-8")
             manifest = evidence / "cohort_manifest.json"
             (evidence / "cohort_manifest.sha256").write_text(
