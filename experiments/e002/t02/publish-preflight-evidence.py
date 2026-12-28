@@ -228,9 +228,9 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str):
                 "target_commitish": source_sha,
                 "name": "T02 preflight " + run_id,
                 "body": (
-                    "Public, allow-listed T02 preflight evidence.\\n\\n"
-                    f"Source SHA: {source_sha}\\nImage: {image_ref}\\n"
-                    f"Preregistration SHA-256: {prereg_sha}\\n"
+                    "Public, allow-listed T02 preflight evidence.\n\n"
+                    f"Source SHA: {source_sha}\nImage: {image_ref}\n"
+                    f"Preregistration SHA-256: {prereg_sha}\n"
                     "This release contains preflight evidence only; it does not authorize or dispatch the measured cohort."
                 ),
                 "draft": False,
