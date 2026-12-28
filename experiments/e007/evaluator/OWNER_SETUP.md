@@ -75,7 +75,7 @@ This checklist tracks engineering-owned prerequisites and explicit execution gat
 
 ## GHCR package-publish credential
 
-The hidden-oracle preflight publishes two private GHCR packages before generating or storing any private evaluator material. It prefers the `m3-evaluator` Environment secret `M3_EVALUATOR_REGISTRY_TOKEN` when configured, with `M3_EVALUATOR_REGISTRY_USERNAME` as the optional username override. If no dedicated token is configured, it falls back to the job-scoped `GITHUB_TOKEN` with `packages: write`.
+The hidden-oracle preflight publishes two private GHCR packages before generating or storing any private evaluator material. It prefers the `m3-evaluator` Environment secret `M3_EVALUATOR_REGISTRY_TOKEN` when configured, with `M3_EVALUATOR_REGISTRY_USERNAME` as the optional username override. Without that override, the workflow uses the repository owner for a dedicated token and the workflow actor for `GITHUB_TOKEN`. If no dedicated token is configured, it falls back to the job-scoped `GITHUB_TOKEN` with `packages: write`.
 
 If GHCR rejects package creation with `denied`, configure an expiring registry credential in the `m3-evaluator` Environment with minimum `write:packages` and `read:packages` access and repository access for `mojtaba-arvin/agent-native`. Do not make either package public to work around a write denial. The workflow logs only which credential source was selected; it never prints the token. Registry credentials are host-side only and are not passed to the agent or evaluator container. The real-cohort pull path remains read-only and continues to use its short-lived `GITHUB_TOKEN` with `packages: read`.
 

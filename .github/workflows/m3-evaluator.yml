@@ -473,7 +473,7 @@ jobs:
       M3_GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
       M3_TARGET_ISSUE_NUMBER: "1192"
       M3_EVALUATOR_REGISTRY_TOKEN: ${{ secrets.M3_EVALUATOR_REGISTRY_TOKEN || github.token }}
-      M3_EVALUATOR_REGISTRY_USERNAME: ${{ secrets.M3_EVALUATOR_REGISTRY_USERNAME || github.actor }}
+      M3_EVALUATOR_REGISTRY_USERNAME: ${{ secrets.M3_EVALUATOR_REGISTRY_USERNAME || (secrets.M3_EVALUATOR_REGISTRY_TOKEN != '' && github.repository_owner) || github.actor }}
       M3_EVALUATOR_REGISTRY_TOKEN_SOURCE: ${{ secrets.M3_EVALUATOR_REGISTRY_TOKEN != '' && 'environment-secret' || 'GITHUB_TOKEN' }}
     steps:
       - uses: actions/checkout@v4
