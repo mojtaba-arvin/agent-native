@@ -518,6 +518,20 @@ jobs:
             tag="ghcr.io/mojtaba-arvin/$package:visibility-bootstrap-$GITHUB_RUN_ID"
             docker build -t "$tag" "$bootstrap"
             docker push "$tag"
+            if ! updated_visibility="$(GH_TOKEN="$M3_EVALUATOR_REGISTRY_TOKEN" gh api --method PATCH "/user/packages/container/$package" -f visibility=private --jq '.visibility')"; then
+              echo "::error::Unable to set $package visibility to private. Configure a registry token with package-administration rights." >&2
+              exit 1
+            fi
+            if [[ "$updated_visibility" != "private" ]]; then
+              echo "GitHub API did not confirm private visibility for $package (returned: $updated_visibility)" >&2
+              exit 1
+            fi
+            visibility="$(GH_TOKEN="$M3_EVALUATOR_REGISTRY_TOKEN" gh api "/user/packages/container/$package" --jq '.visibility')"
+            if [[ "$visibility" != "private" ]]; then
+              echo "Package visibility read-back was not private for $package (returned: $visibility)" >&2
+              exit 1
+            fi
+            printf '%s visibility set and read back as private.\\n' "$package"
             docker logout ghcr.io >/dev/null 2>&1 || true
             if docker pull "$tag" >"$RUNNER_TEMP/ghcr-anonymous-pull.log" 2>&1; then
               echo "Refusing to store evaluator key or evidence in an anonymously readable package: $package" >&2

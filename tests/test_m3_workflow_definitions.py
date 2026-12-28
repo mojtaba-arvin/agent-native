@@ -487,6 +487,16 @@ class M3InternalNetworkWorkflowTests(unittest.TestCase):
         self.assertNotIn("GITHUB_TOKEN: ${{ github.token }}", hidden)
         self.assertNotIn('printf \'%s\' "$GITHUB_TOKEN" | docker login', hidden)
 
+    def test_hidden_preflight_sets_private_visibility_before_anonymous_pull(self):
+        workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
+        hidden = workflow.split("hidden-oracle-preflight:", 1)[1].split("real-cohort-authorization:", 1)[0]
+        self.assertIn('gh api --method PATCH "/user/packages/container/$package"', hidden)
+        self.assertIn("-f visibility=private", hidden)
+        self.assertIn('gh api "/user/packages/container/$package" --jq \'.visibility\'', hidden)
+        self.assertIn('if docker pull "$tag" >"$RUNNER_TEMP/ghcr-anonymous-pull.log" 2>&1; then', hidden)
+        self.assertLess(hidden.index('docker push "$tag"'), hidden.index('gh api --method PATCH'))
+        self.assertLess(hidden.index('gh api --method PATCH'), hidden.index('if docker pull "$tag"'))
+
     def test_real_evaluator_container_boundary_has_no_host_dsn_or_nested_docker(self):
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
         real_preflight = workflow.split("real-cohort-preflight:", 1)[1].split("real-agent:", 1)[0]
