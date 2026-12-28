@@ -54,8 +54,8 @@ chmod 600 "$GITHUB_CURL_CONFIG"
 github_curl() { curl --config "$GITHUB_CURL_CONFIG" "$@"; }
 
 PINNED_SOURCE_SHA="${T02_EXPECTED_SOURCE_SHA:-}"
-if [[ -n "$PINNED_SOURCE_SHA" && ! "$PINNED_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-  fail "T02_EXPECTED_SOURCE_SHA must be a full 40-character commit SHA"
+if [[ -z "$PINNED_SOURCE_SHA" || ! "$PINNED_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "T02_EXPECTED_SOURCE_SHA is required and must be a full 40-character commit SHA"
 fi
 LATEST_SOURCE_SHA="$(github_curl --fail --silent --show-error --retry 3 \
   "https://api.github.com/repos/mojtaba-arvin/agent-native/releases?per_page=100" | \
