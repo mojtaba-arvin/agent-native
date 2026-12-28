@@ -27,6 +27,7 @@ class CIRehearsalContractTests(unittest.TestCase):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         publisher = (T02 / "publish-measured-evidence.py").read_text(encoding="utf-8")
         self.assertIn("continue-on-error: true", workflow)
+        self.assertIn('if candidate_outcome != "success":', workflow)
         self.assertIn('candidate_outcome: (if $candidate_outcome == "success" then "passed" else "failed_non_capacity" end)', workflow)
         self.assertIn("Clean disposable T02 resources after rehearsal attempt", workflow)
         cleanup = workflow.split("      - name: Clean disposable T02 resources after rehearsal attempt", 1)[1].split("      - name:", 1)[0]
