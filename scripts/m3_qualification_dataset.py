@@ -405,6 +405,21 @@ def build_dataset(
     allow_unpinned_source: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     manifest = json.loads(source_manifest_path.read_text(encoding="utf-8"))
+    if manifest.get("qualification_eligible") is not True:
+        raise QualificationDatasetError("source manifest is not marked qualification-eligible")
+    if manifest.get("license") != "CC BY 4.0" or manifest.get("doi") != "10.24432/C5BW33":
+        raise QualificationDatasetError("UCI source license or DOI does not match the reviewed provenance")
+    if not manifest.get("source_url", "").startswith("https://archive.ics.uci.edu/"):
+        raise QualificationDatasetError("qualification source URL must remain on the official UCI domain")
+    if not manifest.get("download_url", "").startswith("https://archive.ics.uci.edu/"):
+        raise QualificationDatasetError("qualification download URL must remain on the official UCI domain")
+    max_tenants = int(manifest["max_tenants"])
+    records_per_tenant = int(manifest["records_per_tenant"])
+    min_shared_skus = int(manifest["min_shared_skus"])
+    if max_tenants < 2 or records_per_tenant < 1 or min_shared_skus < 1:
+        raise QualificationDatasetError("qualification sampling limits must be positive and include two tenants")
+    if min_shared_skus > records_per_tenant:
+        raise QualificationDatasetError("min_shared_skus cannot exceed records_per_tenant")
     archive_sha = sha256_file(archive_path)
     expected_archive_sha = manifest.get("source_archive_sha256")
     if expected_archive_sha:
