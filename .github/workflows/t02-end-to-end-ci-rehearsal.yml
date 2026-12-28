@@ -187,9 +187,11 @@ jobs:
             .status == "verified" and .source_sha == $source and .image_ref == $image
             and .preregistration_sha256 == $prereg
           ' "$measured_receipt" >/dev/null
-          python3 - "$preflight_archive" "$measured_archive" "$SOURCE_SHA" "$prereg_sha" "$image_ref" "$measured_receipt" <<'PY'
+          python3 - "$preflight_archive" "$measured_archive" "$SOURCE_SHA" "$prereg_sha" "$image_ref" "$measured_receipt" "$candidate_outcome" <<'PY'
           import json, math, re, sys, tarfile
-          preflight_archive, measured_archive, source_sha, prereg_sha, image_ref, measured_receipt_path = sys.argv[1:]
+          preflight_archive, measured_archive, source_sha, prereg_sha, image_ref, measured_receipt_path, candidate_outcome = sys.argv[1:]
+          if candidate_outcome != "success":
+              raise SystemExit("complete one-curl host orchestrator did not exit successfully")
           measured_receipt = json.load(open(measured_receipt_path, encoding="utf-8"))
           if measured_receipt.get("preregistration_sha256") != prereg_sha:
               raise SystemExit("measured receipt is not bound to the preflight preregistration")
