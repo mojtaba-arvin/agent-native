@@ -622,10 +622,11 @@ class RuntimeCleanupTests(unittest.TestCase):
     def test_ci_rehearsal_cleanup_accepts_only_explicit_noncapacity_cohort(self):
         with tempfile.TemporaryDirectory() as temp:
             root, resources = self.make_state(temp)
-            cohort_evidence = self.make_complete_cohort(temp, root, controlled_host=False)
             calls, fake_run = self.fake_docker(resources)
-            with patch.dict(os.environ, {"T02_CI_REHEARSAL": "1"}), patch.object(MODULE.subprocess, "run", side_effect=fake_run):
-                MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE, cohort_evidence)
+            with patch.dict(os.environ, {"T02_CI_REHEARSAL": "1"}):
+                cohort_evidence = self.make_complete_cohort(temp, root, controlled_host=False)
+                with patch.object(MODULE.subprocess, "run", side_effect=fake_run):
+                    MODULE.cleanup_host_state(root, root / "preregistration.json", root, IMAGE, cohort_evidence)
             self.assertFalse(root.exists())
             self.assertEqual(calls[-2], ["docker", "rm", "-f", resources["PG_RUST"], resources["PG_GO"]])
             self.assertEqual(calls[-1], ["docker", "volume", "rm", resources["VOL_RUST"], resources["VOL_GO"]])
