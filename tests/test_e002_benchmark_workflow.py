@@ -20,6 +20,12 @@ class E002BenchmarkWorkflowTests(unittest.TestCase):
         self.assertIn(TEST_KEY, matrix_step)
         self.assertNotIn("${{ secrets.", matrix_step)
         self.assertEqual(WORKFLOW.count(TEST_KEY), 1)
+        self.assertIn("image: postgres:16.4", benchmark)
+        self.assertIn("POSTGRES_DB: agent_native", benchmark)
+        self.assertIn(
+            "AGENT_NATIVE_E002_POSTGRES_DSN: postgresql://postgres:postgres@localhost:5432/agent_native",
+            benchmark,
+        )
 
     def test_capacity_confirmation_remains_a_separate_explicit_lane(self):
         benchmark = WORKFLOW.split("  benchmark:", 1)[1].split(
