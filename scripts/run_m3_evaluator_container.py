@@ -238,7 +238,7 @@ def _run_container(
 ) -> None:
     env["M3_EVALUATOR_IMAGE"] = provenance_image
     docker_host_env = _docker_host_env(env)
-    needs_postgres = mode != "verify-private-evidence"
+    needs_postgres = True
     manager_env = docker_host_env.copy()
     runtime_env = docker_host_env.copy()
     if needs_postgres:
