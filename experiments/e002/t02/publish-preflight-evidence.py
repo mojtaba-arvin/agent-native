@@ -217,19 +217,38 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str):
     with tempfile.TemporaryDirectory(prefix="t02-publish-") as temp:
         archive = Path(temp) / asset_name
         manifest = safe_bundle(evidence, source_sha, image_ref, prereg_sha, run_id, archive)
-        release = api_json("POST", f"/repos/{REPO}/releases", token, {
-            "tag_name": tag,
-            "target_commitish": source_sha,
-            "name": "T02 preflight " + run_id,
-            "body": (
-                "Public, allow-listed T02 preflight evidence.\n\n"
-                f"Source SHA: {source_sha}\nImage: {image_ref}\n"
-                f"Preregistration SHA-256: {prereg_sha}\n"
-                "This release contains preflight evidence only; it does not authorize or dispatch the measured cohort."
-            ),
-            "draft": False,
-            "prerelease": False,
-        })
+        require_gateway = os.environ.get("T02_REQUIRE_GATEWAY_PRECREATED") == "1"
+        try:
+            release = api_json("GET", f"/repos/{REPO}/releases/tags/{tag}", token)
+        except urllib.error.HTTPError as error:
+            if error.code != 404 or require_gateway:
+                raise RuntimeError("Gateway-precreated T02 preflight Release is missing or unreadable") from error
+            release = api_json("POST", f"/repos/{REPO}/releases", token, {
+                "tag_name": tag,
+                "target_commitish": source_sha,
+                "name": "T02 preflight " + run_id,
+                "body": (
+                    "Public, allow-listed T02 preflight evidence.\\n\\n"
+                    f"Source SHA: {source_sha}\\nImage: {image_ref}\\n"
+                    f"Preregistration SHA-256: {prereg_sha}\\n"
+                    "This release contains preflight evidence only; it does not authorize or dispatch the measured cohort."
+                ),
+                "draft": False,
+                "prerelease": False,
+            })
+        if release.get("tag_name") != tag or release.get("draft") or release.get("prerelease"):
+            raise RuntimeError("T02 preflight Release metadata is invalid")
+        if require_gateway:
+            body = release.get("body", "")
+            required_markers = (
+                "t02-gateway-precreated:v1",
+                "role:preflight",
+                f"tag_name:{tag}",
+                f"source_sha:{source_sha}",
+                f"image_ref:{image_ref}",
+            )
+            if any(marker not in body for marker in required_markers):
+                raise RuntimeError("T02 preflight Release does not match the Gateway precreation record")
         upload_url = release["upload_url"].split("{", 1)[0] + "?name=" + urllib.parse.quote(asset_name)
         data = archive.read_bytes()
         archive_sha = hashlib.sha256(data).hexdigest()
