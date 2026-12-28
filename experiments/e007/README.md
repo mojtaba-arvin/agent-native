@@ -1,6 +1,14 @@
 # E-007 agent task corpus and trace metrics
 
-## Current status — 12 December 2026
+## Current status — 28 December 2026
+
+The public E-007 corpus contains ten agent-visible backend task statements, and the provider-neutral trace schema and metrics aggregator are implemented. The protected public-image/hidden-fixture custody preflight completed successfully in run [#52267978922](https://github.com/mojtaba-arvin/agent-native/actions/runs/52267978922) on main SHA `8aead88fce2853b46fd0185471e8bacfda7abab8`.
+
+The code-only evaluator image was anonymously pulled at `ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-hidden-preflight-v2@sha256:0b946409cd1d5ee6e3f238873b74169bcd511dce712422bfab998f85c1a50aeb`. The preflight generated nine synthetic hidden cases inside the ephemeral evaluator container, verified PostgreSQL read-only custody and blocked egress, and exported only schema-valid redacted evidence. Its result explicitly records `qualification_eligible=false`, `execution_allowed=false`, `model_or_cohort_dispatched=false`, and `no_apply=true`; no agent task or model was executed by this preflight, and no private fixture, seed, or raw trace was exported. Issue #1192 is closed after this infrastructure acceptance.
+
+This is not a completed E-007 agent productivity cohort, an M3 qualification dataset, or runtime-selection evidence. The failed historical v1 traces remain immutable; the separate v2 factorial and any real-agent cohort still require their own frozen preregistration and explicit Gateway authorization. M3 qualification remains separately gated by #564.
+
+## Historical status — 12 December 2026
 
 The first matched Qwen3 cohort (`e007-matched-factorial-pilot-qwen3-20261118-v1`) ran on workflow [#48975560856](https://github.com/mojtaba-arvin/agent-native/actions/runs/48975560856) and was a failed diagnostic cohort: accepted runs 0/4. The raw artifact is preserved and its audit is in [the cell-level report](results/2026-12-12-e007-qwen3-factorial-audit.md). The raw traces exposed a contradictory instruction boundary in the local-agent prompt. [PR #817](https://github.com/mojtaba-arvin/agent-native/pull/817) corrected the handling of Gateway-generated `next_actions` as bounded navigation hints without granting authority or auto-executing tools; the merged protocol is `e009-next-actions-advisory-v1`.
 
