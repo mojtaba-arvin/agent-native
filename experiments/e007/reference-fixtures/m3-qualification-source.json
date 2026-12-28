@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "dataset_revision": "m3-uci-online-retail-qualification-v1",
+  "qualification_eligible": true,
+  "purpose": "Qualification-eligible M3 reference source for item lookup, backward-compatible descriptive fields, and tenant-isolation evaluation. Derived records are mounted read-only into the isolated evaluator and are never exposed to the agent workspace.",
+  "source_dataset_id": "uci-352",
+  "source_title": "Online Retail",
+  "source_url": "https://archive.ics.uci.edu/dataset/352/online+retail",
+  "download_url": "https://archive.ics.uci.edu/static/public/352/online+retail.zip",
+  "doi": "10.24432/C5BW33",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "citation": "Chen, D. (2015). Online Retail [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5BW33.",
+  "source_archive_sha256": null,
+  "expected_dataset_sha256": null,
+  "transformation_version": "m3-uci-online-retail-transform-v1",
+  "sampling_seed": 20261228,
+  "max_tenants": 8,
+  "records_per_tenant": 20,
+  "min_shared_skus": 3,
+  "excluded_source_columns": [
+    "InvoiceNo",
+    "InvoiceDate",
+    "CustomerID"
+  ],
+  "tenant_mapping": "CustomerID is used only transiently to group records and assign stable opaque tenant-NNNN labels; raw CustomerID values are discarded and never emitted.",
+  "privacy_note": "The derived source contains product-level fields and opaque benchmark tenant labels only. Invoice numbers, raw customer identifiers, and timestamps are excluded. Country is retained only as a public market attribute and is not treated as a real-world tenant identity."
+}
