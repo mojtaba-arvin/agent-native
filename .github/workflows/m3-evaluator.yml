@@ -8,11 +8,14 @@ on:
       - main
     paths:
       - ".github/workflows/m3-evaluator.yml"
+      - "experiments/e007/evaluator/Dockerfile.dockerignore"
       - "experiments/e007/evaluator/**"
       - "experiments/e007/agent_smoke/**"
       - "experiments/e007/reference-fixtures/**"
       - "experiments/e007/m3-cohort-draft-postgres.json"
       - "tests/test_m3_evaluator_workflow.py"
+      - "tests/test_m3_evaluator_container_wrapper.py"
+      - "tests/test_m3_evaluator_docker_context.py"
       - "tests/test_m3_real_cohort_authorization.py"
       - "tests/test_m3_hidden_oracle_authorization.py"
       - "tests/test_m3_private_evidence.py"
@@ -23,6 +26,7 @@ on:
       - "scripts/setup_m3_ephemeral_postgres.py"
       - "scripts/m3_evaluator_container_probe.py"
       - "scripts/m3_evaluator_container_entrypoint.py"
+      - "scripts/m3_evaluator_container_wrapper.py"
       - "scripts/run_m3_evaluator_container.py"
       - "scripts/m3_private_evidence.py"
       - "scripts/m3_hidden_oracle.py"

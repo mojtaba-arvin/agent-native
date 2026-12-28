@@ -10,7 +10,7 @@ from scripts import m3_evaluator_container_wrapper as wrapper
 
 
 class EvaluatorContainerWrapperTests(unittest.TestCase):
-    def test_import_failure_is_reduced_to_exception_class(self):
+    def test_import_failure_exposes_only_bounded_module_identifier(self):
         with tempfile.TemporaryDirectory() as temporary:
             stderr = Path(temporary) / "stderr.log"
             stderr.write_text(
@@ -20,9 +20,17 @@ class EvaluatorContainerWrapperTests(unittest.TestCase):
                 encoding="utf-8",
             )
             code = wrapper._safe_failure_code(stderr)
-            self.assertEqual(code, "container_python_exception:ModuleNotFoundError")
-            self.assertNotIn("psycopg", code)
+            self.assertEqual(code, "container_missing_dependency:psycopg")
+            self.assertNotIn("No module named", code)
             self.assertNotIn("Traceback", code)
+            stderr.write_text(
+                'ModuleNotFoundError: No module named "psycopg"',
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                wrapper._safe_failure_code(stderr),
+                "container_missing_dependency:psycopg",
+            )
 
     def test_unknown_pre_main_failure_uses_stable_non_sensitive_code(self):
         with tempfile.TemporaryDirectory() as temporary:

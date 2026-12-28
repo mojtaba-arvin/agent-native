@@ -19,7 +19,7 @@ EVALUATOR_DIR = Path(__file__).resolve().parents[1] / "experiments" / "e007" / "
 sys.path.insert(0, str(EVALUATOR_DIR))
 
 import adapter  # noqa: E402
-from validate_m3_real_cohort_contract import validate_contract  # noqa: E402
+from scripts.validate_m3_real_cohort_contract import validate_contract  # noqa: E402
 
 
 class EvaluatorTrialError(RuntimeError):
