@@ -8,7 +8,7 @@ on:
       - main
     paths:
       - ".github/workflows/m3-evaluator.yml"
-      - ".dockerignore"
+      - "experiments/e007/evaluator/Dockerfile.dockerignore"
       - "experiments/e007/evaluator/**"
       - "experiments/e007/agent_smoke/**"
       - "experiments/e007/reference-fixtures/**"
