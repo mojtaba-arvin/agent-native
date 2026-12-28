@@ -1,0 +1,126 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts import m3_evaluator_container_wrapper as wrapper
+
+
+class EvaluatorContainerWrapperTests(unittest.TestCase):
+    def test_import_failure_is_reduced_to_exception_class(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            stderr = Path(temporary) / "stderr.log"
+            stderr.write_text(
+                "Traceback (most recent call last):\n"
+                "  File \"entrypoint.py\", line 1, in <module>\n"
+                "ModuleNotFoundError: No module named 'psycopg'\n",
+                encoding="utf-8",
+            )
+            code = wrapper._safe_failure_code(stderr)
+            self.assertEqual(code, "container_python_exception:ModuleNotFoundError")
+            self.assertNotIn("psycopg", code)
+            self.assertNotIn("Traceback", code)
+
+    def test_unknown_pre_main_failure_uses_stable_non_sensitive_code(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            stderr = Path(temporary) / "stderr.log"
+            stderr.write_text("native runtime stopped\n", encoding="utf-8")
+            self.assertEqual(
+                wrapper._safe_failure_code(stderr),
+                "container_entrypoint_failed_before_attestation",
+            )
+
+    def test_child_failure_writes_only_sanitized_public_attestation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output = root / "public"
+            private = root / "private"
+            output.mkdir()
+            private.mkdir()
+
+            def fake_runner(command, *, cwd, stdout, stderr, check):
+                stdout.write(b"private stdout payload")
+                stderr.write(b"Traceback (most recent call last):\nRuntimeError: secret DSN was redacted\n")
+                return subprocess.CompletedProcess(command, 2)
+
+            code = wrapper.run_entrypoint(
+                ["--mode", "hidden-oracle-preflight"],
+                root=root,
+                output_dir=output,
+                private_log_dir=private,
+                runner=fake_runner,
+            )
+            self.assertEqual(code, 2)
+            payload = json.loads((output / "failure.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                payload,
+                {
+                    "schema_version": 1,
+                    "status": "failed",
+                    "error_code": "container_python_exception:RuntimeError",
+                },
+            )
+            self.assertEqual({path.name for path in output.iterdir()}, {"failure.json"})
+            self.assertIn("secret DSN", (private / "entrypoint.stderr").read_text(encoding="utf-8"))
+            self.assertEqual((output / "failure.json").stat().st_mode & 0o777, 0o600)
+
+    def test_existing_valid_failure_attestation_is_preserved(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output = root / "public"
+            private = root / "private"
+            output.mkdir()
+            private.mkdir()
+            expected = {
+                "schema_version": 1,
+                "status": "failed",
+                "error_code": "m3_reference_fixture_file_invalid",
+            }
+            (output / "failure.json").write_text(json.dumps(expected), encoding="utf-8")
+
+            def fake_runner(command, *, cwd, stdout, stderr, check):
+                stderr.write(b"RuntimeError: another private message\n")
+                return subprocess.CompletedProcess(command, 2)
+
+            wrapper.run_entrypoint(
+                ["--mode", "hidden-oracle-preflight"],
+                root=root,
+                output_dir=output,
+                private_log_dir=private,
+                runner=fake_runner,
+            )
+            actual = json.loads((output / "failure.json").read_text(encoding="utf-8"))
+            self.assertEqual(actual, expected)
+
+    def test_success_does_not_create_failure_attestation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output = root / "public"
+            private = root / "private"
+            output.mkdir()
+            private.mkdir()
+
+            def fake_runner(command, *, cwd, stdout, stderr, check):
+                stdout.write(b"internal success output")
+                return subprocess.CompletedProcess(command, 0)
+
+            code = wrapper.run_entrypoint(
+                ["--mode", "hidden-oracle-preflight"],
+                root=root,
+                output_dir=output,
+                private_log_dir=private,
+                runner=fake_runner,
+            )
+            self.assertEqual(code, 0)
+            self.assertEqual(list(output.iterdir()), [])
+            self.assertEqual({path.name for path in private.iterdir()}, {
+                "entrypoint.stdout",
+                "entrypoint.stderr",
+            })
+
+
+if __name__ == "__main__":
+    unittest.main()
