@@ -192,12 +192,38 @@ jobs:
             exit 1
           }
           echo "Both Gateway-precreated evidence tags resolve to the exact selected source SHA."
-          
+
+      - name: Verify Gateway-precreated evidence Releases
+        if: steps.release_pair.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for role in preflight measured; do
+            if [[ "$role" == "preflight" ]]; then
+              tag="${T02_PREFLIGHT_RELEASE_TAG:?preflight tag missing}"
+            else
+              tag="${T02_MEASURED_RELEASE_TAG:?measured tag missing}"
+            fi
+            release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+            jq -e --arg tag "$tag" --arg source "$SOURCE_SHA" --arg role "$role" '
+              .tag_name == $tag and .draft == false and .prerelease == false
+              and (.body | contains("t02-gateway-precreated:v1"))
+              and (.body | contains("role:" + $role))
+              and (.body | contains("tag_name:" + $tag))
+              and (.body | contains("source_sha:" + $source))
+            ' <<< "$release" >/dev/null
+            echo "Gateway-precreated $role Release verified: $tag"
+          done
+
       - name: Execute the exact one-curl installer and complete host path on disposable CI infrastructure
         if: steps.release_pair.outputs.ready == 'true'
         id: rehearsal
         shell: bash
         continue-on-error: true
+        env:
+          T02_REQUIRE_GATEWAY_PRECREATED: "1"
         run: |
           set -Eeuo pipefail
           # Execute the same pinned one-curl entry point provided to the owner.
