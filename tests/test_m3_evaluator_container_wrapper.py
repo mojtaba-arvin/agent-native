@@ -24,7 +24,7 @@ class EvaluatorContainerWrapperTests(unittest.TestCase):
             self.assertNotIn("No module named", code)
             self.assertNotIn("Traceback", code)
             stderr.write_text(
-                'ModuleNotFoundError: No module named "psycopg"\\n',
+                'ModuleNotFoundError: No module named "psycopg"',
                 encoding="utf-8",
             )
             self.assertEqual(
