@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import unittest
 
+from scripts.m3_qualification_dataset import canonical_json_bytes
 from scripts.m3_qualification_store import (
     provision_qualification_schema,
     validate_qualification_payload,
@@ -59,11 +61,15 @@ def valid_payload():
         "legacy_records": legacy_records,
         "cross_tenant_shared_skus": ["SKU-1", "SKU-2", "SKU-3"],
     }
+    dataset["dataset_sha256"] = hashlib.sha256(canonical_json_bytes(dataset)).hexdigest()
     summary = {
+        "dataset_revision": dataset["dataset_revision"],
         "qualification_eligible": True,
-        "derived_dataset_sha256": DIGEST,
+        "derived_dataset_sha256": dataset["dataset_sha256"],
         "source_archive_sha256": ARCHIVE_DIGEST,
         "source_workbook_sha256": WORKBOOK_DIGEST,
+        "valid_source_rows": 100,
+        "aggregated_customer_product_pairs": 6,
         "tenant_count": 2,
         "record_count": 6,
         "legacy_record_count": 6,
@@ -100,10 +106,37 @@ class QualificationStoreTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "m3_qualification_raw_identifier_key_present"):
             validate_qualification_payload(dataset, summary)
 
-    def test_rejects_digest_mismatch(self):
+    def test_rejects_summary_digest_mismatch(self):
         dataset, summary = valid_payload()
         summary["derived_dataset_sha256"] = "d" * 64
         with self.assertRaisesRegex(RuntimeError, "m3_qualification_dataset_digest_mismatch"):
+            validate_qualification_payload(dataset, summary)
+
+    def test_recomputes_dataset_digest_before_accepting_content(self):
+        dataset, summary = valid_payload()
+        dataset["records"][0]["description"] = "tampered product description"
+        with self.assertRaisesRegex(RuntimeError, "m3_qualification_dataset_content_digest_mismatch"):
+            validate_qualification_payload(dataset, summary)
+
+    def test_rejects_dataset_revision_and_source_count_drift(self):
+        dataset, summary = valid_payload()
+        summary["dataset_revision"] = "other-revision"
+        with self.assertRaisesRegex(RuntimeError, "m3_qualification_revision_mismatch"):
+            validate_qualification_payload(dataset, summary)
+
+        dataset, summary = valid_payload()
+        summary["valid_source_rows"] += 1
+        with self.assertRaisesRegex(RuntimeError, "m3_qualification_source_row_count_mismatch"):
+            validate_qualification_payload(dataset, summary)
+
+    def test_rejects_record_country_outside_tenant_partition(self):
+        dataset, summary = valid_payload()
+        dataset["records"][0]["country"] = "Germany"
+        dataset["dataset_sha256"] = hashlib.sha256(
+            canonical_json_bytes({key: value for key, value in dataset.items() if key != "dataset_sha256"})
+        ).hexdigest()
+        summary["derived_dataset_sha256"] = dataset["dataset_sha256"]
+        with self.assertRaisesRegex(RuntimeError, "m3_qualification_record_country_mismatch"):
             validate_qualification_payload(dataset, summary)
 
     def test_rejects_untrusted_source_host(self):
