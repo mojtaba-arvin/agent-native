@@ -38,7 +38,7 @@ def _valid_failure(path: Path) -> bool:
 
 
 def _safe_failure_code(stderr_path: Path) -> str:
-    """Expose an exception class only; never expose its message or traceback."""
+    """Expose only a bounded module identifier or exception class, never messages or tracebacks."""
     try:
         lines = stderr_path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
