@@ -691,6 +691,7 @@ class RuntimeCleanupTests(unittest.TestCase):
             evidence.mkdir()
             (evidence / "cohort_manifest.json").write_text(json.dumps({
                 "schema_version": 1, "status": "collected", "controlled_host": True,
+                "measurement_class": "controlled_host_candidate_measurement",
                 "source_sha": "c" * 40, "image_ref": IMAGE,
                 "preregistration_sha256": MODULE.sha256_file(root / "preregistration.json"),
                 "pair_count": 9, "candidate_run_count": 18, "pairs": [],
