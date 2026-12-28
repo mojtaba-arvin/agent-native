@@ -227,6 +227,7 @@ jobs:
                   or cohort.get("controlled_host") is not False
                   or cohort.get("capacity_evidence_authorized") is not False
                   or cohort.get("selection_authorized") is not False
+                  or cohort.get("runtime_selection_authorized") is not False
                   or cohort.get("decision") != "not_selected"
                   or cohort.get("pair_count") != 10
                   or cohort.get("candidate_run_count") != 20
