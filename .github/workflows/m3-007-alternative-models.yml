@@ -26,7 +26,11 @@ on:
         required: true
         type: string
       gateway_source_issue_number:
-        description: Gateway source issue number; must be the M3 cohort issue
+        description: Gateway dispatch request issue number in the Gateway repository
+        required: true
+        type: string
+      gateway_target_issue_number:
+        description: Target M3 cohort issue number; must be 564
         required: true
         type: string
       gateway_requester_id:
@@ -100,6 +104,7 @@ jobs:
           GATEWAY_DISPATCH_ACTOR_ID: ${{ github.actor_id }}
           GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
           GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
+          GATEWAY_TARGET_ISSUE_NUMBER: ${{ inputs.gateway_target_issue_number }}
           GATEWAY_REQUESTER_ID: ${{ inputs.gateway_requester_id }}
           GATEWAY_REQUESTER_LOGIN: ${{ inputs.gateway_requester_login }}
           DISPATCH_REF: ${{ github.ref }}
@@ -111,7 +116,8 @@ jobs:
           [[ "$GATEWAY_DISPATCH_ACTOR_ID" == "365439602" ]]
           [[ "$DISPATCH_REF" == "refs/heads/main" ]]
           [[ "$GATEWAY_REQUEST_ID" =~ ^agentnative-m3-007-[A-Za-z0-9._-]{8,100}$ ]]
-          [[ "$GATEWAY_SOURCE_ISSUE_NUMBER" == "564" ]]
+          [[ "$GATEWAY_SOURCE_ISSUE_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          [[ "$GATEWAY_TARGET_ISSUE_NUMBER" == "564" ]]
           [[ "$GATEWAY_REQUESTER_ID" == "6056661" ]]
           [[ "$GATEWAY_REQUESTER_LOGIN" == "mojtaba-arvin" ]]
           if [[ "$PHASE" == "trial" && "$EXECUTION_AUTHORIZED" != "true" ]]; then
@@ -228,6 +234,7 @@ jobs:
           payload={
               "gateway_request_id":os.environ["GATEWAY_REQUEST_ID"],
               "gateway_source_issue_number":int(os.environ["GATEWAY_SOURCE_ISSUE_NUMBER"]),
+              "gateway_target_issue_number":int(os.environ["GATEWAY_TARGET_ISSUE_NUMBER"]),
               "gateway_requester_id":int(os.environ["GATEWAY_REQUESTER_ID"]),
               "gateway_requester_login":os.environ["GATEWAY_REQUESTER_LOGIN"],
               "phase":os.environ["PHASE"],
