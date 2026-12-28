@@ -7,7 +7,7 @@ WORKFLOW = ROOT / ".github/workflows/t02-end-to-end-ci-rehearsal.yml"
 
 
 class CIRehearsalContractTests(unittest.TestCase):
-    def test_workflow_runs_the_real_complete_launcher_on_linux_larger_runner(self):
+    def test_workflow_runs_the_pinned_curl_installer_on_linux_runner(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("runs-on: ubuntu-24.04", workflow)
         self.assertIn('curl -fsSL "https://raw.githubusercontent.com/mojtaba-arvin/agent-native/$SOURCE_SHA/experiments/e002/t02/install-t02-host.sh" | bash', workflow)
