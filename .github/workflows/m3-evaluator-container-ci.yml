@@ -8,6 +8,9 @@ on:
       - "experiments/e007/evaluator/**"
       - "experiments/e007/agent_smoke/**"
       - "experiments/e007/reference-fixtures/m3-postgres-ci-v1*"
+      - "experiments/e007/reference-fixtures/m3-qualification-source.json"
+      - "scripts/m3_qualification_dataset.py"
+      - "tests/test_m3_qualification_dataset.py"
       - "scripts/setup_m3_ephemeral_postgres.py"
       - "scripts/m3_postgres_ci_preflight.py"
       - "scripts/m3_evaluator_container_probe.py"
@@ -33,6 +36,9 @@ on:
       - "experiments/e007/evaluator/**"
       - "experiments/e007/agent_smoke/**"
       - "experiments/e007/reference-fixtures/m3-postgres-ci-v1*"
+      - "experiments/e007/reference-fixtures/m3-qualification-source.json"
+      - "scripts/m3_qualification_dataset.py"
+      - "tests/test_m3_qualification_dataset.py"
       - "scripts/setup_m3_ephemeral_postgres.py"
       - "scripts/m3_postgres_ci_preflight.py"
       - "scripts/m3_evaluator_container_probe.py"
@@ -261,3 +267,69 @@ jobs:
             ${{ runner.temp }}/m3-hidden-public-output/preflight.json
           if-no-files-found: error
           retention-days: 7
+
+  qualification-dataset-source-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Download official UCI Online Retail source archive
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --retry-all-errors \
+            --output "$RUNNER_TEMP/uci-online-retail.zip" \
+            "https://archive.ics.uci.edu/static/public/352/online+retail.zip"
+
+      - name: Build sanitized deterministic qualification source and report digests
+        run: |
+          set -euo pipefail
+          python scripts/m3_qualification_dataset.py \
+            --archive "$RUNNER_TEMP/uci-online-retail.zip" \
+            --manifest experiments/e007/reference-fixtures/m3-qualification-source.json \
+            --output "$RUNNER_TEMP/m3-qualification-source.json" \
+            --summary "$RUNNER_TEMP/m3-qualification-summary.json" \
+            --allow-unpinned-source
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          summary = json.loads(Path(os.environ["RUNNER_TEMP"], "m3-qualification-summary.json").read_text())
+          dataset = json.loads(Path(os.environ["RUNNER_TEMP"], "m3-qualification-source.json").read_text())
+          if summary.get("qualification_eligible") is not True:
+              raise SystemExit("qualification dataset did not qualify")
+          if summary.get("tenant_count", 0) < 2 or summary.get("record_count", 0) < 6:
+              raise SystemExit("qualification dataset coverage is too small")
+          if len(summary.get("cross_tenant_shared_skus", [])) < 3:
+              raise SystemExit("qualification dataset lacks shared cross-tenant SKUs")
+          if any("customer_id" in item or "invoice_no" in item or "invoice_date" in item for item in dataset.get("records", [])):
+              raise SystemExit("raw source identifiers or timestamps leaked into derived records")
+          lines = [
+              "## M3 qualification source probe",
+              "",
+              f"- Source archive SHA-256: `{summary['source_archive_sha256']}`",
+              f"- Source workbook SHA-256: `{summary['source_workbook_sha256']}`",
+              f"- Derived dataset SHA-256: `{summary['derived_dataset_sha256']}`",
+              f"- Valid source rows: {summary['valid_source_rows']}",
+              f"- Aggregated customer/product pairs: {summary['aggregated_customer_product_pairs']}",
+              f"- Opaque tenants: {summary['tenant_count']}",
+              f"- Derived product records: {summary['record_count']}",
+              f"- Legacy-compatible records: {summary['legacy_record_count']}",
+              f"- Shared cross-tenant SKUs: {len(summary['cross_tenant_shared_skus'])}",
+              "",
+              "Raw workbook and derived source JSON remain in runner temporary storage and are not uploaded.",
+          ]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:
+              stream.write("\\n".join(lines) + "\\n")
+          print("M3 qualification source archive, deterministic transform, and privacy boundary verified.")
+          PY
+
+      - name: Remove raw and derived dataset material from runner workspace
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/uci-online-retail.zip" "$RUNNER_TEMP/m3-qualification-source.json" "$RUNNER_TEMP/m3-qualification-summary.json"
