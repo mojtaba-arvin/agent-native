@@ -678,6 +678,22 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.run_benchmark_matrix
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:16.4
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: agent_native
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d agent_native"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      AGENT_NATIVE_E002_POSTGRES_DSN: postgresql://postgres:postgres@localhost:5432/agent_native
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -722,6 +738,9 @@ jobs:
             --beam-release experiments/e002/beam/_build/prod/rel/agent_native_e002_beam \
             --output "$RUNNER_TEMP/e002-results/artifact-sizes.json"
       - name: Run randomized ten-repetition performance matrix
+        env:
+          # Deterministic CI-only HMAC key; never use for a deployed runtime.
+          AGENT_NATIVE_TOKEN_HMAC_KEY_HEX: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
         run: |
           python experiments/e002/run_matrix.py \
             --go-command "$RUNNER_TEMP/e002-go" \
