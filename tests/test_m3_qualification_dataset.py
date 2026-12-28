@@ -172,6 +172,7 @@ class M3QualificationDatasetTests(unittest.TestCase):
 
             _, summary = MODULE.build_dataset(archive, manifest_path, allow_unpinned_source=True)
             manifest["source_archive_sha256"] = summary["source_archive_sha256"]
+            manifest["expected_workbook_sha256"] = summary["source_workbook_sha256"]
             manifest["expected_dataset_sha256"] = summary["derived_dataset_sha256"]
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
             _, pinned_summary = MODULE.build_dataset(archive, manifest_path)
@@ -183,6 +184,12 @@ class M3QualificationDatasetTests(unittest.TestCase):
                 MODULE.build_dataset(archive, manifest_path)
 
             manifest["source_archive_sha256"] = summary["source_archive_sha256"]
+            manifest["expected_workbook_sha256"] = "0" * 64
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(MODULE.QualificationDatasetError, "workbook SHA-256"):
+                MODULE.build_dataset(archive, manifest_path)
+
+            manifest["expected_workbook_sha256"] = summary["source_workbook_sha256"]
             manifest["expected_dataset_sha256"] = "0" * 64
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
             with self.assertRaisesRegex(MODULE.QualificationDatasetError, "derived qualification dataset SHA-256"):
