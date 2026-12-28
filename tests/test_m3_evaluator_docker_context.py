@@ -47,6 +47,11 @@ class EvaluatorDockerContextTests(unittest.TestCase):
             'import scripts.m3_evaluator_container_entrypoint"',
             dockerfile,
         )
+        agent_runner = (ROOT / "scripts/run_m3_evaluator_cell.py").read_text(encoding="utf-8")
+        self.assertIn(
+            "from scripts.validate_m3_real_cohort_contract import validate_contract",
+            agent_runner,
+        )
 
     def test_evaluator_workflow_rebuilds_for_context_and_wrapper_changes(self):
         workflow = (ROOT / ".github/workflows/m3-evaluator.yml").read_text(encoding="utf-8")
