@@ -6,7 +6,7 @@ This checklist tracks engineering-owned prerequisites and explicit execution gat
 
 - [x] Create an environment named `m3-evaluator`.
 - [x] Do not configure required reviewers; reviewer approval is not part of this acceptance.
-- [x] Restrict deployment branches to `main` with the GH-019 custom branch policy.
+- [x] Restrict deployment branches to `main` with the GH-019 custom branch policy. The live Environment branch policy is already configured and verified by Gateway read-back.
 - [x] Set `can_admins_bypass=false`.
 - [x] Keep agent-generation jobs outside the Environment; only protected PostgreSQL preflight and evaluator jobs bind it.
 - [x] Record the environment protection configuration as reviewable evidence.
