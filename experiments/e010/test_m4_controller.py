@@ -5,13 +5,17 @@ import os
 import pwd
 import shutil
 import socket
+import sqlite3
 import stat
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 from pathlib import Path
+
+import controller_runtime
 
 from controller_issuer import create_key, issue_attestations, issue_rollback_attestations, stage_candidate
 from controller_setup import setup
@@ -309,6 +313,41 @@ class M4DevelopmentControllerTests(unittest.TestCase):
                     server.kill()
                     server.wait(timeout=5)
 
+
+
+    def test_controller_store_closes_every_read_connection(self):
+        class TrackingConnection(sqlite3.Connection):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.closed_for_test = False
+
+            def close(self):
+                self.closed_for_test = True
+                super().close()
+
+        opened = []
+        real_connect = sqlite3.connect
+
+        def tracked_connect(*args, **kwargs):
+            kwargs["factory"] = TrackingConnection
+            connection = real_connect(*args, **kwargs)
+            opened.append(connection)
+            return connection
+
+        database = str(self.root / "connection-lifecycle.sqlite")
+        with patch("controller_runtime.sqlite3.connect", side_effect=tracked_connect):
+            store = ControllerStore(database)
+            store.active()
+            store.verify_integrity()
+            store.candidate_payload(initial_revision())
+            self.assertIsNone(store.get_apply("m4-missing-apply-request"))
+            self.assertIsNone(store.get_rollback("m4-missing-rollback-request"))
+
+        self.assertGreaterEqual(len(opened), 6)
+        self.assertTrue(
+            all(connection.closed_for_test for connection in opened),
+            "ControllerStore leaked one or more SQLite connections",
+        )
 
 
 if __name__ == "__main__":

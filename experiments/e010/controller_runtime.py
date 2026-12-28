@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+from contextlib import closing
 import hmac
 import json
 import os
@@ -196,7 +197,7 @@ class ControllerStore:
         self.verify_integrity()
 
     def _initialize_database(self):
-        with self._db() as db:
+        with closing(self._db()) as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript("""
               CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT NOT NULL);
@@ -225,14 +226,14 @@ class ControllerStore:
         return db
 
     def active(self) -> dict:
-        with self._db() as db:
+        with closing(self._db()) as db:
             row = db.execute("SELECT a.revision,c.payload,c.artifact_digest FROM active a JOIN candidates c ON c.revision=a.revision WHERE a.service_id=?", (self.service_id,)).fetchone()
             if row is None or digest(bytes(row["payload"])) != row["artifact_digest"]:
                 raise ControllerError("active_revision_integrity_failed")
             return {"revision": row["revision"], "payload": bytes(row["payload"])}
 
     def verify_integrity(self):
-        with self._db() as db:
+        with closing(self._db()) as db:
             initial = db.execute("SELECT v FROM meta WHERE k='initial_revision'").fetchone()["v"]
             current = initial
             for event in db.execute("SELECT * FROM audit ORDER BY seq"):
@@ -297,7 +298,7 @@ class ControllerStore:
             db.close()
 
     def candidate_payload(self, revision: str) -> tuple[bytes, str]:
-        with self._db() as db:
+        with closing(self._db()) as db:
             row = db.execute("SELECT payload,artifact_digest FROM candidates WHERE revision=?", (revision,)).fetchone()
             if row is None:
                 raise ControllerError("candidate_revision_not_found")
@@ -307,7 +308,7 @@ class ControllerStore:
             return payload, row["artifact_digest"]
 
     def get_apply(self, request_id: str):
-        with self._db() as db:
+        with closing(self._db()) as db:
             row = db.execute("SELECT candidate_revision FROM applies WHERE request_id=?", (request_id,)).fetchone()
             return None if row is None else {"applied": True, "replayed": True, "recovered": True, "revision": row["candidate_revision"]}
 
@@ -361,7 +362,7 @@ class ControllerStore:
             db.close()
 
     def get_rollback(self, request_id: str):
-        with self._db() as db:
+        with closing(self._db()) as db:
             row = db.execute("SELECT to_revision FROM rollbacks WHERE request_id=?", (request_id,)).fetchone()
             return None if row is None else {"rolled_back": True, "replayed": True, "recovered": True, "revision": row["to_revision"]}
 
