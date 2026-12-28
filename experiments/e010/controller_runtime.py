@@ -504,19 +504,25 @@ def serve(config_path: str):
             conn, _ = server.accept()
             with conn:
                 try:
+                    # Reject non-operator peers before reading request bytes. The socket is
+                    # intentionally connectable across UIDs; SO_PEERCRED is the authority.
+                    conn.settimeout(10)
                     _, uid, _ = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
-                    data = bytearray()
-                    while len(data) <= MAX_BYTES:
-                        chunk = conn.recv(4096)
-                        if not chunk:
-                            break
-                        data.extend(chunk)
-                        if b"\n" in chunk:
-                            break
-                    if len(data) > MAX_BYTES:
-                        response = {"ok": False, "error": "request_too_large"}
+                    if uid != config["operator_uid"]:
+                        response = {"ok": False, "error": "unauthorized_os_principal"}
                     else:
-                        response = controller.handle(strict_loads(bytes(data).split(b"\n", 1)[0]), uid)
+                        data = bytearray()
+                        while len(data) <= MAX_BYTES:
+                            chunk = conn.recv(4096)
+                            if not chunk:
+                                break
+                            data.extend(chunk)
+                            if b"\\n" in chunk:
+                                break
+                        if len(data) > MAX_BYTES:
+                            response = {"ok": False, "error": "request_too_large"}
+                        else:
+                            response = controller.handle(strict_loads(bytes(data).split(b"\\n", 1)[0]), uid)
                 except ControllerError as error:
                     response = {"ok": False, "error": error.code}
                 except Exception:
@@ -544,15 +550,6 @@ def write_default_config(path: str, *, socket_path: str, database_path: str, can
         stream.flush()
         os.fsync(stream.fileno())
     return config
-
-
-if __name__ == "__main__":
-    import argparse
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["serve"])
-    parser.add_argument("--config", required=True)
-    args = parser.parse_args()
-    serve(args.config)
 
 
 if __name__ == "__main__":
