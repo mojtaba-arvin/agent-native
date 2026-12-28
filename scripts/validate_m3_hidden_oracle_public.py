@@ -21,8 +21,8 @@ FORBIDDEN_KEYS = {
 }
 SECRET_PATTERNS = (
     re.compile(r"postgres(?:ql)?://", re.IGNORECASE),
-    re.compile(r"(?:password|token|secret)=\\S+", re.IGNORECASE),
-    re.compile(r"\\b(?:ghp_|github_pat_|gho_)[A-Za-z0-9_]+"),
+    re.compile(r"(?:password|token|secret)=\S+", re.IGNORECASE),
+    re.compile(r"\b(?:ghp_|github_pat_|gho_)[A-Za-z0-9_]+"),
     re.compile(r"-----BEGIN [A-Z ]+PRIVATE KEY-----"),
 )
 
