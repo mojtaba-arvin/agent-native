@@ -82,12 +82,9 @@ jobs:
               if expected[tag].issubset(names):
                   found[tag] = True
           if len(found) != 2:
-              print("Matching image/launcher release pair is not ready; this publisher-completion event is intentionally skipped.")
-              with open(__import__("os").environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                  output.write("ready=false\n")
-          else:
-              with open(__import__("os").environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                  output.write("ready=true\n")
+              raise SystemExit("exact-source image and host-launcher Releases are not both published; refusing to skip the full rehearsal")
+          with open(__import__("os").environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("ready=true\\n")
           PY
 
       - name: Verify runner capabilities before touching T02 resources
