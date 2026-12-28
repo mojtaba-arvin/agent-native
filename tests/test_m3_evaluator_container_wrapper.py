@@ -95,6 +95,13 @@ class EvaluatorContainerWrapperTests(unittest.TestCase):
             actual = json.loads((output / "failure.json").read_text(encoding="utf-8"))
             self.assertEqual(actual, expected)
 
+    def test_host_broker_uses_wrapper_and_never_receives_raw_container_logs(self):
+        broker = (Path(__file__).resolve().parents[1] / "scripts" / "run_m3_evaluator_container.py").read_text(encoding="utf-8")
+        self.assertIn("scripts/m3_evaluator_container_wrapper.py", broker)
+        self.assertIn("failure_attestation_missing:docker_exit_", broker)
+        self.assertIn("stdout=subprocess.DEVNULL", broker)
+        self.assertIn("stderr=subprocess.DEVNULL", broker)
+
     def test_success_does_not_create_failure_attestation(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
