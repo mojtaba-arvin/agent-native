@@ -328,6 +328,7 @@ jobs:
               stream.write("\\n".join(lines) + "\\n")
           print("M3 qualification source archive, deterministic transform, and privacy boundary verified.")
           PY
+          cat "$RUNNER_TEMP/m3-qualification-summary.json"
 
       - name: Remove raw and derived dataset material from runner workspace
         if: always()
