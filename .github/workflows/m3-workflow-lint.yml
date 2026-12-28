@@ -1,10 +1,11 @@
-name: M3 workflow syntax validation
+name: M3 and T02 workflow syntax validation
 
 on:
   pull_request:
     paths:
       - ".github/workflows/m3-evaluator.yml"
       - ".github/workflows/m3-evaluator-container-ci.yml"
+      - ".github/workflows/t02-end-to-end-ci-rehearsal.yml"
       - ".github/workflows/m3-workflow-lint.yml"
 
 permissions:
@@ -23,9 +24,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Validate M3 workflow syntax and expressions
+      - name: Validate M3 and T02 workflow syntax and expressions
         run: >-
           go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
           .github/workflows/m3-evaluator.yml
           .github/workflows/m3-evaluator-container-ci.yml
+          .github/workflows/t02-end-to-end-ci-rehearsal.yml
           .github/workflows/m3-workflow-lint.yml
