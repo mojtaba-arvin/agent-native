@@ -47,8 +47,8 @@ def _safe_failure_code(stderr_path: Path) -> str:
         candidate = line.strip()
         if not candidate:
             continue
-        match = re.match(r"^([A-Za-z][A-Za-z0-9_]{0,63})(?:Error|Exception):", candidate)
-        if match:
+        match = re.match(r"^([A-Za-z][A-Za-z0-9_]{0,63}):", candidate)
+        if match and match.group(1).endswith(("Error", "Exception")):
             return f"container_python_exception:{match.group(1)}"
         if candidate.startswith("SystemExit:"):
             return "container_python_system_exit"
