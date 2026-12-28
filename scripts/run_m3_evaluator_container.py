@@ -238,7 +238,7 @@ def _run_container(
 ) -> None:
     env["M3_EVALUATOR_IMAGE"] = provenance_image
     docker_host_env = _docker_host_env(env)
-    needs_postgres = mode != "verify-private-evidence"
+    needs_postgres = True
     manager_env = docker_host_env.copy()
     runtime_env = docker_host_env.copy()
     if needs_postgres:
@@ -423,7 +423,7 @@ def _run_container(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("smoke", "preflight", "score", "hidden-oracle-preflight", "verify-private-evidence"), required=True)
+    parser.add_argument("--mode", choices=("smoke", "preflight", "score", "hidden-oracle-preflight"), required=True)
     parser.add_argument("--tier", choices=("strong", "medium", "weak"))
     parser.add_argument("--agent-artifact-dir", type=Path)
     parser.add_argument("--output-dir", type=Path, required=True)
@@ -462,21 +462,8 @@ def main(argv: list[str] | None = None) -> int:
             raise BrokerError("agent_artifact_directory_required")
     elif args.mode == "hidden-oracle-preflight":
         image = args.image or env.get("M3_EVALUATOR_IMAGE", "")
-        if not image or private_output is None or private_input is not None or args.agent_artifact_dir is not None:
+        if not image or private_output is not None or private_input is not None or args.agent_artifact_dir is not None:
             raise BrokerError("hidden_oracle_preflight_arguments_invalid")
-        provenance_image = args.image_digest or image
-        if not DIGEST_IMAGE.fullmatch(provenance_image):
-            raise BrokerError("evaluator_image_provenance_digest_required")
-        if args.allow_local_image:
-            if not args.image_digest:
-                raise BrokerError("local_evaluator_image_digest_required")
-        elif not image.startswith("ghcr.io/") or image != provenance_image:
-            raise BrokerError("evaluator_image_must_be_digest_pinned")
-        limits = {"cpus": "1.0", "memory": "1g", "pids": 64}
-    else:
-        image = args.image or env.get("M3_EVALUATOR_IMAGE", "")
-        if not image or private_input is None or private_output is not None or args.agent_artifact_dir is not None:
-            raise BrokerError("private_evidence_readback_arguments_invalid")
         provenance_image = args.image_digest or image
         if not DIGEST_IMAGE.fullmatch(provenance_image):
             raise BrokerError("evaluator_image_provenance_digest_required")
@@ -505,20 +492,15 @@ def main(argv: list[str] | None = None) -> int:
         schema_dir = ROOT / "experiments" / "e007" / "evaluator"
         if args.mode == "hidden-oracle-preflight":
             validate_document(args.output_dir.resolve() / "attestation.json", schema_dir / "hidden-oracle-attestation.schema.json")
-        if args.mode == "verify-private-evidence":
-            validate_document(args.output_dir.resolve() / "readback.json", schema_dir / "private-evidence-readback.schema.json")
         expected = (
             {"attestation.json", "score.json"} if args.mode == "smoke"
             else {"attestation.json", "preflight.json"} if args.mode in ("preflight", "hidden-oracle-preflight")
-            else {"readback.json"} if args.mode == "verify-private-evidence"
             else None
         )
         if expected is not None and set(documents) != expected:
             raise BrokerError("public_output_entries_invalid")
-        private_metadata = None
+        attestation = documents["attestation.json"] if args.mode == "hidden-oracle-preflight" else None
         if args.mode == "hidden-oracle-preflight":
-            private_metadata = _private_evidence_metadata(private_output / "private-evidence.enc")
-            attestation = documents["attestation.json"]
             preflight = documents["preflight.json"]
             if (
                 attestation.get("mode") != "hidden_oracle_preflight"
@@ -528,10 +510,9 @@ def main(argv: list[str] | None = None) -> int:
                 or attestation.get("gateway_request_id") != env.get("M3_GATEWAY_REQUEST_ID")
                 or attestation.get("gateway_source_issue_number") != env.get("M3_GATEWAY_SOURCE_ISSUE_NUMBER")
                 or attestation.get("target_issue_number") != "1192"
-                or attestation.get("private_evidence_sha256") != private_metadata["sha256"]
-                or attestation.get("private_evidence_size_bytes") != private_metadata["size_bytes"]
-                or attestation.get("private_evidence_key_id") != private_metadata["key_id"]
-                or attestation.get("private_evidence_encrypted") is not True
+                or attestation.get("private_fixture_exported") is not False
+                or attestation.get("private_seed_exported") is not False
+                or attestation.get("raw_trace_exported") is not False
                 or attestation.get("database_connected") is not True
                 or attestation.get("reference_digest_verified") is not True
                 or attestation.get("evaluator_role_read_only") is not True
@@ -540,6 +521,9 @@ def main(argv: list[str] | None = None) -> int:
                 or attestation.get("execution_allowed") is not False
                 or attestation.get("model_or_cohort_dispatched") is not False
                 or attestation.get("no_apply") is not True
+                or preflight.get("dataset_sha256") != attestation.get("dataset_sha256")
+                or preflight.get("seed_sha256") != attestation.get("seed_sha256")
+                or preflight.get("raw_trace_sha256") != attestation.get("raw_trace_sha256")
                 or preflight.get("database_connected") is not True
                 or preflight.get("reference_digest_verified") is not True
                 or preflight.get("qualification_eligible") is not False
@@ -548,21 +532,6 @@ def main(argv: list[str] | None = None) -> int:
                 or preflight.get("no_apply") is not True
             ):
                 raise BrokerError("hidden_oracle_public_attestation_invalid")
-        if args.mode == "verify-private-evidence":
-            readback = documents["readback.json"]
-            if (
-                readback.get("status") != "private_evidence_readback_verified"
-                or readback.get("private_evidence_verified") is not True
-                or readback.get("seed_reproduction_verified") is not True
-                or readback.get("dataset_digest_verified") is not True
-                or readback.get("raw_trace_digest_verified") is not True
-                or readback.get("evaluator_image_digest") != provenance_image
-                or readback.get("qualification_eligible") is not False
-                or readback.get("execution_allowed") is not False
-                or readback.get("model_or_cohort_dispatched") is not False
-                or readback.get("no_apply") is not True
-            ):
-                raise BrokerError("private_evidence_readback_invalid")
         if args.mode == "preflight":
             preflight = documents["preflight.json"]
             attestation = documents["attestation.json"]
@@ -628,8 +597,6 @@ def main(argv: list[str] | None = None) -> int:
                 for name in sorted(documents)
             },
         }
-        if private_metadata is not None:
-            summary["private_evidence"] = private_metadata
         print(json.dumps(summary, sort_keys=True))
         return 0
     except BrokerError as error:

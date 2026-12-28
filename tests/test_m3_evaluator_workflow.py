@@ -242,27 +242,33 @@ class HiddenOracleWorkflowContractTests(unittest.TestCase):
         self.assertLessEqual(len(inputs), 10, inputs)
         self.assertEqual(len(inputs), len(set(inputs)))
 
-    def test_private_evidence_upload_is_digest_verified_and_redacted(self):
+    def test_public_image_and_redacted_attestations_never_export_hidden_material(self):
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
         for marker in (
             "packages: write",
             "docker logout ghcr.io",
-            'docker pull "$tag"',
-            "unauthorized|denied|authentication required",
-            "docker pull \"$evidence_digest\"",
-            "docker cp \"$readback_container:/private-evidence.enc\"",
-            "test \"$original_sha\" = \"$readback_sha\"",
+            'docker pull "$image_digest"',
+            "anonymous_pull_verified",
+            "public_image_package",
             "validate_m3_hidden_oracle_public.py",
+            "private_fixture_exported",
+            "private_seed_exported",
+            "raw_trace_exported",
             "retention-days: 90",
         ):
             self.assertIn(marker, workflow)
-        self.assertNotIn("private-evidence.enc\n", workflow.split("Upload only schema-validated redacted public attestations", 1)[-1])
+        self.assertNotIn("agent-native-m3-evaluator-evidence-hidden-preflight-v2", workflow)
+        self.assertNotIn("private-evidence.enc", workflow)
+        dockerfile = (ROOT / "experiments" / "e007" / "evaluator" / "Dockerfile").read_text(encoding="utf-8")
+        self.assertNotIn(".private-evidence.key", dockerfile)
+        self.assertNotIn("M3_PRIVATE_EVIDENCE_KEY_PATH", dockerfile)
 
-    def test_pull_request_ci_exercises_hidden_oracle_without_real_cohort_dispatch(self):
+    def test_pull_request_ci_exercises_hidden_oracle_without_exporting_private_evidence(self):
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator-container-ci.yml").read_text(encoding="utf-8")
         self.assertIn("hidden-oracle-preflight", workflow)
-        self.assertIn("verify-private-evidence", workflow)
-        self.assertIn("private-evidence.enc", workflow)
+        self.assertNotIn("verify-private-evidence", workflow)
+        self.assertNotIn("private-evidence.enc", workflow)
         self.assertIn("M3_POSTGRES_SERVICE_CONTAINER: ${{ job.services.postgres.id }}", workflow)
+        self.assertIn("private_fixture_exported", workflow)
         self.assertIn("model_or_cohort_dispatched", workflow)
         self.assertNotIn("workflow_dispatch:", workflow)

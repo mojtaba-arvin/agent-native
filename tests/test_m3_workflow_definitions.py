@@ -488,14 +488,18 @@ class M3InternalNetworkWorkflowTests(unittest.TestCase):
         self.assertNotIn("GITHUB_TOKEN: ${{ github.token }}", hidden)
         self.assertNotIn('printf \'%s\' "$GITHUB_TOKEN" | docker login', hidden)
 
-    def test_hidden_preflight_uses_fresh_private_v2_package_names_and_anonymous_pull_gate(self):
+    def test_hidden_preflight_publishes_only_public_evaluator_image_and_redacted_attestations(self):
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
         hidden = workflow.split("hidden-oracle-preflight:", 1)[1].split("real-cohort-authorization:", 1)[0]
         self.assertIn("agent-native-m3-evaluator-hidden-preflight-v2", hidden)
-        self.assertIn("agent-native-m3-evaluator-evidence-hidden-preflight-v2", hidden)
-        self.assertNotIn("gh api --method PATCH", hidden)
-        self.assertIn('if docker pull "$tag" >"$RUNNER_TEMP/ghcr-anonymous-pull.log" 2>&1; then', hidden)
-        self.assertLess(hidden.index('docker push "$tag"'), hidden.index('if docker pull "$tag"'))
+        self.assertNotIn("agent-native-m3-evaluator-evidence-hidden-preflight-v2", hidden)
+        self.assertNotIn("private-evidence.enc", hidden)
+        self.assertIn('gh api --method PATCH "/user/packages/container/$package/visibility" -f visibility=public', hidden)
+        self.assertIn("gh api \"/user/packages/container/$package\" --jq '.visibility'", hidden)
+        self.assertIn('docker pull "$image_digest"', hidden)
+        self.assertIn("anonymous_pull_verified", hidden)
+        self.assertIn("private_fixture_exported", hidden)
+        self.assertLess(hidden.index('docker push "$tag"'), hidden.index('docker pull "$image_digest"'))
 
     def test_real_evaluator_container_boundary_has_no_host_dsn_or_nested_docker(self):
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")

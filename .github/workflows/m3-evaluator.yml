@@ -503,109 +503,45 @@ jobs:
           set -euo pipefail
           printf '%s' "$M3_EVALUATOR_REGISTRY_TOKEN" | docker login ghcr.io -u "$M3_EVALUATOR_REGISTRY_USERNAME" --password-stdin
 
-      - name: Create and anonymously verify private GHCR packages before storing evaluator key or evidence
+      - name: Authenticate to GHCR for public evaluator image publication
         run: |
           set -euo pipefail
-          bootstrap="$RUNNER_TEMP/ghcr-visibility-bootstrap"
-          mkdir -p "$bootstrap"
-          printf 'non-sensitive package visibility bootstrap\\n' > "$bootstrap/marker.txt"
-          cat > "$bootstrap/Dockerfile" <<'EOF'
-          FROM scratch
-          LABEL org.opencontainers.image.source="https://github.com/mojtaba-arvin/agent-native"
-          COPY marker.txt /marker.txt
-          EOF
-          for package in agent-native-m3-evaluator-hidden-preflight-v2 agent-native-m3-evaluator-evidence-hidden-preflight-v2; do
-            tag="ghcr.io/mojtaba-arvin/$package:visibility-bootstrap-$GITHUB_RUN_ID"
-            docker build -t "$tag" "$bootstrap"
-            docker push "$tag"
-            docker logout ghcr.io >/dev/null 2>&1 || true
-            if docker pull "$tag" >"$RUNNER_TEMP/ghcr-anonymous-pull.log" 2>&1; then
-              echo "Refusing to store evaluator key or evidence in an anonymously readable package: $package" >&2
-              cat "$RUNNER_TEMP/ghcr-anonymous-pull.log" >&2
-              exit 1
-            fi
-            if ! grep -Eqi 'unauthorized|denied|authentication required' "$RUNNER_TEMP/ghcr-anonymous-pull.log"; then
-              echo "Could not prove package privacy for $package" >&2
-              cat "$RUNNER_TEMP/ghcr-anonymous-pull.log" >&2
-              exit 1
-            fi
-            printf '%s is private (anonymous pull denied).\\n' "$package"
-            printf '%s' "$M3_EVALUATOR_REGISTRY_TOKEN" | docker login ghcr.io -u "$M3_EVALUATOR_REGISTRY_USERNAME" --password-stdin
-          done
+          printf '%s' "$M3_EVALUATOR_REGISTRY_TOKEN" | docker login ghcr.io -u "$M3_EVALUATOR_REGISTRY_USERNAME" --password-stdin
 
-      - name: Build and publish digest-pinned private evaluator image
+      - name: Build and publish the public digest-pinned evaluator image
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag="ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-hidden-preflight-v2:preflight-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           docker build \
             --label org.opencontainers.image.source="https://github.com/mojtaba-arvin/agent-native" \
+            --label org.opencontainers.image.description="Public evaluator runtime; hidden fixtures and run seeds are generated ephemerally and never included in the image" \
             --file experiments/e007/evaluator/Dockerfile \
             --tag "$tag" .
           docker push "$tag"
           image_digest="$(docker image inspect "$tag" --format '{{index .RepoDigests 0}}')"
           [[ "$image_digest" =~ ^ghcr\.io/mojtaba-arvin/agent-native-m3-evaluator-hidden-preflight-v2@sha256:[a-f0-9]{64}$ ]]
+          package="agent-native-m3-evaluator-hidden-preflight-v2"
+          gh api --method PATCH "/user/packages/container/$package/visibility" -f visibility=public >/dev/null
+          visibility="$(gh api "/user/packages/container/$package" --jq '.visibility')"
+          test "$visibility" = "public"
+          docker logout ghcr.io >/dev/null 2>&1 || true
+          docker pull "$image_digest"
           printf 'M3_EVALUATOR_IMAGE=%s\n' "$image_digest" >> "$GITHUB_ENV"
-          echo "Published private evaluator image by digest: $image_digest"
+          echo "Public evaluator image anonymously pulled and verified: $image_digest"
 
-      - name: Generate hidden fixture and private encrypted evidence inside evaluator
+      - name: Generate hidden fixture inside the ephemeral evaluator container
         env:
           M3_POSTGRES_SERVICE_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
-          install -d -m 0700 "$RUNNER_TEMP/m3-hidden-private-output"
           python scripts/run_m3_evaluator_container.py \
             --mode hidden-oracle-preflight \
             --image "$M3_EVALUATOR_IMAGE" \
-            --private-evidence-output-dir "$RUNNER_TEMP/m3-hidden-private-output" \
             --output-dir "$RUNNER_TEMP/m3-hidden-public-output"
 
-      - name: Publish encrypted evidence as a private GHCR artifact and read it back
-        run: |
-          set -euo pipefail
-          context="$RUNNER_TEMP/m3-evidence-image-context"
-          mkdir -p "$context"
-          install -m 0600 "$RUNNER_TEMP/m3-hidden-private-output/private-evidence.enc" "$context/private-evidence.enc"
-          cat > "$context/Dockerfile" <<'EOF'
-          FROM scratch
-          LABEL org.opencontainers.image.source="https://github.com/mojtaba-arvin/agent-native"
-          LABEL org.opencontainers.image.description="Encrypted evaluator-only M3 hidden-oracle evidence"
-          COPY private-evidence.enc /private-evidence.enc
-          EOF
-          evidence_tag="evidence-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          evidence_image="ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-evidence-hidden-preflight-v2:$evidence_tag"
-          docker build -t "$evidence_image" "$context"
-          docker push "$evidence_image"
-          evidence_digest="$(docker image inspect "$evidence_image" --format '{{index .RepoDigests 0}}')"
-          [[ "$evidence_digest" =~ ^ghcr\.io/mojtaba-arvin/agent-native-m3-evaluator-evidence-hidden-preflight-v2@sha256:[a-f0-9]{64}$ ]]
-          docker pull "$evidence_digest"
-          readback_container="$(docker create "$evidence_digest")"
-          mkdir -p "$RUNNER_TEMP/m3-evidence-readback"
-          docker cp "$readback_container:/private-evidence.enc" "$RUNNER_TEMP/m3-evidence-readback/private-evidence.enc"
-          docker rm "$readback_container" >/dev/null
-          original_sha="$(sha256sum "$RUNNER_TEMP/m3-hidden-private-output/private-evidence.enc" | cut -d' ' -f1)"
-          readback_sha="$(sha256sum "$RUNNER_TEMP/m3-evidence-readback/private-evidence.enc" | cut -d' ' -f1)"
-          test "$original_sha" = "$readback_sha"
-          {
-            printf 'M3_EVIDENCE_IMAGE_DIGEST=%s\n' "$evidence_digest"
-            printf 'M3_EVIDENCE_IMAGE_TAG=%s\n' "$evidence_tag"
-            printf 'M3_EVIDENCE_SHA256=%s\n' "$original_sha"
-          } >> "$GITHUB_ENV"
-          echo "Private evidence package read-back verified: $evidence_digest"
-
-      - name: Decrypt and reproduce evidence only inside the same private evaluator image
-        run: |
-          set -euo pipefail
-          python scripts/run_m3_evaluator_container.py \
-            --mode verify-private-evidence \
-            --image "$M3_EVALUATOR_IMAGE" \
-            --private-evidence-input-file "$RUNNER_TEMP/m3-evidence-readback/private-evidence.enc" \
-            --output-dir "$RUNNER_TEMP/m3-hidden-readback-public"
-
-      - name: Create and schema-validate redacted public run summary
-        env:
-          M3_EVIDENCE_IMAGE_DIGEST: ${{ env.M3_EVIDENCE_IMAGE_DIGEST }}
-          M3_EVIDENCE_IMAGE_TAG: ${{ env.M3_EVIDENCE_IMAGE_TAG }}
-          M3_EVIDENCE_SHA256: ${{ env.M3_EVIDENCE_SHA256 }}
+      - name: Create and schema-validate the redacted public run summary
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -613,60 +549,42 @@ jobs:
           import os
           from pathlib import Path
 
-          root = Path(os.environ["RUNNER_TEMP"])
-          hidden = root / "m3-hidden-public-output"
-          readback = root / "m3-hidden-readback-public"
-          original = root / "m3-hidden-private-output" / "private-evidence.enc"
-          package_copy = root / "m3-evidence-readback" / "private-evidence.enc"
-          attestation = json.loads((hidden / "attestation.json").read_text())
-          preflight = json.loads((hidden / "preflight.json").read_text())
-          verified = json.loads((readback / "readback.json").read_text())
-          if original.read_bytes() != package_copy.read_bytes():
-              raise SystemExit("private_evidence_package_readback_mismatch")
-          if verified.get("dataset_sha256") != attestation.get("dataset_sha256"):
-              raise SystemExit("private_evidence_dataset_readback_mismatch")
-          if verified.get("evaluator_image_digest") != attestation.get("evaluator_image_digest"):
-              raise SystemExit("private_evidence_evaluator_image_mismatch")
-          if attestation.get("private_evidence_sha256") != os.environ["M3_EVIDENCE_SHA256"]:
-              raise SystemExit("private_evidence_sha256_mismatch")
-          if preflight.get("qualification_eligible") is not False:
-              raise SystemExit("hidden_oracle_qualification_boundary_invalid")
+          output = Path(os.environ["RUNNER_TEMP"]) / "m3-hidden-public-output"
+          attestation = json.loads((output / "attestation.json").read_text())
           summary = {
               "schema_version": 1,
               "status": "hidden_oracle_preflight_passed",
-              "run_id": str(os.environ["GITHUB_RUN_ID"]),
-              "run_attempt": str(os.environ["GITHUB_RUN_ATTEMPT"]),
-              "target_issue_number": str(os.environ["M3_TARGET_ISSUE_NUMBER"]),
-              "gateway_request_id": os.environ["M3_GATEWAY_REQUEST_ID"],
-              "gateway_source_issue_number": os.environ["M3_GATEWAY_SOURCE_ISSUE_NUMBER"],
+              "run_id": attestation["run_id"],
+              "run_attempt": attestation["run_attempt"],
+              "target_issue_number": attestation["target_issue_number"],
+              "gateway_request_id": attestation["gateway_request_id"],
+              "gateway_source_issue_number": attestation["gateway_source_issue_number"],
               "evaluator_image_digest": attestation["evaluator_image_digest"],
               "postgres_service_image": attestation["postgres_service_image"],
-              "private_evidence_package": "ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-evidence-hidden-preflight-v2",
-              "private_evidence_package_digest": os.environ["M3_EVIDENCE_IMAGE_DIGEST"],
-              "private_evidence_tag": os.environ["M3_EVIDENCE_IMAGE_TAG"],
-              "private_evidence_sha256": attestation["private_evidence_sha256"],
-              "private_evidence_key_id": attestation["private_evidence_key_id"],
-              "private_evidence_size_bytes": attestation["private_evidence_size_bytes"],
+              "public_image_package": "ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-hidden-preflight-v2",
+              "public_image_package_digest": attestation["evaluator_image_digest"],
+              "anonymous_pull_verified": True,
               "dataset_sha256": attestation["dataset_sha256"],
               "seed_sha256": attestation["seed_sha256"],
+              "raw_trace_sha256": attestation["raw_trace_sha256"],
               "case_count": attestation["case_count"],
-              "readback_verified": True,
-              "package_visibility": "private",
+              "private_fixture_exported": False,
+              "private_seed_exported": False,
+              "raw_trace_exported": False,
               "qualification_eligible": False,
               "execution_allowed": False,
               "model_or_cohort_dispatched": False,
               "no_apply": True,
           }
-          (hidden / "public-summary.json").write_text(json.dumps(summary, sort_keys=True, indent=2) + "\n")
+          (output / "public-summary.json").write_text(json.dumps(summary, sort_keys=True, indent=2) + "\n")
           PY
           python scripts/validate_m3_hidden_oracle_public.py \
             --attestation "$RUNNER_TEMP/m3-hidden-public-output/attestation.json" \
-            --readback "$RUNNER_TEMP/m3-hidden-readback-public/readback.json" \
             --summary "$RUNNER_TEMP/m3-hidden-public-output/public-summary.json"
           {
             echo "M3 hidden-oracle custody preflight passed. No agent, model, or controlled-host workload was dispatched."
-            echo "Private evaluator image: $M3_EVALUATOR_IMAGE"
-            echo "Private evidence package: $M3_EVIDENCE_IMAGE_DIGEST"
+            echo "Public evaluator image: $M3_EVALUATOR_IMAGE"
+            echo "Hidden fixture, seed, and raw trace remained inside the ephemeral evaluator container."
           } >> "$GITHUB_STEP_SUMMARY"
           dataset_sha="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["dataset_sha256"])' "$RUNNER_TEMP/m3-hidden-public-output/attestation.json")"
           echo "Dataset SHA-256: $dataset_sha" >> "$GITHUB_STEP_SUMMARY"
@@ -679,7 +597,6 @@ jobs:
             ${{ runner.temp }}/m3-hidden-public-output/attestation.json
             ${{ runner.temp }}/m3-hidden-public-output/preflight.json
             ${{ runner.temp }}/m3-hidden-public-output/public-summary.json
-            ${{ runner.temp }}/m3-hidden-readback-public/readback.json
           if-no-files-found: error
           retention-days: 90
 

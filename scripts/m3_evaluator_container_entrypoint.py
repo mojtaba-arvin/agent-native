@@ -28,19 +28,8 @@ from experiments.e007.evaluator.adapter import validate_run_lock  # noqa: E402
 from experiments.e007.evaluator.postgres_preflight_entrypoint import LOCK_RELATIVE_TEMPLATE, run_preflight  # noqa: E402
 from experiments.e007.evaluator.sandbox_probe import verify_sandbox  # noqa: E402
 from scripts.m3_evaluator_container_probe import provision_and_verify  # noqa: E402
-from scripts.m3_hidden_oracle import (  # noqa: E402
-    build_private_manifest,
-    canonical_json_bytes,
-    generate_hidden_fixture,
-    verify_private_evidence_file,
-)
+from scripts.m3_hidden_oracle import canonical_json_bytes, generate_hidden_fixture  # noqa: E402
 from scripts.m3_schema_validation import validate_schema  # noqa: E402
-from scripts.m3_private_evidence import (  # noqa: E402
-    build_archive,
-    key_identifier,
-    load_private_key,
-    write_encrypted_file,
-)
 from scripts.run_m3_evaluator_cell import EvaluatorTrialError, run_cell  # noqa: E402
 from scripts.validate_m3_real_cohort_contract import validate_contract  # noqa: E402
 
@@ -84,21 +73,6 @@ def _require_container_boundary(mode: str) -> None:
     public_fs, public_options = mounts.get("/public-output", ("", set()))
     if not public_fs or "rw" not in public_options:
         raise ContainerEntrypointError("public_output_mount_not_writable")
-    if mode == "hidden-oracle-preflight":
-        private_output = Path("/private-evidence-output")
-        if private_output.is_symlink() or not private_output.is_dir():
-            raise ContainerEntrypointError("private_evidence_output_mount_invalid")
-        _, private_options = mounts.get("/private-evidence-output", ("", set()))
-        if "rw" not in private_options or any(private_output.iterdir()):
-            raise ContainerEntrypointError("private_evidence_output_mount_invalid")
-    if mode == "verify-private-evidence":
-        private_input = Path("/private-evidence-input")
-        evidence_file = private_input / "private-evidence.enc"
-        if private_input.is_symlink() or not private_input.is_dir() or evidence_file.is_symlink() or not evidence_file.is_file():
-            raise ContainerEntrypointError("private_evidence_input_mount_invalid")
-        _, private_options = mounts.get("/private-evidence-input", ("", set()))
-        if "ro" not in private_options:
-            raise ContainerEntrypointError("private_evidence_input_must_be_read_only")
     if Path("/agent-input").exists():
         agent_input = Path("/agent-input")
         if agent_input.is_symlink() or not agent_input.is_dir():
@@ -279,6 +253,7 @@ def _score(
 
 
 def _hidden_oracle_preflight(args: argparse.Namespace) -> None:
+    """Generate and verify a per-run hidden fixture without exporting private data."""
     run_id = os.environ.get("M3_RUN_ID", "")
     run_attempt = os.environ.get("M3_RUN_ATTEMPT", "")
     service_image = os.environ.get("M3_POSTGRES_SERVICE_IMAGE", "")
@@ -327,11 +302,9 @@ def _hidden_oracle_preflight(args: argparse.Namespace) -> None:
         or database_attestation.get("model_or_cohort_dispatched") is not False
     ):
         raise ContainerEntrypointError("hidden_oracle_database_custody_invalid")
-
     raw_trace = [
         {
             "event": "hidden_fixture_generated",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
             "run_id": run_id,
             "run_attempt": run_attempt,
             "case_count": len(fixture["cases"]),
@@ -340,39 +313,13 @@ def _hidden_oracle_preflight(args: argparse.Namespace) -> None:
         },
         {
             "event": "ephemeral_postgres_custody_verified",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
             "database_connected": True,
             "reference_digest_verified": True,
             "evaluator_role_read_only": True,
             "outbound_egress_blocked": True,
         },
     ]
-    raw_trace_bytes = b"".join(canonical_json_bytes(event) + b"\n" for event in raw_trace)
-    key = load_private_key()
-    private_manifest = build_private_manifest(
-        seed=seed,
-        fixture_bytes=fixture_bytes,
-        manifest=fixture_manifest,
-        raw_trace_bytes=raw_trace_bytes,
-        evaluator_image=evaluator_image,
-        gateway_request_id=gateway_request_id,
-        gateway_source_issue_number=gateway_source_issue_number,
-        target_issue_number=target_issue_number,
-        private_evidence_key_id=key_identifier(key),
-    )
-    _validate_m3_schema(private_manifest, "private-evidence-manifest.schema.json")
-    archive = build_archive({
-        "private-evidence-manifest.json": canonical_json_bytes(private_manifest) + b"\n",
-        "seed.bin": seed,
-        "fixture.json": fixture_bytes,
-        "fixture-manifest.json": fixture_manifest_bytes,
-        "raw-trace.jsonl": raw_trace_bytes,
-    })
-    encrypted = write_encrypted_file(
-        archive,
-        key,
-        args.private_evidence_output_dir / "private-evidence.enc",
-    )
+    raw_trace_bytes = b"".join(canonical_json_bytes(event) + b"\\n" for event in raw_trace)
     public_attestation = {
         "schema_version": 1,
         "mode": "hidden_oracle_preflight",
@@ -390,11 +337,11 @@ def _hidden_oracle_preflight(args: argparse.Namespace) -> None:
         "dataset_revision": fixture_manifest["dataset_revision"],
         "dataset_sha256": fixture_manifest["dataset_sha256"],
         "seed_sha256": hashlib.sha256(seed).hexdigest(),
+        "raw_trace_sha256": hashlib.sha256(raw_trace_bytes).hexdigest(),
         "case_count": len(fixture["cases"]),
-        "private_evidence_encrypted": True,
-        "private_evidence_sha256": encrypted["sha256"],
-        "private_evidence_size_bytes": encrypted["size_bytes"],
-        "private_evidence_key_id": encrypted["key_id"],
+        "private_fixture_exported": False,
+        "private_seed_exported": False,
+        "raw_trace_exported": False,
         "database_connected": True,
         "reference_digest_verified": True,
         "evaluator_role_read_only": True,
@@ -410,6 +357,8 @@ def _hidden_oracle_preflight(args: argparse.Namespace) -> None:
         "schema_version": 1,
         "status": "hidden_oracle_custody_preflight_passed",
         "dataset_sha256": fixture_manifest["dataset_sha256"],
+        "seed_sha256": hashlib.sha256(seed).hexdigest(),
+        "raw_trace_sha256": hashlib.sha256(raw_trace_bytes).hexdigest(),
         "case_count": len(fixture["cases"]),
         "database_connected": True,
         "reference_digest_verified": True,
@@ -422,25 +371,9 @@ def _hidden_oracle_preflight(args: argparse.Namespace) -> None:
     })
 
 
-def _verify_private_evidence(args: argparse.Namespace) -> None:
-    result = verify_private_evidence_file(
-        encrypted_path=str(args.private_evidence_input_file),
-        key=load_private_key(),
-        expected_evaluator_image=os.environ.get("M3_EVALUATOR_IMAGE", ""),
-        expected_run_id=os.environ.get("M3_RUN_ID", ""),
-        expected_run_attempt=os.environ.get("M3_RUN_ATTEMPT", ""),
-        expected_generator_git_sha=os.environ.get("M3_GENERATOR_GIT_SHA", ""),
-        expected_gateway_request_id=os.environ.get("M3_GATEWAY_REQUEST_ID", ""),
-        expected_gateway_source_issue_number=os.environ.get("M3_GATEWAY_SOURCE_ISSUE_NUMBER", ""),
-        expected_target_issue_number=os.environ.get("M3_TARGET_ISSUE_NUMBER", "1192"),
-    )
-    _validate_m3_schema(result, "private-evidence-readback.schema.json")
-    _write_json(args.output_dir / "readback.json", result)
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("smoke", "preflight", "score", "hidden-oracle-preflight", "verify-private-evidence"), required=True)
+    parser.add_argument("--mode", choices=("smoke", "preflight", "score", "hidden-oracle-preflight"), required=True)
     parser.add_argument("--preregistration-id")
     parser.add_argument("--tier", choices=("strong", "medium", "weak"))
     parser.add_argument("--cell-id")
@@ -458,7 +391,7 @@ def main(argv: list[str] | None = None) -> int:
             raise ContainerEntrypointError("public_output_mount_invalid")
         if any(args.output_dir.iterdir()):
             raise ContainerEntrypointError("public_output_directory_not_empty")
-        sandbox_report = verify_sandbox(args.output_dir) if args.mode != "verify-private-evidence" else None
+        sandbox_report = verify_sandbox(args.output_dir)
         if args.mode == "smoke":
             attestation = provision_and_verify(run_tests=False)
             if attestation.get("qualification_eligible") is not False:
@@ -473,8 +406,6 @@ def main(argv: list[str] | None = None) -> int:
             })
         elif args.mode == "hidden-oracle-preflight":
             _hidden_oracle_preflight(args)
-        elif args.mode == "verify-private-evidence":
-            _verify_private_evidence(args)
         else:
             if (
                 not args.preregistration_id or not args.tier or not args.cell_id
