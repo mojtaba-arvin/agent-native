@@ -34,7 +34,7 @@ This publication does **not** contain or claim new benchmark results. It does no
 
 ## Owner execution — one pinned curl command
 
-The operator-facing interface is exactly one command, run from any working directory on the dedicated Linux amd64 host. It must not require a repository clone/checkout, a manual archive download/extraction, a build, language-package installation, or a second launcher command.
+The operator-facing interface is exactly one command, run from any working directory on the dedicated Linux amd64 host. The installer performs no repository clone or checkout, manual archive download/extraction, host build, language-package installation, or second launcher command.
 
 The command is published only after the exact same reviewed source SHA has both:
 - a digest-pinned `t02-image-<source-sha>` Release with lock, checksum sidecar, SBOM, and provenance; and
