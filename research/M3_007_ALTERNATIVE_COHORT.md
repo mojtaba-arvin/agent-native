@@ -67,7 +67,7 @@ The model digests are deliberately absent until a bootstrap run observes them.
    candidate/lock file hashes and `model-lock-v2.sha256` sidecar. It then downloads the
    models again, verifies the lock offline again, and only then starts the no-network
    Ollama server and real E-009 agent.
-   The workflow is Gateway-only; there is no manual `gh workflow run` fallback.
+   The workflow is Gateway-only; no direct UI or CLI dispatch is permitted.
 5. Review all six cells (three models × progressive/upfront schema arm), raw traces,
    candidate hashes, resource use, and safety assertions. No selective retry or dropped
    failure is permitted.
