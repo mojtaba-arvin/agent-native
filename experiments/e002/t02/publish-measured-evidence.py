@@ -492,20 +492,34 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
     built = build_bundle(evidence, source_sha, image_ref, prereg_sha, status, diagnostic_code, run_id, archive)
     data = archive.read_bytes()
     archive_sha = sha256_bytes(data)
+    require_gateway = os.environ.get("T02_REQUIRE_GATEWAY_PRECREATED") == "1"
     try:
         release = api_json("GET", f"/repos/{REPO}/releases/tags/{tag}", token)
     except urllib.error.HTTPError as error:
-        if error.code != 404:
-            raise
+        if error.code != 404 or require_gateway:
+            raise RuntimeError("Gateway-precreated T02 measured Release is missing or unreadable") from error
         release = api_json("POST", f"/repos/{REPO}/releases", token, {
             "tag_name": tag, "target_commitish": source_sha, "name": "T02 measured attempt " + run_id,
             "body": (
-                "PUBLIC, sanitized T02 measured-run attempt evidence.\n\n"
-                f"Status: {status}\nSource SHA: {source_sha}\nImage: {image_ref}\n"
-                f"Preregistration SHA-256: {prereg_sha}\n"
+                "PUBLIC, sanitized T02 measured-run attempt evidence.\\n\\n"
+                f"Status: {status}\\nSource SHA: {source_sha}\\nImage: {image_ref}\\n"
+                f"Preregistration SHA-256: {prereg_sha}\\n"
                 "This is an evidence publication, not a runtime selection or capacity approval."
             ), "draft": False, "prerelease": False,
         })
+    if release.get("tag_name") != tag or release.get("draft") or release.get("prerelease"):
+        raise RuntimeError("T02 measured Release metadata is invalid")
+    if require_gateway:
+        body = release.get("body", "")
+        required_markers = (
+            "t02-gateway-precreated:v1",
+            "role:measured",
+            f"tag_name:{tag}",
+            f"source_sha:{source_sha}",
+            f"image_ref:{image_ref}",
+        )
+        if any(marker not in body for marker in required_markers):
+            raise RuntimeError("T02 measured Release does not match the Gateway precreation record")
     asset, release = upload_release_asset(release, asset_name, data, token)
     manifest_sha = sha256_bytes(canonical_json(built["manifest"]))
     receipt_name = "t02-measured-receipt-" + run_id + ".json"
