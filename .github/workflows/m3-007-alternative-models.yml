@@ -144,6 +144,7 @@ jobs:
       OUTPUT_DIR: ${{ github.workspace }}/.runner-temp/m3-007-output
       GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
       GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
+      GATEWAY_TARGET_ISSUE_NUMBER: ${{ inputs.gateway_target_issue_number }}
       GATEWAY_REQUESTER_ID: ${{ inputs.gateway_requester_id }}
       GATEWAY_REQUESTER_LOGIN: ${{ inputs.gateway_requester_login }}
       PHASE: ${{ inputs.phase }}

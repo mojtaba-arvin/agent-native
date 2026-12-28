@@ -26,7 +26,7 @@ The model digests are deliberately absent until a bootstrap run observes them.
 
    - Use GH-001 `workflow.dispatch` with
      `workflow=m3-007-alternative-models.yml`,
-     `ref=main`, `inputs={"phase":"bootstrap","execution_authorized":false}`,
+     `ref=main`, `inputs={"phase":"bootstrap","gateway_target_issue_number":"564","execution_authorized":false}`,
      `request_id_input=gateway_request_id`,
      `source_issue_number_input=gateway_source_issue_number`,
      `actor_id_input=gateway_requester_id`, and
@@ -56,7 +56,7 @@ The model digests are deliberately absent until a bootstrap run observes them.
    `experiments/e007/model-lock-v2.json` plus
    `experiments/e007/model-lock-v2.sha256` in the same commit. Never type or infer digest
    values by hand. The lock remains `locked_not_qualified`.
-3. **Offline verification:** dispatch on the exact commit containing the sealed manifest and lock through Gateway with `phase=verify` and `execution_authorized=false`. This is a fresh hosted runner and a fresh model download; the verification container has no network. Preserve the uploaded `verification-report.json`, Gateway dispatch provenance, and exact workflow run ID. There is no direct UI or CLI dispatch fallback.
+3. **Offline verification:** dispatch on the exact commit containing the sealed manifest and lock through Gateway with `phase=verify`, `gateway_target_issue_number=564`, and `execution_authorized=false`. This is a fresh hosted runner and a fresh model download; the verification container has no network. Preserve the uploaded `verification-report.json`, Gateway dispatch provenance, and exact workflow run ID. There is no direct UI or CLI dispatch fallback.
 4. **Trial:** the separate governance pin [Issue #879](https://github.com/mojtaba-arvin/agent-native/issues/879) is already merged and its decision event registers candidate record
    `M3-007-ALTERNATE-CPU-CANDIDATES-20261214-V1` and lock record
    `M3-007-ALTERNATE-CPU-LOCK-20261214-V1` against their exact Git blob hashes.

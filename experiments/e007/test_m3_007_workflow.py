@@ -103,6 +103,7 @@ class M3007WorkflowContractTests(unittest.TestCase):
         self.assertIn("gateway-dispatch-provenance.json", block)
         self.assertIn("GATEWAY_REQUEST_ID", block)
         self.assertIn("inference_executed", block)
+        self.assertIn("GATEWAY_TARGET_ISSUE_NUMBER", block)
         verify = block.split("Upload offline verification evidence", 1)[1]
         self.assertIn(".runner-temp/m3-007-output/", verify)
         self.assertNotIn("verification-report.json", verify.split("retention-days:", 1)[0])
