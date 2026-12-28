@@ -118,6 +118,9 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn("T02_PREFLIGHT_RELEASE_TAG:", workflow)
         self.assertIn("T02_MEASURED_RELEASE_TAG:", workflow)
         self.assertIn("Verify Gateway-precreated evidence tags before host execution", workflow)
+        self.assertIn("github.event.workflow_run.id", workflow)
+        self.assertIn("github.event.workflow_run.run_attempt", workflow)
+        self.assertIn("env.T02_PREFLIGHT_RELEASE_TAG", workflow)
         self.assertIn('resolve_release_tag(\n        "T02_PREFLIGHT_RELEASE_TAG"', preflight)
         self.assertIn('resolve_release_tag(\n        "T02_MEASURED_RELEASE_TAG"', measured)
 
