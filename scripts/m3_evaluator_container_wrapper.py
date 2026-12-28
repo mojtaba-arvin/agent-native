@@ -38,7 +38,7 @@ def _valid_failure(path: Path) -> bool:
 
 
 def _safe_failure_code(stderr_path: Path) -> str:
-    """Expose only a bounded module identifier or exception class, never messages or tracebacks."""
+    """Expose only a bounded module identifier or exception class."""
     try:
         lines = stderr_path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
@@ -48,96 +48,14 @@ def _safe_failure_code(stderr_path: Path) -> str:
         if not candidate:
             continue
         missing = re.match(
-            r"^ModuleNotFoundError: No module named '([A-Za-z_][A-Za-z0-9_.]*)'\Z",
-            candidate,
-        ) or re.match(
-            r'^ModuleNotFoundError: No module named "([A-Za-z_][A-Za-z0-9_.]*)"\Z',
+            r"^ModuleNotFoundError: No module named '([A-Za-z_][A-Za-z0-9_.]*)'\\Z",
             candidate,
         )
-        if missing:
-            return f"container_missing_dependency:{missing.group(1)}"
-        match = re.match(r"^([A-Za-z][A-Za-z0-9_]{0,63}):", candidate)
-        if match and match.group(1).endswith(("Error", "Exception")):
-            return f"container_python_exception:{match.group(1)}"
-        if candidate.startswith("SystemExit:"):
-            return "container_python_system_exit"
-        break
-    return "container_entrypoint_failed_before_attestation"
-
-
-def _write_failure(output_dir: Path, error_code: str) -> bool:
-    if output_dir.is_symlink() or not output_dir.is_dir():
-        return False
-    failure_path = output_dir / "failure.json"
-    if failure_path.is_symlink():
-        return False
-    if _valid_failure(failure_path):
-        return True
-    if not ERROR_CODE.fullmatch(error_code):
-        error_code = "container_failure_attestation_invalid"
-    payload = {
-        "schema_version": 1,
-        "status": "failed",
-        "error_code": error_code,
-    }
-    try:
-        failure_path.write_text(json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8")
-        failure_path.chmod(0o600)
-    except OSError:
-        return False
-    return True
-
-
-def run_entrypoint(
-    argv: Sequence[str],
-    *,
-    root: Path = ROOT,
-    output_dir: Path = PUBLIC_OUTPUT,
-    private_log_dir: Path = PRIVATE_LOGS,
-    runner: Callable[..., subprocess.CompletedProcess] = subprocess.run,
-) -> int:
-    if (
-        output_dir.is_symlink() or not output_dir.is_dir()
-        or private_log_dir.is_symlink() or not private_log_dir.is_dir()
-    ):
-        _write_failure(output_dir, "container_mount_invalid")
-        return 125
-
-    stdout_path = private_log_dir / "entrypoint.stdout"
-    stderr_path = private_log_dir / "entrypoint.stderr"
-    if any(path.exists() or path.is_symlink() for path in (stdout_path, stderr_path)):
-        _write_failure(output_dir, "container_private_log_collision")
-        return 125
-
-    try:
-        with stdout_path.open("xb") as stdout_file, stderr_path.open("xb") as stderr_file:
-            stdout_path.chmod(0o600)
-            stderr_path.chmod(0o600)
-            result = runner(
-                [sys.executable, str(root / "scripts" / "m3_evaluator_container_entrypoint.py"), *argv],
-                cwd=root,
-                stdout=stdout_file,
-                stderr=stderr_file,
-                check=False,
+        if missing is None:
+            missing = re.match(
+                r'^ModuleNotFoundError: No module named "([A-Za-z_][A-Za-z0-9_.]*)"\\Z',
+                candidate,
             )
-    except OSError:
-        _write_failure(output_dir, "container_entrypoint_spawn_failed")
-        return 125
-
-    if result.returncode != 0 and not _valid_failure(output_dir / "failure.json"):
-        _write_failure(output_dir, _safe_failure_code(stderr_path))
-    return int(result.returncode)
-
-
-def main(argv: Sequence[str] | None = None) -> int:
-    return run_entrypoint(sys.argv[1:] if argv is None else argv)
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
-,
-            candidate,
-        )
         if missing:
             return f"container_missing_dependency:{missing.group(1)}"
         match = re.match(r"^([A-Za-z][A-Za-z0-9_]{0,63}):", candidate)
@@ -165,7 +83,7 @@ def _write_failure(output_dir: Path, error_code: str) -> bool:
         "error_code": error_code,
     }
     try:
-        failure_path.write_text(json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8")
+        failure_path.write_text(json.dumps(payload, sort_keys=True) + "\\n", encoding="utf-8")
         failure_path.chmod(0o600)
     except OSError:
         return False
