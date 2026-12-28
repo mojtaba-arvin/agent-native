@@ -51,7 +51,7 @@ The `m3-evaluator` GitHub Environment is restricted to `main`; no required revie
 
 The host authorization job validates the frozen preregistration, append-only registry, exact run-lock hashes, and prior completed-cell history. It passes a metadata-only contract to the protected container jobs. The evaluator container repeats local contract/run-lock validation without a GitHub token, performs database preflight, and scores the agent artifact directly. The host runner process receives only sanitized output and does not open a database connection. Its Docker daemon necessarily caches the digest-pinned evaluator image layers, including any private fixture baked into the image; the runner/daemon is therefore part of the trusted computing base and this design does not protect data from a compromised host.
 
-The checked-in planning file `experiments/e007/m3-cohort-draft-postgres.json` remains unregistered, `status=draft`, `preregistered=false`, `execution_allowed=false`, and `no_apply=true`. The earlier `experiments/e007/m3-cohort-draft.json` is an immutable historical snapshot pinned by `research/registry/preregistrations.json`; do not edit it.
+The checked-in planning file `experiments/e007/m3-cohort-draft-postgres.json` remains unregistered, `status=draft`, `preregistered=false`, `execution_allowed=false`, and `no_apply=true`. The earlier `experiments/e007/m3-cohort-draft.json` is an immutable historical snapshot pinned by `research/registry/preregistrations.json`; do not edit it. The public evaluator image/anonymous-pull and nine-case synthetic hidden-oracle custody preflight passed in run #52267978922; that evidence remains infrastructure-only and does not qualify an M3 dataset or authorize a cohort.
 
 ## Current blockers and next engineering work
 
