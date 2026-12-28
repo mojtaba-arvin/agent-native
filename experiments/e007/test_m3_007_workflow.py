@@ -9,7 +9,7 @@ WORKFLOW = ROOT / ".github" / "workflows" / "m3-007-alternative-models.yml"
 
 def job_block(source: str, name: str) -> str:
     match = re.search(
-        rf"(?ms)^  {re.escape(name)}:\\n(.*?)(?=^  [A-Za-z0-9_-]+:\\n|\\Z)",
+        rf"(?ms)^  {re.escape(name)}:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)",
         source,
     )
     if not match:
@@ -18,7 +18,7 @@ def job_block(source: str, name: str) -> str:
 
 
 def trigger_block(source: str) -> str:
-    match = re.search(r"(?ms)^on:\\n(.*?)(?=^permissions:)", source)
+    match = re.search(r"(?ms)^on:\n(.*?)(?=^permissions:)", source)
     if not match:
         raise AssertionError("workflow event triggers are missing")
     return match.group(1)
@@ -37,7 +37,7 @@ class M3007WorkflowContractTests(unittest.TestCase):
 
     def test_push_trigger_is_unconditional_for_research_namespace(self):
         push = re.search(
-            r"(?ms)^  push:\\n(.*?)(?=^  workflow_dispatch:)",
+            r"(?ms)^  push:\n(.*?)(?=^  workflow_dispatch:)",
             trigger_block(self.source),
         )
         self.assertIsNotNone(push, "push trigger must exist")
@@ -55,7 +55,7 @@ class M3007WorkflowContractTests(unittest.TestCase):
     def test_gateway_dispatch_inputs_are_required(self):
         trigger = trigger_block(self.source)
         for field in ("gateway_request_id", "gateway_source_issue_number", "gateway_requester_id", "gateway_requester_login"):
-            self.assertRegex(trigger, rf"(?ms){field}:\\n\\s+description:.*?\\n\\s+required: true")
+            self.assertRegex(trigger, rf"(?ms){field}:\n\s+description:.*?\n\s+required: true")
         self.assertIn("execution_authorized:", trigger)
         self.assertIn("default: false", trigger)
         self.assertNotIn("leave blank for manual dispatch", trigger)
@@ -79,7 +79,7 @@ class M3007WorkflowContractTests(unittest.TestCase):
 
     def test_cohort_waits_for_static_validation_guard_and_gateway_auth(self):
         block = job_block(self.source, "cohort")
-        needs = re.search(r"(?m)^    needs:\\s*(.+)$", block)
+        needs = re.search(r"(?m)^    needs:\s*(.+)$", block)
         self.assertIsNotNone(needs, "cohort must declare job dependencies")
         dependencies = {item.strip() for item in needs.group(1).strip().strip("[]").split(",")}
         self.assertEqual(dependencies, {"static-validation", "guard", "gateway-dispatch-auth"})
@@ -117,7 +117,7 @@ class M3007WorkflowContractTests(unittest.TestCase):
 
     def test_legacy_feasibility_does_not_watch_shared_smoke_harness(self):
         legacy = (ROOT / ".github" / "workflows" / "m3-model-feasibility.yml").read_text(encoding="utf-8")
-        push = re.search(r"(?ms)^  push:\\n(.*?)(?=^  workflow_dispatch:)", legacy)
+        push = re.search(r"(?ms)^  push:\n(.*?)(?=^  workflow_dispatch:)", legacy)
         self.assertIsNotNone(push, "legacy push trigger must exist")
         block = push.group(1)
         self.assertIn("experiments/e007/model_candidates.json", block)

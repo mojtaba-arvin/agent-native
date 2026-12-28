@@ -238,7 +238,7 @@ jobs:
           }
           with open(sys.argv[1],"w",encoding="utf-8") as f:
               json.dump(payload,f,indent=2,sort_keys=True)
-              f.write("\\n")
+              f.write(chr(10))
           PY
 
       - name: Pull pinned runtime images
