@@ -36,7 +36,7 @@ class PublicPreflightDocumentationTests(unittest.TestCase):
         self.assertIn(RUN_ID, text)
         self.assertIn(IMAGE_DIGEST, text)
         self.assertIn("anonymously pulled", text)
-        self.assertIn("private fixture", text)
+        self.assertIn("private tmpfs", text)
         self.assertIn("model_or_cohort_dispatched=false", text)
         self.assertNotIn("preflight is pending the current PR", text)
 
@@ -46,7 +46,7 @@ class PublicPreflightDocumentationTests(unittest.TestCase):
         self.assertIn("## Historical status — 12 December 2026", text)
         self.assertIn(RUN_ID, text)
         self.assertIn("no agent task or model was executed by this preflight", text)
-        self.assertIn("no M3 qualification dataset", text)
+        self.assertIn("M3 qualification remains separately gated", text)
 
     def test_oracle_contract_does_not_overclaim_sandbox_or_cohort_acceptance(self):
         text = self.read("experiments/e007/ORACLE_ISOLATION.md")
