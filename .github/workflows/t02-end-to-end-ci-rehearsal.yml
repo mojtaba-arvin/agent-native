@@ -64,8 +64,8 @@ jobs:
       T02_CI_REHEARSAL: "1"
       T02_PREFLIGHT_RELEASE_TAG_PREFIX: t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-preflight
       T02_MEASURED_RELEASE_TAG_PREFIX: t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-measured
-      T02_PREFLIGHT_RELEASE_TAG: ${{ inputs.preflight_release_tag }}
-      T02_MEASURED_RELEASE_TAG: ${{ inputs.measured_release_tag }}
+      T02_PREFLIGHT_RELEASE_TAG: ${{ github.event_name == 'workflow_run' && format('t02-ci-{0}-{1}-preflight', github.event.workflow_run.id, github.event.workflow_run.run_attempt) || inputs.preflight_release_tag || '' }}
+      T02_MEASURED_RELEASE_TAG: ${{ github.event_name == 'workflow_run' && format('t02-ci-{0}-{1}-measured', github.event.workflow_run.id, github.event.workflow_run.run_attempt) || inputs.measured_release_tag || '' }}
     steps:
       - name: Checkout current main for regression tests and source validation
         uses: actions/checkout@v4
@@ -151,10 +151,10 @@ jobs:
           python3 ../../../tests/test_t02_installer_release_order.py -v
 
       - name: Verify Gateway-precreated evidence tags before host execution
-        if: steps.release_pair.outputs.ready == 'true' && github.event_name == 'workflow_dispatch' && inputs.preflight_release_tag != ''
+        if: steps.release_pair.outputs.ready == 'true' && env.T02_PREFLIGHT_RELEASE_TAG != '' && env.T02_MEASURED_RELEASE_TAG != ''
         env:
-          PREFLIGHT_TAG: ${{ inputs.preflight_release_tag }}
-          MEASURED_TAG: ${{ inputs.measured_release_tag }}
+          PREFLIGHT_TAG: ${{ env.T02_PREFLIGHT_RELEASE_TAG }}
+          MEASURED_TAG: ${{ env.T02_MEASURED_RELEASE_TAG }}
         shell: bash
         run: |
           set -euo pipefail
