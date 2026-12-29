@@ -1,6 +1,37 @@
 name: T02 standalone controlled-host launcher
+run-name: T02 standalone controlled-host launcher ${{ inputs.gateway_request_id || github.run_id }} ${{ inputs.source_sha || github.sha }}
 
 on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: "Exact source SHA for the matching successful Gateway-dispatched T02 image run; must be an ancestor of current main."
+        required: true
+        type: string
+      image_run_id:
+        description: "Exact successful T02 image workflow run ID."
+        required: true
+        type: number
+      image_run_attempt:
+        description: "Exact T02 image workflow run attempt."
+        required: true
+        type: number
+      gateway_request_id:
+        description: "Gateway-injected request ID for exact workflow-run correlation."
+        required: true
+        type: string
+      gateway_source_issue_number:
+        description: "Gateway-injected source Issue number."
+        required: true
+        type: number
+      gateway_actor_id:
+        description: "Gateway-injected authenticated actor ID."
+        required: true
+        type: string
+      gateway_actor_login:
+        description: "Gateway-injected authenticated actor login."
+        required: true
+        type: string
   pull_request:
     branches: [main]
     paths:
@@ -66,6 +97,8 @@ jobs:
     steps:
       - name: Checkout reviewed source
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
       - name: Validate shell and Python helpers
         shell: bash
         run: |
@@ -116,20 +149,49 @@ jobs:
 
   publish:
     name: Publish checksum-verified host launcher bundle
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.actor == 'mojtaba-repository-automation[bot]' && inputs.gateway_request_id != '' && inputs.gateway_source_issue_number > 0 && inputs.gateway_actor_id == '6056661' && inputs.gateway_actor_login == 'mojtaba-arvin' && inputs.source_sha != '' && inputs.image_run_id > 0 && inputs.image_run_attempt > 0))
     needs: validate
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
       contents: write
     steps:
-      - name: Checkout exact merged source
+      - name: Checkout exact selected source
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.source_sha || github.sha }}
+          fetch-depth: 0
+      - name: Verify exact successful image workflow run
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          IMAGE_RUN_ID: ${{ inputs.image_run_id }}
+          IMAGE_RUN_ATTEMPT: ${{ inputs.image_run_attempt }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$IMAGE_RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$IMAGE_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          git cat-file -e "$SOURCE_SHA^{commit}"
+          git merge-base --is-ancestor "$SOURCE_SHA" "$GITHUB_SHA"
+          image_workflow_id="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/t02-image.yml" --jq '.id')"
+          image_run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$IMAGE_RUN_ID/attempts/$IMAGE_RUN_ATTEMPT")"
+          jq -e --arg sha "$SOURCE_SHA" --argjson workflow_id "$image_workflow_id" --argjson attempt "$IMAGE_RUN_ATTEMPT" '
+            .workflow_id == $workflow_id and
+            .path == ".github/workflows/t02-image.yml" and
+            .event == "workflow_dispatch" and
+            .head_branch == "main" and
+            .head_sha == $sha and
+            .run_attempt == $attempt and
+            .status == "completed" and
+            .conclusion == "success"
+          ' <<< "$image_run" >/dev/null
       - name: Package and publish standalone launcher
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_SHA: ${{ github.sha }}
+          SOURCE_SHA: ${{ inputs.source_sha || github.sha }}
         shell: bash
         run: |
           set -euo pipefail
