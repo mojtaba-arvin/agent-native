@@ -145,6 +145,13 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn('".github/workflows/t02-image.yml"', workflow)
         self.assertIn("actions: read", workflow)
         self.assertIn("git merge-base --is-ancestor", workflow)
+        self.assertIn("fetch-depth: 0", workflow)
+        self.assertIn(".workflow_id == $workflow_id", workflow)
+        self.assertIn(".path == \".github/workflows/t02-image.yml\"", workflow)
+        self.assertIn(".head_sha == $sha", workflow)
+        self.assertIn(".run_attempt == $attempt", workflow)
+        self.assertIn(".status == \"completed\"", workflow)
+        self.assertIn(".conclusion == \"success\"", workflow)
         self.assertIn("workflow_dispatch:", workflow)
         for field in ("gateway_request_id:", "gateway_source_issue_number:", "gateway_actor_id:", "gateway_actor_login:"):
             self.assertIn(field, workflow)
