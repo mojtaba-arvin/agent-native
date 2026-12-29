@@ -135,7 +135,16 @@ class CIRehearsalContractTests(unittest.TestCase):
 
     def test_host_launcher_release_requires_gateway_dispatch_and_exact_main_actor(self):
         workflow = (ROOT / ".github/workflows/t02-host-launcher.yml").read_text(encoding="utf-8")
-        self.assertIn("run-name: T02 standalone controlled-host launcher ${{ inputs.gateway_request_id || github.run_id }}", workflow)
+        self.assertIn("run-name: T02 standalone controlled-host launcher ${{ inputs.gateway_request_id || github.run_id }} ${{ inputs.source_sha || github.sha }}", workflow)
+        self.assertIn("source_sha:", workflow)
+        self.assertIn("image_run_id:", workflow)
+        self.assertIn("image_run_attempt:", workflow)
+        self.assertIn("inputs.source_sha || github.sha", workflow)
+        self.assertIn("Verify exact successful image workflow run", workflow)
+        self.assertIn("actions/workflows/t02-image.yml", workflow)
+        self.assertIn('".github/workflows/t02-image.yml"', workflow)
+        self.assertIn("actions: read", workflow)
+        self.assertIn("git merge-base --is-ancestor", workflow)
         self.assertIn("workflow_dispatch:", workflow)
         for field in ("gateway_request_id:", "gateway_source_issue_number:", "gateway_actor_id:", "gateway_actor_login:"):
             self.assertIn(field, workflow)
@@ -145,8 +154,10 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn("inputs.gateway_source_issue_number > 0", workflow)
         self.assertIn("inputs.gateway_actor_id == '6056661'", workflow)
         self.assertIn("inputs.gateway_actor_login == 'mojtaba-arvin'", workflow)
-        self.assertIn("ref: ${{ github.sha }}", workflow)
-        self.assertIn("SOURCE_SHA: ${{ github.sha }}", workflow)
+        self.assertIn("ref: ${{ inputs.source_sha || github.sha }}", workflow)
+        self.assertIn("SOURCE_SHA: ${{ inputs.source_sha || github.sha }}", workflow)
+        self.assertIn("inputs.image_run_id > 0", workflow)
+        self.assertIn("inputs.image_run_attempt > 0", workflow)
         self.assertIn('tag="t02-host-launcher-$SOURCE_SHA"', workflow)
         self.assertIn('archive="$RUNNER_TEMP/t02-host-launcher-$SOURCE_SHA.tar.gz"', workflow)
 
