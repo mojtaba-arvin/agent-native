@@ -1,6 +1,25 @@
 name: T02 standalone controlled-host launcher
+run-name: T02 standalone controlled-host launcher ${{ inputs.gateway_request_id || github.run_id }}
 
 on:
+  workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: "Gateway-injected request ID for exact workflow-run correlation."
+        required: true
+        type: string
+      gateway_source_issue_number:
+        description: "Gateway-injected source Issue number."
+        required: true
+        type: number
+      gateway_actor_id:
+        description: "Gateway-injected authenticated actor ID."
+        required: true
+        type: string
+      gateway_actor_login:
+        description: "Gateway-injected authenticated actor login."
+        required: true
+        type: string
   pull_request:
     branches: [main]
     paths:
@@ -116,7 +135,7 @@ jobs:
 
   publish:
     name: Publish checksum-verified host launcher bundle
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.actor == 'mojtaba-repository-automation[bot]' && inputs.gateway_request_id != '' && inputs.gateway_source_issue_number > 0 && inputs.gateway_actor_id == '6056661' && inputs.gateway_actor_login == 'mojtaba-arvin'))
     needs: validate
     runs-on: ubuntu-24.04
     permissions:
