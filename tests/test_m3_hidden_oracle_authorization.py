@@ -37,7 +37,7 @@ def hidden_gateway_fixture():
         },
     }
     issue = {
-        "number": 18000,
+        "number": 19741,
         "state": "closed",
         "user": {"id": 6056661, "login": "mojtaba-arvin"},
         "body": "gateway-request:v1\n" + json.dumps(request),
@@ -96,7 +96,7 @@ def hidden_gateway_fixture():
     }
     expected = {
         "request_id": request_id,
-        "source_issue_number": 18000,
+        "source_issue_number": 19741,
         "requester_id": 6056661,
         "requester_login": "mojtaba-arvin",
         "preregistration_id": None,
