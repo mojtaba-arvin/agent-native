@@ -45,6 +45,25 @@ def _provision_and_verify(**kwargs: Any) -> dict[str, Any]:
     return provision_and_verify(**kwargs)
 
 
+def _load_qualification_dataset_contract() -> dict[str, Any]:
+    path = ROOT / "experiments" / "e007" / "m3-cohort-draft-postgres.json"
+    try:
+        draft = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ContainerEntrypointError("m3_qualification_contract_invalid") from error
+    contract = draft.get("evaluator_isolation", {}).get("qualification_dataset")
+    required = {
+        "schema", "manifest_table", "tenants_table", "records_table",
+        "legacy_records_table", "shared_skus_table", "schema_revision",
+        "dataset_revision", "dataset_sha256", "source_archive_sha256",
+        "source_workbook_sha256", "tenant_count", "record_count",
+        "legacy_record_count", "shared_sku_count", "qualification_eligible",
+    }
+    if not isinstance(contract, dict) or not required.issubset(contract):
+        raise ContainerEntrypointError("m3_qualification_contract_invalid")
+    return contract
+
+
 def _mount_records() -> dict[str, tuple[str, set[str]]]:
     records: dict[str, tuple[str, set[str]]] = {}
     for line in Path("/proc/self/mountinfo").read_text(encoding="utf-8").splitlines():
@@ -327,8 +346,11 @@ def _hidden_oracle_preflight(args: argparse.Namespace) -> None:
         path.chmod(0o600)
     os.environ["M3_REFERENCE_FIXTURE_PATH"] = str(fixture_path)
     os.environ["M3_REFERENCE_MANIFEST_PATH"] = str(manifest_path)
+    qualification_dataset_contract = _load_qualification_dataset_contract()
     database_attestation = _provision_and_verify(
-        run_tests=False, require_qualification_dataset=True
+        run_tests=False,
+        require_qualification_dataset=True,
+        expected_qualification_dataset=qualification_dataset_contract,
     )
     if (
         database_attestation.get("database_connected") is not True
