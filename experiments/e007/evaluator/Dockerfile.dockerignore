@@ -21,3 +21,4 @@ scripts/*
 !scripts/validate_m3_real_cohort_contract.py
 !scripts/setup_m3_ephemeral_postgres.py
 !scripts/m3_postgres_role_reset.py
+!scripts/m3_qualification_dataset.py
