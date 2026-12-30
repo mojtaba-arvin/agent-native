@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import re
@@ -272,3 +273,25 @@ class HiddenOracleWorkflowContractTests(unittest.TestCase):
         self.assertIn("private_fixture_exported", workflow)
         self.assertIn("model_or_cohort_dispatched", workflow)
         self.assertNotIn("workflow_dispatch:", workflow)
+
+
+class PostgresCustodyWorkflowContractTests(unittest.TestCase):
+    def _extract_expected_mapping(self, source: str, marker: str) -> dict:
+        marker_start = source.index(marker) + len(marker)
+        start = source.index("{", marker_start)
+        depth = 0
+        for index in range(start, len(source)):
+            if source[index] == "{":
+                depth += 1
+            elif source[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    return ast.literal_eval(source[start : index + 1])
+        self.fail(f"unterminated expected mapping after {marker!r}")
+
+    def test_postgres_workflow_and_container_smoke_share_exact_attestation_schema(self):
+        workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
+        smoke = (ROOT / "scripts" / "m3_evaluator_internal_network_smoke.sh").read_text(encoding="utf-8")
+        workflow_expected = self._extract_expected_mapping(workflow, "if evidence != ")
+        smoke_expected = self._extract_expected_mapping(smoke, "expected = ")
+        self.assertEqual(workflow_expected, smoke_expected)
