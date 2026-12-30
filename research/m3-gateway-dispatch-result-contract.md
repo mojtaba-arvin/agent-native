@@ -22,7 +22,7 @@ An accepted dispatch POST consumes its idempotency key and must never be repeate
 
 ## Target authorization boundary
 
-The original target Issue #1192 is closed; active parent Issue #564 is now the target for this non-executing preflight. The Gateway source issue repository is private. A target-repository `GITHUB_TOKEN` is repository-scoped and cannot read that private source issue. The target therefore does not fetch Gateway issues or comments. Instead, it validates the current same-run GitHub event:
+The original target Issue #564 is closed; active parent Issue #564 is now the target for this non-executing preflight. The Gateway source issue repository is private. A target-repository `GITHUB_TOKEN` is repository-scoped and cannot read that private source issue. The target therefore does not fetch Gateway issues or comments. Instead, it validates the current same-run GitHub event:
 
 1. `GITHUB_EVENT_NAME=workflow_dispatch`.
 2. `GITHUB_ACTOR` and event `sender` are exactly `mojtaba-repository-automation[bot]` (App bot ID 365439602).
