@@ -231,7 +231,7 @@ def validate_gateway_dispatch(
         if (
             inputs.get("mode") != "hidden-oracle-preflight"
             or not _is_false(inputs.get("execution_authorized"))
-            or str(target_issue_number) != "1192"
+            or str(target_issue_number) != "564"
         ):
             raise GatewayAuthorizationError("gateway_hidden_oracle_scope_mismatch")
         forbidden_inputs = {
@@ -249,7 +249,7 @@ def validate_gateway_dispatch(
             if isinstance(item, dict) and isinstance(item.get("name"), str)
         } if isinstance(target_labels, list) else set()
         if (
-            target_issue.get("number") != 1192
+            target_issue.get("number") != 564
             or target_issue.get("state") != "open"
             or not isinstance(target_user, dict)
             or target_user.get("login") != OWNER_LOGIN
@@ -275,7 +275,7 @@ def validate_gateway_dispatch(
             "no_apply": True,
             "request_id": request_id,
             "source_issue_number": number,
-            "target_issue_number": 1192,
+            "target_issue_number": 564,
             "target_workflow_run_id": target_run_id,
         }
 
@@ -401,7 +401,7 @@ def validate_gateway_dispatch_event(
         raise GatewayAuthorizationError("gateway_execution_authorization_mismatch")
 
     if mode == "hidden-oracle-preflight":
-        if _is_true(execution_authorized) or target_issue_number != "1192":
+        if _is_true(execution_authorized) or target_issue_number != "564":
             raise GatewayAuthorizationError("hidden_oracle_execution_must_remain_disabled")
         if not request_id.startswith("agent-native-e007-hidden-preflight-"):
             raise GatewayAuthorizationError("hidden_oracle_request_scope_invalid")
@@ -414,7 +414,7 @@ def validate_gateway_dispatch_event(
             "no_apply": True,
             "request_id": request_id,
             "source_issue_number": source_number,
-            "target_issue_number": 1192,
+            "target_issue_number": 564,
             "target_workflow_run_id": run_id,
             "publisher": GATEWAY_APP_LOGIN,
         }
@@ -456,7 +456,7 @@ def _validate_hidden_oracle_target_issue(target_issue: Any) -> None:
     if not isinstance(target_issue, dict) or target_issue.get("state") != "open":
         raise GatewayAuthorizationError("target_issue_state_invalid")
     title = str(target_issue.get("title", "")).lower()
-    if "hidden-oracle" not in title:
+    if "m3" not in title or "evaluator" not in title:
         raise GatewayAuthorizationError("target_issue_scope_invalid")
     labels = target_issue.get("labels", [])
     label_names = {
