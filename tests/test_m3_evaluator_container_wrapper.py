@@ -15,7 +15,7 @@ class EvaluatorContainerWrapperTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         dockerignore = root / "experiments" / "e007" / "evaluator" / "Dockerfile.dockerignore"
         dockerignore_text = dockerignore.read_text(encoding="utf-8")
-        allowed = set(re.findall(r"^!scripts/([A-Za-z0-9_]+)\\.py$", dockerignore_text, re.MULTILINE))
+        allowed = set(re.findall(r"^!scripts/([A-Za-z0-9_]+)\.py$", dockerignore_text, re.MULTILINE))
         pending = [
             root / "scripts" / "m3_evaluator_container_entrypoint.py",
             root / "scripts" / "m3_evaluator_container_wrapper.py",
@@ -25,8 +25,8 @@ class EvaluatorContainerWrapperTests(unittest.TestCase):
         while pending:
             source = pending.pop()
             source_text = source.read_text(encoding="utf-8")
-            imports = set(re.findall(r"^\\s*from\\s+scripts\\.([A-Za-z0-9_]+)\\s+import", source_text, re.MULTILINE))
-            imports.update(re.findall(r"^\\s*import\\s+scripts\\.([A-Za-z0-9_]+)", source_text, re.MULTILINE))
+            imports = set(re.findall(r"^\s*from\s+scripts\.([A-Za-z0-9_]+)\s+import", source_text, re.MULTILINE))
+            imports.update(re.findall(r"^\s*import\s+scripts\.([A-Za-z0-9_]+)", source_text, re.MULTILINE))
             for module in sorted(imports - runtime_modules):
                 runtime_modules.add(module)
                 module_path = root / "scripts" / f"{module}.py"
