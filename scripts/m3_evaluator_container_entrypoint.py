@@ -12,7 +12,6 @@ import base64
 import hashlib
 import json
 import os
-import re
 import secrets
 import shutil
 import sys
@@ -29,6 +28,7 @@ from experiments.e007.evaluator.adapter import validate_run_lock  # noqa: E402
 from experiments.e007.evaluator.postgres_preflight_entrypoint import LOCK_RELATIVE_TEMPLATE, run_preflight  # noqa: E402
 from experiments.e007.evaluator.sandbox_probe import verify_sandbox  # noqa: E402
 from scripts.m3_hidden_oracle import canonical_json_bytes, generate_hidden_fixture  # noqa: E402
+from scripts.m3_error_redaction import safe_error_code  # noqa: E402
 from scripts.m3_schema_validation import validate_schema  # noqa: E402
 from scripts.run_m3_evaluator_cell import EvaluatorTrialError, run_cell  # noqa: E402
 from scripts.validate_m3_real_cohort_contract import validate_contract  # noqa: E402
@@ -521,15 +521,8 @@ def main(argv: list[str] | None = None) -> int:
                 _score(args, attestation, sandbox_report, contract)
         return 0
     except Exception as error:
-        code = (
-            str(error)
-            if isinstance(error, (ContainerEntrypointError, EvaluatorTrialError))
-            else (
-                str(error)
-                if isinstance(error, RuntimeError)
-                and re.fullmatch(r"[a-z][a-z0-9_]{2,119}", str(error))
-                else type(error).__name__
-            )
+        code = safe_error_code(
+            error, (ContainerEntrypointError, EvaluatorTrialError)
         )
         if args.output_dir.exists() and args.output_dir.is_dir() and not args.output_dir.is_symlink():
             for partial in args.output_dir.iterdir():
