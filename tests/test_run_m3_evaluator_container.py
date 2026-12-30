@@ -9,6 +9,38 @@ from unittest.mock import patch
 
 from scripts import run_m3_evaluator_container as broker
 
+from scripts import m3_evaluator_container_entrypoint as entrypoint
+
+
+class EvaluatorEntrypointDiagnosticTests(unittest.TestCase):
+    def test_runtime_error_keeps_stable_code_in_failure_attestation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output_dir = root / "public-output"
+            private_log_dir = root / "private-logs"
+            private_evidence_dir = root / "private-evidence"
+            output_dir.mkdir()
+            private_log_dir.mkdir()
+            private_evidence_dir.mkdir()
+
+            with patch.object(
+                entrypoint,
+                "_require_container_boundary",
+                side_effect=RuntimeError("postgres_reference_fixture_invalid"),
+            ):
+                result = entrypoint.main([
+                    "--mode", "hidden-oracle-preflight",
+                    "--output-dir", str(output_dir),
+                    "--private-log-dir", str(private_log_dir),
+                    "--private-evidence-output-dir", str(private_evidence_dir),
+                ])
+
+            self.assertEqual(result, 2)
+            failure = json.loads((output_dir / "failure.json").read_text(encoding="utf-8"))
+            self.assertEqual(failure["error_code"], "postgres_reference_fixture_invalid")
+
+
+
 
 class FakeResponse:
     def __init__(self, payload: bytes, url: str):
