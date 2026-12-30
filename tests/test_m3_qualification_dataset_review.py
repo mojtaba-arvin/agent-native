@@ -30,6 +30,38 @@ class M3QualificationDatasetReviewTests(unittest.TestCase):
         self.assertIn("InvoiceNo", manifest["excluded_source_columns"])
         self.assertIn("InvoiceDate", manifest["excluded_source_columns"])
 
+
+    def test_postgres_draft_pins_complete_contract_for_hidden_preflight(self):
+        manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+        draft = json.loads(
+            (ROOT / "experiments" / "e007" / "m3-cohort-draft-postgres.json").read_text(encoding="utf-8")
+        )
+        contract = draft["evaluator_isolation"]["qualification_dataset"]
+        required = {
+            "schema", "manifest_table", "tenants_table", "records_table",
+            "legacy_records_table", "shared_skus_table", "schema_revision",
+            "dataset_revision", "dataset_sha256", "source_archive_sha256",
+            "source_workbook_sha256", "tenant_count", "record_count",
+            "legacy_record_count", "shared_sku_count", "qualification_eligible",
+        }
+
+        self.assertTrue(required.issubset(contract))
+        self.assertEqual(contract["schema"], "m3_qualification")
+        self.assertEqual(contract["manifest_table"], "dataset_manifest")
+        self.assertEqual(contract["tenants_table"], "tenants")
+        self.assertEqual(contract["records_table"], "records")
+        self.assertEqual(contract["legacy_records_table"], "legacy_records")
+        self.assertEqual(contract["shared_skus_table"], "shared_skus")
+        self.assertEqual(contract["dataset_revision"], manifest["dataset_revision"])
+        self.assertEqual(contract["dataset_sha256"], manifest["expected_dataset_sha256"])
+        self.assertEqual(contract["source_archive_sha256"], manifest["source_archive_sha256"])
+        self.assertEqual(contract["source_workbook_sha256"], manifest["expected_workbook_sha256"])
+        self.assertEqual(contract["tenant_count"], manifest["max_tenants"])
+        self.assertEqual(contract["record_count"], manifest["max_tenants"] * manifest["records_per_tenant"])
+        self.assertEqual(contract["shared_sku_count"], manifest["min_shared_skus"])
+        self.assertEqual(contract["legacy_record_count"], 56)
+        self.assertIs(contract["qualification_eligible"], True)
+
     def test_review_states_synthetic_tenant_scope_and_non_authorization(self):
         review = REVIEW_PATH.read_text(encoding="utf-8")
         self.assertIn("synthetic benchmark partitions", review)
