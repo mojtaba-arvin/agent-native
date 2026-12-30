@@ -448,6 +448,7 @@ def _hidden_oracle_preflight(args: argparse.Namespace) -> None:
         "qualification_dataset_loaded": True,
         "qualification_dataset_eligible": True,
         "qualification_dataset_revision": database_attestation["qualification_dataset_revision"],
+        "qualification_schema_revision": database_attestation["qualification_schema_revision"],
         "qualification_dataset_sha256": database_attestation["qualification_dataset_sha256"],
         "qualification_tenant_count": database_attestation["qualification_tenant_count"],
         "qualification_record_count": database_attestation["qualification_record_count"],
