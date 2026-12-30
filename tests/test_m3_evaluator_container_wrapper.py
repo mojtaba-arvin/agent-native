@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import tempfile
 import unittest
@@ -10,11 +11,28 @@ from scripts import m3_evaluator_container_wrapper as wrapper
 
 
 class EvaluatorContainerWrapperTests(unittest.TestCase):
-    def test_evaluator_docker_context_includes_qualification_dataset_runtime_module(self):
+    def test_evaluator_docker_context_includes_transitive_runtime_modules(self):
         root = Path(__file__).resolve().parents[1]
         dockerignore = root / "experiments" / "e007" / "evaluator" / "Dockerfile.dockerignore"
-        self.assertIn("!scripts/m3_qualification_dataset.py", dockerignore.read_text(encoding="utf-8"))
-        self.assertTrue((root / "scripts" / "m3_qualification_dataset.py").is_file())
+        dockerignore_text = dockerignore.read_text(encoding="utf-8")
+        allowed = set(re.findall(r"^!scripts/([A-Za-z0-9_]+)\.py$", dockerignore_text, re.MULTILINE))
+        pending = [
+            root / "scripts" / "m3_evaluator_container_entrypoint.py",
+            root / "scripts" / "m3_evaluator_container_wrapper.py",
+            root / "experiments" / "e007" / "evaluator" / "postgres_preflight_entrypoint.py",
+        ]
+        runtime_modules = {"m3_evaluator_container_entrypoint", "m3_evaluator_container_wrapper"}
+        while pending:
+            source = pending.pop()
+            source_text = source.read_text(encoding="utf-8")
+            imports = set(re.findall(r"^\s*from\s+scripts\.([A-Za-z0-9_]+)\s+import", source_text, re.MULTILINE))
+            imports.update(re.findall(r"^\s*import\s+scripts\.([A-Za-z0-9_]+)", source_text, re.MULTILINE))
+            for module in sorted(imports - runtime_modules):
+                runtime_modules.add(module)
+                module_path = root / "scripts" / f"{module}.py"
+                self.assertTrue(module_path.is_file(), f"runtime module missing from source tree: {module}")
+                pending.append(module_path)
+        self.assertTrue(runtime_modules <= allowed, f"runtime modules omitted from Docker context: {sorted(runtime_modules - allowed)}")
 
     def test_import_failure_exposes_only_bounded_module_identifier(self):
         with tempfile.TemporaryDirectory() as temporary:
