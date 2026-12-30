@@ -1,5 +1,5 @@
 name: M3 evaluator topology and PostgreSQL custody preflight
-run-name: M3 evaluator / ${{ inputs.mode || 'topology-smoke' }} / issue=1192 / prereg=${{ inputs.preregistration_id || 'none' }} / cell=${{ inputs.cell_id || 'none' }} / seq=${{ inputs.sequence_index }} / request=${{ (github.event_name == 'workflow_dispatch' && inputs.gateway_request_id) || github.run_id }}
+run-name: M3 evaluator / ${{ inputs.mode || 'topology-smoke' }} / issue=564 / prereg=${{ inputs.preregistration_id || 'none' }} / cell=${{ inputs.cell_id || 'none' }} / seq=${{ inputs.sequence_index }} / request=${{ (github.event_name == 'workflow_dispatch' && inputs.gateway_request_id) || github.run_id }}
 
 
 on:
@@ -121,7 +121,7 @@ jobs:
           GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
           GATEWAY_REQUESTER_ID: ${{ inputs.gateway_requester_id }}
           GATEWAY_REQUESTER_LOGIN: ${{ inputs.gateway_requester_login }}
-          TARGET_ISSUE_NUMBER: "1192"
+          TARGET_ISSUE_NUMBER: "564"
           MODEL_TIER: ${{ inputs.tier }}
           CELL_ID: ${{ inputs.cell_id }}
           SEQUENCE_INDEX: ${{ inputs.sequence_index }}
@@ -149,7 +149,7 @@ jobs:
             test "$GATEWAY_REQUESTER_LOGIN" = "mojtaba-arvin"
             test -n "$GATEWAY_REQUEST_ID"
             test -n "$GATEWAY_SOURCE_ISSUE_NUMBER"
-            test "$TARGET_ISSUE_NUMBER" = "1192"
+            test "$TARGET_ISSUE_NUMBER" = "564"
           fi
           if [[ "$MODE" == "real-cohort" ]]; then
             test "$EVENT_NAME" = "workflow_dispatch"
@@ -430,7 +430,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Verify owner-authored Gateway dispatch and target issue 1192
+      - name: Verify owner-authored Gateway dispatch and target issue 564
         env:
           GITHUB_TOKEN: ${{ github.token }}
           MODE: ${{ inputs.mode }}
@@ -439,7 +439,7 @@ jobs:
           GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
           GATEWAY_REQUESTER_ID: ${{ inputs.gateway_requester_id }}
           GATEWAY_REQUESTER_LOGIN: ${{ inputs.gateway_requester_login }}
-          TARGET_ISSUE_NUMBER: "1192"
+          TARGET_ISSUE_NUMBER: "564"
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
         run: python scripts/validate_m3_gateway_dispatch.py
@@ -475,7 +475,7 @@ jobs:
       M3_GENERATOR_GIT_SHA: ${{ github.sha }}
       M3_GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
       M3_GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
-      M3_TARGET_ISSUE_NUMBER: "1192"
+      M3_TARGET_ISSUE_NUMBER: "564"
       M3_EVALUATOR_REGISTRY_TOKEN: ${{ secrets.M3_EVALUATOR_REGISTRY_TOKEN || github.token }}
       M3_EVALUATOR_REGISTRY_USERNAME: ${{ secrets.M3_EVALUATOR_REGISTRY_USERNAME || github.actor }}
       M3_EVALUATOR_REGISTRY_TOKEN_SOURCE: ${{ secrets.M3_EVALUATOR_REGISTRY_TOKEN != '' && 'environment-secret' || 'GITHUB_TOKEN' }}

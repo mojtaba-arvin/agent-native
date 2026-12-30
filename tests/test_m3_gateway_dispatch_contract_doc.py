@@ -9,6 +9,7 @@ NOTE = ROOT / "research" / "m3-gateway-dispatch-result-contract.md"
 class GatewayDispatchContractDocumentTests(unittest.TestCase):
     def test_research_note_tracks_same_run_gateway_app_identity(self):
         note = NOTE.read_text(encoding="utf-8")
+        self.assertIn("Issue #564", note)
         self.assertIn("GITHUB_ACTOR", note)
         self.assertIn("workflow_dispatch", note)
         self.assertIn("mojtaba-repository-automation[bot]", note)

@@ -16,7 +16,7 @@ from validate_m3_gateway_dispatch import (
 
 
 def hidden_gateway_fixture():
-    request_id = "m3-hidden-oracle-20261227-001"
+    request_id = "agent-native-e007-hidden-preflight-20261230-test"
     request = {
         "schema_version": 1,
         "request_id": request_id,
@@ -37,7 +37,7 @@ def hidden_gateway_fixture():
         },
     }
     issue = {
-        "number": 18000,
+        "number": 19741,
         "state": "closed",
         "user": {"id": 6056661, "login": "mojtaba-arvin"},
         "body": "gateway-request:v1\n" + json.dumps(request),
@@ -88,15 +88,15 @@ def hidden_gateway_fixture():
         ),
     }]
     target_issue = {
-        "number": 1192,
+        "number": 564,
         "state": "open",
-        "title": "feat(evaluator): generate per-run E-007 hidden-oracle fixtures and private evidence",
+        "title": "test(models): establish protected PostgreSQL M3 evaluator and preregister cohort",
         "user": {"id": 6056661, "login": "mojtaba-arvin"},
         "labels": [{"name": "kind:research"}],
     }
     expected = {
         "request_id": request_id,
-        "source_issue_number": 18000,
+        "source_issue_number": 19741,
         "requester_id": 6056661,
         "requester_login": "mojtaba-arvin",
         "preregistration_id": None,
@@ -106,7 +106,7 @@ def hidden_gateway_fixture():
         "workflow_run_id": "987654321",
         "workflow_run_attempt": 1,
         "mode": "hidden-oracle-preflight",
-        "target_issue_number": "1192",
+        "target_issue_number": "564",
         "target_issue": target_issue,
     }
     return issue, comments, expected
@@ -144,7 +144,7 @@ def gateway_workflow_event_fixture():
         "requester_login": "mojtaba-arvin",
         "mode": "hidden-oracle-preflight",
         "execution_authorized": "false",
-        "target_issue_number": "1192",
+        "target_issue_number": "564",
     }
     return event, kwargs
 
@@ -185,7 +185,7 @@ class HiddenOracleGatewayAuthorizationTests(unittest.TestCase):
         self.assertFalse(result["execution_allowed"])
         self.assertFalse(result["model_or_cohort_dispatched"])
         self.assertTrue(result["no_apply"])
-        self.assertEqual(result["target_issue_number"], 1192)
+        self.assertEqual(result["target_issue_number"], 564)
         request = json.loads(issue["body"].split("\n", 1)[1])
         self.assertNotIn("target_issue_number", request["params"]["inputs"])
         self.assertEqual(result["target_workflow_run_id"], "987654321")

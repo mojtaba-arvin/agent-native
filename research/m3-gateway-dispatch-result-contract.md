@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This note records the live Gateway GH-001 `workflow.dispatch` protocol used for the non-executing E-007 hidden-oracle preflight for Issue #1192. The Gateway validates the owner-authored request in its private issue inbox, dispatches the exact target workflow, and records the HTTP mutation plus run read-back. The target workflow independently validates that the current run was dispatched by the installed Gateway App. Dispatch acceptance is not model/cohort authorization.
+This note records the live Gateway GH-001 `workflow.dispatch` protocol used for the non-executing E-007 hidden-oracle preflight for Issue #564. The Gateway validates the owner-authored request in its private issue inbox, dispatches the exact target workflow, and records the HTTP mutation plus run read-back. The target workflow independently validates that the current run was dispatched by the installed Gateway App. Dispatch acceptance is not model/cohort authorization.
 
 ## Gateway request and result envelope
 
@@ -11,7 +11,7 @@ A request starts with `gateway-request:v1` and identifies:
 - a unique `request_id` and matching idempotency key
 - operation `workflow.dispatch`
 - target repository `mojtaba-arvin/agent-native`
-- workflow `.github/workflows/m3-evaluator.yml`
+- workflow filename `m3-evaluator.yml` (resolved to `.github/workflows/m3-evaluator.yml`)
 - ref `main`
 - explicit inputs `mode=hidden-oracle-preflight` and `execution_authorized=false`
 - correlation input names for request ID, source Gateway issue number, requester ID, and requester login
@@ -22,14 +22,14 @@ An accepted dispatch POST consumes its idempotency key and must never be repeate
 
 ## Target authorization boundary
 
-The Gateway source issue repository is private. A target-repository `GITHUB_TOKEN` is repository-scoped and cannot read that private source issue. The target therefore does not fetch Gateway issues or comments. Instead, it validates the current same-run GitHub event:
+The original target Issue #564 is closed; active parent Issue #564 is now the target for this non-executing preflight. The Gateway source issue repository is private. A target-repository `GITHUB_TOKEN` is repository-scoped and cannot read that private source issue. The target therefore does not fetch Gateway issues or comments. Instead, it validates the current same-run GitHub event:
 
 1. `GITHUB_EVENT_NAME=workflow_dispatch`.
 2. `GITHUB_ACTOR` and event `sender` are exactly `mojtaba-repository-automation[bot]` (App bot ID 365439602).
 3. The event repository is `mojtaba-arvin/agent-native`, ref is `refs/heads/main`, and workflow ref is `mojtaba-arvin/agent-native/.github/workflows/m3-evaluator.yml@refs/heads/main`.
 4. The injected request ID, positive Gateway source issue number, maintainer actor ID/login, mode, and execution flag match the event inputs exactly.
 5. The run ID is positive and the run attempt is exactly one.
-6. For hidden-oracle preflight, target Issue #1192 is checked locally with the target repository's read-only token, `execution_authorized=false`, and no cohort/tier/cell inputs are present.
+6. For hidden-oracle preflight, target Issue #564 is checked locally with the target repository's read-only token, `execution_authorized=false`, and no cohort/tier/cell inputs are present.
 
 The Gateway App validates the private owner-authored source request before dispatch. The App identity on the target workflow run is the cross-repository trust proof; the Gateway result comment remains the audit record on the private source issue. No PAT, shared secret, or owner setup is needed.
 
