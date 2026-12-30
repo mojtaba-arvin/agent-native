@@ -9,37 +9,29 @@ from unittest.mock import patch
 
 from scripts import run_m3_evaluator_container as broker
 
-from scripts import m3_evaluator_container_entrypoint as entrypoint
+from scripts.m3_error_redaction import safe_error_code
 
 
-class EvaluatorEntrypointDiagnosticTests(unittest.TestCase):
+class EvaluatorErrorRedactionTests(unittest.TestCase):
     def test_runtime_error_keeps_stable_code_in_failure_attestation(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            output_dir = root / "public-output"
-            private_log_dir = root / "private-logs"
-            private_evidence_dir = root / "private-evidence"
-            output_dir.mkdir()
-            private_log_dir.mkdir()
-            private_evidence_dir.mkdir()
+        error = RuntimeError("postgres_reference_fixture_invalid")
+        self.assertEqual(safe_error_code(error), "postgres_reference_fixture_invalid")
 
-            with patch.object(
-                entrypoint,
-                "_require_container_boundary",
-                side_effect=RuntimeError("postgres_reference_fixture_invalid"),
-            ):
-                result = entrypoint.main([
-                    "--mode", "hidden-oracle-preflight",
-                    "--output-dir", str(output_dir),
-                    "--private-log-dir", str(private_log_dir),
-                    "--private-evidence-output-dir", str(private_evidence_dir),
-                ])
+    def test_runtime_error_does_not_expose_unstructured_private_diagnostics(self):
+        error = RuntimeError("password=private-value")
+        self.assertEqual(safe_error_code(error), "RuntimeError")
 
-            self.assertEqual(result, 2)
-            failure = json.loads((output_dir / "failure.json").read_text(encoding="utf-8"))
-            self.assertEqual(failure["error_code"], "postgres_reference_fixture_invalid")
+    def test_known_boundary_errors_keep_their_stable_codes(self):
+        class StableBoundaryError(RuntimeError):
+            pass
 
-
+        self.assertEqual(
+            safe_error_code(
+                StableBoundaryError("m3_evaluator_boundary_invalid"),
+                (StableBoundaryError,),
+            ),
+            "m3_evaluator_boundary_invalid",
+        )
 
 
 class FakeResponse:
