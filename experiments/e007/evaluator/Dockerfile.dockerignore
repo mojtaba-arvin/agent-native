@@ -15,6 +15,7 @@ scripts/*
 !scripts/m3_evaluator_container_entrypoint.py
 !scripts/m3_evaluator_container_probe.py
 !scripts/m3_hidden_oracle.py
+!scripts/m3_error_redaction.py
 !scripts/m3_private_evidence.py
 !scripts/m3_schema_validation.py
 !scripts/run_m3_evaluator_cell.py
@@ -22,3 +23,4 @@ scripts/*
 !scripts/setup_m3_ephemeral_postgres.py
 !scripts/m3_postgres_role_reset.py
 !scripts/m3_qualification_dataset.py
+!scripts/m3_qualification_store.py
