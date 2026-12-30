@@ -10,6 +10,12 @@ from scripts import m3_evaluator_container_wrapper as wrapper
 
 
 class EvaluatorContainerWrapperTests(unittest.TestCase):
+    def test_evaluator_docker_context_includes_qualification_dataset_runtime_module(self):
+        root = Path(__file__).resolve().parents[1]
+        dockerignore = root / "experiments" / "e007" / "evaluator" / "Dockerfile.dockerignore"
+        self.assertIn("!scripts/m3_qualification_dataset.py", dockerignore.read_text(encoding="utf-8"))
+        self.assertTrue((root / "scripts" / "m3_qualification_dataset.py").is_file())
+
     def test_import_failure_exposes_only_bounded_module_identifier(self):
         with tempfile.TemporaryDirectory() as temporary:
             stderr = Path(temporary) / "stderr.log"
