@@ -359,6 +359,18 @@ jobs:
               "evaluator_role_read_only": True,
               "outbound_egress_blocked": True,
               "qualification_eligible": False,
+              "qualification_dataset_loaded": False,
+              "qualification_dataset_eligible": False,
+              "qualification_dataset_revision": None,
+              "qualification_schema_revision": None,
+              "qualification_dataset_sha256": None,
+              "qualification_store_digest_verified": False,
+              "qualification_store_content_sha256": None,
+              "qualification_store_read_only": False,
+              "qualification_tenant_count": None,
+              "qualification_record_count": None,
+              "qualification_legacy_record_count": None,
+              "qualification_shared_sku_count": None,
               "model_or_cohort_dispatched": False,
           }:
               raise SystemExit("m3_evaluator_container_attestation_invalid")
