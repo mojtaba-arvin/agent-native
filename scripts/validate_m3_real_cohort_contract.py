@@ -134,7 +134,7 @@ def validate_contract(
         raise preflight.PreflightError("m3_preregistration_not_frozen")
     preflight._validate_registry(registry, preflight._git_blob_sha1(cohort_raw))
 
-    reference_store = preflight._validate_cohort(cohort, tier, root)
+    reference_store, qualification_dataset = preflight._validate_cohort(cohort, tier, root)
     order = cohort.get("randomized_order")
     if not isinstance(order, list) or len(order) != 9:
         raise preflight.PreflightError("m3_randomized_order_invalid")
@@ -159,7 +159,7 @@ def validate_contract(
         lock_path = root / preflight.LOCK_RELATIVE_TEMPLATE.format(tier=model_tier)
         lock, lock_raw = preflight._read_object(lock_path, "m3_run_lock_missing")
         preflight._validate_run_lock(
-            lock, lock_raw, cohort, reference_store, model_tier, root
+            lock, lock_raw, cohort, reference_store, qualification_dataset, model_tier, root
         )
         run_locks[model_tier] = lock
 
@@ -181,6 +181,7 @@ def validate_contract(
         "limits": selected_lock["limits"],
         "randomization_seed": cohort["randomization_seed"],
         "dataset_sha256": reference_store["dataset_sha256"],
+        "qualification_dataset": qualification_dataset,
         "run_lock_sha256": cohort["run_lock_sha256_by_tier"][tier],
     }
 

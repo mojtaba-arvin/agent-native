@@ -6,6 +6,7 @@ import unittest
 
 from scripts.m3_qualification_dataset import canonical_json_bytes
 from scripts.m3_qualification_store import (
+    _store_content_sha256,
     provision_qualification_schema,
     validate_qualification_payload,
 )
@@ -204,6 +205,32 @@ class QualificationStoreTests(unittest.TestCase):
         self.assertIn("REVOKE CREATE, TEMPORARY ON DATABASE m3_reference FROM m3_evaluator", statements)
         self.assertEqual(sum("INSERT INTO m3_qualification.records" in statement for statement in statements), 6)
         self.assertEqual(sum("INSERT INTO m3_qualification.legacy_records" in statement for statement in statements), 6)
+
+    def test_persists_exact_database_content_digest_in_manifest(self):
+        dataset, summary = valid_payload()
+        connection = RecordingConnection()
+        provision_qualification_schema(connection, dataset, summary)
+        manifest_insert = next(
+            (statement, params)
+            for statement, params in connection.statements
+            if "INSERT INTO m3_qualification.dataset_manifest" in statement
+        )
+        self.assertIn("store_content_sha256", manifest_insert[0])
+        self.assertEqual(manifest_insert[1][3], _store_content_sha256(dataset))
+
+    def test_store_content_digest_covers_all_reference_tables(self):
+        dataset, _summary = valid_payload()
+        original = _store_content_sha256(dataset)
+        dataset["records"][0]["unit_price_gbp"] = "9.99"
+        self.assertNotEqual(original, _store_content_sha256(dataset))
+        dataset, _summary = valid_payload()
+        original = _store_content_sha256(dataset)
+        dataset["legacy_records"][0]["quantity_sold"] += 1
+        self.assertNotEqual(original, _store_content_sha256(dataset))
+        dataset, _summary = valid_payload()
+        original = _store_content_sha256(dataset)
+        dataset["tenants"][0]["country"] = "France"
+        self.assertNotEqual(original, _store_content_sha256(dataset))
 
     def test_validation_does_not_mutate_caller_payload(self):
         dataset, summary = valid_payload()

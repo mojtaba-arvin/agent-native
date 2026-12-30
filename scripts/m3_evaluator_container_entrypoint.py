@@ -177,6 +177,18 @@ def _preflight(
         environ=os.environ,
         connect=psycopg.connect,
     )
+    for key in (
+        "qualification_dataset_loaded",
+        "qualification_dataset_revision",
+        "qualification_schema_revision",
+        "qualification_dataset_sha256",
+        "qualification_store_content_sha256",
+        "qualification_dataset_eligible",
+        "qualification_store_digest_verified",
+        "qualification_store_read_only",
+    ):
+        if result.get(key) != attestation.get(key):
+            raise ContainerEntrypointError("m3_qualification_preflight_readback_mismatch")
     if result.get("execution_allowed") is not True:
         raise ContainerEntrypointError("m3_execution_not_authorized")
     _write_json(args.output_dir / "preflight.json", {
@@ -189,6 +201,14 @@ def _preflight(
         "cell_id": args.cell_id,
         "sequence_index": args.sequence_index,
         "dataset_sha256": result["dataset_sha256"],
+        "qualification_dataset_loaded": result["qualification_dataset_loaded"],
+        "qualification_dataset_revision": result["qualification_dataset_revision"],
+        "qualification_schema_revision": result["qualification_schema_revision"],
+        "qualification_dataset_sha256": result["qualification_dataset_sha256"],
+        "qualification_dataset_eligible": result["qualification_dataset_eligible"],
+        "qualification_store_digest_verified": result["qualification_store_digest_verified"],
+        "qualification_store_content_sha256": result["qualification_store_content_sha256"],
+        "qualification_store_read_only": result["qualification_store_read_only"],
         "qualification_eligible": True,
         "model_or_cohort_dispatched": False,
         "database_connected": attestation["database_connected"],
@@ -242,6 +262,14 @@ def _score(
         "sequence_index": args.sequence_index,
         "completed_trials": len(evidence),
         "dataset_sha256": contract["dataset_sha256"],
+        "qualification_dataset_loaded": True,
+        "qualification_dataset_revision": contract["qualification_dataset"]["dataset_revision"],
+        "qualification_schema_revision": contract["qualification_dataset"]["schema_revision"],
+        "qualification_dataset_sha256": contract["qualification_dataset"]["dataset_sha256"],
+        "qualification_dataset_eligible": True,
+        "qualification_store_digest_verified": attestation["qualification_store_digest_verified"],
+        "qualification_store_content_sha256": attestation["qualification_store_content_sha256"],
+        "qualification_store_read_only": attestation["qualification_store_read_only"],
         "qualification_eligible": True,
         "model_or_cohort_dispatched": True,
         "database_connected": attestation["database_connected"],
@@ -292,13 +320,19 @@ def _hidden_oracle_preflight(args: argparse.Namespace) -> None:
         path.chmod(0o600)
     os.environ["M3_REFERENCE_FIXTURE_PATH"] = str(fixture_path)
     os.environ["M3_REFERENCE_MANIFEST_PATH"] = str(manifest_path)
-    database_attestation = provision_and_verify(run_tests=False)
+    database_attestation = provision_and_verify(
+        run_tests=False, require_qualification_dataset=True
+    )
     if (
         database_attestation.get("database_connected") is not True
         or database_attestation.get("reference_digest_verified") is not True
         or database_attestation.get("evaluator_role_read_only") is not True
         or database_attestation.get("outbound_egress_blocked") is not True
         or database_attestation.get("qualification_eligible") is not False
+        or database_attestation.get("qualification_dataset_loaded") is not True
+        or database_attestation.get("qualification_dataset_eligible") is not True
+        or database_attestation.get("qualification_store_digest_verified") is not True
+        or database_attestation.get("qualification_store_read_only") is not True
         or database_attestation.get("model_or_cohort_dispatched") is not False
     ):
         raise ContainerEntrypointError("hidden_oracle_database_custody_invalid")
@@ -317,6 +351,11 @@ def _hidden_oracle_preflight(args: argparse.Namespace) -> None:
             "reference_digest_verified": True,
             "evaluator_role_read_only": True,
             "outbound_egress_blocked": True,
+            "qualification_schema_revision": database_attestation["qualification_schema_revision"],
+            "qualification_dataset_sha256": database_attestation["qualification_dataset_sha256"],
+            "qualification_store_digest_verified": True,
+            "qualification_store_content_sha256": database_attestation["qualification_store_content_sha256"],
+            "qualification_store_read_only": True,
         },
     ]
     raw_trace_bytes = b"".join(canonical_json_bytes(event) + b"\\n" for event in raw_trace)
@@ -347,6 +386,18 @@ def _hidden_oracle_preflight(args: argparse.Namespace) -> None:
         "evaluator_role_read_only": True,
         "outbound_egress_blocked": True,
         "qualification_eligible": False,
+        "qualification_dataset_loaded": True,
+        "qualification_dataset_eligible": True,
+        "qualification_dataset_revision": database_attestation["qualification_dataset_revision"],
+        "qualification_schema_revision": database_attestation["qualification_schema_revision"],
+        "qualification_dataset_sha256": database_attestation["qualification_dataset_sha256"],
+        "qualification_tenant_count": database_attestation["qualification_tenant_count"],
+        "qualification_record_count": database_attestation["qualification_record_count"],
+        "qualification_legacy_record_count": database_attestation["qualification_legacy_record_count"],
+        "qualification_shared_sku_count": database_attestation["qualification_shared_sku_count"],
+        "qualification_store_digest_verified": True,
+        "qualification_store_content_sha256": database_attestation["qualification_store_content_sha256"],
+        "qualification_store_read_only": True,
         "execution_allowed": False,
         "model_or_cohort_dispatched": False,
         "no_apply": True,
@@ -365,6 +416,17 @@ def _hidden_oracle_preflight(args: argparse.Namespace) -> None:
         "evaluator_role_read_only": True,
         "outbound_egress_blocked": True,
         "qualification_eligible": False,
+        "qualification_dataset_loaded": True,
+        "qualification_dataset_eligible": True,
+        "qualification_dataset_revision": database_attestation["qualification_dataset_revision"],
+        "qualification_dataset_sha256": database_attestation["qualification_dataset_sha256"],
+        "qualification_tenant_count": database_attestation["qualification_tenant_count"],
+        "qualification_record_count": database_attestation["qualification_record_count"],
+        "qualification_legacy_record_count": database_attestation["qualification_legacy_record_count"],
+        "qualification_shared_sku_count": database_attestation["qualification_shared_sku_count"],
+        "qualification_store_digest_verified": True,
+        "qualification_store_content_sha256": database_attestation["qualification_store_content_sha256"],
+        "qualification_store_read_only": True,
         "execution_allowed": False,
         "model_or_cohort_dispatched": False,
         "no_apply": True,
@@ -419,17 +481,27 @@ def main(argv: list[str] | None = None) -> int:
                 or lock.get("limits") != contract.get("limits")
                 or lock.get("repetitions") != contract.get("repetitions")
                 or lock.get("postgres_reference", {}).get("dataset_sha256") != contract.get("dataset_sha256")
+                or lock.get("qualification_dataset") != contract.get("qualification_dataset")
             ):
                 raise ContainerEntrypointError("m3_run_lock_contract_mismatch")
             expected_reference = lock.get("postgres_reference")
+            expected_qualification_dataset = lock.get("qualification_dataset")
             if not isinstance(expected_reference, dict):
                 raise ContainerEntrypointError("m3_run_lock_reference_contract_missing")
+            if not isinstance(expected_qualification_dataset, dict):
+                raise ContainerEntrypointError("m3_run_lock_qualification_dataset_contract_missing")
             attestation = provision_and_verify(
                 run_tests=False,
                 expected_reference=expected_reference,
+                expected_qualification_dataset=expected_qualification_dataset,
+                require_qualification_dataset=True,
             )
-            if attestation.get("qualification_eligible") is not True:
+            if (
+                attestation.get("qualification_dataset_eligible") is not True
+                or attestation.get("qualification_dataset_sha256") != expected_qualification_dataset.get("dataset_sha256")
+            ):
                 raise ContainerEntrypointError("qualification_eligible_reference_dataset_required")
+            attestation["qualification_eligible"] = True
             if args.mode == "preflight":
                 _write_json(args.output_dir / "attestation.json", {
                     **attestation,
@@ -442,7 +514,16 @@ def main(argv: list[str] | None = None) -> int:
                 _score(args, attestation, sandbox_report, contract)
         return 0
     except Exception as error:
-        code = str(error) if isinstance(error, (ContainerEntrypointError, EvaluatorTrialError)) else type(error).__name__
+        code = (
+            str(error)
+            if isinstance(error, (ContainerEntrypointError, EvaluatorTrialError))
+            else (
+                str(error)
+                if isinstance(error, RuntimeError)
+                and re.fullmatch(r"[a-z][a-z0-9_]{2,119}", str(error))
+                else type(error).__name__
+            )
+        )
         if args.output_dir.exists() and args.output_dir.is_dir() and not args.output_dir.is_symlink():
             for partial in args.output_dir.iterdir():
                 if partial.is_symlink():

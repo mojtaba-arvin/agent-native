@@ -18,6 +18,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import urlparse
+from urllib.request import urlopen
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,6 +43,57 @@ FORBIDDEN_OUTPUT_KEYS = {
 
 class BrokerError(RuntimeError):
     """Stable host-side failure without evaluator-private diagnostics."""
+
+
+def _download_qualification_source(directory: Path) -> tuple[Path, Path, dict[str, Any]]:
+    """Download only the pinned public UCI archive; never parse source rows on the host."""
+    manifest_path = ROOT / "experiments" / "e007" / "reference-fixtures" / "m3-qualification-source.json"
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        raise BrokerError("qualification_source_manifest_missing")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise BrokerError("qualification_source_manifest_invalid") from error
+    source_url = manifest.get("download_url")
+    parsed = urlparse(str(source_url or ""))
+    expected_digest = manifest.get("source_archive_sha256")
+    if (
+        manifest.get("qualification_eligible") is not True
+        or parsed.scheme != "https"
+        or parsed.hostname != "archive.ics.uci.edu"
+        or not isinstance(expected_digest, str)
+        or not re.fullmatch(r"[a-f0-9]{64}", expected_digest)
+    ):
+        raise BrokerError("qualification_source_provenance_invalid")
+    archive_path = directory / "online-retail.zip"
+    digest = hashlib.sha256()
+    total_bytes = 0
+    try:
+        with urlopen(source_url, timeout=60) as response:
+            final_url = urlparse(response.geturl())
+            if final_url.scheme != "https" or final_url.hostname != "archive.ics.uci.edu":
+                raise BrokerError("qualification_source_redirect_invalid")
+            with archive_path.open("xb") as target:
+                while True:
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    total_bytes += len(chunk)
+                    if total_bytes > 64 * 1024 * 1024:
+                        raise BrokerError("qualification_source_archive_too_large")
+                    digest.update(chunk)
+                    target.write(chunk)
+    except BrokerError:
+        raise
+    except Exception as error:
+        raise BrokerError("qualification_source_download_failed") from error
+    if total_bytes == 0 or digest.hexdigest() != expected_digest:
+        raise BrokerError("qualification_source_archive_digest_mismatch")
+    manifest_copy = directory / "m3-qualification-source.json"
+    shutil.copyfile(manifest_path, manifest_copy)
+    archive_path.chmod(0o400)
+    manifest_copy.chmod(0o400)
+    return archive_path, manifest_copy, manifest
 
 
 def _json_files(directory: Path) -> dict[str, dict[str, Any]]:
@@ -235,6 +288,8 @@ def _run_container(
     allow_local_image: bool = False,
     private_evidence_output_dir: Path | None = None,
     private_evidence_input_file: Path | None = None,
+    qualification_source_archive: Path | None = None,
+    qualification_source_manifest: Path | None = None,
 ) -> None:
     env["M3_EVALUATOR_IMAGE"] = provenance_image
     docker_host_env = _docker_host_env(env)
@@ -292,6 +347,17 @@ def _run_container(
         if os.name == "posix":
             private_output.chmod(0o700)
 
+    if bool(qualification_source_archive) != bool(qualification_source_manifest):
+        raise BrokerError("qualification_source_mount_incomplete")
+    if qualification_source_archive is not None and qualification_source_manifest is not None:
+        for source_path in (qualification_source_archive, qualification_source_manifest):
+            if source_path.is_symlink() or not source_path.is_file():
+                raise BrokerError("qualification_source_mount_invalid")
+        qualification_source_archive = qualification_source_archive.resolve(strict=True)
+        qualification_source_manifest = qualification_source_manifest.resolve(strict=True)
+        if qualification_source_archive.parent != qualification_source_manifest.parent:
+            raise BrokerError("qualification_source_mount_directory_mismatch")
+
     private_input_tmp = None
     private_input_dir = None
     if private_evidence_input_file is not None:
@@ -347,6 +413,12 @@ def _run_container(
     ):
         if key in env:
             docker.extend(["--env", key])
+    if qualification_source_archive is not None and qualification_source_manifest is not None:
+        docker.extend([
+            "--mount", f"type=bind,src={qualification_source_archive.parent},dst=/qualification-source,readonly",
+            "--env", "M3_QUALIFICATION_SOURCE_ARCHIVE_PATH=/qualification-source/online-retail.zip",
+            "--env", "M3_QUALIFICATION_SOURCE_MANIFEST_PATH=/qualification-source/m3-qualification-source.json",
+        ])
     if agent_dir is not None:
         docker.extend(["--mount", f"type=bind,src={agent_dir},dst=/agent-input,readonly"])
     if contract is not None:
@@ -476,7 +548,16 @@ def main(argv: list[str] | None = None) -> int:
             raise BrokerError("evaluator_image_must_be_digest_pinned")
         limits = {"cpus": "1.0", "memory": "1g", "pids": 64}
 
+    qualification_source_tmp: tempfile.TemporaryDirectory[str] | None = None
+    qualification_source_archive: Path | None = None
+    qualification_source_manifest: Path | None = None
+    qualification_source_info: dict[str, Any] | None = None
     try:
+        if args.mode != "smoke":
+            qualification_source_tmp = tempfile.TemporaryDirectory(prefix="m3-qualification-source-")
+            qualification_source_archive, qualification_source_manifest, qualification_source_info = (
+                _download_qualification_source(Path(qualification_source_tmp.name))
+            )
         _run_container(
             mode=args.mode,
             image=image,
@@ -489,6 +570,8 @@ def main(argv: list[str] | None = None) -> int:
             allow_local_image=(args.allow_local_image or args.mode == "smoke"),
             private_evidence_output_dir=private_output,
             private_evidence_input_file=private_input,
+            qualification_source_archive=qualification_source_archive,
+            qualification_source_manifest=qualification_source_manifest,
         )
         documents = _json_files(args.output_dir.resolve())
         schema_dir = ROOT / "experiments" / "e007" / "evaluator"
@@ -504,6 +587,8 @@ def main(argv: list[str] | None = None) -> int:
         attestation = documents["attestation.json"] if args.mode == "hidden-oracle-preflight" else None
         if args.mode == "hidden-oracle-preflight":
             preflight = documents["preflight.json"]
+            expected_qualification_sha = qualification_source_info["expected_dataset_sha256"]
+            expected_qualification_revision = qualification_source_info["dataset_revision"]
             if (
                 attestation.get("mode") != "hidden_oracle_preflight"
                 or attestation.get("status") != "hidden_oracle_preflight_passed"
@@ -520,6 +605,22 @@ def main(argv: list[str] | None = None) -> int:
                 or attestation.get("evaluator_role_read_only") is not True
                 or attestation.get("outbound_egress_blocked") is not True
                 or attestation.get("qualification_eligible") is not False
+                or attestation.get("qualification_dataset_loaded") is not True
+                or attestation.get("qualification_dataset_eligible") is not True
+                or attestation.get("qualification_dataset_revision") != expected_qualification_revision
+                or attestation.get("qualification_schema_revision") != "m3-qualification-postgres-v1"
+                or attestation.get("qualification_dataset_sha256") != expected_qualification_sha
+                or attestation.get("qualification_store_digest_verified") is not True
+                or not re.fullmatch(r"[a-f0-9]{64}", str(attestation.get("qualification_store_content_sha256", "")))
+                or attestation.get("qualification_store_read_only") is not True
+                or preflight.get("qualification_dataset_loaded") is not True
+                or preflight.get("qualification_dataset_eligible") is not True
+                or preflight.get("qualification_dataset_revision") != expected_qualification_revision
+                or preflight.get("qualification_schema_revision") != "m3-qualification-postgres-v1"
+                or preflight.get("qualification_dataset_sha256") != expected_qualification_sha
+                or preflight.get("qualification_store_digest_verified") is not True
+                or preflight.get("qualification_store_content_sha256") != attestation.get("qualification_store_content_sha256")
+                or preflight.get("qualification_store_read_only") is not True
                 or attestation.get("execution_allowed") is not False
                 or attestation.get("model_or_cohort_dispatched") is not False
                 or attestation.get("no_apply") is not True
@@ -537,12 +638,30 @@ def main(argv: list[str] | None = None) -> int:
         if args.mode == "preflight":
             preflight = documents["preflight.json"]
             attestation = documents["attestation.json"]
+            expected_qualification_sha = qualification_source_info["expected_dataset_sha256"]
+            expected_qualification_revision = qualification_source_info["dataset_revision"]
             if (
                 preflight.get("execution_allowed") is not True
                 or preflight.get("qualification_eligible") is not True
+                or preflight.get("qualification_dataset_loaded") is not True
+                or preflight.get("qualification_dataset_eligible") is not True
+                or preflight.get("qualification_dataset_revision") != expected_qualification_revision
+                or preflight.get("qualification_schema_revision") != "m3-qualification-postgres-v1"
+                or preflight.get("qualification_dataset_sha256") != expected_qualification_sha
+                or preflight.get("qualification_store_digest_verified") is not True
+                or preflight.get("qualification_store_content_sha256") != attestation.get("qualification_store_content_sha256")
+                or preflight.get("qualification_store_read_only") is not True
                 or preflight.get("dataset_sha256") != contract["dataset_sha256"]
                 or preflight.get("model_or_cohort_dispatched") is not False
                 or attestation.get("qualification_eligible") is not True
+                or attestation.get("qualification_dataset_loaded") is not True
+                or attestation.get("qualification_dataset_eligible") is not True
+                or attestation.get("qualification_dataset_revision") != expected_qualification_revision
+                or attestation.get("qualification_schema_revision") != "m3-qualification-postgres-v1"
+                or attestation.get("qualification_dataset_sha256") != expected_qualification_sha
+                or not re.fullmatch(r"[a-f0-9]{64}", str(attestation.get("qualification_store_content_sha256", "")))
+                or attestation.get("qualification_store_digest_verified") is not True
+                or attestation.get("qualification_store_read_only") is not True
                 or attestation.get("dataset_sha256") != contract["dataset_sha256"]
                 or attestation.get("model_or_cohort_dispatched") is not False
                 or attestation.get("outbound_egress_blocked") is not True
@@ -582,6 +701,14 @@ def main(argv: list[str] | None = None) -> int:
                 or attestation.get("completed_trials") != contract["repetitions"]
                 or attestation.get("dataset_sha256") != contract["dataset_sha256"]
                 or attestation.get("qualification_eligible") is not True
+                or attestation.get("qualification_dataset_loaded") is not True
+                or attestation.get("qualification_dataset_eligible") is not True
+                or attestation.get("qualification_dataset_revision") != qualification_source_info["dataset_revision"]
+                or attestation.get("qualification_schema_revision") != "m3-qualification-postgres-v1"
+                or attestation.get("qualification_dataset_sha256") != qualification_source_info["expected_dataset_sha256"]
+                or not re.fullmatch(r"[a-f0-9]{64}", str(attestation.get("qualification_store_content_sha256", "")))
+                or attestation.get("qualification_store_digest_verified") is not True
+                or attestation.get("qualification_store_read_only") is not True
                 or attestation.get("model_or_cohort_dispatched") is not True
                 or attestation.get("outbound_egress_blocked") is not True
                 or attestation.get("evaluator_sandbox", {}).get("outbound_network_blocked") is not True
@@ -604,6 +731,9 @@ def main(argv: list[str] | None = None) -> int:
     except BrokerError as error:
         print(f"M3_EVALUATOR_BROKER_FAILED: {error}", file=sys.stderr)
         return 2
+    finally:
+        if qualification_source_tmp is not None:
+            qualification_source_tmp.cleanup()
 
 if __name__ == "__main__":
     try:

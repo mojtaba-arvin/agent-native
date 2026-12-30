@@ -21,12 +21,20 @@ sys.path.insert(0, str(ROOT / "experiments" / "e007" / "evaluator"))
 import psycopg  # noqa: E402
 from experiments.e007.evaluator.postgres_reference import verify_reference_store_from_environment  # noqa: E402
 from scripts.setup_m3_ephemeral_postgres import FIXTURE_PATH, provision_reference_store  # noqa: E402
+from scripts.m3_qualification_dataset import build_dataset  # noqa: E402
+from scripts.m3_qualification_store import (  # noqa: E402
+    SCHEMA_REVISION,
+    provision_qualification_schema,
+    verify_qualification_store,
+)
 
 
 def provision_and_verify(
     *,
     run_tests: bool = False,
     expected_reference: dict[str, Any] | None = None,
+    expected_qualification_dataset: dict[str, Any] | None = None,
+    require_qualification_dataset: bool = False,
 ) -> dict[str, Any]:
     """Provision the ephemeral store and verify it without returning private data."""
     if "M3_POSTGRES_DSN" in os.environ or "M3_POSTGRES_ADMIN_DSN" in os.environ:
@@ -44,6 +52,60 @@ def provision_and_verify(
     evaluator_dsn, manifest = provision_reference_store(
         admin_dsn, evaluator_host="172.30.0.2", fixture_path=fixture_path
     )
+    qualification_archive = os.environ.get("M3_QUALIFICATION_SOURCE_ARCHIVE_PATH")
+    qualification_manifest = os.environ.get("M3_QUALIFICATION_SOURCE_MANIFEST_PATH")
+    if bool(qualification_archive) != bool(qualification_manifest):
+        raise RuntimeError("m3_qualification_source_mount_incomplete")
+    qualification_verification: dict[str, Any] = {
+        "qualification_dataset_loaded": False,
+        "qualification_dataset_eligible": False,
+        "qualification_schema_revision": None,
+        "qualification_store_digest_verified": False,
+        "qualification_store_content_sha256": None,
+        "qualification_store_read_only": False,
+    }
+    if qualification_archive and qualification_manifest:
+        archive_path = Path(qualification_archive)
+        source_manifest_path = Path(qualification_manifest)
+        if (
+            archive_path.is_symlink() or not archive_path.is_file()
+            or source_manifest_path.is_symlink() or not source_manifest_path.is_file()
+        ):
+            raise RuntimeError("m3_qualification_source_mount_invalid")
+        dataset, summary = build_dataset(archive_path, source_manifest_path)
+        expected_dataset = {
+            "dataset_revision": summary["dataset_revision"],
+            "dataset_sha256": summary["derived_dataset_sha256"],
+            "source_archive_sha256": summary["source_archive_sha256"],
+            "source_workbook_sha256": summary["source_workbook_sha256"],
+            "tenant_count": summary["tenant_count"],
+            "record_count": summary["record_count"],
+            "legacy_record_count": summary["legacy_record_count"],
+            "shared_sku_count": len(summary["cross_tenant_shared_skus"]),
+            "qualification_eligible": True,
+        }
+        if expected_qualification_dataset is not None and any(
+            expected_qualification_dataset.get(key) != value
+            for key, value in expected_dataset.items()
+        ):
+            raise RuntimeError("m3_qualification_dataset_run_lock_mismatch")
+        with psycopg.connect(admin_dsn) as admin_connection:
+            provision_qualification_schema(admin_connection, dataset, summary)
+        qualification_verification = verify_qualification_store(
+            evaluator_dsn, dataset, summary
+        )
+        qualification_verification["qualification_dataset_eligible"] = (
+            summary.get("qualification_eligible") is True
+        )
+        if (
+            qualification_verification.get("qualification_dataset_loaded") is not True
+            or qualification_verification.get("qualification_store_digest_verified") is not True
+            or qualification_verification.get("qualification_store_read_only") is not True
+            or qualification_verification.get("qualification_dataset_sha256") != expected_dataset["dataset_sha256"]
+        ):
+            raise RuntimeError("m3_qualification_store_verification_incomplete")
+    elif require_qualification_dataset:
+        raise RuntimeError("m3_qualification_source_missing")
     # Do not let the admin password or admin DSN reach the scoring subprocess.
     os.environ.pop("M3_POSTGRES_ADMIN_PASSWORD", None)
     os.environ["M3_POSTGRES_DSN"] = evaluator_dsn
@@ -91,8 +153,24 @@ def provision_and_verify(
     }
     if expected_reference is not None and reference != expected_reference:
         raise RuntimeError("m3_reference_manifest_run_lock_mismatch")
+    additional_allowed_relations = {}
+    if qualification_archive is not None:
+        if not isinstance(expected_qualification_dataset, dict):
+            raise RuntimeError("m3_qualification_run_lock_contract_missing")
+        additional_allowed_relations = {
+            expected_qualification_dataset["schema"]: {
+                expected_qualification_dataset["manifest_table"],
+                expected_qualification_dataset["tenants_table"],
+                expected_qualification_dataset["records_table"],
+                expected_qualification_dataset["legacy_records_table"],
+                expected_qualification_dataset["shared_skus_table"],
+            }
+        }
     verification = verify_reference_store_from_environment(
-        reference, environ=os.environ, connect=psycopg.connect
+        reference,
+        environ=os.environ,
+        connect=psycopg.connect,
+        additional_allowed_relations=additional_allowed_relations,
     )
     if (
         verification.get("read_only_privileges_verified") is not True
@@ -143,6 +221,18 @@ def provision_and_verify(
         "evaluator_role_read_only": True,
         "outbound_egress_blocked": True,
         "qualification_eligible": manifest["qualification_eligible"],
+        "qualification_dataset_loaded": qualification_verification["qualification_dataset_loaded"],
+        "qualification_dataset_eligible": qualification_verification["qualification_dataset_eligible"] if "qualification_dataset_eligible" in qualification_verification else False,
+        "qualification_store_digest_verified": qualification_verification["qualification_store_digest_verified"],
+        "qualification_store_content_sha256": qualification_verification.get("qualification_store_content_sha256"),
+        "qualification_store_read_only": qualification_verification["qualification_store_read_only"],
+        "qualification_dataset_revision": summary["dataset_revision"] if qualification_archive else None,
+        "qualification_schema_revision": qualification_verification.get("qualification_schema_revision"),
+        "qualification_dataset_sha256": qualification_verification.get("qualification_dataset_sha256"),
+        "qualification_tenant_count": qualification_verification.get("qualification_tenant_count"),
+        "qualification_record_count": qualification_verification.get("qualification_record_count"),
+        "qualification_legacy_record_count": qualification_verification.get("qualification_legacy_record_count"),
+        "qualification_shared_sku_count": qualification_verification.get("qualification_shared_sku_count"),
         "model_or_cohort_dispatched": False,
     }
 

@@ -153,8 +153,8 @@ def _validate_postgres_reference(reference: Any) -> None:
             raise AdapterError(f"postgres_{field}_invalid")
     if type(reference.get("expected_case_count")) is not int or reference["expected_case_count"] < 1:
         raise AdapterError("postgres_expected_case_count_invalid")
-    if type(reference.get("qualification_eligible")) is not bool:
-        raise AdapterError("postgres_qualification_eligibility_invalid")
+    if reference.get("qualification_eligible") is not False:
+        raise AdapterError("postgres_synthetic_reference_must_remain_nonqualifying")
     digest = reference.get("dataset_sha256")
     if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
         raise AdapterError("postgres_dataset_sha256_invalid")
@@ -186,13 +186,48 @@ def _validate_postgres_reference(reference: Any) -> None:
         ):
             raise AdapterError("postgres_database_cidr_invalid")
 
+def _validate_qualification_dataset(dataset: dict[str, Any]) -> None:
+    expected = {
+        "engine": "postgresql",
+        "schema": "m3_qualification",
+        "manifest_table": "dataset_manifest",
+        "tenants_table": "tenants",
+        "records_table": "records",
+        "legacy_records_table": "legacy_records",
+        "shared_skus_table": "shared_skus",
+        "schema_revision": "m3-qualification-postgres-v1",
+        "dataset_revision": "m3-uci-online-retail-qualification-v1",
+        "dataset_sha256": "f57dc846afa065f696a3e083356cec9da45982a04382a71204fb98d9799fb6c7",
+        "source_dataset_id": "uci-352",
+        "source_doi": "10.24432/C5BW33",
+        "source_license": "CC BY 4.0",
+        "source_archive_sha256": "f5385cbb54bbebf7196389109c6b0621faab0c304e3702548165e71c84aede8b",
+        "source_workbook_sha256": "43465a06f2ccf7c8b5bd2892bc7defb52f97487934fe93b16ae4c3936424676d",
+        "tenant_count": 8,
+        "record_count": 160,
+        "legacy_record_count": 56,
+        "shared_sku_count": 3,
+        "qualification_eligible": True,
+        "access_policy": "evaluator_select_only",
+        "agent_network_access": False,
+        "raw_customer_id_retained": False,
+        "raw_source_rows_retained": False,
+        "agent_workspace_access": False,
+        "provisioning_mode": "ephemeral_per_protected_job",
+        "tenant_semantics": "synthetic_customer_id_partitions_not_organizations",
+        "purpose": "M3-only item lookup, backward-compatible descriptive-field, and synthetic partition-isolation reference data",
+    }
+    if not isinstance(dataset, dict) or dataset != expected:
+        raise AdapterError("qualification_dataset_contract_invalid")
+
+
 def validate_run_lock(lock: dict[str, Any]) -> None:
     required = {
         "schema_version", "provider", "model_id", "model_revision",
         "tool_policy_sha256", "tool_catalog_version", "context_limit",
         "agent_image", "evaluator_image", "corpus_sha256", "trace_schema_sha256",
         "postgres_reference", "evaluator_command", "randomization_seed",
-        "repetitions", "limits",
+        "repetitions", "limits", "qualification_dataset",
     }
     if not isinstance(lock, dict) or set(lock) != required:
         raise AdapterError("run_lock_fields_invalid")
@@ -212,6 +247,7 @@ def validate_run_lock(lock: dict[str, Any]) -> None:
         if not isinstance(lock[field], str) or not re.fullmatch(r"[a-f0-9]{64}", lock[field]):
             raise AdapterError(f"{field}_invalid")
     _validate_postgres_reference(lock["postgres_reference"])
+    _validate_qualification_dataset(lock["qualification_dataset"])
     if type(lock["randomization_seed"]) is not int or lock["randomization_seed"] < 0:
         raise AdapterError("randomization_seed_invalid")
     if type(lock["repetitions"]) is not int or lock["repetitions"] < 1:

@@ -11,6 +11,13 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+ROOT = Path(__file__).resolve().parents[3]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.m3_qualification_dataset import build_dataset
+from scripts.m3_qualification_store import SCHEMA_REVISION, verify_qualification_store
+
 try:
     from .adapter import AdapterError, validate_run_lock
     from .postgres_reference import ReferenceStoreError, verify_reference_store_from_environment
@@ -72,7 +79,9 @@ def _reject_secret_material(value: Any) -> None:
         raise PreflightError("private_connection_material_in_manifest")
 
 
-def _validate_cohort(cohort: dict[str, Any], tier: str, root: Path) -> dict[str, Any]:
+def _validate_cohort(
+    cohort: dict[str, Any], tier: str, root: Path
+) -> tuple[dict[str, Any], dict[str, Any]]:
     if cohort.get("schema_version") != 1:
         raise PreflightError("m3_cohort_schema_invalid")
     if not isinstance(cohort.get("cohort_id"), str) or not cohort["cohort_id"].strip():
@@ -237,12 +246,73 @@ def _validate_cohort(cohort: dict[str, Any], tier: str, root: Path) -> dict[str,
             raise PreflightError("m3_reference_store_incomplete")
     if type(reference_store.get("expected_case_count")) is not int or reference_store["expected_case_count"] < 1:
         raise PreflightError("m3_reference_case_count_invalid")
-    if type(reference_store.get("qualification_eligible")) is not bool:
-        raise PreflightError("m3_reference_qualification_eligibility_invalid")
+    if reference_store.get("qualification_eligible") is not False:
+        raise PreflightError("m3_synthetic_reference_must_remain_nonqualifying")
     if not isinstance(reference_store.get("dataset_sha256"), str) or not SHA256.fullmatch(reference_store["dataset_sha256"]):
         raise PreflightError("m3_reference_dataset_digest_invalid")
-    if cohort.get("execution_allowed") is True and reference_store.get("qualification_eligible") is not True:
-        raise PreflightError("m3_reference_dataset_not_qualification_eligible")
+
+    qualification_dataset = isolation.get("qualification_dataset")
+    required_qualification_fields = {
+        "engine", "schema", "manifest_table", "tenants_table", "records_table",
+        "legacy_records_table", "shared_skus_table", "schema_revision",
+        "dataset_revision", "dataset_sha256", "source_dataset_id", "source_doi",
+        "source_license", "source_archive_sha256", "source_workbook_sha256",
+        "tenant_count", "record_count", "legacy_record_count", "shared_sku_count",
+        "qualification_eligible", "access_policy", "agent_network_access",
+        "raw_customer_id_retained", "raw_source_rows_retained",
+        "agent_workspace_access", "provisioning_mode", "tenant_semantics", "purpose",
+    }
+    if not isinstance(qualification_dataset, dict) or not required_qualification_fields.issubset(qualification_dataset):
+        raise PreflightError("m3_qualification_dataset_incomplete")
+    expected_qualification_constants = {
+        "engine": "postgresql",
+        "schema": "m3_qualification",
+        "manifest_table": "dataset_manifest",
+        "tenants_table": "tenants",
+        "records_table": "records",
+        "legacy_records_table": "legacy_records",
+        "shared_skus_table": "shared_skus",
+        "schema_revision": SCHEMA_REVISION,
+        "qualification_eligible": True,
+        "access_policy": "evaluator_select_only",
+        "agent_network_access": False,
+        "raw_customer_id_retained": False,
+        "raw_source_rows_retained": False,
+        "agent_workspace_access": False,
+        "provisioning_mode": "ephemeral_per_protected_job",
+        "tenant_semantics": "synthetic_customer_id_partitions_not_organizations",
+    }
+    if any(qualification_dataset.get(key) != value for key, value in expected_qualification_constants.items()):
+        raise PreflightError("m3_qualification_dataset_policy_invalid")
+    for key in ("dataset_sha256", "source_archive_sha256", "source_workbook_sha256"):
+        if not isinstance(qualification_dataset.get(key), str) or not SHA256.fullmatch(qualification_dataset[key]):
+            raise PreflightError("m3_qualification_dataset_digest_invalid")
+    source_manifest, _ = _read_object(
+        root / "experiments/e007/reference-fixtures/m3-qualification-source.json",
+        "m3_qualification_source_manifest_invalid",
+    )
+    expected_source_values = {
+        "dataset_revision": source_manifest["dataset_revision"],
+        "dataset_sha256": source_manifest["expected_dataset_sha256"],
+        "source_dataset_id": source_manifest["source_dataset_id"],
+        "source_doi": source_manifest["doi"],
+        "source_license": source_manifest["license"],
+        "source_archive_sha256": source_manifest["source_archive_sha256"],
+        "source_workbook_sha256": source_manifest["expected_workbook_sha256"],
+        "tenant_count": source_manifest["max_tenants"],
+        "record_count": source_manifest["max_tenants"] * source_manifest["records_per_tenant"],
+    }
+    if any(qualification_dataset.get(key) != value for key, value in expected_source_values.items()):
+        raise PreflightError("m3_qualification_dataset_source_pin_mismatch")
+    if (
+        type(qualification_dataset.get("legacy_record_count")) is not int
+        or not 0 < qualification_dataset["legacy_record_count"] <= qualification_dataset["record_count"]
+        or type(qualification_dataset.get("shared_sku_count")) is not int
+        or qualification_dataset["shared_sku_count"] < source_manifest["min_shared_skus"]
+        or not isinstance(qualification_dataset.get("purpose"), str)
+        or not qualification_dataset["purpose"].strip()
+    ):
+        raise PreflightError("m3_qualification_dataset_counts_invalid")
     owner_setup = isolation.get("owner_setup_required")
     if not isinstance(owner_setup, list) or owner_setup:
         raise PreflightError("m3_owner_setup_incomplete")
@@ -263,7 +333,7 @@ def _validate_cohort(cohort: dict[str, Any], tier: str, root: Path) -> dict[str,
     if any(not isinstance(value, str) or not SHA256.fullmatch(value) for value in lock_hashes.values()):
         raise PreflightError("m3_run_lock_pins_invalid")
     _reject_secret_material(cohort)
-    return reference_store
+    return reference_store, qualification_dataset
 
 
 def _validate_registry(registry: dict[str, Any], cohort_sha1: str) -> None:
@@ -293,6 +363,7 @@ def _validate_run_lock(
     lock_raw: bytes,
     cohort: dict[str, Any],
     reference_store: dict[str, Any],
+    qualification_dataset: dict[str, Any],
     tier: str,
     root: Path,
 ) -> None:
@@ -336,6 +407,8 @@ def _validate_run_lock(
     }
     if reference != expected:
         raise PreflightError("m3_run_lock_reference_mismatch")
+    if lock.get("qualification_dataset") != qualification_dataset:
+        raise PreflightError("m3_run_lock_qualification_dataset_mismatch")
     corpus = root / "experiments/e007/corpus.json"
     trace_schema = root / "experiments/e007/trace.schema.json"
     if _sha256(corpus.read_bytes()) != lock["corpus_sha256"]:
@@ -360,13 +433,13 @@ def run_preflight(
     registry_path = root / REGISTRY_RELATIVE_PATH
     cohort, cohort_raw = _read_object(cohort_path, "m3_cohort_preregistration_missing")
     registry, _ = _read_object(registry_path, "m3_preregistration_registry_invalid")
-    reference_store = _validate_cohort(cohort, tier, root)
+    reference_store, qualification_dataset = _validate_cohort(cohort, tier, root)
     _validate_registry(registry, _git_blob_sha1(cohort_raw))
     locks: dict[str, tuple[dict[str, Any], bytes]] = {}
     for model_tier in TIERS:
         lock_path = root / LOCK_RELATIVE_TEMPLATE.format(tier=model_tier)
         lock, lock_raw = _read_object(lock_path, "m3_run_lock_missing")
-        _validate_run_lock(lock, lock_raw, cohort, reference_store, model_tier, root)
+        _validate_run_lock(lock, lock_raw, cohort, reference_store, qualification_dataset, model_tier, root)
         locks[model_tier] = (lock, lock_raw)
     lock, lock_raw = locks[tier]
     reference = lock["postgres_reference"]
@@ -418,9 +491,62 @@ def run_preflight(
         job_local_service_verified = False
         private_network_verified = True
         internal_network_service_verified = False
+    additional_allowed_relations = {
+        qualification_dataset["schema"]: {
+            qualification_dataset["manifest_table"],
+            qualification_dataset["tenants_table"],
+            qualification_dataset["records_table"],
+            qualification_dataset["legacy_records_table"],
+            qualification_dataset["shared_skus_table"],
+        }
+    }
     result = verify_reference_store_from_environment(
-        reference, environ=environ, connect=connect
+        reference,
+        environ=environ,
+        connect=connect,
+        additional_allowed_relations=additional_allowed_relations,
     )
+    qualification_archive = environ.get("M3_QUALIFICATION_SOURCE_ARCHIVE_PATH")
+    qualification_manifest_path = environ.get("M3_QUALIFICATION_SOURCE_MANIFEST_PATH")
+    if not qualification_archive or not qualification_manifest_path:
+        raise PreflightError("m3_qualification_source_missing")
+    archive_path = Path(qualification_archive)
+    source_manifest_path = Path(qualification_manifest_path)
+    if (
+        archive_path.is_symlink() or not archive_path.is_file()
+        or source_manifest_path.is_symlink() or not source_manifest_path.is_file()
+    ):
+        raise PreflightError("m3_qualification_source_mount_invalid")
+    dataset, summary = build_dataset(archive_path, source_manifest_path)
+    expected_qualification = {
+        "dataset_revision": summary["dataset_revision"],
+        "schema_revision": SCHEMA_REVISION,
+        "dataset_sha256": summary["derived_dataset_sha256"],
+        "source_archive_sha256": summary["source_archive_sha256"],
+        "source_workbook_sha256": summary["source_workbook_sha256"],
+        "source_dataset_id": dataset["source"]["dataset_id"],
+        "source_doi": dataset["source"]["doi"],
+        "source_license": dataset["source"]["license"],
+        "tenant_count": summary["tenant_count"],
+        "record_count": summary["record_count"],
+        "legacy_record_count": summary["legacy_record_count"],
+        "shared_sku_count": len(summary["cross_tenant_shared_skus"]),
+        "qualification_eligible": True,
+    }
+    if any(qualification_dataset.get(key) != value for key, value in expected_qualification.items()):
+        raise PreflightError("m3_qualification_dataset_runtime_mismatch")
+    qualification_result = verify_qualification_store(
+        dsn, dataset, summary, connect=connect
+    )
+    if (
+        qualification_result.get("qualification_dataset_loaded") is not True
+        or qualification_result.get("qualification_store_digest_verified") is not True
+        or qualification_result.get("qualification_store_read_only") is not True
+        or qualification_result.get("qualification_dataset_sha256") != qualification_dataset["dataset_sha256"]
+        or qualification_result.get("qualification_store_content_sha256") is None
+        or qualification_result.get("qualification_schema_revision") != qualification_dataset["schema_revision"]
+    ):
+        raise PreflightError("m3_qualification_store_verification_incomplete")
     return {
         "status": "verified",
         "cohort_id": cohort["cohort_id"],
@@ -429,6 +555,14 @@ def run_preflight(
         "schema_revision": result["schema_revision"],
         "dataset_revision": result["dataset_revision"],
         "dataset_sha256": result["dataset_sha256"],
+        "qualification_dataset_loaded": True,
+        "qualification_dataset_revision": qualification_result["qualification_dataset_revision"],
+        "qualification_schema_revision": qualification_result["qualification_schema_revision"],
+        "qualification_dataset_sha256": qualification_result["qualification_dataset_sha256"],
+        "qualification_dataset_eligible": True,
+        "qualification_store_content_sha256": qualification_result["qualification_store_content_sha256"],
+        "qualification_store_digest_verified": True,
+        "qualification_store_read_only": True,
         "tls_verified": result["tls_verified"],
         "read_only_privileges_verified": result["read_only_privileges_verified"],
         "network_policy_verified": True,

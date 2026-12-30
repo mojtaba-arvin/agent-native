@@ -5,6 +5,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 try:
     from .postgres_preflight_entrypoint import (
@@ -13,6 +14,7 @@ try:
         PreflightError,
         run_preflight,
     )
+    from . import postgres_preflight_entrypoint as preflight_module
     from .postgres_reference import ReferenceStoreError
 except ImportError:
     from postgres_preflight_entrypoint import (
@@ -21,6 +23,7 @@ except ImportError:
         PreflightError,
         run_preflight,
     )
+    import postgres_preflight_entrypoint as preflight_module
     from postgres_reference import ReferenceStoreError
 
 VALID_WIREGUARD_CONFIG = """[Interface]
@@ -55,12 +58,20 @@ class FakeCursor:
     def fetchall(self):
         call_count = len(self.calls)
         if call_count == 4:
-            return [("m3_reference", "dataset_manifest", "r", True, False, False, False, False, False, False), ("m3_reference", "reference_cases", "r", True, False, False, False, False, False, False)]
+            return [
+                ("m3_reference", "dataset_manifest", "r", True, False, False, False, False, False, False),
+                ("m3_reference", "reference_cases", "r", True, False, False, False, False, False, False),
+                ("m3_qualification", "dataset_manifest", "r", True, False, False, False, False, False, False),
+                ("m3_qualification", "tenants", "r", True, False, False, False, False, False, False),
+                ("m3_qualification", "records", "r", True, False, False, False, False, False, False),
+                ("m3_qualification", "legacy_records", "r", True, False, False, False, False, False, False),
+                ("m3_qualification", "shared_skus", "r", True, False, False, False, False, False, False),
+            ]
         if call_count in (5, 6):
             return []
-        if call_count == 9:
+        if call_count == 14:
             return [("m3-reference-schema-v1", "m3-reference-ci-v1", "74dda13afd8f133ab067add4cb0f2cebc98207d10c08d540e99a889303828d80", 3, "synthetic CI-only M3 reference fixture; not a model-qualification dataset", False)]
-        if call_count == 10:
+        if call_count == 15:
             return [
                 ("m3-operation-add-v1", "operation-add-001", ["proposal_present", "validation_passed", "plan_no_apply"], 1.0),
                 ("m3-compatible-field-add-v1", "compatible-field-001", ["backward_compatible", "schema_migration_present", "tests_passed"], 1.0),
@@ -106,6 +117,65 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
         for task_id in ("task-a", "task-b", "task-c"):
             (self.tasks / f"{task_id}.md").write_text(f"# {task_id}\n", encoding="utf-8")
         corpus_raw = b'{"tasks":["task-a","task-b","task-c"]}\n'
+        source_manifest_dir = self.e007 / "reference-fixtures"
+        source_manifest_dir.mkdir(parents=True)
+        self.qualification_archive = self.root / "qualification-source.zip"
+        self.qualification_archive.write_bytes(b"fixture archive")
+        self.qualification_manifest_path = source_manifest_dir / "m3-qualification-source.json"
+        source_manifest = {
+            "dataset_revision": "m3-uci-online-retail-qualification-v1",
+            "expected_dataset_sha256": "f57dc846afa065f696a3e083356cec9da45982a04382a71204fb98d9799fb6c7",
+            "source_dataset_id": "uci-352",
+            "doi": "10.24432/C5BW33",
+            "license": "CC BY 4.0",
+            "source_archive_sha256": "f5385cbb54bbebf7196389109c6b0621faab0c304e3702548165e71c84aede8b",
+            "expected_workbook_sha256": "43465a06f2ccf7c8b5bd2892bc7defb52f97487934fe93b16ae4c3936424676d",
+            "max_tenants": 8,
+            "records_per_tenant": 20,
+            "min_shared_skus": 3,
+        }
+        self.qualification_manifest_path.write_text(json.dumps(source_manifest), encoding="utf-8")
+        self.qualification_dataset = {
+            "engine": "postgresql", "schema": "m3_qualification",
+            "manifest_table": "dataset_manifest", "tenants_table": "tenants",
+            "records_table": "records", "legacy_records_table": "legacy_records",
+            "shared_skus_table": "shared_skus", "schema_revision": "m3-qualification-postgres-v1",
+            "dataset_revision": source_manifest["dataset_revision"],
+            "dataset_sha256": source_manifest["expected_dataset_sha256"],
+            "source_dataset_id": source_manifest["source_dataset_id"],
+            "source_doi": source_manifest["doi"], "source_license": source_manifest["license"],
+            "source_archive_sha256": source_manifest["source_archive_sha256"],
+            "source_workbook_sha256": source_manifest["expected_workbook_sha256"],
+            "tenant_count": 8, "record_count": 160, "legacy_record_count": 56,
+            "shared_sku_count": 3, "qualification_eligible": True,
+            "access_policy": "evaluator_select_only", "agent_network_access": False,
+            "raw_customer_id_retained": False, "raw_source_rows_retained": False,
+            "agent_workspace_access": False, "provisioning_mode": "ephemeral_per_protected_job",
+            "tenant_semantics": "synthetic_customer_id_partitions_not_organizations",
+            "purpose": "M3-only item lookup, backward-compatible descriptive-field, and synthetic partition-isolation reference data",
+        }
+        self.qualification_dataset_payload = {
+            "source": {
+                "dataset_id": self.qualification_dataset["source_dataset_id"],
+                "doi": self.qualification_dataset["source_doi"],
+                "license": self.qualification_dataset["source_license"],
+                "archive_sha256": self.qualification_dataset["source_archive_sha256"],
+                "workbook_sha256": self.qualification_dataset["source_workbook_sha256"],
+            },
+            "tenants": [],
+            "records": [],
+            "legacy_records": [],
+            "cross_tenant_shared_skus": ["SKU-A", "SKU-B", "SKU-C"],
+        }
+        self.qualification_summary = {
+            "dataset_revision": self.qualification_dataset["dataset_revision"],
+            "derived_dataset_sha256": self.qualification_dataset["dataset_sha256"],
+            "source_archive_sha256": self.qualification_dataset["source_archive_sha256"],
+            "source_workbook_sha256": self.qualification_dataset["source_workbook_sha256"],
+            "tenant_count": 8, "record_count": 160, "legacy_record_count": 56,
+            "cross_tenant_shared_skus": ["SKU-A", "SKU-B", "SKU-C"],
+            "qualification_eligible": True,
+        }
         trace_raw = b'{"type":"object"}\n'
         (self.e007 / "corpus.json").write_bytes(corpus_raw)
         (self.e007 / "trace.schema.json").write_bytes(trace_raw)
@@ -180,6 +250,7 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
                 "required": True,
                 "agent_reference_data_separation_required": True,
                 "reference_store": reference_store,
+                "qualification_dataset": self.qualification_dataset,
                 "owner_setup_required": [],
             },
             "candidate_hash_continuity": {"proposal_validation_plan_required": True},
@@ -205,6 +276,7 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
                 "evaluator_image": "registry.example/evaluator@sha256:" + "c" * 64,
                 "corpus_sha256": sha256(corpus_raw),
                 "trace_schema_sha256": sha256(trace_raw),
+                "qualification_dataset": self.qualification_dataset,
                 "postgres_reference": {
                     "connection_secret_env": "M3_POSTGRES_DSN",
                     "wireguard_secret_env": "M3_EVALUATOR_WIREGUARD_CONFIG",
@@ -267,16 +339,36 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
             "M3_EVALUATOR_NETWORK_POLICY": "m3-evaluator-wireguard-v1",
             "M3_EVALUATOR_NETWORK_INTERFACE": "wg0",
             "M3_EVALUATOR_DATABASE_CIDR": "10.77.0.10/32",
+            "M3_QUALIFICATION_SOURCE_ARCHIVE_PATH": str(self.qualification_archive),
+            "M3_QUALIFICATION_SOURCE_MANIFEST_PATH": str(self.qualification_manifest_path),
         }
 
     def _run(self, root=None, *, tier, environ, connect, network_interface_exists=None):
-        return run_preflight(
-            root or self.root,
-            tier=tier,
-            environ=environ,
-            connect=connect,
-            network_interface_exists=network_interface_exists or (lambda name: name == "wg0"),
-        )
+        with (
+            patch.object(
+                preflight_module, "build_dataset",
+                return_value=(self.qualification_dataset_payload, self.qualification_summary),
+            ),
+            patch.object(
+                preflight_module, "verify_qualification_store",
+                return_value={
+                    "qualification_dataset_loaded": True,
+                    "qualification_dataset_revision": self.qualification_dataset["dataset_revision"],
+                    "qualification_schema_revision": self.qualification_dataset["schema_revision"],
+                    "qualification_dataset_sha256": self.qualification_dataset["dataset_sha256"],
+                    "qualification_store_content_sha256": "e" * 64,
+                    "qualification_store_digest_verified": True,
+                    "qualification_store_read_only": True,
+                },
+            ),
+        ):
+            return run_preflight(
+                root or self.root,
+                tier=tier,
+                environ=environ,
+                connect=connect,
+                network_interface_exists=network_interface_exists or (lambda name: name == "wg0"),
+            )
 
     def test_preflight_validates_frozen_registry_lock_and_database(self):
         connection = FakeConnection()
@@ -297,6 +389,9 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
         self.assertFalse(result["execution_allowed"])
         self.assertTrue(result["no_apply"])
         self.assertTrue(result["network_policy_verified"])
+        self.assertEqual(result["qualification_dataset_sha256"], self.qualification_dataset["dataset_sha256"])
+        self.assertTrue(result["qualification_store_digest_verified"])
+        self.assertEqual(result["qualification_store_content_sha256"], "e" * 64)
         self.assertTrue(result["private_network_verified"])
         self.assertEqual(captured["sslmode"], "verify-full")
         self.assertNotIn("private-pass", json.dumps(result))
@@ -308,8 +403,9 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
 
     def test_synthetic_reference_fixture_cannot_authorize_execution(self):
         self.cohort["execution_allowed"] = True
+        self.cohort["evaluator_isolation"]["qualification_dataset"]["qualification_eligible"] = False
         self._rewrite_cohort()
-        with self.assertRaisesRegex(PreflightError, "m3_reference_dataset_not_qualification_eligible"):
+        with self.assertRaisesRegex(PreflightError, "m3_qualification_dataset_policy_invalid"):
             self._run(
                 self.root, tier="strong", environ=self.environ(),
                 connect=lambda *args, **kwargs: self.fail("must not connect"),
@@ -420,12 +516,14 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
             )
 
     def _local_environ(self):
-        return {
+        environment = self.environ()
+        environment.update({
             "M3_POSTGRES_DSN": "postgresql://m3_evaluator:ephemeral@127.0.0.1:5432/m3_reference?sslmode=disable",
             "M3_EVALUATOR_NETWORK_POLICY": "m3-evaluator-job-local-postgres-v1",
             "M3_EVALUATOR_NETWORK_INTERFACE": "lo",
             "M3_EVALUATOR_DATABASE_CIDR": "127.0.0.1/32",
-        }
+        })
+        return environment
 
     def _set_local_service_policy(self):
         reference = self.cohort["evaluator_isolation"]["reference_store"]
@@ -456,12 +554,14 @@ class PostgreSQLPreflightEntrypointTests(unittest.TestCase):
         self._rewrite_cohort()
 
     def _internal_environ(self):
-        return {
+        environment = self.environ()
+        environment.update({
             "M3_POSTGRES_DSN": "postgresql://m3_evaluator:ephemeral@172.30.0.2:5432/m3_reference?sslmode=disable",
             "M3_EVALUATOR_NETWORK_POLICY": "m3-evaluator-internal-network-v1",
             "M3_EVALUATOR_NETWORK_INTERFACE": "eth0",
             "M3_EVALUATOR_DATABASE_CIDR": "172.30.0.2/32",
-        }
+        })
+        return environment
 
     def _set_internal_service_policy(self):
         reference = self.cohort["evaluator_isolation"]["reference_store"]

@@ -49,6 +49,7 @@ def verify_reference_store(
     expected_purpose: str | None = None,
     qualification_eligible: bool | None = None,
     require_tls: bool = True,
+    additional_allowed_relations: dict[str, set[str]] | None = None,
 ) -> dict[str, Any]:
     """Verify identity, transport, least privilege and frozen dataset contents."""
     role = _identifier(expected_role, "expected_role")
@@ -74,6 +75,23 @@ def verify_reference_store(
     allowed_tables = {manifest_name}
     if reference_name is not None:
         allowed_tables.add(reference_name)
+    allowed_relations = {schema_name: allowed_tables}
+    for additional_schema, tables in (additional_allowed_relations or {}).items():
+        if (
+            not isinstance(additional_schema, str)
+            or not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", additional_schema)
+            or not isinstance(tables, set)
+            or not tables
+            or any(not isinstance(table, str) or not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", table) for table in tables)
+            or additional_schema in allowed_relations
+        ):
+            raise ReferenceStoreError("additional_readonly_relation_policy_invalid")
+        allowed_relations[additional_schema] = tables
+    allowed_relation_ids = {
+        (allowed_schema, table)
+        for allowed_schema, tables in allowed_relations.items()
+        for table in tables
+    }
 
     cursor = None
     try:
@@ -149,17 +167,17 @@ def verify_reference_store(
             "has_table_privilege(current_user, c.oid, 'TRIGGER'))"
         )
         relation_grants = cursor.fetchall()
-        visible_tables: set[str] = set()
+        visible_relations: set[tuple[str, str]] = set()
         for grant in relation_grants:
             if len(grant) != 10:
                 raise ReferenceStoreError("relation_privilege_probe_unavailable")
             grant_schema, grant_table, _kind, can_select, *other_grants = grant
-            if grant_schema != schema_name or grant_table not in allowed_tables:
+            if (grant_schema, grant_table) not in allowed_relation_ids:
                 raise ReferenceStoreError("evaluator_role_can_read_other_relation")
             if can_select is not True or any(value is not False for value in other_grants):
                 raise ReferenceStoreError("evaluator_role_excessive_privileges")
-            visible_tables.add(grant_table)
-        if visible_tables != allowed_tables:
+            visible_relations.add((grant_schema, grant_table))
+        if visible_relations != allowed_relation_ids:
             raise ReferenceStoreError("required_read_privilege_missing")
 
         cursor.execute(
@@ -185,32 +203,33 @@ def verify_reference_store(
         if cursor.fetchall():
             raise ReferenceStoreError("evaluator_role_has_schema_create")
 
-        for table in sorted(allowed_tables):
-            qualified = f"{schema_name}.{table}"
-            cursor.execute(
-                "SELECT "
-                "has_schema_privilege(current_user, %s, 'USAGE'), "
-                "has_schema_privilege(current_user, %s, 'CREATE'), "
-                "has_table_privilege(current_user, %s, 'SELECT'), "
-                "has_table_privilege(current_user, %s, 'INSERT'), "
-                "has_table_privilege(current_user, %s, 'UPDATE'), "
-                "has_table_privilege(current_user, %s, 'DELETE'), "
-                "has_table_privilege(current_user, %s, 'TRUNCATE'), "
-                "has_table_privilege(current_user, %s, 'REFERENCES'), "
-                "has_table_privilege(current_user, %s, 'TRIGGER')",
-                (schema_name, schema_name, qualified, qualified, qualified,
-                 qualified, qualified, qualified, qualified),
-            )
-            privileges = cursor.fetchone()
-            if not privileges or len(privileges) != 9:
-                raise ReferenceStoreError("privilege_probe_unavailable")
-            usage, create, select, insert, update, delete, truncate, references, trigger = privileges
-            if usage is not True or select is not True:
-                raise ReferenceStoreError("required_read_privilege_missing")
-            if any(value is not False for value in (
-                create, insert, update, delete, truncate, references, trigger
-            )):
-                raise ReferenceStoreError("evaluator_role_excessive_privileges")
+        for allowed_schema, tables in allowed_relations.items():
+            for table in sorted(tables):
+                qualified = f"{allowed_schema}.{table}"
+                cursor.execute(
+                    "SELECT "
+                    "has_schema_privilege(current_user, %s, 'USAGE'), "
+                    "has_schema_privilege(current_user, %s, 'CREATE'), "
+                    "has_table_privilege(current_user, %s, 'SELECT'), "
+                    "has_table_privilege(current_user, %s, 'INSERT'), "
+                    "has_table_privilege(current_user, %s, 'UPDATE'), "
+                    "has_table_privilege(current_user, %s, 'DELETE'), "
+                    "has_table_privilege(current_user, %s, 'TRUNCATE'), "
+                    "has_table_privilege(current_user, %s, 'REFERENCES'), "
+                    "has_table_privilege(current_user, %s, 'TRIGGER')",
+                    (allowed_schema, allowed_schema, qualified, qualified, qualified,
+                     qualified, qualified, qualified, qualified),
+                )
+                privileges = cursor.fetchone()
+                if not privileges or len(privileges) != 9:
+                    raise ReferenceStoreError("privilege_probe_unavailable")
+                usage, create, select, insert, update, delete, truncate, references, trigger = privileges
+                if usage is not True or select is not True:
+                    raise ReferenceStoreError("required_read_privilege_missing")
+                if any(value is not False for value in (
+                    create, insert, update, delete, truncate, references, trigger
+                )):
+                    raise ReferenceStoreError("evaluator_role_excessive_privileges")
 
         if reference_name is None:
             cursor.execute(
@@ -300,7 +319,8 @@ def verify_reference_store(
 
 
 def verify_reference_store_from_environment(
-    reference: dict[str, Any], *, environ: Any, connect: Any
+    reference: dict[str, Any], *, environ: Any, connect: Any,
+    additional_allowed_relations: dict[str, set[str]] | None = None,
 ) -> dict[str, Any]:
     """Connect only with the named job-scoped DSN and enforce the pinned transport mode."""
     if not isinstance(reference, dict):
@@ -364,6 +384,7 @@ def verify_reference_store_from_environment(
             expected_purpose=reference.get("purpose"),
             qualification_eligible=reference.get("qualification_eligible"),
             require_tls=require_tls,
+            additional_allowed_relations=additional_allowed_relations,
         )
     except ReferenceStoreError:
         raise

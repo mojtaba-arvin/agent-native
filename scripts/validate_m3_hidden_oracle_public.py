@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
@@ -52,11 +53,29 @@ def validate_public_outputs(*, attestation_path: str | Path, summary_path: str |
     )
     _assert_redacted(attestation)
     _assert_redacted(summary)
+    source_manifest = json.loads(
+        (ROOT / "experiments" / "e007" / "reference-fixtures" / "m3-qualification-source.json").read_text(encoding="utf-8")
+    )
+    if (
+        attestation.get("qualification_dataset_revision") != source_manifest.get("dataset_revision")
+        or attestation.get("qualification_schema_revision") != "m3-qualification-postgres-v1"
+        or attestation.get("qualification_dataset_sha256") != source_manifest.get("expected_dataset_sha256")
+        or attestation.get("qualification_dataset_loaded") is not True
+        or attestation.get("qualification_dataset_eligible") is not True
+        or attestation.get("qualification_store_digest_verified") is not True
+        or attestation.get("qualification_store_read_only") is not True
+    ):
+        raise SchemaValidationError("public_qualification_dataset_provenance_mismatch")
     for key in (
         "run_id", "run_attempt", "target_issue_number", "gateway_request_id",
         "gateway_source_issue_number", "evaluator_image_digest",
         "postgres_service_image", "dataset_sha256", "seed_sha256",
         "raw_trace_sha256", "case_count", "private_fixture_exported",
+        "qualification_dataset_loaded", "qualification_dataset_eligible",
+        "qualification_dataset_revision", "qualification_schema_revision", "qualification_dataset_sha256",
+        "qualification_tenant_count", "qualification_record_count",
+        "qualification_legacy_record_count", "qualification_shared_sku_count",
+        "qualification_store_digest_verified", "qualification_store_content_sha256", "qualification_store_read_only",
         "private_seed_exported", "raw_trace_exported", "qualification_eligible",
         "execution_allowed", "model_or_cohort_dispatched", "no_apply",
     ):

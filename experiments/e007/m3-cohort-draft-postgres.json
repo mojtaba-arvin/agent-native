@@ -79,7 +79,37 @@
       "publish and pin the immutable evaluator/scoring image and revision",
       "freeze runner image, hardware, per-run and cohort budgets, and raw-evidence retention policy",
       "complete independent preregistration and preserve the separate explicit execution-authorization gate before any model or cohort dispatch"
-    ]
+    ],
+    "qualification_dataset": {
+      "engine": "postgresql",
+      "schema": "m3_qualification",
+      "manifest_table": "dataset_manifest",
+      "tenants_table": "tenants",
+      "records_table": "records",
+      "legacy_records_table": "legacy_records",
+      "shared_skus_table": "shared_skus",
+      "schema_revision": "m3-qualification-postgres-v1",
+      "dataset_revision": "m3-uci-online-retail-qualification-v1",
+      "dataset_sha256": "f57dc846afa065f696a3e083356cec9da45982a04382a71204fb98d9799fb6c7",
+      "source_dataset_id": "uci-352",
+      "source_doi": "10.24432/C5BW33",
+      "source_license": "CC BY 4.0",
+      "source_archive_sha256": "f5385cbb54bbebf7196389109c6b0621faab0c304e3702548165e71c84aede8b",
+      "source_workbook_sha256": "43465a06f2ccf7c8b5bd2892bc7defb52f97487934fe93b16ae4c3936424676d",
+      "tenant_count": 8,
+      "record_count": 160,
+      "legacy_record_count": 56,
+      "shared_sku_count": 3,
+      "qualification_eligible": true,
+      "access_policy": "evaluator_select_only",
+      "agent_network_access": false,
+      "raw_customer_id_retained": false,
+      "raw_source_rows_retained": false,
+      "agent_workspace_access": false,
+      "provisioning_mode": "ephemeral_per_protected_job",
+      "tenant_semantics": "synthetic_customer_id_partitions_not_organizations",
+      "purpose": "M3-only item lookup, backward-compatible descriptive-field, and synthetic partition-isolation reference data"
+    }
   },
   "candidate_hash_continuity": {
     "proposal_validation_plan_required": true
@@ -97,7 +127,8 @@
     "The protected postgres-preflight workflow mode is preflight-only; it does not dispatch a model or execute a cohort.",
     "The CI PostgreSQL fixture is synthetic and intentionally marked qualification_eligible=false; it proves service provisioning, digest integrity, read-only grants, and agent/evaluator separation only.",
     "The protected evaluator workflow creates its database and evaluator credential per job; no persistent database, paid service, WireGuard gateway, or manually stored DSN secret is required for this job-local policy.",
-    "The real-cohort preflight and per-cell scoring path must use the same internal-network container boundary; the host runner must not receive M3_POSTGRES_DSN or access the database."
+    "The real-cohort preflight and per-cell scoring path must use the same internal-network container boundary; the host runner must not receive M3_POSTGRES_DSN or access the database.",
+    "The UCI-derived qualification dataset is stored separately in the ephemeral m3_qualification schema. Its opaque tenant labels are synthetic CustomerID-based benchmark partitions, not real organizational tenants; the synthetic m3_reference hidden-oracle fixture remains qualification_eligible=false."
   ],
   "randomization_seed": null,
   "run_lock_sha256_by_tier": {
