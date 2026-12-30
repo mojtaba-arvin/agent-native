@@ -255,7 +255,8 @@ def validate_gateway_dispatch(
             or target_user.get("login") != OWNER_LOGIN
             or target_user.get("id") != OWNER_ID
             or "kind:research" not in label_names
-            or "m3" not in str(target_issue.get("title", "")).lower()\n            or "evaluator" not in str(target_issue.get("title", "")).lower()
+            or "m3" not in str(target_issue.get("title", "")).lower()
+            or "evaluator" not in str(target_issue.get("title", "")).lower()
         ):
             raise GatewayAuthorizationError("gateway_target_issue_identity_invalid")
         if not request_id:
