@@ -28,7 +28,6 @@ from experiments.e007.evaluator import evaluator_job  # noqa: E402
 from experiments.e007.evaluator.adapter import validate_run_lock  # noqa: E402
 from experiments.e007.evaluator.postgres_preflight_entrypoint import LOCK_RELATIVE_TEMPLATE, run_preflight  # noqa: E402
 from experiments.e007.evaluator.sandbox_probe import verify_sandbox  # noqa: E402
-from scripts.m3_evaluator_container_probe import provision_and_verify  # noqa: E402
 from scripts.m3_hidden_oracle import canonical_json_bytes, generate_hidden_fixture  # noqa: E402
 from scripts.m3_schema_validation import validate_schema  # noqa: E402
 from scripts.run_m3_evaluator_cell import EvaluatorTrialError, run_cell  # noqa: E402
@@ -37,6 +36,13 @@ from scripts.validate_m3_real_cohort_contract import validate_contract  # noqa: 
 
 class ContainerEntrypointError(RuntimeError):
     """Stable evaluator-container failure without private diagnostics."""
+
+
+def _provision_and_verify(**kwargs: Any) -> dict[str, Any]:
+    # Keep pure entrypoint/diagnostic tests importable without the database driver.
+    from scripts.m3_evaluator_container_probe import provision_and_verify
+
+    return provision_and_verify(**kwargs)
 
 
 def _mount_records() -> dict[str, tuple[str, set[str]]]:
@@ -321,7 +327,7 @@ def _hidden_oracle_preflight(args: argparse.Namespace) -> None:
         path.chmod(0o600)
     os.environ["M3_REFERENCE_FIXTURE_PATH"] = str(fixture_path)
     os.environ["M3_REFERENCE_MANIFEST_PATH"] = str(manifest_path)
-    database_attestation = provision_and_verify(
+    database_attestation = _provision_and_verify(
         run_tests=False, require_qualification_dataset=True
     )
     if (
@@ -456,7 +462,7 @@ def main(argv: list[str] | None = None) -> int:
             raise ContainerEntrypointError("public_output_directory_not_empty")
         sandbox_report = verify_sandbox(args.output_dir)
         if args.mode == "smoke":
-            attestation = provision_and_verify(run_tests=False)
+            attestation = _provision_and_verify(run_tests=False)
             if attestation.get("qualification_eligible") is not False:
                 raise ContainerEntrypointError("synthetic_fixture_must_remain_non_qualifying")
             _smoke(args, sandbox_report)
@@ -491,7 +497,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise ContainerEntrypointError("m3_run_lock_reference_contract_missing")
             if not isinstance(expected_qualification_dataset, dict):
                 raise ContainerEntrypointError("m3_run_lock_qualification_dataset_contract_missing")
-            attestation = provision_and_verify(
+            attestation = _provision_and_verify(
                 run_tests=False,
                 expected_reference=expected_reference,
                 expected_qualification_dataset=expected_qualification_dataset,
