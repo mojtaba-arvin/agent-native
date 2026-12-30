@@ -84,11 +84,13 @@ jobs:
             echo "requested source SHA is not an ancestor of current main" >&2
             exit 1
           }
-          curl -fsSL --retry 3 --connect-timeout 15 --max-time 120 \
-            -H 'Accept: application/vnd.github+json' \
-            "https://api.github.com/repos/mojtaba-arvin/agent-native/releases?per_page=100" \
-            -o "$RUNNER_TEMP/t02-releases-before.json"
-          python3 - "$RUNNER_TEMP/t02-releases-before.json" "$SOURCE_SHA" <<'PY'
+          ready=0
+          for attempt in $(seq 1 30); do
+            curl -fsSL --retry 3 --connect-timeout 15 --max-time 120 \
+              -H 'Accept: application/vnd.github+json' \
+              "https://api.github.com/repos/mojtaba-arvin/agent-native/releases?per_page=100" \
+              -o "$RUNNER_TEMP/t02-releases-before.json"
+            if python3 - "$RUNNER_TEMP/t02-releases-before.json" "$SOURCE_SHA" <<'PY'
           import json, sys
           releases = json.load(open(sys.argv[1], encoding="utf-8"))
           sha = sys.argv[2]
@@ -107,10 +109,20 @@ jobs:
               if expected[tag].issubset(names):
                   found[tag] = True
           if len(found) != 2:
-              raise SystemExit("exact-source image and host-launcher Releases are not both published; refusing to skip the full rehearsal")
+              raise SystemExit("exact-source image and host-launcher Releases are not both published yet")
           with open(__import__("os").environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write("ready=true\n")
           PY
+            then
+              ready=1
+              break
+            fi
+            sleep 10
+          done
+          [[ "$ready" == "1" ]] || {
+            echo "exact-source image and host-launcher Releases were not both published after the bounded wait; refusing to skip the full rehearsal" >&2
+            exit 1
+          }
 
       - name: Verify runner capabilities before touching T02 resources
         if: steps.release_pair.outputs.ready == 'true'
