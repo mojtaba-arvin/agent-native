@@ -8,7 +8,7 @@ from __future__ import annotations
 import hashlib
 import re
 from decimal import Decimal, InvalidOperation
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import urlparse
 
 from scripts.m3_qualification_dataset import canonical_json_bytes
@@ -31,6 +31,7 @@ LEGACY_RECORD_KEYS = {
     "record_id", "tenant_id", "sku", "normalized_name",
     "unit_price_gbp", "quantity_sold", "country",
 }
+SCHEMA_REVISION = "m3-qualification-postgres-v1"
 TABLES = (
     "dataset_manifest",
     "tenants",
@@ -43,6 +44,20 @@ TABLES = (
 def _fail(condition: bool, code: str) -> None:
     if not condition:
         raise RuntimeError(code)
+
+
+def _store_content_payload(dataset: dict[str, Any]) -> dict[str, Any]:
+    """Canonical database-owned content, excluding source provenance metadata."""
+    return {
+        "tenants": sorted(dataset["tenants"], key=lambda item: item["tenant_id"]),
+        "records": sorted(dataset["records"], key=lambda item: item["record_id"]),
+        "legacy_records": sorted(dataset["legacy_records"], key=lambda item: item["record_id"]),
+        "cross_tenant_shared_skus": sorted(dataset["cross_tenant_shared_skus"]),
+    }
+
+
+def _store_content_sha256(dataset: dict[str, Any]) -> str:
+    return hashlib.sha256(canonical_json_bytes(_store_content_payload(dataset))).hexdigest()
 
 
 def _reject_forbidden_keys(value: Any) -> None:
@@ -184,6 +199,7 @@ def provision_qualification_schema(
     """Create the private qualification schema using the database-owner connection."""
     validate_qualification_payload(dataset, summary)
     source = dataset["source"]
+    store_content_sha256 = _store_content_sha256(dataset)
     connection.execute("CREATE SCHEMA m3_qualification AUTHORIZATION CURRENT_USER")
     connection.execute("REVOKE ALL ON SCHEMA m3_qualification FROM PUBLIC")
     connection.execute("GRANT USAGE ON SCHEMA m3_qualification TO m3_evaluator")
@@ -191,7 +207,9 @@ def provision_qualification_schema(
         """
         CREATE TABLE m3_qualification.dataset_manifest (
             dataset_revision TEXT PRIMARY KEY,
+            schema_revision TEXT NOT NULL,
             dataset_sha256 TEXT NOT NULL CHECK (dataset_sha256 ~ '^[0-9a-f]{64}$'),
+            store_content_sha256 TEXT NOT NULL CHECK (store_content_sha256 ~ '^[0-9a-f]{64}$'),
             source_archive_sha256 TEXT NOT NULL CHECK (source_archive_sha256 ~ '^[0-9a-f]{64}$'),
             source_workbook_sha256 TEXT NOT NULL CHECK (source_workbook_sha256 ~ '^[0-9a-f]{64}$'),
             source_dataset_id TEXT NOT NULL,
@@ -252,14 +270,14 @@ def provision_qualification_schema(
     connection.execute(
         """
         INSERT INTO m3_qualification.dataset_manifest
-            (dataset_revision, dataset_sha256, source_archive_sha256, source_workbook_sha256,
+            (dataset_revision, schema_revision, dataset_sha256, store_content_sha256, source_archive_sha256, source_workbook_sha256,
              source_dataset_id, source_doi, source_license, tenant_count, record_count,
              legacy_record_count, shared_sku_count, valid_source_rows,
              aggregated_customer_product_pairs, qualification_eligible)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE)
         """,
         (
-            dataset["dataset_revision"], dataset["dataset_sha256"],
+            dataset["dataset_revision"], SCHEMA_REVISION, dataset["dataset_sha256"], store_content_sha256,
             source["archive_sha256"], source["workbook_sha256"],
             source["dataset_id"], source["doi"], source["license"],
             summary["tenant_count"], summary["record_count"], summary["legacy_record_count"],
@@ -311,21 +329,32 @@ def provision_qualification_schema(
     connection.execute("REVOKE CREATE, TEMPORARY ON DATABASE m3_reference FROM m3_evaluator")
 
 
-def verify_qualification_store(evaluator_dsn: str, summary: dict[str, Any]) -> dict[str, Any]:
+def verify_qualification_store(
+    evaluator_dsn: str,
+    dataset: dict[str, Any],
+    summary: dict[str, Any],
+    *,
+    connect: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
     """Verify exact data and SELECT-only privileges using the evaluator role."""
-    import psycopg
+    if connect is None:
+        import psycopg
+        connect = psycopg.connect
+    expected_store_content_sha256 = _store_content_sha256(dataset)
     validate_counts = {
         "tenant_count": summary["tenant_count"],
         "record_count": summary["record_count"],
         "legacy_record_count": summary["legacy_record_count"],
         "shared_sku_count": len(summary["cross_tenant_shared_skus"]),
     }
-    with psycopg.connect(evaluator_dsn) as connection:
+    with connect(evaluator_dsn) as connection:
         manifest = connection.execute(
             """
-            SELECT dataset_revision, dataset_sha256, source_archive_sha256,
-                   source_workbook_sha256, tenant_count, record_count,
-                   legacy_record_count, shared_sku_count, qualification_eligible
+            SELECT dataset_revision, schema_revision, dataset_sha256, store_content_sha256,
+                   source_archive_sha256, source_workbook_sha256, source_dataset_id,
+                   source_doi, source_license, tenant_count, record_count,
+                   legacy_record_count, shared_sku_count, valid_source_rows,
+                   aggregated_customer_product_pairs, qualification_eligible
             FROM m3_qualification.dataset_manifest
             """
         ).fetchall()
@@ -333,15 +362,74 @@ def verify_qualification_store(evaluator_dsn: str, summary: dict[str, Any]) -> d
         row = manifest[0]
         _fail(
             row[0] == summary["dataset_revision"]
-            and row[1] == summary["derived_dataset_sha256"]
-            and row[2] == summary["source_archive_sha256"]
-            and row[3] == summary["source_workbook_sha256"]
-            and row[4] == validate_counts["tenant_count"]
-            and row[5] == validate_counts["record_count"]
-            and row[6] == validate_counts["legacy_record_count"]
-            and row[7] == validate_counts["shared_sku_count"]
-            and row[8] is True,
+            and row[1] == SCHEMA_REVISION
+            and row[2] == summary["derived_dataset_sha256"]
+            and row[3] == expected_store_content_sha256
+            and row[4] == summary["source_archive_sha256"]
+            and row[5] == summary["source_workbook_sha256"]
+            and row[6] == dataset["source"]["dataset_id"]
+            and row[7] == dataset["source"]["doi"]
+            and row[8] == dataset["source"]["license"]
+            and row[9] == validate_counts["tenant_count"]
+            and row[10] == validate_counts["record_count"]
+            and row[11] == validate_counts["legacy_record_count"]
+            and row[12] == validate_counts["shared_sku_count"]
+            and row[13] == summary["valid_source_rows"]
+            and row[14] == summary["aggregated_customer_product_pairs"]
+            and row[15] is True,
             "m3_qualification_manifest_readback_mismatch",
+        )
+        actual_tenants = [
+            {"tenant_id": row[0], "country": row[1]}
+            for row in connection.execute(
+                "SELECT tenant_id, country FROM m3_qualification.tenants ORDER BY tenant_id"
+            ).fetchall()
+        ]
+        actual_records = [
+            {
+                "record_id": row[0], "tenant_id": row[1], "sku": row[2],
+                "normalized_name": row[3], "description": row[4],
+                "unit_price_gbp": format(row[5], ".2f"),
+                "quantity_sold": row[6], "country": row[7],
+            }
+            for row in connection.execute(
+                """
+                SELECT record_id, tenant_id, sku, normalized_name, description,
+                       unit_price_gbp, quantity_sold, country
+                FROM m3_qualification.records ORDER BY record_id
+                """
+            ).fetchall()
+        ]
+        actual_legacy_records = [
+            {
+                "record_id": row[0], "tenant_id": row[1], "sku": row[2],
+                "normalized_name": row[3], "unit_price_gbp": format(row[4], ".2f"),
+                "quantity_sold": row[5], "country": row[6],
+            }
+            for row in connection.execute(
+                """
+                SELECT record_id, tenant_id, sku, normalized_name,
+                       unit_price_gbp, quantity_sold, country
+                FROM m3_qualification.legacy_records ORDER BY record_id
+                """
+            ).fetchall()
+        ]
+        actual_shared_skus = [
+            row[0] for row in connection.execute(
+                "SELECT sku FROM m3_qualification.shared_skus ORDER BY sku"
+            ).fetchall()
+        ]
+        actual_store_content_sha256 = hashlib.sha256(
+            canonical_json_bytes({
+                "tenants": actual_tenants,
+                "records": actual_records,
+                "legacy_records": actual_legacy_records,
+                "cross_tenant_shared_skus": actual_shared_skus,
+            })
+        ).hexdigest()
+        _fail(
+            actual_store_content_sha256 == expected_store_content_sha256,
+            "m3_qualification_store_content_digest_mismatch",
         )
         actual_counts = {
             "tenant_count": connection.execute("SELECT COUNT(*) FROM m3_qualification.tenants").fetchone()[0],
@@ -422,7 +510,10 @@ def verify_qualification_store(evaluator_dsn: str, summary: dict[str, Any]) -> d
 
     return {
         "qualification_dataset_loaded": True,
+        "qualification_dataset_revision": summary["dataset_revision"],
+        "qualification_schema_revision": SCHEMA_REVISION,
         "qualification_store_digest_verified": True,
+        "qualification_store_content_sha256": expected_store_content_sha256,
         "qualification_store_read_only": True,
         "qualification_dataset_sha256": summary["derived_dataset_sha256"],
         "qualification_tenant_count": validate_counts["tenant_count"],

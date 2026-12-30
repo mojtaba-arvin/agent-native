@@ -572,6 +572,18 @@ jobs:
               "anonymous_pull_verified": True,
               "dataset_sha256": attestation["dataset_sha256"],
               "seed_sha256": attestation["seed_sha256"],
+              "qualification_dataset_loaded": attestation["qualification_dataset_loaded"],
+              "qualification_dataset_eligible": attestation["qualification_dataset_eligible"],
+              "qualification_dataset_revision": attestation["qualification_dataset_revision"],
+              "qualification_schema_revision": attestation["qualification_schema_revision"],
+              "qualification_dataset_sha256": attestation["qualification_dataset_sha256"],
+              "qualification_tenant_count": attestation["qualification_tenant_count"],
+              "qualification_record_count": attestation["qualification_record_count"],
+              "qualification_legacy_record_count": attestation["qualification_legacy_record_count"],
+              "qualification_shared_sku_count": attestation["qualification_shared_sku_count"],
+              "qualification_store_digest_verified": attestation["qualification_store_digest_verified"],
+              "qualification_store_content_sha256": attestation["qualification_store_content_sha256"],
+              "qualification_store_read_only": attestation["qualification_store_read_only"],
               "raw_trace_sha256": attestation["raw_trace_sha256"],
               "case_count": attestation["case_count"],
               "private_fixture_exported": False,
@@ -593,7 +605,9 @@ jobs:
             echo "Hidden fixture, seed, and raw trace remained inside the ephemeral evaluator container."
           } >> "$GITHUB_STEP_SUMMARY"
           dataset_sha="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["dataset_sha256"])' "$RUNNER_TEMP/m3-hidden-public-output/attestation.json")"
-          echo "Dataset SHA-256: $dataset_sha" >> "$GITHUB_STEP_SUMMARY"
+          qualification_sha="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["qualification_dataset_sha256"])' "$RUNNER_TEMP/m3-hidden-public-output/attestation.json")"
+          echo "Hidden-oracle fixture SHA-256: $dataset_sha" >> "$GITHUB_STEP_SUMMARY"
+          echo "Qualification dataset SHA-256: $qualification_sha" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload only schema-validated redacted public attestations
         uses: actions/upload-artifact@v4

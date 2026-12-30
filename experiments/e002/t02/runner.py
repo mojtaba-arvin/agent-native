@@ -9,8 +9,6 @@ import os
 import re
 import subprocess
 import sys
-import psycopg
-from psycopg.rows import dict_row
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -58,6 +56,8 @@ def write_inputs(output: Path, seed: str, count: int, schema: str) -> tuple[Path
 
 
 def pg_fingerprint(dsn: str) -> dict[str, Any]:
+    import psycopg
+    from psycopg.rows import dict_row
     with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5) as connection:
         with connection.cursor() as cursor:
             cursor.execute("SELECT system_identifier::text AS system_identifier FROM pg_control_system()")
@@ -81,6 +81,8 @@ def pg_fingerprint(dsn: str) -> dict[str, Any]:
 
 
 def pg_metrics(dsn: str) -> dict[str, Any]:
+    import psycopg
+    from psycopg.rows import dict_row
     with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5) as connection:
         with connection.cursor() as cursor:
             cursor.execute(

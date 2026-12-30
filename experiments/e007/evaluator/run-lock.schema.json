@@ -19,7 +19,8 @@
     "evaluator_command",
     "randomization_seed",
     "repetitions",
-    "limits"
+    "limits",
+    "qualification_dataset"
   ],
   "properties": {
     "schema_version": {
@@ -181,7 +182,7 @@
           "minLength": 1
         },
         "qualification_eligible": {
-          "type": "boolean"
+          "const": false
         },
         "provisioning_mode": {
           "enum": [
@@ -350,6 +351,126 @@
         "wall_seconds": {
           "type": "integer",
           "minimum": 1
+        }
+      }
+    },
+    "qualification_dataset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "engine",
+        "schema",
+        "manifest_table",
+        "tenants_table",
+        "records_table",
+        "legacy_records_table",
+        "shared_skus_table",
+        "schema_revision",
+        "dataset_revision",
+        "dataset_sha256",
+        "source_dataset_id",
+        "source_doi",
+        "source_license",
+        "source_archive_sha256",
+        "source_workbook_sha256",
+        "tenant_count",
+        "record_count",
+        "legacy_record_count",
+        "shared_sku_count",
+        "qualification_eligible",
+        "access_policy",
+        "agent_network_access",
+        "raw_customer_id_retained",
+        "raw_source_rows_retained",
+        "agent_workspace_access",
+        "provisioning_mode",
+        "tenant_semantics",
+        "purpose"
+      ],
+      "properties": {
+        "engine": {
+          "const": "postgresql"
+        },
+        "schema": {
+          "const": "m3_qualification"
+        },
+        "manifest_table": {
+          "const": "dataset_manifest"
+        },
+        "tenants_table": {
+          "const": "tenants"
+        },
+        "records_table": {
+          "const": "records"
+        },
+        "legacy_records_table": {
+          "const": "legacy_records"
+        },
+        "shared_skus_table": {
+          "const": "shared_skus"
+        },
+        "schema_revision": {
+          "const": "m3-qualification-postgres-v1"
+        },
+        "dataset_revision": {
+          "const": "m3-uci-online-retail-qualification-v1"
+        },
+        "dataset_sha256": {
+          "const": "f57dc846afa065f696a3e083356cec9da45982a04382a71204fb98d9799fb6c7"
+        },
+        "source_dataset_id": {
+          "const": "uci-352"
+        },
+        "source_doi": {
+          "const": "10.24432/C5BW33"
+        },
+        "source_license": {
+          "const": "CC BY 4.0"
+        },
+        "source_archive_sha256": {
+          "const": "f5385cbb54bbebf7196389109c6b0621faab0c304e3702548165e71c84aede8b"
+        },
+        "source_workbook_sha256": {
+          "const": "43465a06f2ccf7c8b5bd2892bc7defb52f97487934fe93b16ae4c3936424676d"
+        },
+        "tenant_count": {
+          "const": 8
+        },
+        "record_count": {
+          "const": 160
+        },
+        "legacy_record_count": {
+          "const": 56
+        },
+        "shared_sku_count": {
+          "const": 3
+        },
+        "qualification_eligible": {
+          "const": true
+        },
+        "access_policy": {
+          "const": "evaluator_select_only"
+        },
+        "agent_network_access": {
+          "const": false
+        },
+        "raw_customer_id_retained": {
+          "const": false
+        },
+        "raw_source_rows_retained": {
+          "const": false
+        },
+        "agent_workspace_access": {
+          "const": false
+        },
+        "provisioning_mode": {
+          "const": "ephemeral_per_protected_job"
+        },
+        "tenant_semantics": {
+          "const": "synthetic_customer_id_partitions_not_organizations"
+        },
+        "purpose": {
+          "const": "M3-only item lookup, backward-compatible descriptive-field, and synthetic partition-isolation reference data"
         }
       }
     }

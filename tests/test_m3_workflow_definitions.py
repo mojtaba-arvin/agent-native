@@ -158,6 +158,17 @@ class M3WorkflowContractTests(unittest.TestCase):
         self.assertFalse(reference_store["qualification_eligible"])
         self.assertEqual(reference_store["expected_case_count"], 3)
         self.assertIn("@sha256:", reference_store["service_image"])
+        qualification_dataset = postgres_draft["evaluator_isolation"]["qualification_dataset"]
+        self.assertEqual(qualification_dataset["schema"], "m3_qualification")
+        self.assertEqual(qualification_dataset["schema_revision"], "m3-qualification-postgres-v1")
+        self.assertEqual(qualification_dataset["dataset_revision"], "m3-uci-online-retail-qualification-v1")
+        self.assertTrue(qualification_dataset["qualification_eligible"])
+        self.assertFalse(qualification_dataset["agent_network_access"])
+        self.assertFalse(qualification_dataset["raw_customer_id_retained"])
+        self.assertEqual(qualification_dataset["tenant_semantics"], "synthetic_customer_id_partitions_not_organizations")
+        self.assertEqual(qualification_dataset["record_count"], 160)
+        self.assertEqual(qualification_dataset["legacy_record_count"], 56)
+        self.assertEqual(qualification_dataset["shared_sku_count"], 3)
         self.assertNotIn(
             "experiments/e007/m3-cohort-draft-postgres.json",
             [record.get("path") for record in registry["records"]],
