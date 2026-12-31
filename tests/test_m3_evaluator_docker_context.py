@@ -42,8 +42,14 @@ class EvaluatorDockerContextTests(unittest.TestCase):
 
     def test_dockerfile_fails_build_when_runtime_import_closure_is_missing(self):
         dockerfile = (ROOT / "experiments/e007/evaluator/Dockerfile").read_text(encoding="utf-8")
+        dockerignore = (ROOT / "experiments/e007/evaluator/Dockerfile.dockerignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn("!experiments/e007/m3-cohort-draft-postgres.json", dockerignore)
         self.assertIn(
-            'RUN python -c "import scripts.m3_evaluator_container_wrapper; '
+            "RUN test -s /opt/m3-evaluator/experiments/e007/m3-cohort-draft-postgres.json",
+            dockerfile,
+        )
+        self.assertIn(
+            '&& python -c "import scripts.m3_evaluator_container_wrapper; '
             'import scripts.m3_evaluator_container_entrypoint"',
             dockerfile,
         )
