@@ -525,14 +525,14 @@ jobs:
               .prerelease == false and
               (.published_at | type == "string") and
               (.body | type == "string") and
-              (.body | split("\\n") | index("gateway-evidence-release:v1") != null) and
-              (.body | split("\\n") | index("t02-gateway-precreated:v1") != null) and
-              (.body | split("\\n") | index("role:" + $role) != null) and
-              (.body | split("\\n") | index("tag_name:" + $tag) != null) and
-              (.body | split("\\n") | index("source_sha:" + $sha) != null) and
-              (.body | split("\\n") | index("workflow_path:" + $workflow) != null) and
-              (.body | split("\\n") | index("workflow_run_id:" + $run) != null) and
-              (.body | split("\\n") | index("workflow_run_attempt:" + $attempt) != null)
+              (.body | split("\n") | index("gateway-evidence-release:v1") != null) and
+              (.body | split("\n") | index("t02-gateway-precreated:v1") != null) and
+              (.body | split("\n") | index("role:" + $role) != null) and
+              (.body | split("\n") | index("tag_name:" + $tag) != null) and
+              (.body | split("\n") | index("source_sha:" + $sha) != null) and
+              (.body | split("\n") | index("workflow_path:" + $workflow) != null) and
+              (.body | split("\n") | index("workflow_run_id:" + $run) != null) and
+              (.body | split("\n") | index("workflow_run_attempt:" + $attempt) != null)
               ' <<< "$payload" >/dev/null
           }
 
