@@ -1,6 +1,6 @@
 # E-010 M4 — Trusted development apply controller contract
 
-**Status:** implementation preparation only. This document does not satisfy M4 acceptance and does not enable apply or deployment.
+**Status:** development-only implementation exists; this does not satisfy M4 acceptance and does not authorize production apply or deployment.
 
 ## 1. Verified starting boundary
 
@@ -160,3 +160,27 @@ The Unix-socket server checks Linux `SO_PEERCRED` immediately after accept and r
 The controller is intentionally not wired as a default E-009 apply callback. The agent-writer UID cannot connect as an operator, read the attestor key, alter the controller configuration, or select a production target. A trusted operator process must submit a short-lived request that the controller verifies independently.
 
 This is implementation progress only. The test suite proves the local development boundary and the selected failure cases; it does not prove a general OS sandbox, production deployment isolation, or an end-to-end hardware/runtime environment. Issue #809 remains open, and M4 acceptance remains blocked by dependency #564. No model/cohort dispatch or production apply is authorized by this implementation.
+
+
+## 10. Source-level threat review and verification
+
+This review describes the checked-in development implementation and its regression coverage. It is not an independent security audit or a claim of production isolation.
+
+| Threat / failure mode | Implemented control | Regression coverage |
+|---|---|---|
+| Writer process attempts to invoke the controller | Linux `SO_PEERCRED` is checked immediately after accept; only the configured operator UID is accepted | `test_actual_unix_socket_rejects_writer_and_cross_process_apply_race` |
+| Apply accidentally enabled or redirected to production | Setup defaults to disabled; controller fixes the target to `development/dev-catalog/catalog` and rejects request-level target changes | `test_operator_setup_defaults_to_disabled_and_requires_explicit_dev_enablement`, `test_controller_is_development_only_and_disabled_by_default`, `test_controller_rejects_non_dev_target_id_and_service_before_mutation` |
+| Forged or cross-service attestation / altered candidate | Controller verifies HMAC attestations and recomputes immutable candidate and proposal bindings | `test_forged_attestation_and_altered_candidate_are_rejected`, `test_exact_attested_candidate_is_published_and_replay_is_idempotent` |
+| Conformance, health, or audit failure | Candidate gates run before publication; pre-commit and audit failures leave the active revision unchanged | `test_precommit_and_audit_failures_leave_previous_revision_active` |
+| Concurrent applies from the same base | Separate controller processes share the durable SQLite authority and compare-and-swap the active revision | `test_actual_unix_socket_rejects_writer_and_cross_process_apply_race` |
+| Commit succeeds but acknowledgement is lost | Durable request read-back reconciles the result without duplicate audit | `test_commit_ack_loss_is_reconciled_without_duplicate_audit` |
+| Stale or repeated rollback | Rollback is conditional on the exact active candidate and is idempotently reconciled | `test_conditional_rollback_and_lost_ack_recovery`, `test_stale_rollback_is_rejected` |
+
+The exact `e010-apply` suite is registered in `scripts/ci.py` and is selected by changes under `experiments/e010/**`. The first exact-head CI execution exposed a test-harness race: an unauthorized writer can receive a transport-level close before it reads the server's JSON denial. The regression test now treats that close as the expected peer-credential rejection and separately asserts that the durable active revision is unchanged; it does not weaken the controller's OS-identity check.
+
+Residual risks and gates:
+
+- A privileged root user on the same host remains inside the trusted computing base; this is not a general-purpose OS sandbox.
+- The world-connectable Unix socket node relies on kernel peer-credential enforcement; local connection-flood/resource-exhaustion resistance is not claimed.
+- Independent security review and the M3 evaluator-custody dependency `#564` remain required before M4 acceptance.
+- The implementation remains development-only, default-off, and not wired as the default E-009 apply callback. No production apply, deployment, hidden-oracle cohort, or capacity benchmark is authorized by this milestone.
