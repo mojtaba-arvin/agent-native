@@ -293,5 +293,7 @@ class PostgresCustodyWorkflowContractTests(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "m3-evaluator.yml").read_text(encoding="utf-8")
         smoke = (ROOT / "scripts" / "m3_evaluator_internal_network_smoke.sh").read_text(encoding="utf-8")
         workflow_expected = self._extract_expected_mapping(workflow, "if evidence != ")
+        readback_expected = self._extract_expected_mapping(workflow, "          expected = ")
         smoke_expected = self._extract_expected_mapping(smoke, "expected = ")
         self.assertEqual(workflow_expected, smoke_expected)
+        self.assertEqual(readback_expected, smoke_expected)
