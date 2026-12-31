@@ -90,7 +90,7 @@ class ServiceIRV1ContractTests(unittest.TestCase):
         self.assert_invalid(candidate, "AN026")
 
         candidate = copy.deepcopy(self.ir)
-        candidate["operations"][0]["input"][0]["optional"] = True
+        candidate["operations"][0]["input"][0]["unexpected"] = True
         self.assert_invalid(candidate, "AN031")
 
     def test_service_identity_and_nonempty_operations_are_required(self) -> None:
