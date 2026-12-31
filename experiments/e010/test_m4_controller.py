@@ -94,6 +94,18 @@ class M4DevelopmentControllerTests(unittest.TestCase):
             "development_target_only",
         )
 
+    def test_controller_rejects_non_dev_target_id_and_service_before_mutation(self):
+        for request_id, field, value in (
+            ("m4-target-guard-0001", "target_id", "prod-catalog"),
+            ("m4-target-guard-0002", "service_id", "other-service"),
+        ):
+            with self.subTest(field=field):
+                request = self.request(request_id)
+                request[field] = value
+                result = self.controller.handle(request, self.config["operator_uid"])
+                self.assertEqual(result["error"], "development_target_only")
+                self.assertEqual(self.controller.store.active()["revision"], initial_revision())
+
     def test_exact_attested_candidate_is_published_and_replay_is_idempotent(self):
         request = self.request()
         result = self.controller.handle(request, self.config["operator_uid"])
@@ -224,18 +236,27 @@ class M4DevelopmentControllerTests(unittest.TestCase):
                 "import argparse,json,socket,time\n"
                 "p=argparse.ArgumentParser();p.add_argument('--socket',required=True);p.add_argument('--request-file',required=True);p.add_argument('--no-send',action='store_true');p.add_argument('--trickle',action='store_true');a=p.parse_args()\n"
                 "r=json.load(open(a.request_file,encoding='utf-8'));s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM);s.settimeout(15);s.connect(a.socket)\n"
+                "send_rejected=False\n"
                 "if a.trickle:\n"
                 " s.sendall(b'{')\n"
                 " time.sleep(6)\n"
                 " s.sendall(bytes([34]))\n"
-                "elif not a.no_send:s.sendall(json.dumps(r,separators=(',',':')).encode()+bytes([10]))\n"
+                "elif not a.no_send:\n"
+                " try:s.sendall(json.dumps(r,separators=(',',':')).encode()+bytes([10]))\n"
+                " except (BrokenPipeError,ConnectionResetError):send_rejected=True\n"
                 "d=b''\n"
                 "while bytes([10]) not in d:\n"
-                " chunk=s.recv(4096)\n"
+                " try:chunk=s.recv(4096)\n"
+                " except (BrokenPipeError,ConnectionResetError):break\n"
                 " if not chunk:break\n"
                 " d+=chunk\n"
-                "print(json.dumps(json.loads(d.split(bytes([10]),1)[0]),sort_keys=True));s.close()\n"
-                "raise SystemExit(0 if json.loads(d.split(bytes([10]),1)[0]).get('ok') else 2)\n",
+                "if d:\n"
+                " result=json.loads(d.split(bytes([10]),1)[0])\n"
+                " print(json.dumps(result,sort_keys=True));s.close()\n"
+                " raise SystemExit(0 if result.get('ok') else 2)\n"
+                "if send_rejected:\n"
+                " print(json.dumps({'ok':False,'error':'unauthorized_os_principal','transport':'peer-credential-close'},sort_keys=True));s.close();raise SystemExit(2)\n"
+                "s.close();raise SystemExit(1)\n",
                 encoding="utf-8",
             )
             os.chmod(client, 0o644)
@@ -271,12 +292,14 @@ class M4DevelopmentControllerTests(unittest.TestCase):
                 "request_timeout",
             )
 
+            writer_before_revision = self.controller.store.active()["revision"]
             writer = subprocess.run([
                 "sudo", "-n", "-u", "nobody", "--", client_python, str(client),
                 "--socket", str(socket_paths[0]), "--request-file", str(request_paths[0]),
             ], capture_output=True, text=True, check=False, timeout=5)
             self.assertEqual(writer.returncode, 2, writer.stderr)
             self.assertEqual(json.loads(writer.stdout)["error"], "unauthorized_os_principal")
+            self.assertEqual(self.controller.store.active()["revision"], writer_before_revision)
 
             operators = [
                 subprocess.Popen([
