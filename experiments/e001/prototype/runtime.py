@@ -29,11 +29,18 @@ class ReferenceRuntime:
         self.trusted_effects = frozenset(trusted_effects)
         self.policy = PolicyEngine()
         self.items: dict[str, dict[str, str]] = {}
+        self.archived_ids: set[str] = set()
         self.next_id = 0
 
     @classmethod
     def from_source(cls, source: str, *, trusted_effects: set[str] | frozenset[str]):
         return cls(Parser(source).parse(), trusted_effects=trusted_effects)
+
+    def mark_archived(self, item_id: str) -> None:
+        """Test-fixture hook for exercising the optional include_archived query."""
+        if item_id not in self.items:
+            raise KeyError(item_id)
+        self.archived_ids.add(item_id)
 
     @staticmethod
     def _path_pattern(template: str) -> re.Pattern[str]:
@@ -128,10 +135,21 @@ class ReferenceRuntime:
             elif source == "query":
                 candidates = query_values.get(field["name"], [])
                 value = candidates[0] if candidates else None
+                if field["type"] == "Boolean" and candidates:
+                    if len(candidates) != 1:
+                        self._fault(operation, "InvalidInput", detail=field["name"])
+                    if value == "true":
+                        value = True
+                    elif value == "false":
+                        value = False
+                    else:
+                        self._fault(operation, "InvalidInput", detail=field["name"])
             elif source == "header":
                 value = header_values.get(field["name"].lower())
             else:
                 raise RuntimeFault("UNSUPPORTED_INPUT_SOURCE")
+            if value is None and field.get("optional", False):
+                continue
             if not self._valid_value(field["type"], value):
                 self._fault(operation, "InvalidInput", detail=field["name"])
             values[field["name"]] = value
@@ -148,8 +166,11 @@ class ReferenceRuntime:
             return dict(item)
 
         if operation["name"] == "get_item":
-            item = self.items.get(str(values["id"]))
+            item_id = str(values["id"])
+            item = self.items.get(item_id)
             if item is None:
+                self._fault(operation, "NotFound", detail="item")
+            if item_id in self.archived_ids and not values.get("include_archived", False):
                 self._fault(operation, "NotFound", detail="item")
             return dict(item)
 
