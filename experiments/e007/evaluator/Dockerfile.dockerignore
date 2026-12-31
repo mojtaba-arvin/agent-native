@@ -4,6 +4,7 @@ experiments/*
 !experiments/__init__.py
 !experiments/e007/
 experiments/e007/*
+!experiments/e007/m3-cohort-draft-postgres.json
 !experiments/e007/__init__.py
 !experiments/e007/evaluator/
 !experiments/e007/evaluator/**
