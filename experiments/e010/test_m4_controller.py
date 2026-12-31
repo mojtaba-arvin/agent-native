@@ -350,5 +350,40 @@ class M4DevelopmentControllerTests(unittest.TestCase):
         )
 
 
+
+    def test_restart_rejects_tampered_candidate_payload(self):
+        revision = self.controller.store.active()["revision"]
+        connection = self.controller.store._db()
+        try:
+            connection.execute(
+                "UPDATE candidates SET payload=? WHERE revision=?",
+                (b'{"tampered":true}', revision),
+            )
+        finally:
+            connection.close()
+
+        with self.assertRaises(ControllerError) as caught:
+            ControllerStore(self.config["database_path"])
+        self.assertEqual(caught.exception.code, "candidate_store_corrupt")
+
+    def test_restart_rejects_tampered_audit_chain(self):
+        request = self.request()
+        result = self.controller.handle(request, self.config["operator_uid"])
+        self.assertTrue(result["ok"])
+
+        connection = self.controller.store._db()
+        try:
+            connection.execute(
+                "UPDATE audit SET from_revision=? WHERE request_id=? AND event_type='apply'",
+                ("f" * 64, request["request_id"]),
+            )
+        finally:
+            connection.close()
+
+        with self.assertRaises(ControllerError) as caught:
+            ControllerStore(self.config["database_path"])
+        self.assertEqual(caught.exception.code, "journal_active_mismatch")
+
+
 if __name__ == "__main__":
     unittest.main()
