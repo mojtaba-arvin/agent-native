@@ -167,17 +167,33 @@ jobs:
         shell: bash
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/pr-base"
           base_sha="$(git rev-parse refs/remotes/origin/pr-base)"
+          merge_sha="$(git rev-parse HEAD)"
           git cat-file -e "${HEAD_SHA}^{commit}"
-          if ! git merge-base --is-ancestor "${base_sha}" "${HEAD_SHA}"; then
-            echo "::error::PR head is behind its current target branch; update the working branch and rerun CI."
-            exit 1
+          if [[ "${HEAD_REF}" == "${DEFAULT_BRANCH}" && "${BASE_REF}" != "${DEFAULT_BRANCH}" ]]; then
+            # A reverse-sync PR intentionally brings the default branch into a work branch.
+            # Validate the synthetic merge commit contains both exact inputs; the ordinary
+            # head-must-contain-base rule is not meaningful in this direction.
+            for required_sha in "${base_sha}" "${HEAD_SHA}"; do
+              if ! git merge-base --is-ancestor "${required_sha}" "${merge_sha}"; then
+                echo "::error::Reverse-sync merge ref does not contain both the current target and default-branch head."
+                exit 1
+              fi
+            done
+            echo "Reverse-sync merge ref contains target ${base_sha} and default-branch head ${HEAD_SHA}."
+          else
+            if ! git merge-base --is-ancestor "${base_sha}" "${HEAD_SHA}"; then
+              echo "::error::PR head is behind its current target branch; update the working branch and rerun CI."
+              exit 1
+            fi
+            echo "PR head contains current target branch ${base_sha}."
           fi
-          echo "PR head contains current target branch ${base_sha}."
       # PR review is evidence-based; the implementer may self-review. Exact-head checks,
       # merge-base freshness, required thread resolution, and security regression suites remain.
       - uses: actions/setup-python@v5
