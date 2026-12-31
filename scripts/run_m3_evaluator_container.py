@@ -45,6 +45,15 @@ class BrokerError(RuntimeError):
     """Stable host-side failure without evaluator-private diagnostics."""
 
 
+def _hidden_oracle_target_issue_matches(attestation: dict[str, Any], env: dict[str, str]) -> bool:
+    """Bind the public hidden-oracle attestation to the workflow's current target issue."""
+    target_issue_number = str(env.get("M3_TARGET_ISSUE_NUMBER", "")).strip()
+    return (
+        bool(re.fullmatch(r"[1-9][0-9]*", target_issue_number))
+        and attestation.get("target_issue_number") == target_issue_number
+    )
+
+
 def _download_qualification_source(directory: Path) -> tuple[Path, Path, dict[str, Any]]:
     """Download only the pinned public UCI archive; never parse source rows on the host."""
     manifest_path = ROOT / "experiments" / "e007" / "reference-fixtures" / "m3-qualification-source.json"
@@ -596,7 +605,7 @@ def main(argv: list[str] | None = None) -> int:
                 or attestation.get("postgres_service_image") != env.get("M3_POSTGRES_SERVICE_IMAGE")
                 or attestation.get("gateway_request_id") != env.get("M3_GATEWAY_REQUEST_ID")
                 or attestation.get("gateway_source_issue_number") != env.get("M3_GATEWAY_SOURCE_ISSUE_NUMBER")
-                or attestation.get("target_issue_number") != "1192"
+                or not _hidden_oracle_target_issue_matches(attestation, env)
                 or attestation.get("private_fixture_exported") is not False
                 or attestation.get("private_seed_exported") is not False
                 or attestation.get("raw_trace_exported") is not False
