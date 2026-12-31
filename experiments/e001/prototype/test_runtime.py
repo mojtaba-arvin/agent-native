@@ -9,6 +9,7 @@ from security_model import Grant, RequestContext
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "examples" / "catalog.an").read_text(encoding="utf-8")
+FOLLOWUP_SOURCE = (ROOT / "examples" / "catalog-evolution.an").read_text(encoding="utf-8")
 TRUSTED_EFFECTS = {"repository.read", "repository.write"}
 
 
@@ -90,6 +91,51 @@ class ReferenceRuntimeTests(unittest.TestCase):
         with self.assertRaises(RuntimeFault) as caught:
             runtime.dispatch("GET", f"/items/{created['id']}", {}, self.context)
         self.assertEqual(caught.exception.code, "InvalidInput")
+
+
+    def test_optional_include_archived_query_preserves_legacy_behavior(self):
+        runtime = ReferenceRuntime.from_source(
+            FOLLOWUP_SOURCE, trusted_effects=TRUSTED_EFFECTS
+        )
+        created = runtime.dispatch(
+            "POST", "/items", {"name": "Desk lamp"}, self.context
+        )
+        self.assertEqual(
+            runtime.dispatch("GET", f"/items/{created['id']}", {}, self.context),
+            created,
+        )
+
+        runtime.mark_archived(created["id"])
+        with self.assertRaises(RuntimeFault) as caught:
+            runtime.dispatch("GET", f"/items/{created['id']}", {}, self.context)
+        self.assertEqual(caught.exception.code, "NotFound")
+
+        fetched = runtime.dispatch(
+            "GET", f"/items/{created['id']}?include_archived=true", {}, self.context
+        )
+        self.assertEqual(fetched, created)
+
+        with self.assertRaises(RuntimeFault) as caught:
+            runtime.dispatch(
+                "GET", f"/items/{created['id']}?include_archived=false", {}, self.context
+            )
+        self.assertEqual(caught.exception.code, "NotFound")
+
+        with self.assertRaises(RuntimeFault) as caught:
+            runtime.dispatch(
+                "GET", f"/items/{created['id']}?include_archived=yes", {}, self.context
+            )
+        self.assertEqual(caught.exception.code, "InvalidInput")
+
+        with self.assertRaises(RuntimeFault) as caught:
+            runtime.dispatch(
+                "GET",
+                f"/items/{created['id']}?include_archived=true&include_archived=false",
+                {},
+                self.context,
+            )
+        self.assertEqual(caught.exception.code, "InvalidInput")
+
 
 if __name__ == "__main__":
     unittest.main()
