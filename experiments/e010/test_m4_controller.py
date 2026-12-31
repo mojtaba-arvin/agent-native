@@ -250,6 +250,7 @@ class M4DevelopmentControllerTests(unittest.TestCase):
                 " except (BrokenPipeError,ConnectionResetError):break\n"
                 " if not chunk:break\n"
                 " d+=chunk\n"
+                "if not d and not a.no_send and not a.trickle:send_rejected=True\n"
                 "if d:\n"
                 " result=json.loads(d.split(bytes([10]),1)[0])\n"
                 " print(json.dumps(result,sort_keys=True));s.close()\n"
