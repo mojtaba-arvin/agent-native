@@ -32,6 +32,7 @@ jobs:
         id: guard
         env:
           EVENT_NAME: ${{ github.event_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         shell: bash
         run: |
           set -euo pipefail
@@ -40,17 +41,13 @@ jobs:
           import os
           from pathlib import Path
 
+          from scripts.pending_work_refresh import should_refresh_pending_work
+
           event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
           event_name = os.environ["EVENT_NAME"]
           ref = event.get("ref") or ""
-          refresh = (
-              event_name == "workflow_dispatch"
-              or (
-                  event_name == "push"
-                  and ref.startswith("refs/heads/")
-                  and "issue-" in ref
-              )
-          )
+          default_branch = os.environ.get("DEFAULT_BRANCH", "")
+          refresh = should_refresh_pending_work(event_name, ref, default_branch)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write("refresh=" + ("true" if refresh else "false") + chr(10))
           print(f"Event {event_name}: refresh={'yes' if refresh else 'no'}")
@@ -83,7 +80,7 @@ jobs:
           cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
           ### Pending work index
           - Storage: the open Issue labeled bootstrap:state
-          - Refresh paths: issue-branch pushes and authenticated Gateway workflow dispatch.
+          - Refresh paths: default-branch pushes, issue-branch pushes, and authenticated Gateway workflow dispatch.
           - Issue/create/delete and target-side schedule triggers are disabled; use Gateway dispatch for immediate refresh.
           - This is an eventually consistent read model, not a real-time event ledger.
           EOF
