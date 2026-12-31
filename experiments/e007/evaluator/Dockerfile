@@ -9,7 +9,8 @@ WORKDIR /opt/m3-evaluator
 COPY . /opt/m3-evaluator
 
 # Fail the image build if the allowlisted Docker context omits any runtime module.
-RUN python -c "import scripts.m3_evaluator_container_wrapper; import scripts.m3_evaluator_container_entrypoint"
+RUN test -s /opt/m3-evaluator/experiments/e007/m3-cohort-draft-postgres.json \
+    && python -c "import scripts.m3_evaluator_container_wrapper; import scripts.m3_evaluator_container_entrypoint"
 
 USER 10001:10001
 

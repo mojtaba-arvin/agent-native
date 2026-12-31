@@ -82,7 +82,8 @@
       "pattern": "^[1-9][0-9]{0,8}$"
     },
     "target_issue_number": {
-      "const": "1192"
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,8}$"
     },
     "evaluator_image_digest": {
       "type": "string",
