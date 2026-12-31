@@ -30,7 +30,8 @@ The CLI emits canonical JSON to stdout and diagnostics to stderr. Exit status is
 1. Compare this textual form against the same contract represented as structured JSON IR.
 2. Have constrained, general, and advanced agents implement a hidden-test workload from a clean checkout.
 3. Record tokens, tool calls, wall time, edits, parse/repair loops, and acceptance results.
-4. Add a follow-up schema evolution task before considering any representation decision.
+4. Evaluate the implemented follow-up schema-evolution task across all three comparison arms.
+5. Keep the representation decision open until the preregistered agent cohort and acceptance data exist.
 
 
 ## Conventional-language contract baselines
@@ -66,3 +67,8 @@ The disposable loopback adapter now bounds request bodies to 1 MiB, rejects trun
 ## Declared error completeness
 
 Semantic IR validation now requires every operation to declare `Unauthorized`, because the runtime enforces a capability decision for every operation. Operations with input fields must also declare `InvalidInput`, because typed input validation can reject those fields. The catalog source and structured-IR fixture were updated together, preventing the reference executor from turning expected authorization/input failures into undeclared 500 errors.
+
+
+## Backward-compatible follow-up schema evolution
+
+The follow-up contract is defined in `followup-schema-evolution.md` and has separate fixtures at `examples/catalog-evolution.an` and `structured/catalog-evolution.ir.json`. It adds an optional Boolean `include_archived` query input to `get_item`; omission preserves the existing default behavior, and archived records are visible only when the value is exactly `true`. The original `catalog.an` and `catalog.ir.json` fixtures remain unchanged. Parser, IR validation, reference-runtime, Go, and Rust tests cover the additive contract. This is implementation/test evidence, not an agent-cohort result or a representation decision.
