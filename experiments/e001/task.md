@@ -21,7 +21,7 @@ The candidate representation must declare the `Item` record, both operation cont
 6. Invalid methods, non-absolute paths, duplicate names/fields, duplicate list entries, and unsupported input sources are rejected.
 7. Canonical output is deterministic regardless of declaration order.
 8. Diagnostics expose a stable code and source location.
-9. A follow-up edit can add an optional query input to `get_item` without changing the existing contract.
+9. The follow-up schema-evolution task in `followup-schema-evolution.md` adds one optional query input to `get_item` without changing the existing required inputs or output shape; its acceptance is tested independently.
 
 ## Comparison arms
 
@@ -34,3 +34,8 @@ The fixtures are reference examples, not hidden acceptance tests. In an agent st
 ## Data to collect
 
 For every trial retain model and settings, prompt, tool policy, source revision, full interaction trace, input/output tokens, tool calls, elapsed time, edits, validation failures, repair loops, test outcome, and human intervention. Report failed and timed-out trials.
+
+
+## Follow-up schema evolution
+
+The original baseline above remains frozen in `examples/catalog.an` and `structured/catalog.ir.json`. The additive follow-up is specified separately in `followup-schema-evolution.md`; it adds an optional `include_archived: Boolean` query input to `get_item`, with omission preserving the old behavior. Do not treat implementation of this follow-up as evidence that the agent cohort or representation decision is complete.
