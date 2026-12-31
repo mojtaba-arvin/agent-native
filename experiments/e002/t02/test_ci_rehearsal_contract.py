@@ -4,6 +4,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[3]
 T02 = ROOT / "experiments/e002/t02"
 WORKFLOW = ROOT / ".github/workflows/t02-end-to-end-ci-rehearsal.yml"
+IMAGE_WORKFLOW = ROOT / ".github/workflows/t02-image.yml"
 
 
 class CIRehearsalContractTests(unittest.TestCase):
@@ -14,10 +15,20 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn('| bash 2>&1 | tee "$RUNNER_TEMP/t02-full-rehearsal.log"', workflow)
         self.assertNotIn("bash experiments/e002/t02/run-t02-complete.sh", workflow)
         self.assertIn("workflow_run:", workflow)
-        self.assertIn("github.event.workflow_run.head_branch == 'main'", workflow)
-        self.assertIn("github.event.workflow_run.path == '.github/workflows/t02-image.yml'", workflow)
-        self.assertIn("github.event.workflow_run.event == 'workflow_dispatch'", workflow)
-        self.assertIn("github.ref == 'refs/heads/main'", workflow)
+        self.assertIn("authorize-upstream:", workflow)
+        self.assertIn("needs: authorize-upstream", workflow)
+        self.assertIn("if: needs.authorize-upstream.outputs.eligible == 'true'", workflow)
+        self.assertIn('.head_branch == "main"', workflow)
+        self.assertIn('.path == ".github/workflows/t02-image.yml"', workflow)
+        self.assertIn('.event == "workflow_dispatch"', workflow)
+        self.assertIn('.conclusion == "success"', workflow)
+        self.assertIn('.actor.login == "mojtaba-repository-automation[bot]"', workflow)
+        self.assertIn('contains("publish=true")', workflow)
+        self.assertIn('"$GITHUB_REF" == "refs/heads/main"', workflow)
+        self.assertIn('"$GITHUB_ACTOR" == "mojtaba-repository-automation[bot]"', workflow)
+        self.assertIn('"$GATEWAY_SOURCE_ISSUE_NUMBER" =~ ^[1-9][0-9]*$', workflow)
+        self.assertIn('"$GATEWAY_ACTOR_ID" == "6056661"', workflow)
+        self.assertIn('"$GATEWAY_ACTOR_LOGIN" == "mojtaba-arvin"', workflow)
         self.assertIn("refusing to skip the full rehearsal", workflow)
         self.assertIn("for attempt in $(seq 1 30)", workflow)
         self.assertIn("sleep 10", workflow)
@@ -28,11 +39,47 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn('git merge-base --is-ancestor "$SOURCE_SHA" "$GITHUB_SHA"', workflow)
         self.assertIn("ref: ${{ github.sha }}", workflow)
         self.assertIn("contents: write", workflow)
-        self.assertIn("  full-host-path:\n    permissions:\n      contents: write\n      packages: read", workflow)
+        self.assertIn("  full-host-path:", workflow)
+        self.assertIn("    needs: authorize-upstream", workflow)
+        self.assertIn("    if: needs.authorize-upstream.outputs.eligible == 'true'", workflow)
+        self.assertIn("      contents: write", workflow)
+        self.assertIn("      packages: read", workflow)
         self.assertIn('T02_CI_REHEARSAL: "1"', workflow)
         self.assertNotIn('T02_TEST_MODE: "1"', workflow)
         self.assertIn("t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-preflight", workflow)
         self.assertIn("t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-measured", workflow)
+
+    def test_publish_image_waits_for_exact_gateway_evidence_releases(self):
+        workflow = IMAGE_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("run-name: T02 image publish=${{ inputs.publish_image || 'false' }}", workflow)
+        self.assertIn("publish-image:", workflow)
+        self.assertIn("inputs.publish_image == true", workflow)
+        self.assertIn("github.actor == 'mojtaba-repository-automation[bot]'", workflow)
+        self.assertIn("inputs.gateway_request_id != ''", workflow)
+        self.assertIn("inputs.gateway_source_issue_number > 0", workflow)
+        self.assertIn("inputs.gateway_actor_id == '6056661'", workflow)
+        self.assertIn("inputs.gateway_actor_login == 'mojtaba-arvin'", workflow)
+        self.assertIn("timeout-minutes: 30", workflow)
+        self.assertIn("Wait for exact Gateway-precreated evidence Releases while image run remains active", workflow)
+        self.assertIn("for attempt in $(seq 1 60)", workflow)
+        self.assertIn("sleep 10", workflow)
+        self.assertIn("gateway-evidence-release:v1", workflow)
+        self.assertIn("t02-gateway-precreated:v1", workflow)
+        self.assertIn('index("workflow_path:" + $workflow)', workflow)
+        self.assertIn('index("workflow_run_id:" + $run)', workflow)
+        self.assertIn('index("workflow_run_attempt:" + $attempt)', workflow)
+        self.assertIn("PREFLIGHT_TAG: t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-preflight", workflow)
+        self.assertIn("MEASURED_TAG: t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-measured", workflow)
+        self.assertIn("Timed out waiting for exact run-bound Gateway evidence Releases", workflow)
+        self.assertLess(workflow.index("Create immutable image lock and release"), workflow.index("Wait for exact Gateway-precreated evidence Releases while image run remains active"))
+
+    def test_nonpublishing_image_runs_do_not_start_full_path_rehearsal(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("display_title", workflow)
+        self.assertIn('contains("publish=true")', workflow)
+        self.assertIn("eligible=false", workflow)
+        self.assertIn("needs: authorize-upstream", workflow)
+        self.assertIn("if: needs.authorize-upstream.outputs.eligible == 'true'", workflow)
 
     def test_failed_noncapacity_run_must_still_publish_and_cleanup(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
