@@ -265,7 +265,7 @@ class ParserTests(unittest.TestCase):
         )
         package_schema = json.loads(
             (
-                ROOT.parents[2]
+                ROOT.parents[1]
                 / "src"
                 / "agent_native"
                 / "schemas"
