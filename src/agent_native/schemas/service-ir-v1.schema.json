@@ -119,6 +119,11 @@
             "body",
             "header"
           ]
+        },
+        "optional": {
+          "type": "boolean",
+          "default": false,
+          "description": "When true, the input may be omitted. Optional inputs are restricted to query parameters."
         }
       }
     },
