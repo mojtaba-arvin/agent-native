@@ -15,6 +15,10 @@ class EvaluatorContainerWrapperTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         dockerignore = root / "experiments" / "e007" / "evaluator" / "Dockerfile.dockerignore"
         dockerignore_text = dockerignore.read_text(encoding="utf-8")
+        self.assertIn("!experiments/e007/m3-cohort-draft-postgres.json", dockerignore_text.splitlines())
+        dockerfile = root / "experiments" / "e007" / "evaluator" / "Dockerfile"
+        dockerfile_text = dockerfile.read_text(encoding="utf-8")
+        self.assertIn("test -s /opt/m3-evaluator/experiments/e007/m3-cohort-draft-postgres.json", dockerfile_text)
         allowed = set(re.findall(r"^!scripts/([A-Za-z0-9_]+)\.py$", dockerignore_text, re.MULTILINE))
         pending = [
             root / "scripts" / "m3_evaluator_container_entrypoint.py",
