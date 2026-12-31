@@ -258,5 +258,32 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "AN042")
 
 
+
+    def test_optional_metadata_is_declared_in_both_ir_schemas(self):
+        experiment_schema = json.loads(
+            (ROOT / "schema" / "service-ir.schema.json").read_text(encoding="utf-8")
+        )
+        package_schema = json.loads(
+            (
+                ROOT.parents[2]
+                / "src"
+                / "agent_native"
+                / "schemas"
+                / "service-ir-v1.schema.json"
+            ).read_text(encoding="utf-8")
+        )
+        experiment_optional = (
+            experiment_schema["properties"]["operations"]["items"]["properties"]["input"]["items"]["properties"]["optional"]
+        )
+        package_optional = package_schema["$defs"]["inputField"]["properties"]["optional"]
+        self.assertEqual(experiment_optional["type"], "boolean")
+        self.assertEqual(package_optional["type"], "boolean")
+        self.assertNotIn(
+            "optional",
+            experiment_schema["properties"]["operations"]["items"]["properties"]["input"]["items"]["required"],
+        )
+        self.assertNotIn("optional", package_schema["$defs"]["inputField"]["required"])
+
+
 if __name__ == "__main__":
     unittest.main()
