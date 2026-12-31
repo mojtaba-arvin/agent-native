@@ -43,6 +43,7 @@ SUITES = (
     Suite("physical-acceptance-launcher", ("bash", "scripts/physical-acceptance/test-run-ghcr-acceptance.sh"), ("scripts/physical-acceptance/**",)),
     Suite("gateway-manifest", (sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_gateway_manifest.py", "-v"), ("bootstrap-manifest.json", ".github/agent-gateway.json", ".github/agent-gateway-skill.json", ".github/agent-capabilities.md", ".github/workflows/agent-task.yml", "tests/test_gateway_manifest.py")),
     Suite("commit-message", (sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_commit_message*.py"), ("tests/test_commit_message*.py",)),
+    Suite("closed-pr-cancellation", (sys.executable, "-m", "unittest", "tests.test_closed_pr_cancellation_workflow", "-v"), (".github/workflows/bootstrap-cancel-closed-pr-runs.yml", "tests/test_closed_pr_cancellation_workflow.py")),
     Suite("v01-execution-status-docs", (sys.executable, "-m", "unittest", "tests.test_v01_execution_status_docs", "-v"), ("README.md", "docs/V01_RUNTIME_COMPLETION.md", "tests/test_v01_execution_status_docs.py", "research/v01-execution-status-2026-12-02.md")),
     Suite("m3-checkpoint-docs", (sys.executable, "-m", "unittest", "tests.test_m3_execution_checkpoint", "-v"), ("docs/M3_EXECUTION_CHECKPOINT.md", "tests/test_m3_execution_checkpoint.py")),
     Suite("security-mutation", (sys.executable, "scripts/mutation_security.py"), ("src/agent_native/security.py", "tests/test_authentication.py", "scripts/mutation_security.py")),
