@@ -19,7 +19,7 @@ class ClosedPullRequestCancellationWorkflowTests(unittest.TestCase):
         self.assertIn("no validation runs will be cancelled", self.workflow)
 
     def test_only_runs_started_before_close_are_candidates(self) -> None:
-        self.assertIn("Date.parse(currentPull.data.closed_at || \"")", self.workflow)
+        self.assertIn("const closedAt = Date.parse(currentPull.data.closed_at", self.workflow)
         self.assertIn("Date.parse(run.created_at) <= closedAt", self.workflow)
 
     def test_run_state_is_rechecked_before_cancellation(self) -> None:
