@@ -50,13 +50,63 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  authorize-upstream:
+    name: Authorize publish-enabled T02 image run
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      eligible: ${{ steps.authorize.outputs.eligible }}
+    steps:
+      - name: Evaluate Gateway dispatch or upstream image publication
+        id: authorize
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_RUN_ID: ${{ github.event.workflow_run.id }}
+          GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
+          GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
+          GATEWAY_ACTOR_ID: ${{ inputs.gateway_actor_id }}
+          GATEWAY_ACTOR_LOGIN: ${{ inputs.gateway_actor_login }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          eligible=false
+
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
+            run_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$UPSTREAM_RUN_ID")"
+            if jq -e '
+              .event == "workflow_dispatch" and
+              .path == ".github/workflows/t02-image.yml" and
+              .head_branch == "main" and
+              .conclusion == "success" and
+              .actor.login == "mojtaba-repository-automation[bot]" and
+              (.display_title | contains("publish=true"))
+            ' <<< "$run_json" >/dev/null; then
+              eligible=true
+            fi
+          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            if [[ "$GITHUB_REF" == "refs/heads/main" &&
+                  "$GITHUB_ACTOR" == "mojtaba-repository-automation[bot]" &&
+                  -n "$GATEWAY_REQUEST_ID" &&
+                  "$GATEWAY_SOURCE_ISSUE_NUMBER" =~ ^[1-9][0-9]*$ &&
+                  "$GATEWAY_ACTOR_ID" == "6056661" &&
+                  "$GATEWAY_ACTOR_LOGIN" == "mojtaba-arvin" ]]; then
+              eligible=true
+            fi
+          fi
+
+          echo "eligible=$eligible" >> "$GITHUB_OUTPUT"
+          echo "Full-path rehearsal eligible: $eligible"
+
   full-host-path:
+    needs: authorize-upstream
+    if: needs.authorize-upstream.outputs.eligible == 'true'
     permissions:
       contents: write
       packages: read
     runs-on: ubuntu-24.04
     timeout-minutes: 120
-    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.path == '.github/workflows/t02-image.yml' && github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.conclusion == 'success')
     env:
       GH_TOKEN: ${{ github.token }}
       SOURCE_SHA: ${{ github.event.workflow_run.head_sha || inputs.source_sha || github.sha }}

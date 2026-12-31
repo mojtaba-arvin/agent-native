@@ -1,5 +1,5 @@
 name: T02 self-contained image acceptance
-run-name: T02 image ${{ inputs.gateway_request_id || github.run_id }}
+run-name: T02 image publish=${{ inputs.publish_image || 'false' }} ${{ inputs.gateway_request_id || github.run_id }}
 
 on:
   pull_request:
@@ -405,9 +405,10 @@ jobs:
   publish-image:
     name: Publish exact tested T02 image and release lock
     # A normal push or PR merge must never publish; explicit workflow_dispatch intent is required.
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_image == true
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_image == true && github.actor == 'mojtaba-repository-automation[bot]' && inputs.gateway_request_id != '' && inputs.gateway_source_issue_number > 0 && inputs.gateway_actor_id == '6056661' && inputs.gateway_actor_login == 'mojtaba-arvin'
     needs: exact-image
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: write
       packages: write
@@ -497,3 +498,56 @@ jobs:
             --title "T02 image $SOURCE_SHA" \
             --notes "Digest-pinned Linux amd64 T02 image. This is the exact image archive that passed the T02 self-contained image acceptance workflow. Provenance is published as a GitHub artifact attestation. Image lock SHA-256: $LOCK_SHA256. This release does not authorize or contain capacity benchmark results."
           printf '## T02 published image\n\n%s\n' "$IMAGE_REF" >> "$GITHUB_STEP_SUMMARY"
+      - name: Wait for exact Gateway-precreated evidence Releases while image run remains active
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.sha }}
+          PREFLIGHT_TAG: t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-preflight
+          MEASURED_TAG: t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-measured
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          valid_release() {
+            local payload="$1"
+            local role="$2"
+            local tag="$3"
+            jq -e \
+              --arg role "$role" \
+              --arg tag "$tag" \
+              --arg sha "$SOURCE_SHA" \
+              --arg workflow ".github/workflows/t02-image.yml" \
+              --arg run "$GITHUB_RUN_ID" \
+              --arg attempt "$GITHUB_RUN_ATTEMPT" \
+              '
+              .tag_name == $tag and
+              .draft == false and
+              .prerelease == false and
+              (.published_at | type == "string") and
+              (.body | type == "string") and
+              (.body | split("\n") | index("gateway-evidence-release:v1") != null) and
+              (.body | split("\n") | index("t02-gateway-precreated:v1") != null) and
+              (.body | split("\n") | index("role:" + $role) != null) and
+              (.body | split("\n") | index("tag_name:" + $tag) != null) and
+              (.body | split("\n") | index("source_sha:" + $sha) != null) and
+              (.body | split("\n") | index("workflow_path:" + $workflow) != null) and
+              (.body | split("\n") | index("workflow_run_id:" + $run) != null) and
+              (.body | split("\n") | index("workflow_run_attempt:" + $attempt) != null)
+              ' <<< "$payload" >/dev/null
+          }
+
+          for attempt in $(seq 1 60); do
+            preflight="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$PREFLIGHT_TAG" 2>/dev/null || true)"
+            measured="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$MEASURED_TAG" 2>/dev/null || true)"
+            if [[ -n "$preflight" && -n "$measured" ]] \
+              && valid_release "$preflight" preflight "$PREFLIGHT_TAG" \
+              && valid_release "$measured" measured "$MEASURED_TAG"; then
+              echo "Both Gateway-precreated evidence Releases are bound to run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT."
+              exit 0
+            fi
+            echo "Waiting for Gateway evidence Releases (attempt $attempt/60)."
+            sleep 10
+          done
+
+          echo "::error::Timed out waiting for exact run-bound Gateway evidence Releases; the image workflow remains failed closed."
+          exit 1
