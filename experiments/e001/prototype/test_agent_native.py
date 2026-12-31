@@ -9,6 +9,8 @@ from agent_native import Diagnostic, Parser, validate_ir  # noqa: E402
 
 
 EXAMPLE = (ROOT / "examples" / "catalog.an").read_text(encoding="utf-8")
+FOLLOWUP_SOURCE = (ROOT / "examples" / "catalog-evolution.an").read_text(encoding="utf-8")
+FOLLOWUP_IR_PATH = ROOT / "structured" / "catalog-evolution.ir.json"
 
 
 class ParserTests(unittest.TestCase):
@@ -212,6 +214,49 @@ class ParserTests(unittest.TestCase):
         with self.assertRaises(Diagnostic) as caught:
             Parser(invalid).parse()
         self.assertEqual(caught.exception.code, "AN040")
+
+
+    def test_followup_optional_query_matches_structured_fixture(self):
+        structured = json.loads(FOLLOWUP_IR_PATH.read_text(encoding="utf-8"))
+        ir = Parser(FOLLOWUP_SOURCE).parse()
+        self.assertEqual(ir, structured)
+        get_item = next(item for item in ir["operations"] if item["name"] == "get_item")
+        self.assertIn(
+            {"name": "include_archived", "type": "Boolean", "source": "query", "optional": True},
+            get_item["input"],
+        )
+
+    def test_original_catalog_contract_remains_unchanged(self):
+        structured = json.loads((ROOT / "structured" / "catalog.ir.json").read_text(encoding="utf-8"))
+        ir = Parser(EXAMPLE).parse()
+        self.assertEqual(ir, structured)
+        get_item = next(item for item in ir["operations"] if item["name"] == "get_item")
+        self.assertFalse(any("optional" in field for field in get_item["input"]))
+
+    def test_textual_optional_input_must_be_query_sourced(self):
+        invalid = FOLLOWUP_SOURCE.replace("from query optional;", "from header optional;")
+        with self.assertRaises(Diagnostic) as caught:
+            Parser(invalid).parse()
+        self.assertEqual(caught.exception.code, "AN042")
+
+    def test_structured_ir_rejects_non_boolean_optional_flag(self):
+        ir = Parser(FOLLOWUP_SOURCE).parse()
+        get_item = next(item for item in ir["operations"] if item["name"] == "get_item")
+        include_archived = next(field for field in get_item["input"] if field["name"] == "include_archived")
+        include_archived["optional"] = "true"
+        with self.assertRaises(Diagnostic) as caught:
+            validate_ir(ir)
+        self.assertEqual(caught.exception.code, "AN041")
+
+    def test_structured_ir_rejects_optional_non_query_input(self):
+        ir = Parser(FOLLOWUP_SOURCE).parse()
+        get_item = next(item for item in ir["operations"] if item["name"] == "get_item")
+        include_archived = next(field for field in get_item["input"] if field["name"] == "include_archived")
+        include_archived["source"] = "header"
+        with self.assertRaises(Diagnostic) as caught:
+            validate_ir(ir)
+        self.assertEqual(caught.exception.code, "AN042")
+
 
 if __name__ == "__main__":
     unittest.main()
