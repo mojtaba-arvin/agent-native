@@ -69,12 +69,19 @@ class HiddenOracleAttestationSchemaTests(unittest.TestCase):
     def test_current_m3_target_issue_attestation_is_accepted(self) -> None:
         validate_schema(valid_attestation(), self.schema)
 
-    def test_historical_target_issue_binding_is_rejected(self) -> None:
+    def test_synthetic_and_live_target_issue_numbers_are_accepted(self) -> None:
+        for target_issue_number in ("1192", "564"):
+            payload = valid_attestation()
+            payload["target_issue_number"] = target_issue_number
+            with self.subTest(target_issue_number=target_issue_number):
+                validate_schema(payload, self.schema)
+
+    def test_malformed_target_issue_number_is_rejected(self) -> None:
         payload = valid_attestation()
-        payload["target_issue_number"] = "1192"
+        payload["target_issue_number"] = "0"
         with self.assertRaisesRegex(
             SchemaValidationError,
-            r"schema_constant_mismatch:\$\.target_issue_number",
+            r"schema_pattern_mismatch:\$\.target_issue_number",
         ):
             validate_schema(payload, self.schema)
 
