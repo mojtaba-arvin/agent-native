@@ -63,6 +63,10 @@ The topology smoke uses separate agent and evaluator jobs. The agent artifact co
 
 Historical runtime evidence from the earlier topology is recorded in run #46981151958 ([workflow](https://github.com/mojtaba-arvin/agent-native/actions/runs/46981151958)). The current PR CI path additionally exercises the complete agent-to-evaluator artifact flow and runs the PostgreSQL/evaluator regression suite inside the container. A successful synthetic smoke is not model-qualification evidence.
 
+## Hidden-oracle preflight target binding
+
+The hidden-oracle preflight binds the public attestation's `target_issue_number` to the workflow-provided `M3_TARGET_ISSUE_NUMBER`. The current custody target is issue `#564`; the broker must not retain a historical issue number as a code constant. A missing, non-numeric, or mismatched runtime target fails closed. This check covers public custody metadata only and does not expose the private fixture, seed, reference rows, or raw evaluator trace.
+
 ## Remaining work
 
 See [OWNER_SETUP.md](OWNER_SETUP.md) for the complete checklist. Remaining M3 work is research, image publication, and preregistration—not owner-side database provisioning:
