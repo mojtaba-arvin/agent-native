@@ -74,3 +74,7 @@ For a conditional rollback, use controller_issuer.py rollback with the database 
 The controller accepts IPC only from the configured operator UID. Linux SO_PEERCRED rejects the agent-writer UID; the writer cannot read the controller-owned 0600 attestor key, 0400 candidate artifacts, private database, or 0600 config. The controller checks signed validation and plan attestations, exact candidate digests, fixed conformance/readiness in a credential-free subprocess, and then commits immutable bytes, audit, and active revision in one SQLite transaction. Readers use the database active-revision record, not a filesystem symlink.
 
 This path is development-only and hard-pinned to dev-catalog. It does not expose a production target, run a real model/cohort, or enable the E-007 hidden-oracle workflow. M4 remains gated by Issue #564; this implementation is not an M4 acceptance or production-readiness claim.
+
+#### Restart integrity checks
+
+On every controller restart, `ControllerStore` revalidates persisted candidate payload digests and the append-only audit chain against the active revision before serving requests. Tampering fails closed with `candidate_store_corrupt` or `journal_active_mismatch`. The regression suite explicitly corrupts both a candidate payload and an audit-chain record, then verifies that a fresh controller instance refuses to start.
