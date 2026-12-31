@@ -19,27 +19,76 @@ jobs:
         with:
           script: |
             const pullNumber = context.issue.number;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
             const active = new Set(["queued", "in_progress", "waiting", "pending"]);
+
+            // A close event can be delayed until after the PR has been reopened.
+            const currentPull = await github.rest.pulls.get({
+              owner,
+              repo,
+              pull_number: pullNumber,
+            });
+            if (currentPull.data.state !== "closed") {
+              core.notice(`PR #${pullNumber} is open again; no validation runs will be cancelled.`);
+              return;
+            }
+
+            const closedAt = Date.parse(currentPull.data.closed_at || "");
+            if (!Number.isFinite(closedAt)) {
+              core.setFailed("closed_pull_request_timestamp_missing");
+              return;
+            }
+
             const runs = await github.paginate(
               github.rest.actions.listWorkflowRunsForRepo,
-              {
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                event: "pull_request",
-                per_page: 100,
-              },
+              { owner, repo, event: "pull_request", per_page: 100 },
             );
             const obsolete = runs.filter((run) =>
               run.id !== context.runId &&
               active.has(run.status) &&
+              Date.parse(run.created_at) <= closedAt &&
               (run.pull_requests || []).some((pull) => pull.number === pullNumber)
             );
+
+            let cancelled = 0;
             for (const run of obsolete) {
-              await github.rest.actions.cancelWorkflowRun({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
+              // Re-check the PR and run immediately before cancellation to close
+              // the race with a fast reopen or a run that just completed.
+              const latestPull = await github.rest.pulls.get({
+                owner,
+                repo,
+                pull_number: pullNumber,
+              });
+              if (latestPull.data.state !== "closed") {
+                core.notice(`PR #${pullNumber} reopened during cancellation; stopping.`);
+                break;
+              }
+
+              const latestRun = await github.rest.actions.getWorkflowRun({
+                owner,
+                repo,
                 run_id: run.id,
               });
-              core.info(`Cancelled run ${run.id} (${run.name}) for closed PR #${pullNumber}`);
+              if (!active.has(latestRun.data.status)) {
+                core.info(`Skipped completed run ${run.id} (${run.name}).`);
+                continue;
+              }
+
+              try {
+                await github.rest.actions.cancelWorkflowRun({
+                  owner,
+                  repo,
+                  run_id: run.id,
+                });
+                cancelled += 1;
+                core.info(`Cancelled run ${run.id} (${run.name}) for closed PR #${pullNumber}`);
+              } catch (error) {
+                if (error.status === 409) {
+                  core.notice(`Run ${run.id} completed during cancellation; skipped.`);
+                  continue;
+                }
+                throw error;
+              }
             }
-            core.notice(`Cancelled ${obsolete.length} active validation run(s) for closed PR #${pullNumber}`);
+            core.notice(`Cancelled ${cancelled} obsolete validation run(s) for closed PR #${pullNumber}`);
