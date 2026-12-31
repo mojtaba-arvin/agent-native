@@ -163,3 +163,16 @@ The one-command acceptance procedure was executed for attempt `20261219T190520Z-
 The host launcher performed host/image/volume validation, froze the preregistration, executed the ten matched pairs in the same invocation, published both evidence records, verified asset read-back, and performed ownership-checked cleanup. Raw host fingerprints, credentials, DSNs, Docker auth, private keys, and raw host inventory were not published.
 
 **Do not rerun the installer or measured launcher for this cohort.** The previous launcher source, bundle digest, and host execution details are retained in [Issue #571](https://github.com/mojtaba-arvin/agent-native/issues/571) as historical evidence. No new benchmark dispatch is authorized. D-0016 remains **No Selection** until the complete registered analysis can be supported by immutable evidence.
+
+## Gateway evidence-release handoff for CI rehearsal
+
+A publish-enabled `.github/workflows/t02-image.yml` run is eligible only on `main` and only when dispatched by the Gateway App with its request ID, source Issue number, and authenticated actor metadata. The run publishes the exact tested image and immutable lock, then remains active for a bounded 10-minute window while it waits for both Gateway-precreated evidence Releases:
+
+- `t02-ci-<run-id>-<attempt>-preflight`
+- `t02-ci-<run-id>-<attempt>-measured`
+
+Each Release body must contain the exact `gateway-evidence-release:v1` and `t02-gateway-precreated:v1` markers, plus matching `role`, `tag_name`, `source_sha`, `workflow_path`, `workflow_run_id`, and `workflow_run_attempt` lines. The image workflow fails closed if either Release is absent or mismatched when the bounded wait expires; a completed image run cannot be retroactively given a new evidence Release.
+
+The `.github/workflows/t02-end-to-end-ci-rehearsal.yml` workflow inspects the upstream run metadata and starts the full host-path rehearsal only for a successful, Gateway-dispatched, publish-enabled T02 image run on `main`. Ordinary pull-request, push, and `publish_image=false` image CI runs do not start the full host-path rehearsal. A direct workflow-dispatch of the full-path workflow also requires Gateway-injected request and actor metadata.
+
+This remains disposable GitHub Actions CI evidence only: `controlled_host=false`, `capacity_evidence_authorized=false`, and `selection_authorized=false`. It is not a dedicated-host capacity benchmark, production deployment, or runtime-selection decision.
