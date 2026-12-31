@@ -232,8 +232,17 @@ class Parser:
             source = self.identifier()
             if source not in {"path", "query", "body", "header"}:
                 self.fail("AN009", f"unsupported input source {source!r}")
+            optional = False
+            if self.current.value == "optional":
+                self.take("optional")
+                optional = True
+                if source != "query":
+                    self.fail("AN042", "optional input fields must be sourced from query")
             self.take(";")
-            inputs.append({"name": field, "type": type_name, "source": source})
+            input_field = {"name": field, "type": type_name, "source": source}
+            if optional:
+                input_field["optional"] = True
+            inputs.append(input_field)
         self.take("}")
         output = self.type_value("output")
         errors = self.list_value("errors")
@@ -365,7 +374,12 @@ def validate_ir(ir: object) -> None:
             fail("AN030", f"operation {name!r} input must be an array")
         input_names: set[str] = set()
         for field in inputs:
-            if not isinstance(field, dict) or set(field) != {"name", "type", "source"} or not isinstance(field.get("name"), str):
+            if (
+                not isinstance(field, dict)
+                or not {"name", "type", "source"}.issubset(field)
+                or set(field) - {"name", "type", "source", "optional"}
+                or not isinstance(field.get("name"), str)
+            ):
                 fail("AN031", f"malformed input field in {name!r}")
             if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", field["name"]):
                 fail("AN034", f"invalid input identifier {field['name']!r}")
@@ -377,6 +391,11 @@ def validate_ir(ir: object) -> None:
             source = field.get("source")
             if not isinstance(source, str) or source not in {"path", "body", "query", "header"}:
                 fail("AN010", f"unsupported input source {source!r}")
+            optional = field.get("optional", False)
+            if not isinstance(optional, bool):
+                fail("AN041", f"optional flag for input {field['name']!r} must be boolean")
+            if optional and source != "query":
+                fail("AN042", f"optional input {field['name']!r} must use query source")
         path_variables = re.findall(r"\{([A-Za-z_][A-Za-z0-9_]*)\}", path)
         if "{" in re.sub(r"\{[A-Za-z_][A-Za-z0-9_]*\}", "", path) or "}" in re.sub(r"\{[A-Za-z_][A-Za-z0-9_]*\}", "", path):
             fail("AN027", f"malformed path parameter in {path!r}")
