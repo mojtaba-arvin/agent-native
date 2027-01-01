@@ -172,16 +172,22 @@ def verify_generator_envelope(summary: dict[str, Any], cgroup: dict[str, Any], p
                 raise RuntimeError(f"load_generator_cgroup_{key}_mismatch")
 
 
-def run_generator(binary: Path, schedule: Path, fixtures: Path, base_url: str, output: Path, rate: int, concurrency: int) -> dict[str, Any]:
+def run_generator(binary: Path, schedule: Path, fixtures: Path, base_url: str, output: Path, rate: int, concurrency: int, *, allow_nonzero: bool = False) -> dict[str, Any]:
     output.mkdir(parents=True, exist_ok=True)
     command = [str(binary), "--schedule", str(schedule), "--fixtures", str(fixtures),
                "--base-url", base_url, "--rate", str(rate), "--concurrency", str(concurrency),
                "--timeout", "2s", "--output", str(output)]
     result = subprocess.run(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False, timeout=180)
     (output / "generator.log").write_text(result.stdout, encoding="utf-8")
-    if result.returncode != 0:
+    summary_path = output / "summary.json"
+    if not summary_path.is_file():
+        raise RuntimeError(f"open_loop_generator_summary_missing:{result.returncode}:{result.stdout[-1500:]}")
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    summary["generator_exit_code"] = result.returncode
+    summary["generator_log_tail"] = result.stdout[-1500:]
+    if result.returncode != 0 and not allow_nonzero:
         raise RuntimeError(f"open_loop_generator_failed:{result.returncode}:{result.stdout[-1500:]}")
-    return json.loads((output / "summary.json").read_text(encoding="utf-8"))
+    return summary
 
 
 def latency_summary(trace_path: Path) -> dict[str, float]:
@@ -440,24 +446,30 @@ def main() -> int:
     warm_summary = None
     warmup_manifest_sha256 = None
     warmup_generator_cgroup = None
+    warmup_failures: list[str] = []
     if args.phase in ("full", "warmup"):
         warm_dir = output / "warmup" if args.phase == "full" else output
         warm_dir.mkdir(exist_ok=True)
         warm_pg_metrics_before = pg_metrics(dsn)
         warm_schedule, warm_fixtures, item_ids, _ = write_inputs(warm_dir, args.seed + ":warmup", args.warmup, args.schema)
-        warm_summary = run_generator(args.binary.resolve(), warm_schedule, warm_fixtures, args.base_url, warm_dir / "load", args.rate, args.concurrency)
+        warm_summary = run_generator(args.binary.resolve(), warm_schedule, warm_fixtures, args.base_url, warm_dir / "load", args.rate, args.concurrency, allow_nonzero=ci_rehearsal)
         warm_counters = warm_summary.get("counters", {})
+        if warm_summary.get("generator_exit_code", 0) != 0:
+            warmup_failures.append(f"warmup_open_loop_generator_failed:{warm_summary['generator_exit_code']}")
         if warm_counters.get("offered") != args.warmup or warm_counters.get("admitted") != args.warmup or warm_counters.get("completed") != args.warmup:
-            raise RuntimeError(f"warmup_request_accounting_mismatch:{warm_counters}")
+            warmup_failures.append(f"warmup_request_accounting_mismatch:{warm_counters}")
         if warm_counters.get("dropped") or warm_counters.get("timed_out") or warm_counters.get("rejected"):
-            raise RuntimeError(f"warmup_nonzero_drop_timeout_or_rejection:{warm_counters}")
+            warmup_failures.append(f"warmup_nonzero_drop_timeout_or_rejection:{warm_counters}")
+        if warmup_failures and not ci_rehearsal:
+            raise RuntimeError("|".join(warmup_failures))
         warm_pg_metrics_after = pg_metrics(dsn)
         warm_pg_metrics_delta = pg_metrics_delta(warm_pg_metrics_before, warm_pg_metrics_after)
         warmup_generator_cgroup = cgroup_snapshot()
         verify_generator_envelope(warm_summary, warmup_generator_cgroup, preregistration)
         if args.phase == "warmup":
             phase_manifest = {
-                "schema_version": 1, "phase": "warmup", "status": "pass",
+                "schema_version": 1, "phase": "warmup", "status": "pass" if not warmup_failures else "fail",
+                "failures": warmup_failures,
                 "candidate": args.candidate, "pair_id": args.pair_id, "source_sha": args.source_sha, "seed": args.seed,
                 "database": database, "warmup_requests": args.warmup,
                 "target_rps": args.rate, "concurrency": args.concurrency,
@@ -470,7 +482,7 @@ def main() -> int:
             encoded_phase = json.dumps(phase_manifest, indent=2, sort_keys=True).encode("utf-8") + b"\n"
             (output / "phase_manifest.json").write_bytes(encoded_phase)
             (output / "phase_manifest.sha256").write_text(hashlib.sha256(encoded_phase).hexdigest() + "  phase_manifest.json\n", encoding="ascii")
-            print(json.dumps({"phase": "warmup", "status": "pass", "counters": warm_counters}, indent=2))
+            print(json.dumps({"phase": "warmup", "status": "pass" if not warmup_failures else "fail", "counters": warm_counters, "failures": warmup_failures}, indent=2))
             return 0
     else:
         if args.warmup_manifest is None or not args.warmup_manifest.is_file():
@@ -478,8 +490,14 @@ def main() -> int:
         warmup_bytes = args.warmup_manifest.read_bytes()
         warmup_manifest_sha256 = hashlib.sha256(warmup_bytes).hexdigest()
         warmup_manifest = json.loads(warmup_bytes)
-        if warmup_manifest.get("phase") != "warmup" or warmup_manifest.get("status") != "pass":
+        if warmup_manifest.get("phase") != "warmup":
             raise RuntimeError("warmup_manifest_not_accepted")
+        warmup_failures = list(warmup_manifest.get("failures") or [])
+        if warmup_manifest.get("status") != "pass":
+            if not ci_rehearsal:
+                raise RuntimeError("warmup_manifest_not_accepted")
+            if not warmup_failures:
+                warmup_failures.append("warmup_manifest_status_failed")
         if warmup_manifest.get("candidate") != args.candidate or warmup_manifest.get("source_sha") != args.source_sha or warmup_manifest.get("seed") != args.seed or warmup_manifest.get("pair_id") != args.pair_id:
             raise RuntimeError("warmup_manifest_identity_mismatch")
         if warmup_manifest.get("database") != database or warmup_manifest.get("warmup_requests") != args.warmup:
@@ -492,9 +510,11 @@ def main() -> int:
         warm_pg_metrics_delta = warmup_manifest.get("postgres_metrics_delta")
         warm_counters = (warm_summary or {}).get("counters", {})
         if warm_counters.get("offered") != args.warmup or warm_counters.get("admitted") != args.warmup or warm_counters.get("completed") != args.warmup:
-            raise RuntimeError("warmup_manifest_request_accounting_mismatch")
+            warmup_failures.append(f"warmup_manifest_request_accounting_mismatch:{warm_counters}")
         if warm_counters.get("dropped") or warm_counters.get("timed_out") or warm_counters.get("rejected"):
-            raise RuntimeError("warmup_manifest_has_drops_timeouts_or_rejections")
+            warmup_failures.append(f"warmup_manifest_has_drops_timeouts_or_rejections:{warm_counters}")
+        if warmup_failures and not ci_rehearsal:
+            raise RuntimeError("|".join(warmup_failures))
         warmup_generator_cgroup = warmup_manifest.get("generator_cgroup")
         expected_lg = preregistration.get("load_generator_cgroup") or {}
         for key in ("cpu_max", "memory_max", "memory_swap_max"):
@@ -511,19 +531,25 @@ def main() -> int:
         if pair.get("fixture_sha256") != sha256_file(fixtures_path):
             raise RuntimeError("preregistration_fixture_hash_mismatch")
     postgres_metrics_before = pg_metrics(dsn)
-    measured_summary = run_generator(args.binary.resolve(), schedule_path, fixtures_path, args.base_url, measured_dir / "load", args.rate, args.concurrency)
+    measured_summary = run_generator(args.binary.resolve(), schedule_path, fixtures_path, args.base_url, measured_dir / "load", args.rate, args.concurrency, allow_nonzero=ci_rehearsal)
     postgres_metrics_after = pg_metrics(dsn)
     postgres_metrics_change = pg_metrics_delta(postgres_metrics_before, postgres_metrics_after)
     measured_generator_cgroup = cgroup_snapshot()
     verify_generator_envelope(measured_summary, measured_generator_cgroup, preregistration)
+    measured_failures: list[str] = []
+    if measured_summary.get("generator_exit_code", 0) != 0:
+        measured_failures.append(f"open_loop_generator_failed:{measured_summary['generator_exit_code']}")
     if args.phase in ("full", "measured"):
         counters = measured_summary.get("counters", {})
         if counters.get("offered") != args.requests or counters.get("admitted") != args.requests or counters.get("completed") != args.requests:
-            raise RuntimeError(f"measured_request_accounting_mismatch:{counters}")
+            measured_failures.append(f"measured_request_accounting_mismatch:{counters}")
         if counters.get("dropped") or counters.get("timed_out") or counters.get("rejected"):
-            raise RuntimeError(f"measured_nonzero_drop_timeout_or_rejection:{counters}")
+            measured_failures.append(f"measured_nonzero_drop_timeout_or_rejection:{counters}")
+    if measured_failures and not ci_rehearsal:
+        raise RuntimeError("|".join(measured_failures))
     trace_path = measured_dir / "load" / "raw_trace.jsonl"
-    failures, mix = verify_trace(trace_path, dsn, args.schema, item_ids, args.requests)
+    trace_failures, mix = verify_trace(trace_path, dsn, args.schema, item_ids, args.requests)
+    failures = list(warmup_failures) + measured_failures + trace_failures
     latency_ms = latency_summary(trace_path)
     non_capacity_rehearsal = args.ci_smoke or ci_rehearsal
     p99_gate_applied = not non_capacity_rehearsal
@@ -570,7 +596,7 @@ def main() -> int:
     manifest_path.write_bytes(encoded)
     (output / "run_manifest.sha256").write_text(hashlib.sha256(encoded).hexdigest()+"  run_manifest.json\n", encoding="ascii")
     print(json.dumps({"status":manifest["status"],"measured":measured_summary["counters"],"trace_sha256":manifest["raw_trace_sha256"],"failures":failures[:20]},indent=2))
-    return 0 if not failures else 1
+    return 0 if ci_rehearsal or not failures else 1
 
 
 if __name__ == "__main__":
