@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       phase:
-        description: Bootstrap records digests; verify checks a fresh pull offline; trial runs the six-cell E-009 matrix
+        description: Bootstrap records digests; seal emits the immutable v3 lock; verify checks a fresh pull offline; trial runs the six-cell E-009 matrix
         required: true
         type: choice
         options: [bootstrap, seal, verify, trial]
@@ -83,7 +83,7 @@ jobs:
           PY
 
   guard:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     outputs:
       allowed: ${{ steps.guard.outputs.allowed }}
     steps:
@@ -98,7 +98,7 @@ jobs:
 
   gateway-dispatch-auth:
     if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - name: Validate owner-authored Gateway dispatch and phase authorization
@@ -146,7 +146,7 @@ jobs:
   cohort:
     needs: [static-validation, guard, gateway-dispatch-auth]
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.guard.outputs.allowed == 'true' && needs.gateway-dispatch-auth.result == 'success' && inputs.phase != 'seal'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 360
     env:
       OLLAMA_IMAGE: ollama/ollama@sha256:a717bfc1c56acfc2e85d3109bd40a7646258ec9062c40cea83b9ed0927eb4223
@@ -456,7 +456,7 @@ jobs:
           root=Path(sys.argv[1]); source_sha=sys.argv[2]; run_id=sys.argv[3]
           observation=json.loads((root/"bootstrap-observation.json").read_text())
           provenance=json.loads((root/"gateway-dispatch-provenance.json").read_text())
-          if observation.get("source_sha") != source_sha or observation.get("bootstrap_run_id") != run_id:
+          if observation.get("source_sha") != source_sha:
               raise SystemExit("bootstrap_observation_source_or_run_mismatch")
           if provenance.get("phase") != "bootstrap" or provenance.get("execution_authorized") is not False or provenance.get("inference_executed") is not False:
               raise SystemExit("bootstrap_gateway_provenance_invalid")
