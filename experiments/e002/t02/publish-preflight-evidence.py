@@ -201,11 +201,23 @@ def safe_bundle(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str
     return manifest
 
 
-def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str):
+RUN_ID_RE = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$")
+
+
+def resolve_run_id(value: str | None = None) -> str:
+    if value is None:
+        return time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + uuid.uuid4().hex[:12]
+    if not RUN_ID_RE.fullmatch(value):
+        raise ValueError("invalid T02 preflight run ID")
+    return value
+
+
+def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
+            run_id: str | None = None):
     token = os.environ.get("GH_TOKEN", "")
     if not token:
         raise RuntimeError("GH_TOKEN is required (supply it via a protected environment, not command arguments)")
-    run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + uuid.uuid4().hex[:12]
+    run_id = resolve_run_id(run_id)
     tag = resolve_release_tag(
         "T02_PREFLIGHT_RELEASE_TAG",
         "T02_PREFLIGHT_RELEASE_TAG_PREFIX",
@@ -321,6 +333,7 @@ def main():
     parser.add_argument("--source-sha", required=True)
     parser.add_argument("--image-ref", required=True)
     parser.add_argument("--prereg-sha256", required=True)
+    parser.add_argument("--run-id")
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{40}", args.source_sha):
         raise SystemExit("invalid source SHA")
@@ -328,7 +341,7 @@ def main():
         raise SystemExit("immutable T02 image digest is required")
     if not re.fullmatch(r"[0-9a-f]{64}", args.prereg_sha256):
         raise SystemExit("invalid preregistration SHA-256")
-    publish(args.evidence_dir.resolve(), args.source_sha, args.image_ref, args.prereg_sha256)
+    publish(args.evidence_dir.resolve(), args.source_sha, args.image_ref, args.prereg_sha256, args.run_id)
 
 
 if __name__ == "__main__":

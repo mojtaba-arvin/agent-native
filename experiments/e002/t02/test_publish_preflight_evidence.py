@@ -180,6 +180,12 @@ class EvidencePublisherTests(unittest.TestCase):
             self.assertEqual(receipt_document["published_preregistration_sha256"], receipt["published_preregistration_sha256"])
 
 
+    def test_explicit_preflight_run_id_is_validated_and_reused(self):
+        run_id = "20270101T065356Z-66a41891f179"
+        self.assertEqual(MODULE.resolve_run_id(run_id), run_id)
+        with self.assertRaisesRegex(ValueError, "invalid T02 preflight run ID"):
+            MODULE.resolve_run_id("not-a-preflight-run-id")
+
     def test_readback_mismatch_fails_without_receipt_asset(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "evidence"
