@@ -229,7 +229,7 @@ def seal(args: argparse.Namespace) -> int:
     if sidecar_path is not None:
         lock_sha = hashlib.sha256(args.lock_output.read_bytes()).hexdigest()
         sidecar_path.parent.mkdir(parents=True, exist_ok=True)
-        sidecar_path.write_text(f"{lock_sha}  model-lock-v2.json\n", encoding="utf-8")
+        sidecar_path.write_text(f"{lock_sha}  {getattr(args, 'lock_filename', 'model-lock-v2.json')}\n", encoding="utf-8")
     return 0
 
 
@@ -257,6 +257,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--candidates-output", type=Path, required=True)
     p.add_argument("--lock-output", type=Path, required=True)
     p.add_argument("--lock-sha256-output", type=Path)
+    p.add_argument("--lock-filename", default="model-lock-v2.json")
     return root
 
 

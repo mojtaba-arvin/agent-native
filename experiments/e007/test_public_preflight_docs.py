@@ -42,7 +42,7 @@ class PublicPreflightDocumentationTests(unittest.TestCase):
 
     def test_readme_distinguishes_preflight_from_real_agent_cohort(self):
         text = self.read("experiments/e007/README.md")
-        self.assertIn("## Current status — 28 December 2026", text)
+        self.assertIn("## Current status — 1 January 2027", text)
         self.assertIn("## Historical status — 12 December 2026", text)
         self.assertIn(RUN_ID, text)
         self.assertIn("no agent task or model was executed by this preflight", text)

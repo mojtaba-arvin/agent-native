@@ -79,8 +79,14 @@ class AlternativeModelCohortTests(unittest.TestCase):
             self.assertEqual(observation["models"][0]["manifest_sha256"],
                              hashlib.sha256(manifest_path.read_bytes()).hexdigest())
             sealed_candidates, lock_path = root / "sealed-candidates.json", root / "lock.json"
+            sidecar_path = root / "model-lock-v3.sha256"
             seal(Namespace(candidates=candidates, observation=observation_path, source_sha="abc123",
-                           candidates_output=sealed_candidates, lock_output=lock_path))
+                           candidates_output=sealed_candidates, lock_output=lock_path,
+                           lock_sha256_output=sidecar_path, lock_filename="model-lock-v3.json"))
+            self.assertEqual(
+                sidecar_path.read_text(encoding="utf-8"),
+                hashlib.sha256(lock_path.read_bytes()).hexdigest() + "  model-lock-v3.json\n",
+            )
             self.assertEqual(json.loads(sealed_candidates.read_text())["status"], "manifest_locked_not_qualified")
             report_path = root / "verification.json"
             verify(Namespace(candidates=sealed_candidates, lock=lock_path, model_dir=model_dir,

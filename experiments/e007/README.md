@@ -1,6 +1,6 @@
 # E-007 agent task corpus and trace metrics
 
-## Current status — 28 December 2026
+## Current status — 1 January 2027
 
 The public E-007 corpus contains ten agent-visible backend task statements, and the provider-neutral trace schema and metrics aggregator are implemented. The protected public-image/hidden-fixture custody preflight completed successfully in run [#52267978922](https://github.com/mojtaba-arvin/agent-native/actions/runs/52267978922) on main SHA `8aead88fce2853b46fd0185471e8bacfda7abab8`.
 
@@ -8,13 +8,15 @@ The code-only evaluator image was anonymously pulled at `ghcr.io/mojtaba-arvin/a
 
 This is not a completed E-007 agent productivity cohort, an M3 qualification dataset, or runtime-selection evidence. The failed historical v1 traces remain immutable; the separate v2 factorial and any real-agent cohort still require their own frozen preregistration and explicit Gateway authorization. M3 qualification remains separately gated by #564.
 
+The separate M3-007 v3 candidate bootstrap/seal/verify implementation is tracked by research issue #1319. Its Gateway target issue is #1319, not protected M3 qualification issue #564. The canonical issue branch is `test/issue-1319-m3-007-v3`. The v3 workflow does not modify `m3-cohort-draft-postgres.json`; bootstrap, seal, and verify are non-inference phases. The six-cell v3 trial remains separately gated and is not authorized by this implementation issue or its CI.
+
 ## Historical status — 12 December 2026
 
 The first matched Qwen3 cohort (`e007-matched-factorial-pilot-qwen3-20261118-v1`) ran on workflow [#48975560856](https://github.com/mojtaba-arvin/agent-native/actions/runs/48975560856) and was a failed diagnostic cohort: accepted runs 0/4. The raw artifact is preserved and its audit is in [the cell-level report](results/2026-12-12-e007-qwen3-factorial-audit.md). The raw traces exposed a contradictory instruction boundary in the local-agent prompt. [PR #817](https://github.com/mojtaba-arvin/agent-native/pull/817) corrected the handling of Gateway-generated `next_actions` as bounded navigation hints without granting authority or auto-executing tools; the merged protocol is `e009-next-actions-advisory-v1`.
 
 The new `dispatch-v2.json` is a versioned v2 cohort, with the same Qwen3 model, task, A–D factorial cells, tool-schema arm, settings, budgets, and no-apply policy. Its execution order is A-D-B-C. The original `dispatch.json` remains byte-identical to the failed v1 manifest and its registry pin is not overwritten. The v2 manifest is staged for a separate Task T29 append-only preregistration event; it is **not dispatchable** until that governance PR merges. No E-007 Qwen3 v2 factorial model dispatch has occurred.
 
-The separate M3-007 alternative CPU model cohort is not this Qwen3 factorial. Its three-model candidate and lock records are frozen and preregistered by the merged governance pin [#879](https://github.com/mojtaba-arvin/agent-native/issues/879), with decision event `DECISION-PREREG-M3-007-ALTERNATE-CPU-2026-12-14-V1`. Gateway-only bootstrap #52235554586 and fresh-runner offline verification #52236278834 both completed successfully; all three model manifest digests matched the frozen lock. Both runs record `execution_authorized=false` and `inference_executed=false`. The six-cell E-009 inference trial has not been dispatched and no model is qualified.
+The separate M3-007 alternative CPU model cohort is not this Qwen3 factorial. Its v2 candidate and lock records remain frozen and preregistered by governance pin [#879](https://github.com/mojtaba-arvin/agent-native/issues/879), with decision event `DECISION-PREREG-M3-007-ALTERNATE-CPU-2026-12-14-V1`. Two fresh-runner offline verification runs (#53104376590 and #53104596793) matched the exact lock. The Gateway-authorized six-cell E-009 trial #53104768215 completed with **0/6 cells verified**; all three models failed both tool-schema arms. No model is selected or qualified. Keep the v2 lock immutable and `locked_not_qualified`, leave M3 draft model tiers unset, and do not dispatch the protected M3/hidden-oracle cohort. The trial used CPU only, no paid API, no GPU, no network during inference, no hidden oracle, and no apply. Further candidate exploration must use a separate v3 manifest/lock and new verification; do not rewrite v2 evidence.
 
 Ten public task statements cover service contracts, schema evolution, tenant isolation, idempotency, deadlines/retries, streaming/backpressure, durable recovery, capability security, regression repair, and safe change planning.
 
