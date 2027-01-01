@@ -8,7 +8,7 @@ on:
   push:
     branches:
       - "research/**"
-      - "feat/issue-1319"
+      - "test/issue-1319-m3-007-v3"
   workflow_dispatch:
     inputs:
       phase:
