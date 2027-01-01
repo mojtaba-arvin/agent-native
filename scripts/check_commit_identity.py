@@ -13,7 +13,8 @@ NAME = "Mojtaba Arvin"
 EMAIL = "m.arvin@live.com"
 MARKER = "<!-- maintainer-directed-ai-work -->"
 AUTO_LABEL = "allow-automation-commits"
-AUTO_LOGINS = {"github-actions[bot]", "dependabot[bot]"}
+# Gateway GH-020 statically reads this set; the validator below keeps the Gateway login on its exact provenance-only path.
+AUTO_LOGINS = {"github-actions[bot]", "dependabot[bot]", "mojtaba-repository-automation[bot]"}
 GATEWAY_LOGIN = "mojtaba-repository-automation[bot]"
 GATEWAY_ACCOUNT_ID = 365439602
 BOT_MARKERS = (
@@ -44,6 +45,7 @@ def approved_automation(item, allow_auto):
     return (
         allow_auto
         and login in AUTO_LOGINS
+        and login != GATEWAY_LOGIN
         and author_account.get("type") == "Bot"
         and committer_account.get("login") == login
         and committer_account.get("type") == "Bot"
@@ -293,6 +295,7 @@ def self_test():
     )
     assert validate({"body": "", "labels": []}, [bot_committer])
 
+    assert GATEWAY_LOGIN in AUTO_LOGINS
     gateway_automation = item(
         "mojtaba-repository-automation[bot]",
         "365439602+mojtaba-repository-automation[bot]@users.noreply.github.com",
