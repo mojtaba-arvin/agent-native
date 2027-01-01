@@ -57,7 +57,7 @@
       "pattern": "^[1-9][0-9]{0,5}$"
     },
     "target_issue_number": {
-      "const": "1192"
+      "const": "564"
     },
     "gateway_request_id": {
       "type": "string",
