@@ -191,6 +191,7 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn('parser.add_argument("--run-id")', publisher)
         self.assertIn("run_id = resolve_run_id(run_id)", publisher)
         self.assertIn('COHORT_RUN_ID="$(basename "$CLAIM_ROOT")"', external)
+        self.assertNotIn('COHORT_RUN_ID="$(date', external)
         self.assertIn('preflight runtime-state directory and preregistration parent must match', external)
         self.assertIn("runtime-state directory does not contain a valid preflight run ID", external)
 
