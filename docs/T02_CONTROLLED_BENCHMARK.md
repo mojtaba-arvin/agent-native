@@ -19,7 +19,7 @@ Image publication does not start a controlled-host cohort and does not authorize
 
 ## Gateway-precreated global cohort claim
 
-The one-time claim uses the same opaque run ID as the protected preflight runtime-state directory. The preflight publisher accepts that ID explicitly, and the public preflight receipt names it as `t02-preflight-receipt-<run-id>.json`; the host measured launcher derives `cohort_run_id` from the runtime-state directory basename. This makes the exact claim JSON reconstructible from the preflight Release without exposing protected host state or relying on live Actions logs.
+The one-time claim uses the same opaque run ID as the protected preflight runtime-state directory. The preflight publisher accepts that ID explicitly, and the public preflight receipt names it as `t02-preflight-receipt-<run-id>.json`; the host measured launcher derives `cohort_run_id` from the runtime-state directory basename. This makes the exact claim JSON reconstructible from the preflight Release without exposing protected host state or relying on live Actions logs. The receipt's `run_id` field, receipt asset basename, and `cohort_run_id` must match byte-for-byte.
 
 For an image-triggered full-path rehearsal:
 
