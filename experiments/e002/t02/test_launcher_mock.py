@@ -49,8 +49,10 @@ class LauncherMockTest(unittest.TestCase):
             fakebin = root / "bin"
             fakebin.mkdir()
             docker_log = root / "docker.log"
+            runtime_state_dir = root / "20261208T000000Z-012345abcdef"
+            runtime_state_dir.mkdir(mode=0o700)
             evidence = root / "evidence"
-            host_probe_dir = root / "host-probe-evidence"
+            host_probe_dir = runtime_state_dir / "host-probe-evidence"
             host_probe_dir.mkdir()
             host_probe = host_probe_dir / "host-probe"
             host_probe.mkdir()
@@ -105,8 +107,8 @@ class LauncherMockTest(unittest.TestCase):
             failure_registry = json.loads((HERE / "failure-assertions.json").read_text(encoding="utf-8"))
             failure_registry_sha = hashlib.sha256((HERE / "failure-assertions.json").read_bytes()).hexdigest()
             failure_results_json = json.dumps([{"id": item["id"], "status": "unmeasured", "reason": "Mock suite not executed."} for item in failure_registry["assertions"]])
-            prereg = root / "preregistration.json"
-            claim_dir = root / "cohort-claim"
+            prereg = runtime_state_dir / "preregistration.json"
+            claim_dir = runtime_state_dir / "cohort-claim"
             prereg.write_text(json.dumps({
                 "schema_version": 2, "status": "frozen", "frozen_at": "2026-12-08T00:00:00Z",
                 "randomization_seed": "00000000000000000000000000000001", "bootstrap_seed": 42, "bootstrap_resamples": 10000,
@@ -235,6 +237,7 @@ esac
                 "MOCK_PG_RUST_CGROUP_DIR": str(pg_rust_cgroup), "MOCK_PG_GO_CGROUP_DIR": str(pg_go_cgroup),
                 "T02_RUST_DSN": "postgresql://rust:test@127.0.0.1:5433/agent_native",
                 "T02_GO_DSN": "postgresql://go:test@127.0.0.1:5434/agent_native",
+                "T02_RUNTIME_STATE_DIR": str(runtime_state_dir),
                 "T02_PREREGISTRATION": str(prereg), "T02_HOST_PROBE_DIR": str(host_probe_dir),
                 "T02_EVIDENCE_DIR": str(evidence), "T02_TEST_MODE": "1", "T02_TEST_BIN": str(fakebin),
                 "MOCK_FAIL_MEASURED": "1" if fail_on_measured else "0",
@@ -368,7 +371,7 @@ esac
             command = fakebin / name
             command.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
             command.chmod(0o755)
-        runtime_state_dir = root / "runtime-state"
+        runtime_state_dir = root / "20261208T000000Z-012345abcdef"
         runtime_state_dir.mkdir(mode=0o700)
         prereg = runtime_state_dir / "preregistration.json"
         prereg.write_text("{}\\n", encoding="utf-8")
