@@ -174,7 +174,7 @@ case "$1" in
     exit 0
     ;;
   run)
-    if [[ "$*" == *"--network none"* && "$*" == *"issue_token"* ]]; then echo "AN-CAP-V1|mock-worker-token"; exit 0; fi
+    if [[ "$*" == *"--network none"* && "$*" == *"worker_token.py"* ]]; then echo "AN-CAP-V1|mock-worker-token"; exit 0; fi
     if [[ "$*" == *"--detach"* ]]; then echo "mock-container-id"; exit 0; fi
     phase=""; candidate=""; pair_id=""; source_sha=""; seed=""; output_dir=""
     while (($#)); do
