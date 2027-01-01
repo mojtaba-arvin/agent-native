@@ -239,5 +239,20 @@ class ModelLockV3PrereqTests(unittest.TestCase):
         self.assertIn(LOCK_RECORD_ID, workflow[gate_at:download_at])
 
 
+    def test_checked_in_candidate_manifest_matches_sealed_lock(self):
+        candidates = ROOT / CANDIDATE_PATH
+        lock = ROOT / LOCK_PATH
+        self.assertEqual(
+            json.loads(lock.read_text(encoding="utf-8"))["candidate_manifest_sha256"],
+            hashlib.sha256(candidates.read_bytes()).hexdigest(),
+        )
+
+    def test_checked_in_lock_matches_sha256_sidecar(self):
+        lock = ROOT / LOCK_PATH
+        sidecar = ROOT / "experiments/e007/model-lock-v3.sha256"
+        expected = [hashlib.sha256(lock.read_bytes()).hexdigest(), "model-lock-v3.json"]
+        self.assertEqual(sidecar.read_text(encoding="utf-8").strip().split(), expected)
+
+
 if __name__ == "__main__":
     unittest.main()
