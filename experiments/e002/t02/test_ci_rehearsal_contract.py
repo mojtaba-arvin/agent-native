@@ -60,6 +60,17 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn("complete_asset(assets_by_name[name])", workflow)
         self.assertIn('all(character in "0123456789abcdef" for character in digest[7:])', workflow)
 
+    def test_go_candidate_worker_is_enabled_and_ready_before_open_loop_load(self):
+        external = (T02 / "run-t02-external.sh").read_text(encoding="utf-8")
+        self.assertIn('if [[ "$candidate" == "go" ]]', external)
+        self.assertIn("from tokens import issue_token,verify_token", external)
+        self.assertIn('("jobs.submit","/jobs",None,0)', external)
+        self.assertIn('("jobs.stop","/jobs",None,0)', external)
+        self.assertIn('worker_env=(--env "AGENT_NATIVE_WORKER_BEARER_TOKEN=$worker_token")', external)
+        self.assertIn("http://127.0.0.1:8080/internal/worker/health", external)
+        self.assertIn('health.get("worker_readiness") is True', external)
+        self.assertIn('health.get("database_readiness") is True', external)
+
     def test_publish_image_waits_for_exact_gateway_evidence_releases(self):
         workflow = IMAGE_WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("run-name: T02 image publish=${{ inputs.publish_image || 'false' }}", workflow)
