@@ -183,6 +183,16 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn('resolve_release_tag(\n        "T02_MEASURED_RELEASE_TAG"', measured)
 
 
+    def test_gateway_claim_id_is_recoverable_from_preflight_receipt(self):
+        preflight = (T02 / "run-t02-local-preflight.sh").read_text(encoding="utf-8")
+        publisher = (T02 / "publish-preflight-evidence.py").read_text(encoding="utf-8")
+        external = (T02 / "run-t02-external.sh").read_text(encoding="utf-8")
+        self.assertIn('--run-id "$RUN_ID"', preflight)
+        self.assertIn('parser.add_argument("--run-id")', publisher)
+        self.assertIn("run_id = resolve_run_id(run_id)", publisher)
+        self.assertIn('COHORT_RUN_ID="$(basename "$T02_RUNTIME_STATE_DIR")"', external)
+        self.assertIn("runtime-state directory does not contain a valid preflight run ID", external)
+
     def test_host_launcher_release_requires_gateway_dispatch_and_exact_main_actor(self):
         workflow = (ROOT / ".github/workflows/t02-host-launcher.yml").read_text(encoding="utf-8")
         self.assertIn("run-name: T02 standalone controlled-host launcher ${{ inputs.gateway_request_id || github.run_id }} ${{ inputs.source_sha || github.sha }}", workflow)
