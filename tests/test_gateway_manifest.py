@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "bootstrap-manifest.json"
 TASK_WORKFLOW = ROOT / ".github/workflows/agent-task.yml"
 POLICY = ROOT / ".github/agent-policy.json"
-PREVIOUS_CAPABILITY_BASE_SHA256 = "a6de704c10d3ee449608845371e9bcf4904e45ae765e5d8fa0aed81b38377e5e"
+PREVIOUS_CAPABILITY_BASE_SHA256 = "6c7156c9c7abee1c77e0aafffd33f5dfd4061ffd38f35fbfebb3af7047123199"
 
 
 class GatewayManifestContractTests(unittest.TestCase):
