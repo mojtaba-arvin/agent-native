@@ -58,6 +58,7 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn('digest.startswith("sha256:")', workflow)
         self.assertIn('len(digest) == 71', workflow)
         self.assertIn("complete_asset(assets_by_name[name])", workflow)
+        self.assertIn('all(character in "0123456789abcdef" for character in digest[7:])', workflow)
 
     def test_publish_image_waits_for_exact_gateway_evidence_releases(self):
         workflow = IMAGE_WORKFLOW.read_text(encoding="utf-8")
