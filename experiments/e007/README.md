@@ -20,7 +20,7 @@ The separate M3-007 alternative CPU model cohort is not this Qwen3 factorial. It
 
 Ten public task statements cover service contracts, schema evolution, tenant isolation, idempotency, deadlines/retries, streaming/backpressure, durable recovery, capability security, regression repair, and safe change planning.
 
-**Oracle isolation:** acceptance oracles must be mounted by a separate evaluator outside the agent-visible workspace. This public corpus contains task prompts and oracle identifiers only; it intentionally does not include hidden assertions. See [ORACLE_ISOLATION.md](ORACLE_ISOLATION.md) for the required trust boundaries.
+**PostgreSQL reference isolation:** PostgreSQL is the authoritative private store for evaluator-only expected outcomes and reference records; the agent has no database route or credential. “Oracle” means acceptance criteria, not Oracle Database or a separate service/package. The public corpus contains task prompts and non-sensitive reference identifiers only. See [ORACLE_ISOLATION.md](ORACLE_ISOLATION.md) for the required trust boundaries.
 
 `prepare_workspace.py` materializes exactly one public task into a minimal agent-visible workspace and excludes oracle identifiers and other task prompts. It does not run an agent or provide a sandbox.
 
