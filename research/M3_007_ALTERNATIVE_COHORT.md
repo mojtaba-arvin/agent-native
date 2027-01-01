@@ -18,7 +18,7 @@
 
 The separate v3 candidate bootstrap/seal/verify workflow is tracked by research issue [#1319](https://github.com/mojtaba-arvin/agent-native/issues/1319). Its Gateway target issue is **#1319**, not the protected M3 qualification issue #564. The v3 workflow runs static validation on its canonical `test/issue-1319-m3-007-v3` branch and pull requests; only an owner-authored Gateway dispatch against `main` can reach bootstrap, seal, or verify.
 
-Bootstrap, seal, and offline verification do not execute model inference. They produce and verify a new append-only v3 candidate/lock revision; the frozen v2 candidate and lock remain unchanged. The v3 candidate pipeline does not populate or select the protected M3 draft's model tiers. The six-cell v3 trial remains a separate inference phase requiring its own explicit Gateway authorization; issue #1319 and ordinary CI do not authorize it.
+Bootstrap, seal, and offline verification do not execute model inference. They produce and verify a new append-only v3 candidate/lock evidence revision; the frozen v2 source candidate and lock remain unchanged. The `v3` suffix names this workflow/evidence revision, not a new trial cohort: the cohort identifier intentionally remains `m3-007-alternative-cpu-v2` because this run re-observes the same candidate set. The v3 candidate pipeline does not populate or select the protected M3 draft's model tiers. The six-cell v3 trial remains a separate inference phase requiring its own explicit Gateway authorization; issue #1319 and ordinary CI do not authorize it.
 
 
 This cohort is separate from the historical Granite 4.0 experiments. It must not modify

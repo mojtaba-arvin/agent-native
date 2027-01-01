@@ -229,6 +229,7 @@ class M3007WorkflowV3ContractTests(unittest.TestCase):
             "!experiments/e007/m3_alt_model_cohort.py",
             "!experiments/e007/model_candidates_v3.json",
             "!experiments/e007/model-lock-v3.json",
+            "!experiments/e007/model-lock-v3.sha256",
             "!experiments/e007/verify_model_lock_v3.py",
             "!experiments/e007/test_m3_007_*.py",
             "!experiments/e007/test_m3_alt_model_cohort.py",

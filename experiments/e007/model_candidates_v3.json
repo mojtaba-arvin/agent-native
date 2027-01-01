@@ -1,19 +1,66 @@
 {
+  "bootstrap_provenance": {
+    "observation_sha256": "e799771bcb8f96136401521f771bf47772b2ab738eb36adf8389aea162d8648d",
+    "observed_at": "2027-01-01T08:04:31Z",
+    "run_id": "53110280155",
+    "source_sha": "bc50ce32a57e01e2668ab21ce8f22b6779f48df6"
+  },
   "cohort": "m3-007-alternative-cpu-v2",
   "created_at": "2027-01-01",
   "models": [
     {
+      "config_digest": "sha256:455f34728c9b5dd3376378bfb809ee166c145b0b4c1f1a6feca069055066ef9a",
+      "family": "llama",
+      "format": "gguf",
+      "layers": [
+        {"digest": "sha256:667b0c1932bc6ffc593ed1d03f895bf2dc8dc6df21db3042284a6f4416b06a29", "media_type": "application/vnd.ollama.image.model", "size": 4920738944},
+        {"digest": "sha256:948af2743fc78a328dcb3b0f5a31b3d75f415840fdb699e8b1235978392ecf85", "media_type": "application/vnd.ollama.image.template", "size": 1481},
+        {"digest": "sha256:0ba8f0e314b4264dfd19df045cde9d4c394a52474bf92ed6a3de22a4ca31a177", "media_type": "application/vnd.ollama.image.license", "size": 12320},
+        {"digest": "sha256:56bb8bd477a519ffa694fc449c2413c6f0e1d3b1c88fa7e3c9d88d3ae49d4dcb", "media_type": "application/vnd.ollama.image.params", "size": 96},
+        {"digest": "sha256:46e0c10c039e019119339687c3c1757cc81b9da49709a3b3924863ba87ca666e", "media_type": "application/vnd.docker.distribution.manifest.v2+json", "size": 858}
+      ],
+      "manifest_sha256": "3fc95d284915704cf140b825abf5150af0d32fde95f55c081c9602d49d4547c0",
+      "model_size_bytes": 4920738944,
+      "parameter_size": "8.0B",
       "quantization_expected": "Q4_K_M",
+      "quantization_level": "Q4_K_M",
       "tag": "llama3.1:8b",
       "tier": "weak"
     },
     {
+      "config_digest": "sha256:d86276ca46ace9753cefd3aaa5309b99a926479860916e87a873e332f8c79dfc",
+      "family": "granite",
+      "format": "gguf",
+      "layers": [
+        {"digest": "sha256:16a9369d0805f80b7377d25d87f937a90c05dc04ad79173a52001e42c9aab311", "media_type": "application/vnd.ollama.image.model", "size": 5347917952},
+        {"digest": "sha256:58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd", "media_type": "application/vnd.ollama.image.license", "size": 11357},
+        {"digest": "sha256:02897ca0d6a33881b1581b775af2884e9eed3ea9b7db8141e0dc0ef2e707fd18", "media_type": "application/vnd.ollama.image.params", "size": 31},
+        {"digest": "sha256:f586c02fdecdf151b656207c339aa003997345774a41768bac1fd6d2fb85913b", "media_type": "application/vnd.docker.distribution.manifest.v2+json", "size": 825}
+      ],
+      "manifest_sha256": "9bdb609dda0430cec5391a9f552ca93aede41ea8cd5891fe62f7db44eeb22ef1",
+      "model_size_bytes": 5347917952,
+      "parameter_size": "8.8B",
       "quantization_expected": "Q4_K_M",
+      "quantization_level": "Q4_K_M",
       "tag": "granite4.2:8b",
       "tier": "medium"
     },
     {
+      "config_digest": "sha256:05a61d37b08453e59290add468e3bb2f688e23a01e967fecb0e2fa41218cea76",
+      "family": "qwen3",
+      "format": "gguf",
+      "layers": [
+        {"digest": "sha256:a3de86cd1c132c822487ededd47a324c50491393e6565cd14bafa40d0b8e686f", "media_type": "application/vnd.ollama.image.model", "size": 5225374496},
+        {"digest": "sha256:ae370d884f108d16e7cc8fd5259ebc5773a0afa6e078b11f4ed7e39a27e0dfc4", "media_type": "application/vnd.ollama.image.template", "size": 1723},
+        {"digest": "sha256:d18a5cc71b84bc4af394a31116bd3932b42241de70c77d2b76d69a314ec8aa12", "media_type": "application/vnd.ollama.image.license", "size": 11338},
+        {"digest": "sha256:cff3f395ef3756ab63e58b0ad1b32bb6f802905cae1472e6a12034e4246fbbdb", "media_type": "application/vnd.ollama.image.params", "size": 120},
+        {"digest": "sha256:500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41", "media_type": "application/vnd.docker.distribution.manifest.v2+json", "size": 859}
+      ],
+      "manifest_sha256": "b3d9ba7c899cfd112df2574c6a91458a70b724c5e4e50dfffd75574b2d1648e7",
+      "model_size_bytes": 5225374496,
+      "parameter_size": "8.2B",
       "quantization_expected": "Q4_K_M",
+      "quantization_level": "Q4_K_M",
       "tag": "qwen3:8b",
       "tier": "strong"
     }
@@ -37,5 +84,5 @@
     "version": "0.40.15"
   },
   "schema_version": 2,
-  "status": "bootstrap_pending"
+  "status": "manifest_locked_not_qualified"
 }
