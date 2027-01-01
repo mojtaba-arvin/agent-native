@@ -18,7 +18,7 @@ from verify_model_lock_v3 import (
 
 
 ROOT = Path(__file__).resolve().parents[2]
-EVENT_ID = "DECISION-M3-007-PREREG-2027-01-01"
+EVENT_ID = "DECISION-M3-007-PREREG-2027-01-01-V1"
 
 
 def encode_json(value):
