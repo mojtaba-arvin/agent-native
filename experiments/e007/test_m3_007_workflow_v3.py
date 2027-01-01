@@ -223,6 +223,7 @@ class M3007WorkflowV3ContractTests(unittest.TestCase):
         preflight = (ROOT / ".github" / "workflows" / "e007-preflight.yml").read_text(encoding="utf-8")
         self.assertIn('"experiments/e007/**"', preflight)
         self.assertIn('"experiments/e009/**"', preflight)
+        self.assertNotIn('".github/workflows/e007-preflight.yml"', preflight)
         for path in (
             "!experiments/e007/README.md",
             "!experiments/e007/m3_alt_model_cohort.py",
