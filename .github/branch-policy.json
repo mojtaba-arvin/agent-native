@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "branch_pattern": "^(main|(?:feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/issue-[1-9][0-9]*(?:-recovery-[1-9][0-9]*)?)$",
-  "preferred_branch_template": "feat/issue-{issue_number}",
+  "branch_pattern": "^(main|work/issue-[1-9][0-9]*-execution|(feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/issue-[0-9]+-[a-z0-9]+(-[a-z0-9]+)*)$",
+  "preferred_branch_template": "feat/issue-{issue_number}-bootstrap-branch-policy",
   "validator": {
-    "path": "scripts/check_branch_name.py",
-    "sha256": "4ab807c1d15007972ec8e9d8c65673a7f815051469fa05154053490c456a62ca"
+    "path": "scripts/validate_branch_name.py",
+    "sha256": "3e0b245c096a92cdaedccd1cd94334265b901d54510ea58d1292c92e1eea83f"
   },
   "bound_files": {
     ".agents/skills/branch-naming/SKILL.md": "284eb821205a630b4a72dd849048ccbb9fa249ad2e6ff6637a9ebfd493e045bf",
