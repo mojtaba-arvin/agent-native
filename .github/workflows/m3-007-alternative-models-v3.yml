@@ -169,7 +169,7 @@ jobs:
       PHASE: ${{ inputs.phase }}
       EXECUTION_AUTHORIZED: ${{ inputs.execution_authorized }}
     steps:
-      - name: Checkout the research branch
+      - name: Checkout the v3 candidate implementation branch
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
       - name: Require the locked manifest for verify and trial
