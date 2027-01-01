@@ -132,7 +132,7 @@ class M3007WorkflowContractTests(unittest.TestCase):
         self.assertIn("#53104768215", readme)
         self.assertIn("0/6 cells verified", readme)
         self.assertIn("No model is selected or qualified", readme)
-        self.assertIn("offline verification #52236278834", readme)
+        self.assertIn("offline verification runs (#53104376590 and #53104596793)", readme)
 
     def test_legacy_feasibility_does_not_watch_shared_smoke_harness(self):
         legacy = (ROOT / ".github" / "workflows" / "m3-model-feasibility.yml").read_text(encoding="utf-8")
