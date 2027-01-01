@@ -49,6 +49,16 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn("t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-preflight", workflow)
         self.assertIn("t02-ci-${{ github.run_id }}-${{ github.run_attempt }}-measured", workflow)
 
+    def test_release_pair_wait_requires_fully_uploaded_digest_verified_assets(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn('asset.get("state") == "uploaded"', workflow)
+        self.assertIn('isinstance(asset.get("size"), int)', workflow)
+        self.assertIn('asset["size"] > 0', workflow)
+        self.assertIn('download_url.startswith("https://")', workflow)
+        self.assertIn('digest.startswith("sha256:")', workflow)
+        self.assertIn('len(digest) == 71', workflow)
+        self.assertIn("complete_asset(assets_by_name[name])", workflow)
+
     def test_publish_image_waits_for_exact_gateway_evidence_releases(self):
         workflow = IMAGE_WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("run-name: T02 image publish=${{ inputs.publish_image || 'false' }}", workflow)
