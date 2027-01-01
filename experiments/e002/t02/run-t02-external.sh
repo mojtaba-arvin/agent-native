@@ -465,9 +465,10 @@ run_candidate() {
     --preregistration /preregistration.json --host-probe /host-probe.json --image-ref "$IMAGE_REF" ${CI_REHEARSAL_FLAG:+$CI_REHEARSAL_FLAG}
   docker logs "$name" >/dev/null 2>&1 || true
   python3 - "$cgroup_dir" "$cpu_before" "$oom_before" "$oom_kill_before" "$measured_dir/candidate_cgroup.json" <<'PY'
-import json, pathlib, sys
+import json, os, pathlib, sys
 root=pathlib.Path(sys.argv[1])
 cpu_before=int(sys.argv[2]); oom_before=int(sys.argv[3] or 0); oom_kill_before=int(sys.argv[4] or 0)
+ci_rehearsal=os.environ.get("T02_CI_REHEARSAL")=="1"
 def pairs(path):
     return {k:int(v) for k,v in (line.split() for line in path.read_text().splitlines())}
 cpu_after=pairs(root/"cpu.stat")
@@ -481,21 +482,26 @@ oom_delta=events.get("oom",0)-oom_before
 oom_kill_delta=events.get("oom_kill",0)-oom_kill_before
 if cpu_max!="100000 100000" or memory_max!=1073741824 or swap_max!=0:
     raise SystemExit("candidate_cgroup_limit_mismatch")
+gate_failures=[]
 if usage_delta/1_000_000>25.0:
-    raise SystemExit(f"candidate_cpu_budget_exceeded:{usage_delta/1_000_000:.6f}")
+    gate_failures.append(f"candidate_cpu_budget_exceeded:{usage_delta/1_000_000:.6f}")
 if memory_peak>1073741824:
-    raise SystemExit(f"candidate_memory_budget_exceeded:{memory_peak}")
+    gate_failures.append(f"candidate_memory_budget_exceeded:{memory_peak}")
 if oom_delta or oom_kill_delta:
-    raise SystemExit(f"candidate_oom_event:{oom_delta}:{oom_kill_delta}")
+    gate_failures.append(f"candidate_oom_event:{oom_delta}:{oom_kill_delta}")
+if gate_failures and not ci_rehearsal:
+    raise SystemExit("|".join(gate_failures))
 report={"cpu_max":cpu_max,"memory_max":memory_max,"memory_swap_max":swap_max,
         "cpu_usage_usec_delta":usage_delta,"cpu_seconds_per_5000":usage_delta/1_000_000,
         "cpu_stat_after":cpu_after,"memory_peak_bytes":memory_peak,
-        "memory_events_after":events,"oom_delta":oom_delta,"oom_kill_delta":oom_kill_delta}
+        "memory_events_after":events,"oom_delta":oom_delta,"oom_kill_delta":oom_kill_delta,
+        "gate_status":"fail" if gate_failures else "pass","gate_failures":gate_failures}
 pathlib.Path(sys.argv[5]).write_text(json.dumps(report,indent=2,sort_keys=True)+"\n")
 PY
   python3 - "$pg_cgroup_dir" "$EVIDENCE_DIR/$pair_id/.pg-$candidate-cpu-before" "$EVIDENCE_DIR/$pair_id/.pg-$candidate-io-before" "$EVIDENCE_DIR/$pair_id/.pg-$candidate-memory-events-before" "$measured_dir/postgres_cgroup.json" <<'PY'
-import json, pathlib, sys
+import json, os, pathlib, sys
 root=pathlib.Path(sys.argv[1])
+ci_rehearsal=os.environ.get("T02_CI_REHEARSAL")=="1"
 cpu_before=int(pathlib.Path(sys.argv[2]).read_text().strip())
 def pairs(path):
     return {k:int(v) for k,v in (line.split() for line in path.read_text().splitlines())}
@@ -527,12 +533,18 @@ oom_delta=events_after.get("oom",0)-events_before.get("oom",0)
 oom_kill_delta=events_after.get("oom_kill",0)-events_before.get("oom_kill",0)
 if cpu_max!="200000 100000" or memory_max!=4294967296 or swap_max!=0:
     raise SystemExit("postgres_cgroup_limit_mismatch")
-if memory_peak>4294967296 or oom_delta or oom_kill_delta:
-    raise SystemExit("postgres_memory_or_oom_gate_failed")
+gate_failures=[]
+if memory_peak>4294967296:
+    gate_failures.append(f"postgres_memory_budget_exceeded:{memory_peak}")
+if oom_delta or oom_kill_delta:
+    gate_failures.append(f"postgres_oom_event:{oom_delta}:{oom_kill_delta}")
+if gate_failures and not ci_rehearsal:
+    raise SystemExit("|".join(gate_failures))
 report={"cpu_max":cpu_max,"memory_max":memory_max,"memory_swap_max":swap_max,
         "cpu_usage_usec_delta":usage_delta,"cpu_seconds":usage_delta/1_000_000,
         "cpu_stat_after":cpu_after,"io_stat_delta":io_delta,"memory_peak_bytes":memory_peak,
-        "memory_events_after":events_after,"oom_delta":oom_delta,"oom_kill_delta":oom_kill_delta}
+        "memory_events_after":events_after,"oom_delta":oom_delta,"oom_kill_delta":oom_kill_delta,
+        "gate_status":"fail" if gate_failures else "pass","gate_failures":gate_failures}
 pathlib.Path(sys.argv[5]).write_text(json.dumps(report,indent=2,sort_keys=True)+"\n")
 PY
   python3 - "$measured_dir/run_manifest.json" "$measured_dir/candidate_cgroup.json" "$HOST_PROBE_SHA256" "$HOST_FINGERPRINT_SHA256" "$PREREG_SHA256" "$IMAGE_REF" "$startup_start_ns" "$startup_ready_ns" <<'PY'
@@ -544,6 +556,14 @@ manifest["candidate_cgroup"]=cgroup
 postgres_cgroup_path=manifest_path.parent/"postgres_cgroup.json"
 postgres_cgroup=json.loads(postgres_cgroup_path.read_text(encoding="utf-8"))
 manifest["postgres_cgroup"]=postgres_cgroup
+manifest_failures=list(manifest.get("failures") or [])
+if cgroup.get("gate_status")!="pass":
+    manifest_failures.extend(cgroup.get("gate_failures") or ["candidate_cgroup_gate_failed"])
+if postgres_cgroup.get("gate_status")!="pass":
+    manifest_failures.extend(postgres_cgroup.get("gate_failures") or ["postgres_cgroup_gate_failed"])
+if manifest_failures:
+    manifest["status"]="fail"
+    manifest["failures"]=manifest_failures
 manifest["postgres_cgroup_sha256"]=hashlib.sha256(postgres_cgroup_path.read_bytes()).hexdigest()
 manifest["candidate_cgroup_sha256"]=hashlib.sha256(cgroup_path.read_bytes()).hexdigest()
 ci_rehearsal=os.environ.get("T02_CI_REHEARSAL") == "1"
@@ -574,7 +594,16 @@ PY
   docker stop --time 10 "$name" >/dev/null
   docker rm "$name" >/dev/null
   ACTIVE_CONTAINER=""
-  printf 'PASS: %s %s warmup, measured workload and candidate cgroup evidence completed\n' "$pair_id" "$candidate"
+  run_status="$(python3 - "$measured_dir/run_manifest.json" <<'PY'
+import json, pathlib, sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")).get("status", "missing"))
+PY
+)"
+  if [[ "$run_status" == "pass" ]]; then
+    printf 'PASS: %s %s warmup, measured workload and candidate cgroup evidence completed\n' "$pair_id" "$candidate"
+  else
+    printf 'RECORDED: %s %s candidate status=%s; continuing CI evidence collection\n' "$pair_id" "$candidate" "$run_status"
+  fi
 }
 # Atomically consume this preregistration before the first candidate is dispatched.
 # The directory itself is the durable claim: even a crash before claim.json is
@@ -671,6 +700,7 @@ root=pathlib.Path(sys.argv[1])
 ci_rehearsal=os.environ.get("T02_CI_REHEARSAL")=="1"
 prereg=json.loads((root/"preregistration.json").read_text(encoding="utf-8"))
 paired=[]
+candidate_failures=[]
 for pair in prereg["pairs"]:
     pair_id=pair["pair_id"]
     candidates={}
@@ -681,8 +711,18 @@ for pair in prereg["pairs"]:
         manifest=json.loads(manifest_path.read_text(encoding="utf-8"))
         cgroup=json.loads(cgroup_path.read_text(encoding="utf-8"))
         pg_cgroup=json.loads(pg_cgroup_path.read_text(encoding="utf-8"))
-        if manifest.get("status")!="pass" or manifest.get("pair_id")!=pair_id or manifest.get("candidate")!=candidate:
+        if manifest.get("pair_id")!=pair_id or manifest.get("candidate")!=candidate:
             raise SystemExit(f"invalid_run_manifest:{pair_id}:{candidate}")
+        if manifest.get("status")!="pass":
+            if not ci_rehearsal or manifest.get("status")!="fail":
+                raise SystemExit(f"invalid_run_manifest_status:{pair_id}:{candidate}:{manifest.get('status')}")
+            candidate_failures.append({
+                "pair_id":pair_id,
+                "candidate":candidate,
+                "status":manifest.get("status"),
+                "failures":manifest.get("failures", []),
+                "generator_exit_code":(manifest.get("measured_summary") or {}).get("generator_exit_code"),
+            })
         drop_counters=(manifest.get("measured_summary") or {}).get("counters", {})
         dropped=drop_counters.get("dropped")
         dropped_late=drop_counters.get("dropped_late")
@@ -702,14 +742,39 @@ for pair in prereg["pairs"]:
         expected_assertion_status = "fail" if failed else "unmeasured" if unmeasured else "pass"
         if manifest.get("failure_assertion_status") != expected_assertion_status or len(manifest.get("failure_assertion_results", [])) != total:
             raise SystemExit(f"failure_assertion_status_or_result_count_mismatch:{pair_id}:{candidate}")
-        if cgroup.get("cpu_seconds_per_5000",1e9)>25 or cgroup.get("memory_peak_bytes",1e18)>1073741824 or cgroup.get("oom_delta") or cgroup.get("oom_kill_delta"):
-            raise SystemExit(f"candidate_cgroup_gate_failed:{pair_id}:{candidate}")
-        if pg_cgroup.get("memory_peak_bytes",1e18)>4294967296 or pg_cgroup.get("oom_delta") or pg_cgroup.get("oom_kill_delta"):
-            raise SystemExit(f"postgres_cgroup_gate_failed:{pair_id}:{candidate}")
+        candidate_cgroup_failures=list(cgroup.get("gate_failures") or [])
+        postgres_cgroup_failures=list(pg_cgroup.get("gate_failures") or [])
+        if cgroup.get("cpu_seconds_per_5000",1e9)>25 and "candidate_cpu_budget_exceeded" not in " ".join(candidate_cgroup_failures):
+            candidate_cgroup_failures.append(f"candidate_cpu_budget_exceeded:{cgroup.get('cpu_seconds_per_5000')}")
+        if cgroup.get("memory_peak_bytes",1e18)>1073741824 and "candidate_memory_budget_exceeded" not in " ".join(candidate_cgroup_failures):
+            candidate_cgroup_failures.append(f"candidate_memory_budget_exceeded:{cgroup.get('memory_peak_bytes')}")
+        if cgroup.get("oom_delta") or cgroup.get("oom_kill_delta"):
+            candidate_cgroup_failures.append(f"candidate_oom_event:{cgroup.get('oom_delta')}:{cgroup.get('oom_kill_delta')}")
+        if pg_cgroup.get("memory_peak_bytes",1e18)>4294967296:
+            postgres_cgroup_failures.append(f"postgres_memory_budget_exceeded:{pg_cgroup.get('memory_peak_bytes')}")
+        if pg_cgroup.get("oom_delta") or pg_cgroup.get("oom_kill_delta"):
+            postgres_cgroup_failures.append(f"postgres_oom_event:{pg_cgroup.get('oom_delta')}:{pg_cgroup.get('oom_kill_delta')}")
+        if candidate_cgroup_failures or postgres_cgroup_failures:
+            if not ci_rehearsal:
+                raise SystemExit(f"candidate_cgroup_gate_failed:{pair_id}:{candidate}")
+            candidate_failures.append({
+                "pair_id":pair_id,"candidate":candidate,"status":"fail",
+                "failure_kind":"cgroup_gate",
+                "failures":candidate_cgroup_failures+postgres_cgroup_failures,
+            })
         if not ci_rehearsal and manifest.get("latency_ms",{}).get("p99",1e9)>100:
             raise SystemExit(f"p99_gate_failed:{pair_id}:{candidate}")
         candidates[candidate]={
             "run_manifest_sha256":hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
+            "status":manifest.get("status"),
+            "failures":manifest.get("failures", []),
+            "candidate_cgroup_gate_status":cgroup.get("gate_status","pass"),
+            "candidate_cgroup_gate_failures":candidate_cgroup_failures,
+            "postgres_cgroup_gate_status":pg_cgroup.get("gate_status","pass"),
+            "postgres_cgroup_gate_failures":postgres_cgroup_failures,
+            "generator_exit_code":(manifest.get("measured_summary") or {}).get("generator_exit_code"),
+            "http_status_counts":(manifest.get("measured_summary") or {}).get("http_status_counts", {}),
+            "response_error_code_counts":(manifest.get("measured_summary") or {}).get("response_error_code_counts", {}),
             "raw_trace_sha256":manifest.get("raw_trace_sha256"),
             "dropped":dropped,"dropped_late":dropped_late,"dropped_concurrency":dropped_concurrency,
             "candidate_cgroup_sha256":hashlib.sha256(cgroup_path.read_bytes()).hexdigest(),
@@ -735,7 +800,9 @@ cohort={
     "preregistration_sha256":sys.argv[4],"host_probe_sha256":sys.argv[5],
     "host_fingerprint_sha256":sys.argv[6],"token_hmac_key_sha256":prereg.get("token_hmac_key_sha256"),"controlled_host":controlled,
     "pair_count":len(paired),"candidate_run_count":sum(len(item["runs"]) for item in paired),
-    "pairs":paired,"measurement_class":("ci_rehearsal_non_capacity" if ci_rehearsal else ("test_mock_non_capacity" if os.environ.get("T02_TEST_MODE")=="1" else "controlled_host_candidate_measurement")),"capacity_evidence_authorized":False,"selection_authorized":False,
+    "pairs":paired,"candidate_outcome":("failed_non_capacity" if candidate_failures else "passed_non_capacity"),
+    "candidate_failures":candidate_failures,
+    "measurement_class":("ci_rehearsal_non_capacity" if ci_rehearsal else ("test_mock_non_capacity" if os.environ.get("T02_TEST_MODE")=="1" else "controlled_host_candidate_measurement")),"capacity_evidence_authorized":False,"selection_authorized":False,
     "runtime_selection_authorized":False,"decision":"not_selected","note":"Collection only; D-0016 selection requires separate acceptance and analysis."
 }
 if cohort["pair_count"]!=10 or cohort["candidate_run_count"]!=20:
@@ -745,6 +812,18 @@ encoded=json.dumps(cohort,indent=2,sort_keys=True).encode()+b"\n"
 (root/"cohort_manifest.sha256").write_text(hashlib.sha256(encoded).hexdigest()+"  cohort_manifest.json\n",encoding="ascii")
 PY
 
+CANDIDATE_OUTCOME="$(python3 - "$EVIDENCE_DIR/cohort_manifest.json" <<'PY'
+import json, pathlib, sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")).get("candidate_outcome", "missing"))
+PY
+)"
+if [[ "$CANDIDATE_OUTCOME" == "failed_non_capacity" ]]; then
+  ATTEMPT_STATUS="failed"
+  DIAGNOSTIC_CODE="candidate_failed"
+  printf 'RECORDED: all ten matched pairs and 20 run manifests collected; candidate workload outcome is failed_non_capacity. Evidence: %s\n' "$EVIDENCE_DIR"
+  printf 'No capacity score or D-0016 selection is authorized by this collection step.\n'
+  exit 1
+fi
 ATTEMPT_STATUS="completed"
 DIAGNOSTIC_CODE="none"
 printf 'PASS: ten matched pairs collected. Evidence: %s\n' "$EVIDENCE_DIR"

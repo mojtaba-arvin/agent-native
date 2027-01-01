@@ -139,3 +139,24 @@ func TestRunOneRecordsConnectionClosePolicy(t *testing.T) {
 		t.Fatalf("connection close policy not recorded: request_close=%t reuse_disabled=%t", row.RequestCloseRequested, row.ConnectionReuseDisabled)
 	}
 }
+
+
+func TestTraceCountsExposeHTTPAndErrorCodes(t *testing.T) {
+	rows := []result{
+		{HTTPStatus: 200},
+		{HTTPStatus: 403, ResponseErrorCode: "missing_capability", Error: "unexpected_status:403:expected:200"},
+		{HTTPStatus: 429, ResponseErrorCode: "rate_limited", Error: "unexpected_status:429:expected:200"},
+		{Outcome: "dropped_late", Error: "scheduler_late"},
+	}
+
+	statuses, codes, errors := traceCounts(rows)
+	if statuses["200"] != 1 || statuses["403"] != 1 || statuses["429"] != 1 {
+		t.Fatalf("unexpected HTTP status counts: %#v", statuses)
+	}
+	if codes["missing_capability"] != 1 || codes["rate_limited"] != 1 {
+		t.Fatalf("unexpected response error-code counts: %#v", codes)
+	}
+	if errors["unexpected_status:403:expected:200"] != 1 || errors["unexpected_status:429:expected:200"] != 1 || errors["scheduler_late"] != 1 {
+		t.Fatalf("unexpected error counts: %#v", errors)
+	}
+}
