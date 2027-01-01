@@ -272,7 +272,7 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
                 or not set(required_markers).issubset(set(body.splitlines()))
             ):
                 raise RuntimeError("T02 preflight Release does not match the exact Gateway run binding")
-            gateway_binding = "\n".join(line for line in body.splitlines() if line in required_markers)
+            gateway_binding = "\n".join(required_markers)
         upload_url = release["upload_url"].split("{", 1)[0] + "?name=" + urllib.parse.quote(asset_name)
         data = archive.read_bytes()
         archive_sha = hashlib.sha256(data).hexdigest()

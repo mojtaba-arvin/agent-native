@@ -317,7 +317,8 @@ class EvidencePublisherTests(unittest.TestCase):
             self.assertEqual(receipt["status"], "verified")
             self.assertEqual(release_posts, [])
             self.assertEqual(len(release["assets"]), 2)
-            self.assertTrue(release["body"].startswith(gateway_body))
+            self.assertEqual(release["body"].split("\n\n", 1)[0], gateway_body.rstrip())
+            self.assertEqual(release["body"].count("gateway-evidence-release:v1"), 1)
             self.assertIn("Public T02 preflight evidence.", release["body"])
             self.assertIn("workflow_run_attempt:1", release["body"].splitlines())
 

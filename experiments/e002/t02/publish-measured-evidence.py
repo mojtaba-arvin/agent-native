@@ -551,7 +551,7 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
             or not set(required_markers).issubset(set(body.splitlines()))
         ):
             raise RuntimeError("T02 measured Release does not match the exact Gateway run binding")
-        gateway_binding = "\n".join(line for line in body.splitlines() if line in required_markers)
+        gateway_binding = "\n".join(required_markers)
     asset, release = upload_release_asset(release, asset_name, data, token)
     manifest_sha = sha256_bytes(canonical_json(built["manifest"]))
     receipt_name = "t02-measured-receipt-" + run_id + ".json"
