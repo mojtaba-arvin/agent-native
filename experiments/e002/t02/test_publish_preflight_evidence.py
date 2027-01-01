@@ -357,6 +357,33 @@ class EvidencePublisherTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "exact Gateway run binding"):
                     MODULE.publish(root, SOURCE, IMAGE, prereg_sha)
 
+
+    def test_gateway_precreated_release_rejects_noncanonical_tag(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "evidence"
+            root.mkdir()
+            prereg_sha = self.make_bundle(root)
+            tag = "t02-ci-123456789-preflight"
+            release = {
+                "id": 95, "tag_name": tag, "draft": False, "prerelease": False,
+                "body": "gateway-evidence-release:v1",
+            }
+
+            def fake_request(method, url, token, payload=None, content_type="application/vnd.github+json"):
+                if method == "GET" and "/releases/tags/" in url:
+                    return json.dumps(release).encode(), {}
+                self.fail("publisher must reject noncanonical Gateway tag before upload")
+
+            with patch.dict(os.environ, {
+                "GH_TOKEN": "test-token",
+                "T02_REQUIRE_GATEWAY_PRECREATED": "1",
+                "T02_PREFLIGHT_RELEASE_TAG": tag,
+                "GITHUB_RUN_ID": "987654321",
+                "GITHUB_RUN_ATTEMPT": "2",
+            }), patch.object(MODULE, "request", side_effect=fake_request):
+                with self.assertRaisesRegex(RuntimeError, "tag does not identify an exact Gateway run"):
+                    MODULE.publish(root, SOURCE, IMAGE, prereg_sha)
+
     def test_gateway_precreated_release_is_required_when_configured(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "evidence"
