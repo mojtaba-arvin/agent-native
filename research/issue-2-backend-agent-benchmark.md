@@ -51,7 +51,7 @@ The canonical public definitions are `experiments/e007/corpus.json` and `experim
 
 ## Isolation and execution protocol
 
-The existing `experiments/e007/prepare_workspace.py` is a workspace packager, **not a sandbox**. The contract in `experiments/e007/ORACLE_ISOLATION.md` remains normative. The evaluator boundary implementation and operational contracts are tracked in [Issue #15](https://github.com/mojtaba-arvin/agent-native/issues/15) and [PR #369](https://github.com/mojtaba-arvin/agent-native/pull/369); those artifacts do not by themselves prove owner-configured oracle custody or production-grade isolation.
+The existing `experiments/e007/prepare_workspace.py` is a workspace packager, **not a sandbox**. The contract in `experiments/e007/ORACLE_ISOLATION.md` remains normative. The evaluator boundary implementation and operational contracts are tracked in [Issue #15](https://github.com/mojtaba-arvin/agent-native/issues/15) and [PR #369](https://github.com/mojtaba-arvin/agent-native/pull/369); those artifacts do not by themselves prove a completed real-agent cohort. PostgreSQL is the authoritative private reference store; no owner-configured Oracle database, separate oracle service, or paid managed database is required. The protected evaluator boundary must still be independently verified for the exact cohort run.
 
 Required sequence for a scored run:
 
