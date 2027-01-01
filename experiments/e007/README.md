@@ -8,7 +8,7 @@ The code-only evaluator image was anonymously pulled at `ghcr.io/mojtaba-arvin/a
 
 This is not a completed E-007 agent productivity cohort, an M3 qualification dataset, or runtime-selection evidence. The failed historical v1 traces remain immutable; the separate v2 factorial and any real-agent cohort still require their own frozen preregistration and explicit Gateway authorization. M3 qualification remains separately gated by #564.
 
-The separate M3-007 v3 candidate bootstrap/seal/verify implementation is tracked by research issue #1319. Its Gateway target issue is #1319, not protected M3 qualification issue #564. The canonical issue branch is `test/issue-1319-m3-007-v3`. The v3 workflow does not modify `m3-cohort-draft-postgres.json`; bootstrap, seal, and verify are non-inference phases. The six-cell v3 trial remains separately gated and is not authorized by this implementation issue or its CI.
+The separate M3-007 v3 candidate bootstrap/seal/verify implementation is tracked by research issue #1319. Its Gateway target issue is #1319, not protected M3 qualification issue #564. The canonical issue branch is `test/issue-1319-m3-007-v3`. The v3 workflow does not modify `m3-cohort-draft-postgres.json`; bootstrap, seal, and verify are non-inference phases. The `v3` suffix names the workflow/evidence revision, not a new trial cohort: the cohort identity intentionally remains `m3-007-alternative-cpu-v2` because the same three candidate identities are being re-observed. The original v2 manifest and lock remain unchanged. The six-cell v3 trial remains separately gated and is not authorized by this implementation issue or its CI.
 
 ## Historical status — 12 December 2026
 
