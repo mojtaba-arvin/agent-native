@@ -62,10 +62,14 @@ class CIRehearsalContractTests(unittest.TestCase):
 
     def test_go_candidate_worker_is_enabled_and_ready_before_open_loop_load(self):
         external = (T02 / "run-t02-external.sh").read_text(encoding="utf-8")
+        helper = (T02 / "worker_token.py").read_text(encoding="utf-8")
         self.assertIn('if [[ "$candidate" == "go" ]]', external)
-        self.assertIn("from tokens import issue_token,verify_token", external)
-        self.assertIn('("jobs.submit","/jobs",None,0)', external)
-        self.assertIn('("jobs.stop","/jobs",None,0)', external)
+        self.assertIn('worker_token.py --candidate "$candidate" --tenant tenant-a', external)
+        self.assertIn("from tokens import issue_token, verify_token", helper)
+        self.assertIn('("jobs.submit", "/jobs", None, 0)', helper)
+        self.assertIn('("jobs.stop", "/jobs", None, 0)', helper)
+        self.assertIn('ttl_seconds=ttl_seconds', helper)
+        self.assertIn('if candidate != "go":', helper)
         self.assertIn('worker_env=(--env "AGENT_NATIVE_WORKER_BEARER_TOKEN=$worker_token")', external)
         self.assertIn("http://127.0.0.1:8080/internal/worker/health", external)
         self.assertIn('health.get("worker_readiness") is True', external)
