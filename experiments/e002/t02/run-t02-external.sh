@@ -390,10 +390,9 @@ run_candidate() {
   mkdir -p "$EVIDENCE_DIR/$pair_id"
   printf '\n=== T02 %s candidate / %s: source %s ===\n' "$pair_id" "$candidate" "$SOURCE_SHA"
   if [[ "$candidate" == "go" ]]; then
-    local worker_token_python='import os,sys; from tokens import issue_token,verify_token; key=os.environ["AGENT_NATIVE_TOKEN_HMAC_KEY_HEX"]; principal="t02-worker-"+sys.argv[1]; token=issue_token(key,principal,"tenant-a",(("jobs.submit","/jobs",None,0),("jobs.stop","/jobs",None,0)),ttl_seconds=900); claims=verify_token(token,key); assert claims["principal_id"]==principal and claims["tenant_id"]=="tenant-a"; assert {grant["capability"] for grant in claims["grants"]}=={"jobs.submit","jobs.stop"}; print(token)'
     worker_token="$(docker run --rm --network none --read-only --entrypoint python3 \
       --env PYTHONDONTWRITEBYTECODE=1 --env "AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=$KEY_HEX" \
-      "$IMAGE_REF" -c "$worker_token_python" "$candidate")"
+      "$IMAGE_REF" /opt/t02/experiments/e002/t02/worker_token.py --candidate "$candidate" --tenant tenant-a)"
     [[ "$worker_token" == AN-CAP-V1* ]] || fail "$candidate worker bearer token generation failed"
     worker_env=(--env "AGENT_NATIVE_WORKER_BEARER_TOKEN=$worker_token")
   fi
