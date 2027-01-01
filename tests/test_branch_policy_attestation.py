@@ -60,3 +60,4 @@ def test_destination_branch_policy_attestation_is_complete_and_current() -> None
         assert module.is_valid_branch_name(branch_name)
 
     assert module.is_valid_branch_name("work/issue-1-execution")
+    assert not module.is_valid_branch_name("feat/issue-1")
