@@ -174,6 +174,7 @@ case "$1" in
     exit 0
     ;;
   run)
+    if [[ "$*" == *"--network none"* && "$*" == *"issue_token"* ]]; then echo "AN-CAP-V1|mock-worker-token"; exit 0; fi
     if [[ "$*" == *"--detach"* ]]; then echo "mock-container-id"; exit 0; fi
     phase=""; candidate=""; pair_id=""; source_sha=""; seed=""; output_dir=""
     while (($#)); do
@@ -217,6 +218,7 @@ esac
             curl_script = fakebin / "curl"
             curl_script.write_text(
                 "#!/usr/bin/env bash" + NL
+                + 'if [[ "$*" == *"/internal/worker/health"* ]]; then printf \'{"http_readiness":true,"database_readiness":true,"worker_readiness":true}\\n\'; exit 0; fi' + NL
                 + 'if [[ "$MOCK_FAIL_HEALTH" == "1" && "$*" == *"127.0.0.1:8080/health"* ]]; then exit 22; fi' + NL
                 + "exit 0" + NL,
                 encoding="utf-8",
