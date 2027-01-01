@@ -156,8 +156,30 @@ jobs:
                   continue
               if release.get("draft") or release.get("prerelease") or not release.get("published_at"):
                   continue
-              names = {asset.get("name") for asset in release.get("assets", [])}
-              if expected[tag].issubset(names):
+              assets_by_name = {
+                  asset.get("name"): asset
+                  for asset in release.get("assets", [])
+                  if isinstance(asset, dict)
+              }
+
+              def complete_asset(asset):
+                  digest = asset.get("digest")
+                  download_url = asset.get("browser_download_url")
+                  return (
+                      asset.get("state") == "uploaded"
+                      and isinstance(asset.get("size"), int)
+                      and asset["size"] > 0
+                      and isinstance(download_url, str)
+                      and download_url.startswith("https://")
+                      and isinstance(digest, str)
+                      and digest.startswith("sha256:")
+                      and len(digest) == 71
+                      and all(character in "0123456789abcdef" for character in digest[7:])
+                  )
+
+              if expected[tag].issubset(assets_by_name) and all(
+                  complete_asset(assets_by_name[name]) for name in expected[tag]
+              ):
                   found[tag] = True
           if len(found) != 2:
               raise SystemExit("exact-source image and host-launcher Releases are not both published yet")
