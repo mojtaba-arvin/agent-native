@@ -91,6 +91,9 @@ type summary struct {
 	LateThresholdMS float64 `json:"late_threshold_ms"`
 	MaxLatenessMS float64 `json:"max_lateness_ms"`
 	Counters counters `json:"counters"`
+	HTTPStatusCounts map[string]int `json:"http_status_counts"`
+	ResponseErrorCodeCounts map[string]int `json:"response_error_code_counts"`
+	ErrorCounts map[string]int `json:"error_counts"`
 	TraceFile string `json:"trace_file"`
 	TraceSHA256 string `json:"trace_sha256"`
 }
@@ -207,6 +210,24 @@ func recordDrop(c *counters, reason string) {
 	}
 }
 
+func traceCounts(rows []result) (map[string]int, map[string]int, map[string]int) {
+	httpStatusCounts := map[string]int{}
+	responseErrorCodeCounts := map[string]int{}
+	errorCounts := map[string]int{}
+	for _, row := range rows {
+		if row.HTTPStatus > 0 {
+			httpStatusCounts[fmt.Sprint(row.HTTPStatus)]++
+		}
+		if row.ResponseErrorCode != "" {
+			responseErrorCodeCounts[row.ResponseErrorCode]++
+		}
+		if row.Error != "" {
+			errorCounts[row.Error]++
+		}
+	}
+	return httpStatusCounts, responseErrorCodeCounts, errorCounts
+}
+
 func main() {
 	schedulePath:=flag.String("schedule","","JSON schedule generated from the registered v0.1 spec")
 	fixturesPath:=flag.String("fixtures","","JSON fixture file containing item_ids")
@@ -247,9 +268,10 @@ func main() {
 	tracePath:=filepath.Join(*output,"raw_trace.jsonl"); f,err:=os.Create(tracePath); if err!=nil { fatal(err) }
 	w:=bufio.NewWriter(f); all:=make([]result,0,len(sf.Schedule)); for row:=range rows { all=append(all,row) }
 	sort.Slice(all,func(i,j int)bool{return all[i].Sequence<all[j].Sequence})
+	httpStatusCounts, responseErrorCodeCounts, errorCounts := traceCounts(all)
 	for _,row:=range all { b,_:=json.Marshal(row); _,_=w.Write(append(b,'\n')) }; if err=w.Flush(); err!=nil {fatal(err)}; if err=f.Close(); err!=nil {fatal(err)}
 	trace,err:=os.ReadFile(tracePath); if err!=nil {fatal(err)}; digest:=sha256.Sum256(trace)
-	s:=summary{SchemaVersion:1,Mode:"open_loop_fixed_arrival_no_coordinated_omission",TargetRPS:*rps,Concurrency:*concurrency,Seed:sf.Seed,StartedAt:started.UTC().Format(time.RFC3339Nano),FinishedAt:finished.UTC().Format(time.RFC3339Nano),DurationSeconds:finished.Sub(started).Seconds(),LateThresholdMS:float64(lateThreshold.Microseconds())/1000,MaxLatenessMS:float64((*maxLate).Microseconds())/1000,Counters:c,TraceFile:"raw_trace.jsonl",TraceSHA256:hex.EncodeToString(digest[:])}
+	s:=summary{SchemaVersion:1,Mode:"open_loop_fixed_arrival_no_coordinated_omission",TargetRPS:*rps,Concurrency:*concurrency,Seed:sf.Seed,StartedAt:started.UTC().Format(time.RFC3339Nano),FinishedAt:finished.UTC().Format(time.RFC3339Nano),DurationSeconds:finished.Sub(started).Seconds(),LateThresholdMS:float64(lateThreshold.Microseconds())/1000,MaxLatenessMS:float64((*maxLate).Microseconds())/1000,Counters:c,HTTPStatusCounts:httpStatusCounts,ResponseErrorCodeCounts:responseErrorCodeCounts,ErrorCounts:errorCounts,TraceFile:"raw_trace.jsonl",TraceSHA256:hex.EncodeToString(digest[:])}
 	b,_:=json.MarshalIndent(s,"","  "); if err=os.WriteFile(filepath.Join(*output,"summary.json"),append(b,'\n'),0644); err!=nil {fatal(err)}
 	fmt.Println(string(b))
 	if c.Dropped>0 || c.TimedOut>0 || c.Rejected>0 || c.Completed!=c.Offered { os.Exit(1) }
