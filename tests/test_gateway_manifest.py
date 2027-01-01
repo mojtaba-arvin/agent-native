@@ -92,8 +92,8 @@ class GatewayManifestContractTests(unittest.TestCase):
         self.assertEqual(child["source_commit"], self.manifest["gateway"]["commit"])
         self.assertEqual(child["skill_version"], self.manifest["gateway"]["skill_version"])
         evidence = self.manifest["verification"]["evidence"]
-        qualification = evidence["gateway_instance_qualification"]
-        self.assertEqual(child["qualification_attestation_sha256"], qualification["attestation_sha256"])
+        child_qualification = evidence["gateway_child_read_only_qualification"]
+        self.assertEqual(child["qualification_attestation_sha256"], child_qualification["attestation_sha256"])
         self.assertEqual(
             child["files"][".github/agent-capabilities.md"],
             PREVIOUS_CAPABILITY_BASE_SHA256,
@@ -123,6 +123,17 @@ class GatewayManifestContractTests(unittest.TestCase):
         self.assertIn("gateway", routing_docs_lower)
         self.assertIn("comments are not task ingress", routing_docs_lower)
 
+    def test_t02_evidence_release_contract_matches_the_pinned_gateway(self):
+        gateway_config = json.loads((ROOT / ".github/agent-gateway.json").read_text(encoding="utf-8"))
+        skill_lock = json.loads((ROOT / ".github/agent-gateway-skill.json").read_text(encoding="utf-8"))
+        contract = (ROOT / "docs/agent/gateway-evidence-release-compatibility.md").read_text(encoding="utf-8")
+        self.assertEqual(gateway_config["gateway_ref"], skill_lock["source"]["ref"])
+        self.assertEqual(gateway_config["gateway_skill_version"], skill_lock["version"])
+        self.assertIn(gateway_config["gateway_ref"], contract)
+        self.assertIn("rest.releases.create_evidence", contract)
+        self.assertIn("actions:read", contract)
+        self.assertIn("contents:write", contract)
+        self.assertIn("gateway-evidence-release:v1", contract)
     def test_gateway_task_v1_is_verified_through_the_central_issue_inbox(self):
         evidence = self.manifest["verification"]["evidence"]
         task = evidence["gateway_task_v1"]
