@@ -43,7 +43,7 @@ class M3007WorkflowV3ContractTests(unittest.TestCase):
         )
         self.assertIsNotNone(push, "push trigger must exist")
         self.assertIn('"research/**"', push.group(1))
-        self.assertIn('"feat/issue-1319"', push.group(1))
+        self.assertIn('"test/issue-1319-m3-007-v3"', push.group(1))
         self.assertNotIn("paths:", push.group(1))
 
     def test_push_validation_jobs_are_not_conditionally_skipped(self):
