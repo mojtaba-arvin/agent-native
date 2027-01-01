@@ -8,6 +8,7 @@ FROM ${GO_BUILDER_IMAGE} AS go-build
 WORKDIR /src
 COPY experiments/e002/go ./experiments/e002/go
 COPY experiments/e002/t02/openloop ./experiments/e002/t02/openloop
+RUN cd experiments/e002/t02/openloop && GO111MODULE=off CGO_ENABLED=0 go test -count=1 ./...
 RUN cd experiments/e002/go && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o /out/agent-native-e002-go .
 RUN cd experiments/e002/go && CGO_ENABLED=0 go build -tags e002test -trimpath -buildvcs=false -o /out/agent-native-e002-go-test .
 RUN cd experiments/e002/t02/openloop && GO111MODULE=off CGO_ENABLED=0 go build -trimpath -buildvcs=false -o /out/t02-openloop .
