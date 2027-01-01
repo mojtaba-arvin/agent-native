@@ -17,6 +17,19 @@ The `T02 self-contained image acceptance` workflow exposes Gateway correlation i
 Image publication does not start a controlled-host cohort and does not authorize runtime selection.
 
 
+## Gateway-precreated global cohort claim
+
+The one-time claim uses the same opaque run ID as the protected preflight runtime-state directory. The preflight publisher accepts that ID explicitly, and the public preflight receipt names it as `t02-preflight-receipt-<run-id>.json`; the host measured launcher derives `cohort_run_id` from the runtime-state directory basename. This makes the exact claim JSON reconstructible from the preflight Release without exposing protected host state or relying on live Actions logs.
+
+For an image-triggered full-path rehearsal:
+
+1. While the `t02-end-to-end-ci-rehearsal.yml` `workflow_run` is active, read `source_sha`, `image_ref`, `preregistration_sha256`, and the preflight receipt run ID from the Gateway-precreated preflight Release.
+2. Create the annotated `t02-cohort-claim-<preregistration_sha256>` tag at the exact source SHA with Gateway `rest.tags.create`.
+3. Create the claim Release with Gateway `rest.releases.create_evidence`, role `claim`, workflow path `.github/workflows/t02-end-to-end-ci-rehearsal.yml`, and the exact active workflow run ID/attempt. Its `t02-cohort-claim:v1` JSON must use the receipt run ID and keep `capacity_evidence_authorized=false`, `selection_authorized=false`, and `decision=not_selected`.
+4. The host publisher uploads `t02-cohort-claim.json` and verifies exact-byte read-back before the measured phase continues.
+
+The Gateway claim role intentionally requires an active `workflow_run`; a manually dispatched full-path workflow is not eligible. This is a one-time preregistration claim only. It does not authorize dedicated-host capacity evidence, runtime selection, or a production cohort.
+
 ## Latest immutable artifacts — 2026-12-25 UTC
 
 The current image and matching standalone host launcher were both published from the same immutable `main` source SHA:
