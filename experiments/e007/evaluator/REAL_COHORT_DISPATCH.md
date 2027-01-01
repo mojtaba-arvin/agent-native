@@ -30,6 +30,8 @@ The protected `m3-evaluator` Environment is configured for `main` only, with adm
 
 The qualification-eligible dataset read-back is now verified: Gateway-dispatched protected run [#53162315677](https://github.com/mojtaba-arvin/agent-native/actions/runs/53162315677) produced artifact [#18411181612](https://github.com/mojtaba-arvin/agent-native/actions/runs/53162315677/artifacts/18411181612). PR [#1342](https://github.com/mojtaba-arvin/agent-native/pull/1342) recorded the exact dataset/store digests, counts, read-only status, and blocked-egress evidence and merged at `cf8d360534d59768a4367f2fbd9e214218454477`. This is protected data-custody preflight evidence, not a model/cohort result.
 
+The synthetic `m3_reference` fixture used by topology-smoke remains non-qualifying and separate from the qualification-eligible `m3_qualification` dataset. It must never be substituted for that dataset or used to claim M3 cohort eligibility.
+
 The unregistered planning draft `experiments/e007/m3-cohort-draft-postgres.json` remains `status: draft`, `preregistered: false`, `execution_allowed: false`, and `no_apply: true`. The real cohort is not dispatchable yet. Remaining gates are:
 
 - exact strong/medium/weak model and runtime revisions, plus agent/evaluator image digests;
