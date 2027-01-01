@@ -258,16 +258,22 @@ class EvidencePublisherTests(unittest.TestCase):
             prereg_sha = self.make_bundle(root)
             tag = "t02-ci-123456789-1-preflight"
             uploaded = {}
+            gateway_body = (
+                "gateway-evidence-release:v1\n"
+                "t02-gateway-precreated:v1\n"
+                "role:preflight\n"
+                f"tag_name:{tag}\n"
+                f"source_sha:{SOURCE}\n"
+                "workflow_path:.github/workflows/t02-image.yml\n"
+                "workflow_run_id:123456789\n"
+                "workflow_run_attempt:1\n"
+            )
             release = {
                 "id": 91,
                 "tag_name": tag,
                 "draft": False,
                 "prerelease": False,
-                "body": (
-                    "Gateway-precreated T02 evidence release.\n\n"
-                    "t02-gateway-precreated:v1\nrole:preflight\n"
-                    f"tag_name:{tag}\nsource_sha:{SOURCE}\n"
-                ),
+                "body": gateway_body,
                 "upload_url": "https://uploads.github.com/repos/mojtaba-arvin/agent-native/releases/91/assets{?name,label}",
                 "html_url": "https://github.com/mojtaba-arvin/agent-native/releases/tag/" + tag,
                 "assets": [],
@@ -295,18 +301,88 @@ class EvidencePublisherTests(unittest.TestCase):
                 if method == "PATCH" and url.endswith("/releases/91"):
                     release["body"] = payload["body"]
                     return json.dumps(release).encode(), {}
+                if method == "GET" and url.endswith("/releases/91"):
+                    return json.dumps(release).encode(), {}
                 raise AssertionError((method, url))
 
             with patch.dict(os.environ, {
                 "GH_TOKEN": "test-token",
                 "T02_REQUIRE_GATEWAY_PRECREATED": "1",
                 "T02_PREFLIGHT_RELEASE_TAG": tag,
+                "GITHUB_RUN_ID": "987654321",
+                "GITHUB_RUN_ATTEMPT": "2",
             }), patch.object(MODULE, "request", side_effect=fake_request):
                 receipt = MODULE.publish(root, SOURCE, IMAGE, prereg_sha)
 
             self.assertEqual(receipt["status"], "verified")
             self.assertEqual(release_posts, [])
             self.assertEqual(len(release["assets"]), 2)
+            self.assertEqual(release["body"].split("\n\n", 1)[0], gateway_body.rstrip())
+            self.assertEqual(release["body"].count("gateway-evidence-release:v1"), 1)
+            self.assertIn("Public T02 preflight evidence.", release["body"])
+            self.assertIn("workflow_run_attempt:1", release["body"].splitlines())
+
+
+    def test_gateway_precreated_release_rejects_mismatched_run_binding(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "evidence"
+            root.mkdir()
+            prereg_sha = self.make_bundle(root)
+            tag = "t02-ci-123456789-1-preflight"
+            release = {
+                "id": 93, "tag_name": tag, "draft": False, "prerelease": False,
+                "body": (
+                    "gateway-evidence-release:v1\n"
+                    "t02-gateway-precreated:v1\n"
+                    "role:preflight\n"
+                    f"tag_name:{tag}\nsource_sha:{SOURCE}\n"
+                    "workflow_path:.github/workflows/t02-image.yml\n"
+                    "workflow_run_id:987654321\n"
+                    "workflow_run_attempt:2\n"
+                ),
+            }
+
+            def fake_request(method, url, token, payload=None, content_type="application/vnd.github+json"):
+                if method == "GET" and "/releases/tags/" in url:
+                    return json.dumps(release).encode(), {}
+                self.fail("publisher must reject incomplete Gateway binding before upload")
+
+            with patch.dict(os.environ, {
+                "GH_TOKEN": "test-token",
+                "T02_REQUIRE_GATEWAY_PRECREATED": "1",
+                "T02_PREFLIGHT_RELEASE_TAG": tag,
+                "GITHUB_RUN_ID": "123456789",
+                "GITHUB_RUN_ATTEMPT": "1",
+            }), patch.object(MODULE, "request", side_effect=fake_request):
+                with self.assertRaisesRegex(RuntimeError, "exact Gateway run binding"):
+                    MODULE.publish(root, SOURCE, IMAGE, prereg_sha)
+
+
+    def test_gateway_precreated_release_rejects_noncanonical_tag(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "evidence"
+            root.mkdir()
+            prereg_sha = self.make_bundle(root)
+            tag = "t02-ci-123456789-preflight"
+            release = {
+                "id": 95, "tag_name": tag, "draft": False, "prerelease": False,
+                "body": "gateway-evidence-release:v1",
+            }
+
+            def fake_request(method, url, token, payload=None, content_type="application/vnd.github+json"):
+                if method == "GET" and "/releases/tags/" in url:
+                    return json.dumps(release).encode(), {}
+                self.fail("publisher must reject noncanonical Gateway tag before upload")
+
+            with patch.dict(os.environ, {
+                "GH_TOKEN": "test-token",
+                "T02_REQUIRE_GATEWAY_PRECREATED": "1",
+                "T02_PREFLIGHT_RELEASE_TAG": tag,
+                "GITHUB_RUN_ID": "987654321",
+                "GITHUB_RUN_ATTEMPT": "2",
+            }), patch.object(MODULE, "request", side_effect=fake_request):
+                with self.assertRaisesRegex(RuntimeError, "tag does not identify an exact Gateway run"):
+                    MODULE.publish(root, SOURCE, IMAGE, prereg_sha)
 
     def test_gateway_precreated_release_is_required_when_configured(self):
         with tempfile.TemporaryDirectory() as temp:

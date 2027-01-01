@@ -529,16 +529,29 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
         })
     if release.get("tag_name") != tag or release.get("draft") or release.get("prerelease"):
         raise RuntimeError("T02 measured Release metadata is invalid")
+    gateway_binding = ""
     if require_gateway:
         body = release.get("body", "")
+        tag_match = re.fullmatch(r"t02-ci-([1-9][0-9]*)-([1-9][0-9]*)-measured", tag)
+        if tag_match is None:
+            raise RuntimeError("T02 measured Release tag does not identify an exact Gateway run")
+        workflow_run_id, workflow_run_attempt = tag_match.groups()
         required_markers = (
+            "gateway-evidence-release:v1",
             "t02-gateway-precreated:v1",
             "role:measured",
             f"tag_name:{tag}",
             f"source_sha:{source_sha}",
+            "workflow_path:.github/workflows/t02-image.yml",
+            f"workflow_run_id:{workflow_run_id}",
+            f"workflow_run_attempt:{workflow_run_attempt}",
         )
-        if any(marker not in body for marker in required_markers):
-            raise RuntimeError("T02 measured Release does not match the Gateway precreation record")
+        if (
+            not isinstance(body, str)
+            or not set(required_markers).issubset(set(body.splitlines()))
+        ):
+            raise RuntimeError("T02 measured Release does not match the exact Gateway run binding")
+        gateway_binding = "\n".join(required_markers)
     asset, release = upload_release_asset(release, asset_name, data, token)
     manifest_sha = sha256_bytes(canonical_json(built["manifest"]))
     receipt_name = "t02-measured-receipt-" + run_id + ".json"
@@ -555,14 +568,24 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
     receipt_bytes = canonical_json(receipt_document)
     receipt_sha = sha256_bytes(receipt_bytes)
     receipt_asset, release = upload_release_asset(release, receipt_name, receipt_bytes, token)
-    release_body = (
+    summary = (
         f"Public, sanitized T02 measured-run attempt evidence.\nStatus: {status}\n"
         f"Source SHA: {source_sha}\nImage: {image_ref}\nPreregistration SHA-256: {prereg_sha}\n"
         f"Evidence asset: {asset_name}\nEvidence SHA-256: {archive_sha}\n"
         f"Receipt asset: {receipt_name}\nReceipt SHA-256: {receipt_sha}\n"
         "This is an evidence publication, not a runtime selection or capacity approval."
     )
+    release_body = f"{gateway_binding}\n\n{summary}" if require_gateway else summary
     api_json("PATCH", f"/repos/{REPO}/releases/{int(release['id'])}", token, {"body": release_body})
+    if require_gateway:
+        final_release = api_json("GET", f"/repos/{REPO}/releases/{int(release['id'])}", token)
+        final_body = final_release.get("body") if isinstance(final_release, dict) else None
+        if (
+            not isinstance(final_body, str)
+            or final_body != release_body
+            or not set(required_markers).issubset(set(final_body.splitlines()))
+        ):
+            raise RuntimeError("T02 measured Release failed final Gateway binding read-back")
     receipt = {
         **receipt_document,
         "receipt_url": receipt_asset.get("browser_download_url"),
