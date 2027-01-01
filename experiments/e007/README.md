@@ -8,6 +8,8 @@ The code-only evaluator image was anonymously pulled at `ghcr.io/mojtaba-arvin/a
 
 This is not a completed E-007 agent productivity cohort, an M3 qualification dataset, or runtime-selection evidence. The failed historical v1 traces remain immutable; the separate v2 factorial and any real-agent cohort still require their own frozen preregistration and explicit Gateway authorization. M3 qualification remains separately gated by #564.
 
+The separate M3-007 v3 candidate bootstrap/seal/verify implementation is tracked by code issue #1319. Its Gateway target issue is #1319, not protected M3 qualification issue #564. The v3 workflow does not modify `m3-cohort-draft-postgres.json`; bootstrap, seal, and verify are non-inference phases. The six-cell v3 trial remains separately gated and is not authorized by this implementation issue or its CI.
+
 ## Historical status — 12 December 2026
 
 The first matched Qwen3 cohort (`e007-matched-factorial-pilot-qwen3-20261118-v1`) ran on workflow [#48975560856](https://github.com/mojtaba-arvin/agent-native/actions/runs/48975560856) and was a failed diagnostic cohort: accepted runs 0/4. The raw artifact is preserved and its audit is in [the cell-level report](results/2026-12-12-e007-qwen3-factorial-audit.md). The raw traces exposed a contradictory instruction boundary in the local-agent prompt. [PR #817](https://github.com/mojtaba-arvin/agent-native/pull/817) corrected the handling of Gateway-generated `next_actions` as bounded navigation hints without granting authority or auto-executing tools; the merged protocol is `e009-next-actions-advisory-v1`.
