@@ -12,6 +12,7 @@ from scripts.m3_schema_validation import SchemaValidationError, validate_schema
 
 
 SCHEMA_PATH = ROOT / "experiments" / "e007" / "evaluator" / "hidden-oracle-attestation.schema.json"
+SUMMARY_SCHEMA_PATH = ROOT / "experiments" / "e007" / "evaluator" / "hidden-oracle-run-summary.schema.json"
 
 
 def valid_attestation() -> dict:
@@ -61,10 +62,51 @@ def valid_attestation() -> dict:
     }
 
 
+def valid_summary() -> dict:
+    attestation = valid_attestation()
+    return {
+        "schema_version": 1,
+        "status": "hidden_oracle_preflight_passed",
+        "run_id": attestation["run_id"],
+        "run_attempt": attestation["run_attempt"],
+        "target_issue_number": "564",
+        "gateway_request_id": attestation["gateway_request_id"],
+        "gateway_source_issue_number": attestation["gateway_source_issue_number"],
+        "evaluator_image_digest": "ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-hidden-preflight-v2@sha256:" + "a" * 64,
+        "postgres_service_image": attestation["postgres_service_image"],
+        "public_image_package": "ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-hidden-preflight-v2",
+        "public_image_package_digest": "ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-hidden-preflight-v2@sha256:" + "a" * 64,
+        "anonymous_pull_verified": True,
+        "dataset_sha256": attestation["dataset_sha256"],
+        "seed_sha256": attestation["seed_sha256"],
+        "raw_trace_sha256": attestation["raw_trace_sha256"],
+        "case_count": attestation["case_count"],
+        "private_fixture_exported": False,
+        "private_seed_exported": False,
+        "raw_trace_exported": False,
+        "qualification_dataset_loaded": True,
+        "qualification_dataset_eligible": True,
+        "qualification_schema_revision": "m3-qualification-postgres-v1",
+        "qualification_dataset_revision": "m3-uci-online-retail-qualification-v1",
+        "qualification_dataset_sha256": "f" * 64,
+        "qualification_tenant_count": 8,
+        "qualification_record_count": 160,
+        "qualification_legacy_record_count": 56,
+        "qualification_shared_sku_count": 3,
+        "qualification_store_content_sha256": "1" * 64,
+        "qualification_store_digest_verified": True,
+        "qualification_store_read_only": True,
+        "qualification_eligible": False,
+        "execution_allowed": False,
+        "model_or_cohort_dispatched": False,
+        "no_apply": True,
+    }
+
 class HiddenOracleAttestationSchemaTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+        cls.summary_schema = json.loads(SUMMARY_SCHEMA_PATH.read_text(encoding="utf-8"))
 
     def test_current_m3_target_issue_attestation_is_accepted(self) -> None:
         validate_schema(valid_attestation(), self.schema)
@@ -76,6 +118,17 @@ class HiddenOracleAttestationSchemaTests(unittest.TestCase):
             with self.subTest(target_issue_number=target_issue_number):
                 validate_schema(payload, self.schema)
 
+    def test_current_m3_target_issue_summary_is_accepted(self) -> None:
+        validate_schema(valid_summary(), self.summary_schema)
+
+    def test_stale_target_issue_number_is_rejected_in_summary(self) -> None:
+        payload = valid_summary()
+        payload["target_issue_number"] = "1192"
+        with self.assertRaisesRegex(
+            SchemaValidationError,
+            r"schema_constant_mismatch:\$\.target_issue_number",
+        ):
+            validate_schema(payload, self.summary_schema)
     def test_malformed_target_issue_number_is_rejected(self) -> None:
         payload = valid_attestation()
         payload["target_issue_number"] = "0"
