@@ -574,7 +574,16 @@ PY
   docker stop --time 10 "$name" >/dev/null
   docker rm "$name" >/dev/null
   ACTIVE_CONTAINER=""
-  printf 'PASS: %s %s warmup, measured workload and candidate cgroup evidence completed\n' "$pair_id" "$candidate"
+  run_status="$(python3 - "$measured_dir/run_manifest.json" <<'PY'
+import json, pathlib, sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")).get("status", "missing"))
+PY
+)"
+  if [[ "$run_status" == "pass" ]]; then
+    printf 'PASS: %s %s warmup, measured workload and candidate cgroup evidence completed\n' "$pair_id" "$candidate"
+  else
+    printf 'RECORDED: %s %s candidate status=%s; continuing CI evidence collection\n' "$pair_id" "$candidate" "$run_status"
+  fi
 }
 # Atomically consume this preregistration before the first candidate is dispatched.
 # The directory itself is the durable claim: even a crash before claim.json is
@@ -671,6 +680,7 @@ root=pathlib.Path(sys.argv[1])
 ci_rehearsal=os.environ.get("T02_CI_REHEARSAL")=="1"
 prereg=json.loads((root/"preregistration.json").read_text(encoding="utf-8"))
 paired=[]
+candidate_failures=[]
 for pair in prereg["pairs"]:
     pair_id=pair["pair_id"]
     candidates={}
@@ -681,8 +691,18 @@ for pair in prereg["pairs"]:
         manifest=json.loads(manifest_path.read_text(encoding="utf-8"))
         cgroup=json.loads(cgroup_path.read_text(encoding="utf-8"))
         pg_cgroup=json.loads(pg_cgroup_path.read_text(encoding="utf-8"))
-        if manifest.get("status")!="pass" or manifest.get("pair_id")!=pair_id or manifest.get("candidate")!=candidate:
+        if manifest.get("pair_id")!=pair_id or manifest.get("candidate")!=candidate:
             raise SystemExit(f"invalid_run_manifest:{pair_id}:{candidate}")
+        if manifest.get("status")!="pass":
+            if not ci_rehearsal or manifest.get("status")!="fail":
+                raise SystemExit(f"invalid_run_manifest_status:{pair_id}:{candidate}:{manifest.get('status')}")
+            candidate_failures.append({
+                "pair_id":pair_id,
+                "candidate":candidate,
+                "status":manifest.get("status"),
+                "failures":manifest.get("failures", []),
+                "generator_exit_code":(manifest.get("measured_summary") or {}).get("generator_exit_code"),
+            })
         drop_counters=(manifest.get("measured_summary") or {}).get("counters", {})
         dropped=drop_counters.get("dropped")
         dropped_late=drop_counters.get("dropped_late")
@@ -710,6 +730,11 @@ for pair in prereg["pairs"]:
             raise SystemExit(f"p99_gate_failed:{pair_id}:{candidate}")
         candidates[candidate]={
             "run_manifest_sha256":hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
+            "status":manifest.get("status"),
+            "failures":manifest.get("failures", []),
+            "generator_exit_code":(manifest.get("measured_summary") or {}).get("generator_exit_code"),
+            "http_status_counts":(manifest.get("measured_summary") or {}).get("http_status_counts", {}),
+            "response_error_code_counts":(manifest.get("measured_summary") or {}).get("response_error_code_counts", {}),
             "raw_trace_sha256":manifest.get("raw_trace_sha256"),
             "dropped":dropped,"dropped_late":dropped_late,"dropped_concurrency":dropped_concurrency,
             "candidate_cgroup_sha256":hashlib.sha256(cgroup_path.read_bytes()).hexdigest(),
@@ -735,7 +760,9 @@ cohort={
     "preregistration_sha256":sys.argv[4],"host_probe_sha256":sys.argv[5],
     "host_fingerprint_sha256":sys.argv[6],"token_hmac_key_sha256":prereg.get("token_hmac_key_sha256"),"controlled_host":controlled,
     "pair_count":len(paired),"candidate_run_count":sum(len(item["runs"]) for item in paired),
-    "pairs":paired,"measurement_class":("ci_rehearsal_non_capacity" if ci_rehearsal else ("test_mock_non_capacity" if os.environ.get("T02_TEST_MODE")=="1" else "controlled_host_candidate_measurement")),"capacity_evidence_authorized":False,"selection_authorized":False,
+    "pairs":paired,"candidate_outcome":("failed_non_capacity" if candidate_failures else "passed_non_capacity"),
+    "candidate_failures":candidate_failures,
+    "measurement_class":("ci_rehearsal_non_capacity" if ci_rehearsal else ("test_mock_non_capacity" if os.environ.get("T02_TEST_MODE")=="1" else "controlled_host_candidate_measurement")),"capacity_evidence_authorized":False,"selection_authorized":False,
     "runtime_selection_authorized":False,"decision":"not_selected","note":"Collection only; D-0016 selection requires separate acceptance and analysis."
 }
 if cohort["pair_count"]!=10 or cohort["candidate_run_count"]!=20:
@@ -745,6 +772,18 @@ encoded=json.dumps(cohort,indent=2,sort_keys=True).encode()+b"\n"
 (root/"cohort_manifest.sha256").write_text(hashlib.sha256(encoded).hexdigest()+"  cohort_manifest.json\n",encoding="ascii")
 PY
 
+CANDIDATE_OUTCOME="$(python3 - "$EVIDENCE_DIR/cohort_manifest.json" <<'PY'
+import json, pathlib, sys
+print(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")).get("candidate_outcome", "missing"))
+PY
+)"
+if [[ "$CANDIDATE_OUTCOME" == "failed_non_capacity" ]]; then
+  ATTEMPT_STATUS="failed"
+  DIAGNOSTIC_CODE="candidate_failed"
+  printf 'RECORDED: all ten matched pairs and 20 run manifests collected; candidate workload outcome is failed_non_capacity. Evidence: %s\n' "$EVIDENCE_DIR"
+  printf 'No capacity score or D-0016 selection is authorized by this collection step.\n'
+  exit 1
+fi
 ATTEMPT_STATUS="completed"
 DIAGNOSTIC_CODE="none"
 printf 'PASS: ten matched pairs collected. Evidence: %s\n' "$EVIDENCE_DIR"
