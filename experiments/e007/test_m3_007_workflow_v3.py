@@ -35,13 +35,14 @@ class M3007WorkflowV3ContractTests(unittest.TestCase):
         self.assertIn("test_m3_007_workflow_v3.py", block)
         self.assertIn("timeout-minutes: 10", block)
 
-    def test_push_trigger_is_unconditional_for_research_namespace(self):
+    def test_push_trigger_covers_legacy_and_canonical_issue_branch(self):
         push = re.search(
             r"(?ms)^  push:\n(.*?)(?=^  workflow_dispatch:)",
             trigger_block(self.source),
         )
         self.assertIsNotNone(push, "push trigger must exist")
         self.assertIn('"research/**"', push.group(1))
+        self.assertIn('"feat/issue-1319"', push.group(1))
         self.assertNotIn("paths:", push.group(1))
 
     def test_push_validation_jobs_are_not_conditionally_skipped(self):
@@ -60,12 +61,29 @@ class M3007WorkflowV3ContractTests(unittest.TestCase):
         self.assertIn("default: false", trigger)
         self.assertNotIn("leave blank for manual dispatch", trigger)
 
+    def test_v3_target_issue_is_separate_from_protected_m3_issue(self):
+        block = job_block(self.source, "gateway-dispatch-auth")
+        self.assertIn('GATEWAY_TARGET_ISSUE_NUMBER" == "1319"', block)
+        self.assertNotIn('GATEWAY_TARGET_ISSUE_NUMBER" == "564"', block)
+        draft = json.loads((ROOT / "experiments" / "e007" / "m3-cohort-draft-postgres.json").read_text())
+        self.assertIsNone(draft.get("model_tiers"))
+        self.assertIsNone(draft.get("immutable_model_versions"))
+
+    def test_pull_requests_run_static_validation_without_dispatching_cohort(self):
+        trigger = trigger_block(self.source)
+        self.assertIn("pull_request:", trigger)
+        self.assertIn('".github/workflows/m3-007-alternative-models-v3.yml"', trigger)
+        guard = job_block(self.source, "guard")
+        self.assertIn('GITHUB_EVENT_NAME" == "workflow_dispatch"', guard)
+        cohort = job_block(self.source, "cohort")
+        self.assertIn("github.event_name == 'workflow_dispatch'", cohort)
+
     def test_gateway_auth_validates_app_actor_owner_and_source_issue(self):
         block = job_block(self.source, "gateway-dispatch-auth")
         self.assertIn('GATEWAY_ACTOR" == "mojtaba-repository-automation[bot]"', block)
         self.assertIn('GATEWAY_DISPATCH_ACTOR_ID" == "365439602"', block)
         self.assertIn('GATEWAY_SOURCE_ISSUE_NUMBER" =~ ^[1-9][0-9]*$', block)
-        self.assertIn('GATEWAY_TARGET_ISSUE_NUMBER" == "564"', block)
+        self.assertIn('GATEWAY_TARGET_ISSUE_NUMBER" == "1319"', block)
         self.assertIn('GATEWAY_REQUESTER_ID" == "6056661"', block)
         self.assertIn('GATEWAY_REQUESTER_LOGIN" == "mojtaba-arvin"', block)
         self.assertIn("agentnative-m3-007-v3-", block)
