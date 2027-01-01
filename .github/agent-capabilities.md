@@ -78,6 +78,14 @@ Do not add prose, Markdown fences, shell commands, URLs, actor IDs, or extra fie
 
 The Gateway mints a short-lived, least-privilege App installation token for the exact target. No App private key, JWT, installation token, PAT, local policy, or privileged Environment is copied into the target repository. Report each operation's exact target, permission scope, terminal result, and read-back.
 
+### GH-008 — T02 run-bound evidence Releases
+
+- **Versioned consumer contract:** `docs/agent/gateway-evidence-release-compatibility.md` (contract v1), bound to Gateway skill `0.8.4` at immutable commit `5f989d8dd7aa830d145619d69f40afe2d7bfd515`.
+- **Only authorized operation for T02 evidence Releases:** `rest.releases.create_evidence`; do not use generic `rest.releases.create`, which requires a matching root `CHANGELOG.md` section.
+- **Minimum App permissions:** Actions:read and Contents:write.
+- **Exact binding:** tag, source SHA, workflow path, workflow run ID, attempt, role (`preflight` or `measured`), body marker, and idempotency key must all refer to the same active T02 image run.
+- A successful evidence Release proves CI provenance only; it is not dedicated-host capacity, production, or model/cohort authorization.
+
 ### GH-019 — Repository Environment lifecycle
 
 - Supported operations are only `rest.environments.list`, `rest.environments.get`, and `rest.environments.delete`; there is no Environment create/update operation.
