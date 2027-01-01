@@ -2,13 +2,13 @@ run-name: M3-007 v3 / ${{ inputs.gateway_request_id || github.workflow }}
 name: M3-007 Alternative CPU Model Cohort v3
 
 on:
-  # Every push to the research namespace must instantiate the cheap
-  # validation and guard jobs. The cohort remains dispatch-only below.
-  # This is intentional even for docs-only research pushes: the dispatch guard
-  # makes the expensive model cohort unreachable from push events.
+  # Pushes to the legacy research namespace and the canonical issue branch run
+  # cheap validation only. The cohort remains Gateway-dispatch-only below.
+  # Pull requests also run static validation; neither event can reach inference.
   push:
     branches:
       - "research/**"
+      - "feat/issue-1319"
   workflow_dispatch:
     inputs:
       phase:
@@ -34,7 +34,7 @@ on:
         required: true
         type: string
       gateway_target_issue_number:
-        description: Target M3 cohort issue number; must be 564
+        description: Target v3 candidate workflow code issue number; must be 1319
         required: true
         type: string
       gateway_requester_id:
@@ -50,6 +50,11 @@ on:
         required: false
         default: false
         type: boolean
+  pull_request:
+    paths:
+      - ".github/workflows/m3-007-alternative-models-v3.yml"
+      - "experiments/e007/**"
+      - "research/M3_007_ALTERNATIVE_COHORT.md"
 
 permissions:
   contents: read
@@ -60,7 +65,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
-      - name: Checkout the research branch
+      - name: Checkout the candidate implementation branch
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Validate candidate preregistration and helper tests
         shell: bash
@@ -123,7 +128,7 @@ jobs:
           [[ "$DISPATCH_REF" == "refs/heads/main" ]]
           [[ "$GATEWAY_REQUEST_ID" =~ ^agentnative-m3-007-v3-[A-Za-z0-9._-]{8,100}$ ]]
           [[ "$GATEWAY_SOURCE_ISSUE_NUMBER" =~ ^[1-9][0-9]*$ ]]
-          [[ "$GATEWAY_TARGET_ISSUE_NUMBER" == "564" ]]
+          [[ "$GATEWAY_TARGET_ISSUE_NUMBER" == "1319" ]]
           [[ "$GATEWAY_REQUESTER_ID" == "6056661" ]]
           [[ "$GATEWAY_REQUESTER_LOGIN" == "mojtaba-arvin" ]]
           if [[ "$PHASE" == "seal" && ! "$BOOTSTRAP_RUN_ID" =~ ^[1-9][0-9]*$ ]]; then
