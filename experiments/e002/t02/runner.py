@@ -287,6 +287,13 @@ def verify_trace(trace_path: Path, dsn: str, schema: str, fixtures: list[str], e
     return failures, counts
 
 
+def runner_exit_code(failures: list[str], ci_rehearsal: bool) -> int:
+    # CI rehearsal records candidate failures in every manifest and lets the
+    # outer cohort harness finish all 20 runs; the harness still exits non-zero
+    # after publishing the complete failed_non_capacity evidence bundle.
+    return runner_exit_code(failures, ci_rehearsal)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate", choices=("rust", "go"), required=True)
