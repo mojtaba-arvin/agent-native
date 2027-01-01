@@ -257,5 +257,22 @@ class CIRehearsalContractTests(unittest.TestCase):
         self.assertIn('archive="$RUNNER_TEMP/t02-host-launcher-$SOURCE_SHA.tar.gz"', workflow)
 
 
+    def test_ci_rehearsal_collects_all_runs_after_candidate_failure(self):
+        runner = (T02 / "runner.py").read_text(encoding="utf-8")
+        external = (T02 / "run-t02-external.sh").read_text(encoding="utf-8")
+        self.assertIn("allow_nonzero=ci_rehearsal", runner)
+        self.assertIn("runner_exit_code(failures, ci_rehearsal)", runner)
+        self.assertIn("generator_exit_code", runner)
+        self.assertIn("candidate_outcome", external)
+        self.assertIn("candidate_failures", external)
+        self.assertIn('ATTEMPT_STATUS="failed"', external)
+        self.assertIn('DIAGNOSTIC_CODE="candidate_failed"', external)
+        self.assertIn("continuing CI evidence collection", external)
+        self.assertIn('if gate_failures and not ci_rehearsal:', external)
+        self.assertIn('if not ci_rehearsal:', external)
+        self.assertIn('"http_status_counts"', external)
+        self.assertIn('"response_error_code_counts"', external)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
