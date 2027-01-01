@@ -14,6 +14,12 @@
 
 **Decision:** no v2 model is selected or qualified. Keep `model_candidates_v2.json`, `model-lock-v2.json`, their registry pins, and raw artifacts immutable. Keep `m3-cohort-draft-postgres.json` model tiers unset and do not dispatch the protected M3/hidden-oracle cohort. Any larger CPU candidates must use a new v3 manifest, lock, registry records, and fresh verification; never mutate v2 to make the failed trial appear successful.
 
+## v3 candidate pipeline — implementation boundary
+
+The separate v3 candidate bootstrap/seal/verify workflow is tracked by code issue [#1319](https://github.com/mojtaba-arvin/agent-native/issues/1319). Its Gateway target issue is **#1319**, not the protected M3 qualification issue #564. The v3 workflow runs static validation on its canonical `feat/issue-1319` branch and pull requests; only an owner-authored Gateway dispatch against `main` can reach bootstrap, seal, or verify.
+
+Bootstrap, seal, and offline verification do not execute model inference. They produce and verify a new append-only v3 candidate/lock revision; the frozen v2 candidate and lock remain unchanged. The v3 candidate pipeline does not populate or select the protected M3 draft's model tiers. The six-cell v3 trial remains a separate inference phase requiring its own explicit Gateway authorization; issue #1319 and ordinary CI do not authorize it.
+
 
 This cohort is separate from the historical Granite 4.0 experiments. It must not modify
 `model_candidates.json`, `model-lock.json`, E-007 Qwen3 A–D manifests, or their raw
