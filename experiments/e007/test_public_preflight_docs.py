@@ -48,11 +48,15 @@ class PublicPreflightDocumentationTests(unittest.TestCase):
         self.assertIn("no agent task or model was executed by this preflight", text)
         self.assertIn("M3 qualification remains separately gated", text)
 
-    def test_oracle_contract_does_not_overclaim_sandbox_or_cohort_acceptance(self):
+    def test_postgres_reference_contract_does_not_overclaim_sandbox_or_cohort_acceptance(self):
         text = self.read("experiments/e007/ORACLE_ISOLATION.md")
         self.assertIn(RUN_ID, text)
         self.assertIn("not a completed E-007 agent cohort", text)
         self.assertIn("not a sandbox", text)
+        self.assertIn("PostgreSQL is the authoritative private reference-data store", text)
+        self.assertIn("No Oracle Database, separate Oracle service", text)
+        self.assertIn("no database route or credential", text)
+        self.assertIn("M3 qualification dataset", text)
 
 
 if __name__ == "__main__":
