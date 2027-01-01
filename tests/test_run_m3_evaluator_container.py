@@ -34,6 +34,30 @@ class EvaluatorErrorRedactionTests(unittest.TestCase):
         )
 
 
+class HiddenOracleTargetBindingTests(unittest.TestCase):
+    def test_hidden_preflight_target_issue_comes_from_workflow_environment(self):
+        attestation = {"target_issue_number": "564"}
+        self.assertTrue(
+            broker._hidden_oracle_target_issue_matches(
+                attestation, {"M3_TARGET_ISSUE_NUMBER": "564"}
+            )
+        )
+        self.assertFalse(
+            broker._hidden_oracle_target_issue_matches(
+                attestation, {"M3_TARGET_ISSUE_NUMBER": "1192"}
+            )
+        )
+        self.assertFalse(
+            broker._hidden_oracle_target_issue_matches(attestation, {})
+        )
+        self.assertFalse(
+            broker._hidden_oracle_target_issue_matches(
+                {"target_issue_number": "not-an-issue"},
+                {"M3_TARGET_ISSUE_NUMBER": "564"},
+            )
+        )
+
+
 class FakeResponse:
     def __init__(self, payload: bytes, url: str):
         self.payload = payload
