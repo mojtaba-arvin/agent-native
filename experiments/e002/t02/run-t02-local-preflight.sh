@@ -278,7 +278,8 @@ python3 "$SCRIPT_DIR/publish-preflight-evidence.py" \
   --evidence-dir "$PUBLISH_DIR" \
   --source-sha "$SOURCE_SHA" \
   --image-ref "$IMAGE_REF" \
-  --prereg-sha256 "$PREREG_SHA256" | tee "$PUBLISH_RECEIPT"
+  --prereg-sha256 "$PREREG_SHA256" \
+  --run-id "$RUN_ID" | tee "$PUBLISH_RECEIPT"
 
 # Publication helper exits zero only after authenticated download and exact byte/SHA-256 verification.
 python3 - "$PUBLISH_RECEIPT" "$PREREG_SHA256" <<'PY'
