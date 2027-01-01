@@ -13,6 +13,7 @@ NAME = "Mojtaba Arvin"
 EMAIL = "m.arvin@live.com"
 MARKER = "<!-- maintainer-directed-ai-work -->"
 AUTO_LABEL = "allow-automation-commits"
+# Gateway GH-020 statically reads this set; the validator below keeps the Gateway login on its exact provenance-only path.
 AUTO_LOGINS = {"github-actions[bot]", "dependabot[bot]", "mojtaba-repository-automation[bot]"}
 GATEWAY_LOGIN = "mojtaba-repository-automation[bot]"
 GATEWAY_ACCOUNT_ID = 365439602
