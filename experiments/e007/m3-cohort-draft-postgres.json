@@ -74,7 +74,7 @@
     },
     "owner_setup_required": [],
     "engineering_prerequisites": [
-      "replace the synthetic CI-only fixture with a separately reviewed, qualification-eligible M3 reference dataset and pin its immutable revision and digest",
+      "bind the reviewed qualification dataset revision/digest, protected-store content digest, schema revision, and preflight artifact provenance into each immutable per-tier run lock",
       "freeze three exact model identities and immutable revisions, provider, sampling parameters, repetition count, randomized order, and all per-tier run locks",
       "publish and pin the immutable evaluator/scoring image and revision",
       "freeze runner image, hardware, per-run and cohort budgets, and raw-evidence retention policy",
@@ -108,7 +108,42 @@
       "agent_workspace_access": false,
       "provisioning_mode": "ephemeral_per_protected_job",
       "tenant_semantics": "synthetic_customer_id_partitions_not_organizations",
-      "purpose": "M3-only item lookup, backward-compatible descriptive-field, and synthetic partition-isolation reference data"
+      "purpose": "M3-only item lookup, backward-compatible descriptive-field, and synthetic partition-isolation reference data",
+      "protected_preflight": {
+        "workflow": ".github/workflows/m3-evaluator.yml",
+        "mode": "hidden-oracle-preflight",
+        "gateway_request_id": "agent-native-e007-hidden-preflight-20270101-564-2",
+        "gateway_request_issue_number": 20356,
+        "target_issue_number": 564,
+        "run_id": 53162315677,
+        "run_attempt": 1,
+        "source_sha": "ba646d9a7a8b5662da8cabb921f2b488f2e9931c",
+        "artifact_id": 18411181612,
+        "artifact_sha256": "c652685ccdf06a691998683bf3006544e6d39dfb960fb8320364d74de5447070",
+        "evaluator_image_digest": "ghcr.io/mojtaba-arvin/agent-native-m3-evaluator-hidden-preflight-v2@sha256:36531d536facafc509c79bb46b7000a317095b9523326aaf1fc74b88e3f3ee3c",
+        "postgres_service_image": "amd64/postgres:16.16@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986",
+        "qualification_dataset_loaded": true,
+        "qualification_dataset_eligible": true,
+        "qualification_dataset_revision": "m3-uci-online-retail-qualification-v1",
+        "qualification_dataset_sha256": "f57dc846afa065f696a3e083356cec9da45982a04382a71204fb98d9799fb6c7",
+        "qualification_schema_revision": "m3-qualification-postgres-v1",
+        "qualification_store_digest_verified": true,
+        "qualification_store_read_only": true,
+        "qualification_store_content_sha256": "7e0acae79538588d0eed61a8a434c7ef93ff9fcf24030c3c38559ea4ada08d08",
+        "qualification_tenant_count": 8,
+        "qualification_record_count": 160,
+        "qualification_legacy_record_count": 56,
+        "qualification_shared_sku_count": 3,
+        "outbound_egress_blocked": true,
+        "private_fixture_exported": false,
+        "private_seed_exported": false,
+        "raw_trace_exported": false,
+        "model_or_cohort_dispatched": false,
+        "execution_allowed": false,
+        "no_apply": true,
+        "cohort_qualification_eligible": false,
+        "status": "hidden_oracle_preflight_passed"
+      }
     }
   },
   "candidate_hash_continuity": {
@@ -128,7 +163,7 @@
     "The CI PostgreSQL fixture is synthetic and intentionally marked qualification_eligible=false; it proves service provisioning, digest integrity, read-only grants, and agent/evaluator separation only.",
     "The protected evaluator workflow creates its database and evaluator credential per job; no persistent database, paid service, WireGuard gateway, or manually stored DSN secret is required for this job-local policy.",
     "The real-cohort preflight and per-cell scoring path must use the same internal-network container boundary; the host runner must not receive M3_POSTGRES_DSN or access the database.",
-    "The UCI-derived qualification dataset is stored separately in the ephemeral m3_qualification schema. Its opaque tenant labels are synthetic CustomerID-based benchmark partitions, not real organizational tenants; the synthetic m3_reference hidden-oracle fixture remains qualification_eligible=false."
+    "The UCI-derived qualification dataset is stored separately in the ephemeral m3_qualification schema. Its opaque tenant labels are synthetic CustomerID-based benchmark partitions, not real organizational tenants; the synthetic m3_reference hidden-oracle fixture remains qualification_eligible=false. Protected qualification-dataset read-back passed in Gateway-dispatched run #53162315677; this does not authorize a model or cohort."
   ],
   "randomization_seed": null,
   "run_lock_sha256_by_tier": {
