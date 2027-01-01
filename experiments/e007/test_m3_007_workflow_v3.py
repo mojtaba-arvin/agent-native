@@ -219,5 +219,23 @@ class M3007WorkflowV3ContractTests(unittest.TestCase):
         self.assertIn("M3-007-ALTERNATE-CPU-LOCK-20270101-V1", block)
 
 
+    def test_e007_factorial_preflight_excludes_m3_007_candidate_paths(self):
+        preflight = (ROOT / ".github" / "workflows" / "e007-preflight.yml").read_text(encoding="utf-8")
+        self.assertIn('"experiments/e007/**"', preflight)
+        self.assertIn('"experiments/e009/**"', preflight)
+        for path in (
+            "!experiments/e007/README.md",
+            "!experiments/e007/m3_alt_model_cohort.py",
+            "!experiments/e007/model_candidates_v3.json",
+            "!experiments/e007/model-lock-v3.json",
+            "!experiments/e007/verify_model_lock_v3.py",
+            "!experiments/e007/test_m3_007_*.py",
+            "!experiments/e007/test_m3_alt_model_cohort.py",
+            "!experiments/e007/test_model_lock_v3.py",
+            "!experiments/e007/test_public_preflight_docs.py",
+        ):
+            self.assertIn(f'"{path}"', preflight)
+
+
 if __name__ == "__main__":
     unittest.main()
