@@ -382,29 +382,45 @@ container_cgroup_dir() {
 
 run_candidate() {
   local candidate="$1" dsn="$2" schema="$3" binary="$4" pair_id="$5" seed="$6" pg_container="$7"
-  local name="t02-$pair_id-$candidate" ready=0 cgroup_dir cpu_before oom_before oom_kill_before pg_cgroup_dir pg_cpu_before
+  local name="t02-$pair_id-$candidate" ready=0 worker_ready=0 worker_token="" worker_health_json="" cgroup_dir cpu_before oom_before oom_kill_before pg_cgroup_dir pg_cpu_before
   local startup_start_ns startup_ready_ns
   local warm_dir="$EVIDENCE_DIR/$pair_id/$candidate-warmup"
   local measured_dir="$EVIDENCE_DIR/$pair_id/$candidate"
   mkdir -p "$EVIDENCE_DIR/$pair_id"
   printf '\n=== T02 %s candidate / %s: source %s ===\n' "$pair_id" "$candidate" "$SOURCE_SHA"
+  local worker_token_python='import os,sys; from tokens import issue_token,verify_token; key=os.environ["AGENT_NATIVE_TOKEN_HMAC_KEY_HEX"]; principal="t02-worker-"+sys.argv[1]; token=issue_token(key,principal,"tenant-a",(("jobs.submit","/jobs",None,0),("jobs.stop","/jobs",None,0)),ttl_seconds=900); claims=verify_token(token,key); assert claims["principal_id"]==principal and claims["tenant_id"]=="tenant-a"; assert {grant["capability"] for grant in claims["grants"]}=={"jobs.submit","jobs.stop"}; print(token)'
+  worker_token="$(docker run --rm --network none --read-only --entrypoint python3 \
+    --env PYTHONDONTWRITEBYTECODE=1 --env "AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=$KEY_HEX" \
+    "$IMAGE_REF" -c "$worker_token_python" "$candidate")"
+  [[ "$worker_token" == AN-CAP-V1* ]] || fail "$candidate worker bearer token generation failed"
   startup_start_ns="$(python3 -c 'import time; print(time.monotonic_ns())')"
   AGENT_NATIVE_E002_POSTGRES_DSN="$dsn" docker run --detach --name "$name" --network host --user 65532:65532 --read-only --cap-drop=ALL --security-opt no-new-privileges --pids-limit=256 \
     --cpus=1 --memory=1g --memory-swap=1g --tmpfs /tmp:rw,noexec,nosuid,size=64m --tmpfs /var/lib/postgresql/data:rw,size=64m \
     --env AGENT_NATIVE_E002_POSTGRES_DSN --env "AGENT_NATIVE_E002_POSTGRES_SCHEMA=$schema" \
-    --env "AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=$KEY_HEX" --env AGENT_NATIVE_BIND_ADDR=127.0.0.1:8080 \
+    --env "AGENT_NATIVE_TOKEN_HMAC_KEY_HEX=$KEY_HEX" --env "AGENT_NATIVE_WORKER_BEARER_TOKEN=$worker_token" --env AGENT_NATIVE_BIND_ADDR=127.0.0.1:8080 \
     --entrypoint "$binary" "$IMAGE_REF" >/dev/null
   ACTIVE_CONTAINER="$name"
   for _ in $(seq 1 120); do
     if ! docker inspect --format '{{.State.Running}}' "$name" 2>/dev/null | grep -q true; then break; fi
     if curl --silent --max-time 2 --fail http://127.0.0.1:8080/health >/dev/null; then
-      startup_ready_ns="$(python3 -c 'import time; print(time.monotonic_ns())')"
       ready=1
       break
     fi
     sleep 1
   done
-  [[ "$ready" == "1" ]] || fail "$candidate candidate did not become healthy; inspect $EVIDENCE_DIR/$pair_id/$name.log"
+  [[ "$ready" == "1" ]] || fail "$candidate candidate HTTP service did not become healthy; inspect $EVIDENCE_DIR/$pair_id/$name.log"
+  for _ in $(seq 1 60); do
+    worker_health_json="$(curl --silent --max-time 2 --fail \
+      --header "Authorization: Bearer $worker_token" \
+      http://127.0.0.1:8080/internal/worker/health || true)"
+    if [[ -n "$worker_health_json" ]] && python3 -c 'import json,sys; health=json.load(sys.stdin); raise SystemExit(0 if health.get("http_readiness") is True and health.get("database_readiness") is True and health.get("worker_readiness") is True else 1)' <<<"$worker_health_json"; then
+      worker_ready=1
+      break
+    fi
+    sleep 1
+  done
+  [[ "$worker_ready" == "1" ]] || fail "$candidate candidate worker did not become ready; inspect $EVIDENCE_DIR/$pair_id/$name.log"
+  startup_ready_ns="$(python3 -c 'import time; print(time.monotonic_ns())')"
   [[ "$startup_ready_ns" =~ ^[0-9]+$ && "$startup_start_ns" =~ ^[0-9]+$ ]] || fail "monotonic startup timestamps are invalid"
   (( startup_ready_ns > startup_start_ns )) || fail "candidate readiness timestamp did not follow container start"
   cgroup_dir="$(container_cgroup_dir "$name")"
