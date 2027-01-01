@@ -1,43 +1,52 @@
-# Acceptance-oracle isolation contract
+# PostgreSQL-backed acceptance reference isolation contract
 
-This document defines the E-007 real-agent cohort isolation boundary. The repository now has a protected M3 evaluator-container path and a successful E-007 synthetic hidden-oracle custody preflight, but that infrastructure rehearsal is not a completed E-007 agent cohort or acceptance-oracle evaluation. `prepare_workspace.py` alone remains only a workspace materializer, not a sandbox.
+This document defines the E-007 real-agent cohort isolation boundary.
+
+**Storage decision:** PostgreSQL is the authoritative private reference-data store for evaluator-only expected outcomes, fixtures, and scoring inputs. The word *oracle* in benchmark terminology means the acceptance criteria and expected outcomes; it does not mean Oracle Database.
+
+No Oracle Database, separate Oracle service, or separately mounted oracle package is used. The protected evaluator provisions an ephemeral PostgreSQL service for the run, loads the exact preregistered reference data, and exposes it only to the evaluator role. The agent receives neither a PostgreSQL route nor credentials.
+
+The repository has a protected evaluator-container path and a successful E-007 synthetic hidden-fixture custody preflight. That infrastructure rehearsal is not a completed E-007 agent cohort or acceptance evaluation. `prepare_workspace.py` remains only a workspace materializer, not a sandbox.
 
 ## Trust zones
 
 1. **Public task corpus:** task statements, task IDs, difficulty, and required capability labels. Safe to expose to an agent.
-2. **Agent workspace:** one task prompt plus its generated workspace manifest. It must not contain oracle IDs, hidden tests, expected outputs, scoring rules, evaluator credentials, or other tasks' prompts.
-3. **Agent execution environment:** disposable and untrusted. It receives only the workspace and explicitly approved tool/model interfaces. It must not receive the evaluator filesystem, process environment, credentials, or network routes by default.
-4. **Evaluator environment:** trusted, separate execution boundary. It receives the candidate artifact read-only, the oracle package, and a machine-readable run manifest. It emits integrity-protected results and preserves raw traces.
+2. **Agent workspace:** one task prompt plus its generated workspace manifest. It must not contain reference IDs, hidden tests, expected outputs, scoring rules, evaluator credentials, or other tasks' prompts.
+3. **Agent execution environment:** disposable and untrusted. It receives only the workspace and explicitly approved tool/model interfaces. It has no PostgreSQL route, evaluator filesystem, process environment, credentials, or shared writable caches/volumes.
+4. **PostgreSQL reference store:** private, ephemeral, and evaluator-only. It contains the pinned dataset manifest and expected reference records. The agent job cannot connect to, enumerate, or mount it.
+5. **Evaluator environment:** a distinct digest-pinned container. It receives the candidate artifact read-only and the minimum read-only PostgreSQL credential. It emits integrity-protected results and preserves raw traces without exposing private reference rows.
 
 ## Required execution order
 
-- Resolve the task ID against the public corpus.
-- Materialize exactly one task prompt using `prepare_workspace.py`.
-- Snapshot/hash the agent-visible workspace before execution.
-- Run the agent in a disposable sandbox with explicit CPU, memory, process, disk, and wall-clock limits. Network access is denied unless a controlled model/tool gateway is explicitly configured.
-- Export only the declared candidate artifact and raw telemetry.
-- Destroy the agent sandbox.
-- Start a separate evaluator sandbox. Mount the candidate artifact read-only and mount the oracle package only here.
-- Run hidden acceptance checks and emit results without copying oracle content or revealing hidden assertions to the agent.
-- Preserve source revisions, image digests, model IDs, tool policy, limits, oracle version, raw traces, and evaluator output hashes.
+- Resolve the task ID against the public corpus and validate the immutable corpus revision.
+- Materialize exactly one task prompt using `prepare_workspace.py`; hash the agent-visible workspace.
+- Provision a fresh ephemeral PostgreSQL service and load the exact per-run reference fixture from the frozen source/transform revision. Verify schema, dataset, and manifest digests.
+- Create a least-privileged evaluator role. It may read only the required manifest and reference tables; it cannot write, alter schema, create objects, create roles/databases, or grant privileges.
+- Run the agent in a disposable sandbox with explicit CPU, memory, process, disk, and wall-clock limits. Network access is denied by default except an explicitly allowlisted model/tool gateway. The agent has no database route or credential.
+- Export only the declared candidate artifact and raw telemetry. Enforce artifact size, type, and path limits, then destroy the agent sandbox.
+- Start the separate evaluator container on the restricted evaluator network. Mount the candidate artifact read-only and connect to PostgreSQL using the evaluator-only credential.
+- Run hidden acceptance checks against the PostgreSQL reference records. Emit only stable public failure classes and integrity-protected summaries; never copy reference rows, hidden assertions, or private logs into agent-visible artifacts.
+- Preserve source revisions, image digests, model IDs, tool policy, limits, reference-store manifest digest, raw traces, and evaluator output hashes.
+- Destroy the ephemeral PostgreSQL service and evaluator network after evidence read-back and ownership-checked cleanup.
 
 ## Non-negotiable controls
 
-- Never mount the oracle directory into the agent container, even read-only.
-- Never pass oracle paths, oracle IDs, test names, expected values, evaluator environment variables, or scoring logic to the agent.
-- Never run untrusted candidate code in the evaluator process or in the same filesystem/process namespace as oracle code.
+- PostgreSQL is the only private reference-data store in this design; do not introduce Oracle Database or a second oracle service/package.
+- Never mount the PostgreSQL data directory, database socket, credentials, or evaluator workspace into the agent container.
+- Never pass reference IDs, hidden test names, expected values, evaluator environment variables, or scoring logic to the agent.
+- Never run untrusted candidate code in the evaluator process or in the same filesystem/process namespace as private reference data.
 - Do not rely on prompt instructions, hidden filenames, or obscurity as a security boundary.
-- Use separate OS/container/VM isolation with a documented threat model; a Python subprocess or separate directory alone is not a sandbox.
+- Use separate OS/container isolation with a documented threat model; a Python subprocess or separate directory alone is not a sandbox.
 - Treat candidate artifacts and agent-produced metadata as untrusted input. Evaluator parsers must enforce size, type, path, and resource limits.
-- Keep oracle failure details private; return only stable public failure classes to the agent after the run has ended.
+- Keep reference-store contents and evaluator failure details private; return only stable public failure classes after the run has ended.
+- Missing or incomplete telemetry remains unknown, never zero. Evaluator failures remain distinct from agent failures.
 
 ## Current implementation status
 
-`prepare_workspace.py` implements only public-workspace materialization and tests that it exposes one task without oracle metadata. It does not execute agents, isolate processes, mount hidden oracles, or provide a sandbox. The separate M3 evaluator-container path verified by run #52267978922 proves PostgreSQL/fixture custody for a synthetic preflight only; the agent job was skipped, so it does not close the E-007 agent execution boundary or constitute a real task result.
+- `experiments/e007/evaluator/adapter.py` is a fail-closed PostgreSQL-backed OCI evaluator adapter. Its run-lock contract pins the PostgreSQL reference, digest-pinned images, model revision, corpus hash, trace schema, seed, repetitions, and execution budgets.
+- The evaluator-container implementation and PostgreSQL custody path are merged. The public image and per-run synthetic hidden-fixture custody preflight passed in run #52267978922; the preflight verified PostgreSQL read-only custody and blocked egress and exported only schema-valid redacted evidence.
+- The preflight used synthetic cases and did not execute an agent task or establish a qualification-eligible E-007 cohort. It is not a real task result, productivity study, or model-selection result.
+- The M3 qualification dataset in the separate `m3_qualification` schema is a distinct M3 dataset. It must not be conflated with E-007 task-corpus acceptance or used to claim E-007 cohort completion.
+- Remaining E-007 work is the exact real-cohort preregistration, final model/runtime and tool-policy pins, raw-trace custody review, and a separately authorized cohort execution. Keep execution fail-closed until these gates are satisfied.
 
-
-## Issue #15 operational implementation
-
-The separate evaluator adapter, immutable run-lock schema, provider-neutral telemetry normalizers, repeated-trial confidence intervals, and sandbox contract are maintained under experiments/e007/evaluator/. The adapter is preparation infrastructure; it does not provision hidden oracles or authorize a cohort. No agent productivity cohort may run until protected oracle custody and the separate disposable execution boundary are independently verified.
-
-prepare_workspace.py remains a workspace materializer only. It is not a process, filesystem, network, OS, container, or VM sandbox.
+`prepare_workspace.py` remains a workspace materializer only. It is not a process, filesystem, network, OS, container, or VM sandbox.
