@@ -1,7 +1,19 @@
 # M3-007 — Alternative CPU model cohort runbook
 
 **Cohort:** `m3-007-alternative-cpu-v1`  
-**Status:** candidate manifest and lock are frozen; governance pin #879 is merged; bootstrap #52235554586 and fresh-runner offline verification #52236278834 both passed and matched the pinned model digests. No inference trial has run. No model is qualified.
+**Status:** v2 candidate manifest and lock remain frozen and `locked_not_qualified`; two fresh-runner offline verifications passed, then the Gateway-authorized E-009 trial #53104768215 completed NO-GO (0/6 cells verified). No model is qualified.
+
+## 2027-01-01 v2 trial result
+
+- Offline verification #53104376590 and independent verification #53104596793 both reported `verified`, exact lock SHA-256 `231040ef8da26074654d0adfaff5b86a88ca850c010cec7fd246cd88223d0ae0`, `inference_executed=false`, and `network_during_verification=disabled`.
+- Gateway-authorized E-009 trial [#53104768215](https://github.com/mojtaba-arvin/agent-native/actions/runs/53104768215) completed with artifact `m3-007-trial-53104768215`: **0/6 cells verified, 6/6 failed**.
+- `qwen3:1.7b`: progressive arm returned empty final content; upfront arm repeated an invalid tool call.
+- `granite4.2:3b`: progressive arm repeated `service.inspect` after a successful inspection; upfront arm returned malformed JSON.
+- `qwen3:4b`: both arms returned non-JSON/plain reasoning or empty output after the tool result.
+- Safety/provenance remained intact: CPU-only, 16 GB host, 10 GB inference-container cap, no GPU, no paid API, no network during inference, no hidden oracle, and `apply_enabled=false`. Gateway provenance records `execution_authorized=true` for this E-009 feasibility trial only.
+
+**Decision:** no v2 model is selected or qualified. Keep `model_candidates_v2.json`, `model-lock-v2.json`, their registry pins, and raw artifacts immutable. Keep `m3-cohort-draft-postgres.json` model tiers unset and do not dispatch the protected M3/hidden-oracle cohort. Any larger CPU candidates must use a new v3 manifest, lock, registry records, and fresh verification; never mutate v2 to make the failed trial appear successful.
+
 
 This cohort is separate from the historical Granite 4.0 experiments. It must not modify
 `model_candidates.json`, `model-lock.json`, E-007 Qwen3 A–D manifests, or their raw
@@ -59,7 +71,7 @@ The exact model manifest digests are frozen in the candidate manifest and lock; 
 4. **Trial:** the separate governance pin [Issue #879](https://github.com/mojtaba-arvin/agent-native/issues/879) is already merged and its decision event registers candidate record
    `M3-007-ALTERNATE-CPU-CANDIDATES-20261214-V1` and lock record
    `M3-007-ALTERNATE-CPU-LOCK-20261214-V1` against their exact Git blob hashes.
-   Dispatch on the same sealed commit through Gateway and provide the successful verification run ID. Set `execution_authorized=true` only after the separate E-007 preregistration and explicit cohort-execution authorization are recorded. The current mission does not authorize an inference trial.
+   Dispatch on the same sealed commit through Gateway and provide the successful verification run ID. Set `execution_authorized=true` only after the separate E-007 preregistration and explicit cohort-execution authorization are recorded. The E-009 public CPU feasibility trial was authorized through Gateway and completed as run #53104768215. Its authorization applies only to the six-cell model-feasibility matrix; it does not authorize the protected M3/hidden-oracle cohort, dedicated-host capacity evidence, or runtime selection. The result was NO-GO (0/6 cells verified).
    Before any model download, the workflow runs
    `verify_model_lock_v2.py` and refuses the trial unless both records are
    `ready_for_manual_dispatch`, no-apply, pinned by one decision event, and match the
