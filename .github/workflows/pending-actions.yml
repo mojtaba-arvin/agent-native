@@ -41,7 +41,15 @@ jobs:
           import os
           from pathlib import Path
 
-          from scripts.pending_work_refresh import should_refresh_pending_work
+          def should_refresh_pending_work(event_name, ref, default_branch):
+              if event_name == "workflow_dispatch":
+                  return True
+              if event_name != "push" or not default_branch:
+                  return False
+              if not ref.startswith("refs/heads/"):
+                  return False
+              branch = ref.removeprefix("refs/heads/")
+              return branch == default_branch or "issue-" in branch
 
           event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
           event_name = os.environ["EVENT_NAME"]
