@@ -67,7 +67,8 @@ class M3007WorkflowV3ContractTests(unittest.TestCase):
         self.assertIn('GATEWAY_TARGET_ISSUE_NUMBER" == "1319"', block)
         self.assertNotIn('GATEWAY_TARGET_ISSUE_NUMBER" == "564"', block)
         draft = json.loads((ROOT / "experiments" / "e007" / "m3-cohort-draft-postgres.json").read_text())
-        self.assertIsNone(draft.get("model_tiers"))
+        self.assertEqual(set(draft.get("model_tiers", {})), {"strong", "medium", "weak"})
+        self.assertTrue(all(value is None for value in draft["model_tiers"].values()))
         self.assertIsNone(draft.get("immutable_model_versions"))
 
     def test_pull_requests_run_static_validation_without_dispatching_cohort(self):
@@ -125,7 +126,7 @@ class M3007WorkflowV3ContractTests(unittest.TestCase):
         self.assertIn("inference_executed", block)
         self.assertIn("GATEWAY_TARGET_ISSUE_NUMBER", block)
         verify = block.split("Upload offline verification evidence", 1)[1]
-        self.assertIn(".runner-temp/m3-007-output/", verify)
+        self.assertIn(".runner-temp/m3-007-v3-output/", verify)
         self.assertNotIn("verification-report.json", verify.split("retention-days:", 1)[0])
 
     def test_runbook_documents_gateway_only_bootstrap_and_explicit_trial_gate(self):
@@ -151,7 +152,7 @@ class M3007WorkflowV3ContractTests(unittest.TestCase):
         self.assertIn("#53104768215", readme)
         self.assertIn("0/6 cells verified", readme)
         self.assertIn("No model is selected or qualified", readme)
-        self.assertIn("offline verification #52236278834", readme)
+        self.assertIn("offline verification runs (#53104376590 and #53104596793)", readme)
 
     def test_legacy_feasibility_does_not_watch_shared_smoke_harness(self):
         legacy = (ROOT / ".github" / "workflows" / "m3-model-feasibility.yml").read_text(encoding="utf-8")
