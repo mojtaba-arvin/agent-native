@@ -4,6 +4,8 @@
 
 This document describes the version-1 attestation used by the PostgreSQL evaluator-container preflight. It is a **non-qualifying custody check**: it verifies the bounded container/database boundary and explicitly records that no qualification dataset or model/cohort trial was loaded or dispatched.
 
+> **Scope clarification:** this is the legacy synthetic `postgres-preflight` / `m3_reference` contract only. It must not be used to claim qualification-dataset read-back. The separate protected `m3_qualification` read-back is documented in [`M3_QUALIFICATION_DATASET_PREFLIGHT.md`](M3_QUALIFICATION_DATASET_PREFLIGHT.md).
+
 A successful preflight is not evidence that the private qualification oracle is provisioned, that a real cohort is authorized, or that M3 is accepted. It must not be used to infer qualification eligibility or runtime selection.
 
 ## Exact schema
