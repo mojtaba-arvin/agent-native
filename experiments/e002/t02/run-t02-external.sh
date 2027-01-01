@@ -560,8 +560,11 @@ PY
 # written leaves the preregistration consumed and prevents an accidental replay.
 CLAIM_ROOT="$(cd "$(dirname "$T02_PREREGISTRATION")" && pwd)"
 CLAIM_DIR="$CLAIM_ROOT/cohort-claim"
-[[ -n "$T02_RUNTIME_STATE_DIR" && -d "$T02_RUNTIME_STATE_DIR" ]] || fail "protected T02 runtime-state directory is required for the cohort claim"
-COHORT_RUN_ID="$(basename "$T02_RUNTIME_STATE_DIR")"
+if [[ "$T02_TEST_MODE" != "1" ]]; then
+  [[ -n "$T02_RUNTIME_STATE_DIR" && -d "$T02_RUNTIME_STATE_DIR" ]] || fail "protected T02 runtime-state directory is required for the cohort claim"
+  [[ "$(cd "$T02_RUNTIME_STATE_DIR" && pwd)" == "$CLAIM_ROOT" ]] || fail "preflight runtime-state directory and preregistration parent must match"
+fi
+COHORT_RUN_ID="$(basename "$CLAIM_ROOT")"
 [[ "$COHORT_RUN_ID" =~ ^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$ ]] || fail "runtime-state directory does not contain a valid preflight run ID"
 if ! mkdir -m 700 -- "$CLAIM_DIR" 2>/dev/null; then
   fail "this frozen preregistration has already been consumed by a measured attempt; create a fresh host preflight and preregistration"
