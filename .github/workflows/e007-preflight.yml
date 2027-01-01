@@ -8,6 +8,17 @@ on:
       - ".github/workflows/ci.yml"
       - ".github/workflows/e007-preflight.yml"
       - "experiments/e007/**"
+      # M3-007 alternative CPU candidate work is a separate cohort from the
+      # E-007 Qwen3 factorial; do not dispatch its model preflight for these paths.
+      - "!experiments/e007/README.md"
+      - "!experiments/e007/m3_alt_model_cohort.py"
+      - "!experiments/e007/model_candidates_v3.json"
+      - "!experiments/e007/model-lock-v3.json"
+      - "!experiments/e007/verify_model_lock_v3.py"
+      - "!experiments/e007/test_m3_007_*.py"
+      - "!experiments/e007/test_m3_alt_model_cohort.py"
+      - "!experiments/e007/test_model_lock_v3.py"
+      - "!experiments/e007/test_public_preflight_docs.py"
       - "experiments/e009/**"
 
 permissions:
