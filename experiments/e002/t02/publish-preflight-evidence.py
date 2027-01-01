@@ -253,8 +253,10 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
         gateway_binding = ""
         if require_gateway:
             body = release.get("body", "")
-            workflow_run_id = os.environ.get("GITHUB_RUN_ID", "")
-            workflow_run_attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")
+            tag_match = re.fullmatch(r"t02-ci-([1-9][0-9]*)-([1-9][0-9]*)-preflight", tag)
+            if tag_match is None:
+                raise RuntimeError("T02 preflight Release tag does not identify an exact Gateway run")
+            workflow_run_id, workflow_run_attempt = tag_match.groups()
             required_markers = (
                 "gateway-evidence-release:v1",
                 "t02-gateway-precreated:v1",
@@ -267,8 +269,6 @@ def publish(evidence: Path, source_sha: str, image_ref: str, prereg_sha: str,
             )
             if (
                 not isinstance(body, str)
-                or not re.fullmatch(r"[1-9][0-9]*", workflow_run_id)
-                or not re.fullmatch(r"[1-9][0-9]*", workflow_run_attempt)
                 or not set(required_markers).issubset(set(body.splitlines()))
             ):
                 raise RuntimeError("T02 preflight Release does not match the exact Gateway run binding")

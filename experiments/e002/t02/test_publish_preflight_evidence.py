@@ -309,8 +309,8 @@ class EvidencePublisherTests(unittest.TestCase):
                 "GH_TOKEN": "test-token",
                 "T02_REQUIRE_GATEWAY_PRECREATED": "1",
                 "T02_PREFLIGHT_RELEASE_TAG": tag,
-                "GITHUB_RUN_ID": "123456789",
-                "GITHUB_RUN_ATTEMPT": "1",
+                "GITHUB_RUN_ID": "987654321",
+                "GITHUB_RUN_ATTEMPT": "2",
             }), patch.object(MODULE, "request", side_effect=fake_request):
                 receipt = MODULE.publish(root, SOURCE, IMAGE, prereg_sha)
 
@@ -323,7 +323,7 @@ class EvidencePublisherTests(unittest.TestCase):
             self.assertIn("workflow_run_attempt:1", release["body"].splitlines())
 
 
-    def test_gateway_precreated_release_rejects_missing_run_binding(self):
+    def test_gateway_precreated_release_rejects_mismatched_run_binding(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "evidence"
             root.mkdir()
@@ -336,6 +336,9 @@ class EvidencePublisherTests(unittest.TestCase):
                     "t02-gateway-precreated:v1\n"
                     "role:preflight\n"
                     f"tag_name:{tag}\nsource_sha:{SOURCE}\n"
+                    "workflow_path:.github/workflows/t02-image.yml\n"
+                    "workflow_run_id:987654321\n"
+                    "workflow_run_attempt:2\n"
                 ),
             }
 
